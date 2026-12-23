@@ -90,6 +90,8 @@ enum LedgerEventKind: string
     case StartedOnExpiringRoom = 'started_on_expiring_room';
     case CiStartHandedOver = 'ci_start_handed_over';
     case ReviewCyclesHandedOver = 'review_cycles_handed_over';
+    case HeadSized = 'head_sized';
+    case HeadSplitRequested = 'head_split_requested';
     case RedCiSentBack = 'red_ci_sent_back';
     case BlockerMergeHandedOver = 'blocker_merge_handed_over';
     case HeadConflictsWithMain = 'head_conflicts_with_main';

@@ -6,8 +6,10 @@ namespace Intakt\Core\Maintainer\UseCase\CheckBlockerStalls;
 
 use Intakt\Core\Lanes\Contract\MarkedBlockers;
 use Intakt\Core\Lanes\Contract\MarkedHeads;
+use Intakt\Core\Maintainer\Contract\HeldBy;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Intakt\Core\Maintainer\Contract\StalledBlockersChanged;
+use Intakt\Core\Maintainer\Contract\StallHold;
 use Intakt\Core\Maintainer\Infrastructure\LedgerStalledBlockers;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\Notifier\Contract\Notice;
@@ -85,7 +87,7 @@ final readonly class CheckBlockerStallsHandler
         }
     }
 
-    // The notice also goes out for a stall that already stands, because a check that died after it recorded the stall sent none; Notices pushes each head and finding once, the finding by its id because two can read alike.
+    // The notice also goes out for a stall that already stands, because a check that died after it recorded the stall sent none; Notices pushes each head and hold once.
     private function raised(StalledBlocker $stalled, ?StalledBlocker $shown): bool
     {
         $stands = $shown instanceof StalledBlocker && $shown->isTheSameStallAs($stalled);
@@ -94,9 +96,24 @@ final readonly class CheckBlockerStallsHandler
             return false;
         }
 
-        $message = sprintf('Blocker %s of %s is held by an open finding, %s %s', $stalled->name(), $stalled->project, $stalled->finding, $stalled->change);
-        $this->notices->send(new Notice(NoticeKind::Owner, $stalled->project, $stalled->name(), $stalled->head.' '.$stalled->findingId, $message));
+        $message = sprintf('Blocker %s of %s is held by %s %s', $stalled->name(), $stalled->project, $this->inWords($stalled->hold), $stalled->change);
+        $this->notices->send(new Notice(NoticeKind::Owner, $stalled->project, $stalled->name(), $this->stateOf($stalled), $message));
 
         return !$stands;
+    }
+
+    private function inWords(StallHold $hold): string
+    {
+        return match ($hold->by) {
+            HeldBy::Finding => 'an open finding, '.$hold->finding,
+            HeldBy::MissingApproval => 'a missing approval',
+            HeldBy::RedCheck => 'a red check',
+        };
+    }
+
+    // A finding by its id, because two can read alike. The other holds come before the head and a finding's id after it, because a reviewer chose that id and could spell another hold.
+    private function stateOf(StalledBlocker $stalled): string
+    {
+        return HeldBy::Finding === $stalled->hold->by ? $stalled->head.' '.$stalled->hold->findingId : $stalled->hold->by->value.' '.$stalled->head;
     }
 }

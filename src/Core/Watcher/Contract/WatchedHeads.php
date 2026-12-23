@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\RedCiCause;
 
 // Read from the watcher's own lines, because the watch tick writes what CI said of a pull request's head only there.
 final readonly class WatchedHeads
@@ -36,18 +37,22 @@ final readonly class WatchedHeads
             && (LedgerEventKind::ReviewStarted === $line->event->kind || $listed->head === PayloadFields::of($line)->text('head')));
     }
 
-    // True while the head's newest CI line says its CI had not finished. No line says that CI turned green, so a caller that asks whether the run goes on asks OwedReads too.
-    public function isCiPendingOn(ListedHead $listed): bool
+    // Pending while the head's newest CI line says its CI had not finished; red while it says CI failed, or was cancelled with no newer run, which makes a head red too (docs/design/05-architecture/08-merge.md#waiting-for-ci). Null for any other line: a wait for the head's commit or a head that did not boot is no CI result. No line says that CI turned green, so a caller asks OwedReads too.
+    public function newestCiOn(ListedHead $listed): ?NewestCi
     {
-        $newest = null;
+        $newest = $this->newestCiLineOn($listed);
 
-        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), ...self::CI_LINES) as $line) {
-            if ($this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head')) {
-                $newest = $line;
-            }
+        if (!$newest instanceof RecordedEvent) {
+            return null;
         }
 
-        return $newest instanceof RecordedEvent && LedgerEventKind::HeadPending === $newest->event->kind && HeadPendingCause::HeadNotFetched->value !== PayloadFields::of($newest)->text('cause');
+        $cause = PayloadFields::of($newest)->text('cause');
+
+        return match (true) {
+            LedgerEventKind::HeadPending === $newest->event->kind && HeadPendingCause::HeadNotFetched->value !== $cause => NewestCi::Pending,
+            LedgerEventKind::HeadRed === $newest->event->kind && (PayloadFields::of($newest)->lacks('cause') || RedCiCause::CiCancelled->value === $cause) => NewestCi::Red,
+            default => null,
+        };
     }
 
     // The round whose open owner findings still wait on the owner at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before; an approval settles it only when it names that round and comes after its publication line in append order, so an approval of an earlier publication, even in the same second, settles nothing.
@@ -80,6 +85,19 @@ final readonly class WatchedHeads
         }
 
         return null === $round ? null : new ProtectedAsk($round, $approved ? ProtectedAskState::Approved : ProtectedAskState::Open);
+    }
+
+    private function newestCiLineOn(ListedHead $listed): ?RecordedEvent
+    {
+        $newest = null;
+
+        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), ...self::CI_LINES) as $line) {
+            if ($this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head')) {
+                $newest = $line;
+            }
+        }
+
+        return $newest;
     }
 
     /**

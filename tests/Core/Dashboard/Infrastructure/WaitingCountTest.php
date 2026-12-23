@@ -16,6 +16,7 @@ use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Intakt\Core\Maintainer\Contract\StalledBlockers;
+use Intakt\Core\Maintainer\Contract\StallHold;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\Log\RecordingLogger;
@@ -28,6 +29,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(WaitingCount::class)]
 #[UsesClass(StalledBlocker::class)]
+#[UsesClass(StallHold::class)]
 #[UsesClass(OutageNotice::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(RecordingLogger::class)]
@@ -116,7 +118,7 @@ final class WaitingCountTest extends TestCase
     {
         $moment = new DateTimeImmutable('2026-12-11T10:10:00+00:00');
         $stalls = self::createStub(StalledBlockers::class);
-        $stalls->method('standingOldestFirst')->willReturn([new StalledBlocker('alpha', 'https://github.com/acme/widget/pull/4871', 'a', 'P2: Fix the guard.', 'F1', $moment, $moment)]);
+        $stalls->method('standingOldestFirst')->willReturn([new StalledBlocker('alpha', 'https://github.com/acme/widget/pull/4871', 'a', StallHold::ofFinding('P2: Fix the guard.', 'F1'), $moment, $moment)]);
 
         self::assertSame(1, new WaitingCount(self::createStub(OwnerNotices::class), new NullLogger(), $this->handOvers(new DashboardLedger()), $stalls)->now());
     }

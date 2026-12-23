@@ -24,14 +24,17 @@ final readonly class GitHubReader
         return array_map($this->milestoneFrom(...), $this->items(JourneyResource::Milestones));
     }
 
+    // Without duplicates, because they repeat an issue already counted: on 2026-12-23 one alert was filed 281 times (#5813).
     /**
      * @return list<Issue>
      */
     public function issues(): array
     {
-        $issues = array_filter($this->items(JourneyResource::Issues), static fn (array $item): bool => !array_key_exists('pull_request', $item));
+        $items = array_filter($this->items(JourneyResource::Issues), static fn (array $item): bool => !array_key_exists('pull_request', $item));
+        // Read before the duplicates go, because a malformed one must fail the run like any other issue.
+        $issues = array_map($this->issueFrom(...), $items);
 
-        return array_values(array_map($this->issueFrom(...), $issues));
+        return array_values(array_filter($issues, static fn (Issue $issue, int $key): bool => $issue->isOpen() || 'duplicate' !== ($items[$key]['state_reason'] ?? null), ARRAY_FILTER_USE_BOTH));
     }
 
     /**
@@ -107,7 +110,7 @@ final readonly class GitHubReader
             throw $this->malformed(JourneyResource::Issues);
         }
 
-        return new Issue($number, $created, $closed, in_array($reason, ['not_planned', 'duplicate'], true));
+        return new Issue($number, $created, $closed, 'not_planned' === $reason);
     }
 
     /**

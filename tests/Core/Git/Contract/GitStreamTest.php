@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
+namespace Intakt\Tests\Core\Git\Contract;
 
-use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitCommand;
 use Intakt\Core\Git\Contract\GitEnvironment;
+use Intakt\Core\Git\Contract\GitStream;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +31,16 @@ final class GitStreamTest extends TestCase
     public function testACommandThatFailsAfterItPrintedGivesNothing(): void
     {
         self::assertNull(new GitStream()->read($this->call('echo one; exit 3'), '', $this->joined(...)));
+    }
+
+    public function testWhatAFailedCommandSaysGoesToTheErrorsFile(): void
+    {
+        $errors = new Filesystem()->tempnam(sys_get_temp_dir(), 'intakt-git-stream-');
+
+        self::assertNull(new GitStream(errorsFile: $errors)->read($this->call('echo broken object >&2; exit 3'), '', $this->joined(...)));
+        self::assertStringEqualsFile($errors, "broken object\n");
+
+        new Filesystem()->remove($errors);
     }
 
     public function testACommandThatDoesNotExistGivesNothing(): void
@@ -77,6 +87,29 @@ final class GitStreamTest extends TestCase
 
         self::assertNull(new GitStream(1)->read($this->call('exec sleep 60'), '', $this->counted(...)));
         self::assertLessThan(10, intdiv(hrtime(true) - $started, 1_000_000_000));
+    }
+
+    // Forced by the command, not by time, because a signal before the wait would prove nothing: it signals only once this process sleeps there, and prints only after the handler ran.
+    public function testASignalWhileTheCommandIsStillQuietDoesNotEndTheRead(): void
+    {
+        $handled = sys_get_temp_dir().'/intakt-git-stream-'.bin2hex(random_bytes(6));
+        $async = pcntl_async_signals(true);
+        $before = pcntl_signal_get_handler(SIGUSR1);
+        pcntl_signal(SIGUSR1, static function () use ($handled): void {
+            touch($handled);
+        });
+
+        try {
+            $script = sprintf('until grep -q "^State:.S" /proc/$PPID/status; do sleep 0.01; done; kill -USR1 $PPID; until [ -e %s ]; do sleep 0.01; done; echo whole', escapeshellarg($handled));
+            $printed = new GitStream(10)->read($this->call($script), '', $this->joined(...));
+            $interrupted = is_file($handled);
+        } finally {
+            pcntl_signal(SIGUSR1, $before);
+            pcntl_async_signals($async);
+            new Filesystem()->remove($handled);
+        }
+
+        self::assertSame(["whole\n", true], [$printed, $interrupted]);
     }
 
     public function testACommandThatClosesItsOutputAndRunsOnStopsAtTheDeadline(): void

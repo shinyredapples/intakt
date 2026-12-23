@@ -30,7 +30,7 @@ final readonly class IssueChart
                 new ChartSeries('Closed so far, done or dropped', $closedSoFar),
                 new ChartSeries('Still open', array_map(static fn (int $opened, int $done): int => $opened - $done, $createdSoFar, $closedSoFar)),
             ],
-            new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing'),
+            new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing'),
         );
     }
 

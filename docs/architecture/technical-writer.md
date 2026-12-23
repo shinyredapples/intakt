@@ -11,6 +11,8 @@ A project turns it on with a `technical_writer` section under `review:` (`PanelC
 
 `$summaries` is filled by `LocalGitForge\Infrastructure\LocalChangeDescription`, which `intakt:review` and the identity check share. For each changed page it compares the "In short" section of the base and the head (`Contract\SummarySection`: the section from its heading to the next heading of the same or a higher level, ATX and setext headings, headings inside code fences ignored, a fence closed only by a line of its own character at least as long with nothing but spaces after it, as in CommonMark; an absent page is empty). A side that holds no regular file there (a gitlink, a symbolic link) holds no page, so a gitlink named `*.md` touches no summary. The labels are the trusted ones a watched pull request passes into its round (`ReviewChangeInput::$labels`); `intakt:review:panel --label` shows the choice without a model.
 
+A page of more than 250,000 lines is not read for its section: any change of it counts as touching the summary, which can only add a reviewer.
+
 The role name `technical_writer` is refused for a reviewer of the panel or of a rule, so only the trigger puts a reviewer in the docs lane (`Contract\ReviewLane::ofRole()`).
 
 ### What it is given

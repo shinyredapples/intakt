@@ -294,7 +294,7 @@ The Tech lead's tool-less call (formerly triage and the sizer) that checks a tas
 
   Whenever a part's number was not recorded (its create answer was lost, or the ledger refused the number), its marker is its only identifier until the next run finds it and records the number. The parts get the original's labels as read, not labels from the answer, and `Waits for` lines plain code writes from the checked numbers.
 
-  A part is found again only by its marker on an issue GitHub marks as created through this App, and a task is split once: a steered answer can at worst file up to four parts of one trusted task, never a second split of it or of a part.
+  A part is found again only by its marker at the end of an issue whose author is this App's bot account, and a task is split once: a steered answer can at worst file up to four parts of one trusted task, never a second split of it or of a part.
 - **Built today (#4098, #4602):** plain code alone decides to split a ready task that is not a part when the first answer's line count reaches the project's split tier (`SplitThreshold`: the owner's `build.split_lines`, 700 by default, and at most 400 on a pool of at most one enabled account). It asks once more for its parts with the same fenced title and body under its own literal system instructions that ask for size `split` and the parts.
 
   That second answer passes the same checks, its readiness never overrides the first answer's, and one without valid part lines keeps the task whole and ready, never parked, so a steered estimate can at worst cost one more call and file the same four parts.

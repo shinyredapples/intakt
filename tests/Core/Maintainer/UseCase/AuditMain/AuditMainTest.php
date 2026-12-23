@@ -499,7 +499,7 @@ final class AuditMainTest extends TestCase
     private function blockers(): AdvisoryBlockers
     {
         if ($this->tracker instanceof ScriptedIssueTracker) {
-            return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID), new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+            return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), $this->logger), new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
         }
 
         $refusing = self::createStub(AdvisoryBlockers::class);

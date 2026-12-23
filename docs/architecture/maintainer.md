@@ -1,6 +1,6 @@
 # The Maintainer's flow report, stall check and audit of main
 
-In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action for one held by an open finding.
+In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
 It also runs its own dependency audit of current main when main's CI fails the `audit` gate, and records the result ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
@@ -18,29 +18,37 @@ Each wait is resolved with `IntakePlan::tasksAWaitStandsFor()` against those pul
 
 ## The blocker stall check
 
-Built in #5473 (part 1 of #4885; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). `BlockerStallSchedule` (`#[AsSchedule('blocker_stalls')]`) sends `CheckBlockerStalls` every minute; the image consumes `scheduler_blocker_stalls` beside the watcher ([Container image](container-image.md)). `CheckBlockerStallsHandler` works under one lock taken without waiting, so of two checks at once only one runs:
+Built in #5473 and #5474 (parts 1 and 2 of #4885; design: [Blockers](../design/05-architecture/08-merge.md#blockers)). `BlockerStallSchedule` (`#[AsSchedule('blocker_stalls')]`) sends `CheckBlockerStalls` every minute; the image consumes `scheduler_blocker_stalls` beside the watcher ([Container image](container-image.md)). `CheckBlockerStallsHandler` works under one lock taken without waiting, so of two checks at once only one runs:
 
-1. It reads each marked blocker. `BlockerStallReading` finds a stall when the marked head is still the listed head, turned green at least 30 minutes ago (`LIMIT`), has no build, rework, CI run or review running on it, and an open finding holds it.
-2. For a new stall, or the same head with another finding (told apart by the finding's id, since two can read alike), it appends `blocker_stalled`, then sends one owner notice through `Notices` ([Notifier](notifier.md#callers)).
-3. When a standing stall is over (merged, closed, a new head, work running, or no finding left), it appends `blocker_stall_ended`.
+1. It reads each marked blocker. `BlockerStallReading` finds a stall when the marked head is still the listed head, turned green at least 30 minutes ago (`LIMIT`), has no build, rework, CI run or review running on it, and one of the holds below applies.
+2. For a new stall, or the same head with another hold (two findings are told apart by their ids, since they can read alike), it appends `blocker_stalled`, then sends one owner notice through `Notices` ([Notifier](notifier.md#callers)).
+3. When a standing stall is over (merged, closed, a new head, work running, or no hold left), it appends `blocker_stall_ended`.
 4. When a line was appended, it dispatches `Contract/StalledBlockersChanged`, so an open Waiting on you page changes ([Live updates](live-updates.md)).
+
+A stall names one hold (`Contract/StallHold`, its kind in `HeldBy`), the first that applies:
+
+1. `red_check`: CI on the head failed, or was cancelled with no newer run, and the watcher has not read it green since. It comes first, because no review settles a head whose CI is red. The ledger's red line names no check, so neither does the action.
+2. `finding`: the most severe open finding.
+3. `missing_approval`: the newest review published on this head did not approve it, none was published, or a protected head waits for the owner's approval.
+
+An approved head with green CI that is not merged yet raises nothing. The watcher reads no CI of a head the review lane handed over, so a rerun that turns such a head green ends its `red_check` stall only once the head is read again.
 
 The 30 minutes count from the green moment, as the issue decides, not from the review's end. So a finding published 35 minutes after green raises the owner action at the next check, unless a rework already runs, and the action ends once one starts.
 
-A stall names the finding by its severity and title (its text when it has no title), redacted, on one line, without control characters and cut to 120 columns, because a model wrote it. A refused append is logged and tried again a minute later, and a failed read of one blocker, whatever failed, is logged and leaves the others checked.
+A finding is named by its severity and title (its text when it has no title), redacted, on one line, without control characters and cut to 120 columns, because a model wrote it. A refused append is logged and tried again a minute later, and a failed read of one blocker, whatever failed, is logged and leaves the others checked.
 
-`Contract/StalledBlockers::standingOldestFirst()` (`LedgerStalledBlockers`) folds the two kinds of line, the newest per pull request. The dashboard reads it for the Waiting on you page, the You badge and the Needs you card ([Dashboard](dashboard.md)).
-
-A blocker with no open finding raises nothing yet: naming a missing approval or a red check is part 2 of #4885.
+`Contract/StalledBlockers::standingOldestFirst()` (`LedgerStalledBlockers`) folds the two kinds of line, the newest per pull request. The dashboard reads it for the Waiting on you page, the You badge and the Needs you card ([Dashboard](dashboard.md)). A line without `held_by`, written before #5474, is read as a finding; one with an unknown hold shows no stall.
 
 What the check reads:
 
 - `Lanes/Contract/MarkedBlockers::headsOfEachChange()`: the `blocker_marked` line of each marked head, grouped by pull request (project, issue, head and the moment the lane's look first saw the head green). The check takes the one of the listed head, because a slow confirmation can record an older head's line after its replacement's. `MarkConfirmedBlocker` appends the line once both labels are written, because the head's lane entry leaves when its review starts. A refused append is logged as an error and changes no admission.
 - `Review/Contract/HoldingFindings::mostSevereAt()`: the most severe finding that holds a head. A builder's finding counts while the published verdict asks for changes, an owner's P1 or P2 until the owner approves it. Both come from the published round, never from a newer unpublished one. It is null while a review of the pull request runs (up to its wait ceiling), while the strong tier looks at a P1 again, and while CI is red on the head.
+- `HoldingFindings::isUnderReview()`: the same review and second look, asked on its own so a red check waits for them too.
+- `HoldingFindings::lacksApprovalAt()`: whether the newest published round of this exact head left it without an approval. A success status is one; a pending status (a protected head) is one only once `WatchedHeads::protectedAskAt()` reads the owner's recorded approval. It is false while a review runs.
+- `WatchedHeads::newestCiOn()`: what the head's newest CI line says: pending (not a wait for the head's commit), red (a failed or a cancelled run, not a failed boot) or neither. The check reads it once for a blocker, so a rerun recorded meanwhile cannot leave a red head neither red nor running.
+- `Watcher/Contract/OwedReads::isOwedOn()` (`StoredOwedReads`): the watcher's `watcher_pending_head` row still holds the head, and its last CI read was not green. A pending or red line counts only while this holds, because a green read writes no CI line.
 - `Build/Contract/RunningTaskBuilds::isRunning()`: whether a build or a rework of a task works on this install. `BuildTask` shares one lock per task from the end of the task step until the run ends, so a killed run frees it. When that lock fails, or a probe holds it for more than half a second, the build goes on unmarked (`TaskRunMarker`).
-- A CI run counts as running while both of these hold, however long ago the next read was due, because a failed read, a rate limit or an outage says nothing about the run:
-  - `WatchedHeads::isCiPendingOn()`: the head's newest CI line is pending (not a wait for the head's commit);
-  - `Watcher/Contract/OwedReads::isOwedOn()` (`StoredOwedReads`): the watcher's `watcher_pending_head` row still holds the head, and its last CI read was not green. A green read writes no CI line, so only this tells that the run ended.
+- So a CI run counts as running while the newest line is pending and the read is still owed, however long ago it was due, because a failed read, a rate limit or an outage says nothing about the run. CI is red while the newest line is red and the read is still owed.
 
 Tests: `CheckBlockerStallsTest` (the check on SQLite), `LedgerStalledBlockersTest`, `LedgerMarkedBlockersTest`, `BlockerMarkingOnSqliteTest`, `StoredHoldingFindingsTest`, `WatchedHeadsTest`, `StoredOwedReadsTest`, `TaskRunMarkerTest` and `BuildTaskTest`.
 

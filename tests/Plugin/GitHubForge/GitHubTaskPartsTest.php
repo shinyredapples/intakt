@@ -148,6 +148,14 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertSame(2, $this->fileOnce($tracker));
     }
 
+    public function testAnotherIssueOfThisAppThatQuotesTheMarkerDoesNotStandForThePart(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->byThisApp('A part that quotes '.self::MARKER." in its text.\n\n<!-- intakt:part task-sizing-other 1 -->");
+
+        self::assertSame(2, $this->fileOnce($tracker));
+    }
+
     public function testAPullRequestOfThisAppThatCarriesTheMarkerDoesNotStandForThePart(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -222,7 +230,7 @@ final class GitHubTaskPartsTest extends TestCase
         $tracker = new ScriptedIssueTracker();
         $tracker->storedOtherwise = ['body' => 'Part 1 of 2 of #7.'];
 
-        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the create of part #1 without this App\'s mark or its marker, so the next run checks that issue.'));
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the create of part #1 without its marker, so the next run checks that issue.'));
 
         $this->fileOnce($tracker);
     }

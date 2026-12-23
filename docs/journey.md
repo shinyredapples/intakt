@@ -1,6 +1,7 @@
 # Journey: from an empty repository to a review panel that builds itself
 
 <!-- journey:begin this-week -->
+
 **Where we are this week** (from Monday 2026-12-07 to 2026-12-13): pull requests merged: 166 counted (in the whole week before: 114 counted); issues opened: 295 counted; issues closed, done or dropped: 195 counted; issues open now: 299 counted. The first milestone by due date with an open issue is M7 Builder half: 754 counted done, 151 counted open.
 
 Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
@@ -15,6 +16,7 @@ behind it are on [Highlights](https://shinyredapples.github.io/intakt/highlights
 ## At a glance
 
 <!-- journey:begin glance -->
+
 | | |
 |---|---|
 | First merged pull request | 2026-10-26 |
@@ -31,6 +33,7 @@ The token figures and the merges they are divided by run from 2026-10-27 to 2026
 Merged pull requests per week:
 
 <!-- journey:begin merges-per-week -->
+
 | Week (Monday to Sunday) | Pull requests merged (counted) |
 |---|---|
 | 10-26 to 11-01 | 214 |
@@ -47,6 +50,7 @@ Counted: from the pull requests the GitHub API lists, by the UTC day of their me
 ## Token usage
 
 <!-- journey:begin token-totals -->
+
 From 2026-10-27 to 2026-12-12 the loop spent 4417M measured tokens on Intakt across every account: Claude 3683M measured (building 3090M measured, reviewing 592M measured) and GPT 735M measured (building 44.31M measured, reviewing 690M measured). Building took 71% measured, reviewing 29% measured.
 
 Up to 2026-11-21, the last full day before the hackathon deadline, with usage recorded from 2026-10-27 to 2026-11-21, the loop spent 2213M measured tokens on Intakt across every account: Claude 1929M measured (building 1612M measured, reviewing 317M measured) and GPT 285M measured (reviewing 285M measured). Building took 73% measured, reviewing 27% measured.
@@ -69,6 +73,7 @@ From 11-04 an API key takes over only when the subscriptions are spent. GPT revi
 subscription, which later also carries building.
 
 <!-- journey:begin account-days -->
+
 The Claude API key spent 118M measured tokens, first on 2026-11-06 and last on 2026-11-19. GPT spent 44.31M measured tokens on building, first on 2026-12-07 and last on 2026-12-12.
 
 Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.
@@ -77,6 +82,7 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 Tokens per merged pull request, per day:
 
 <!-- journey:begin tokens-per-merge -->
+
 ![Tokens per merged pull request (measured)](journey/tokens-per-merge.svg)
 
 Measured: the day's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged that day, counted from the GitHub API.
@@ -141,9 +147,10 @@ Measured: the day's tokens from the providers' usage answers, summed per day fro
 ## Issues closed and still open
 
 <!-- journey:begin issue-totals -->
+
 From 2026-10-27 to 2026-12-13, the number of issues opened is 2782 counted. By their state today, done: 2338 counted, dropped: 145 counted, open: 299 counted.
 
-Counted: from the issues the GitHub API lists.
+Counted: from the issues the GitHub API lists, without those closed as a duplicate.
 <!-- journey:end issue-totals -->
 
 Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings. After
@@ -151,9 +158,10 @@ Most new issues come from the work itself: plan tasks split into parts, review f
 number fell for two weeks, and in the week to 12-13 it rose again.
 
 <!-- journey:begin issues-closed-and-open -->
+
 ![Issues closed and still open at the end of each week (counted)](journey/issues-closed-and-open.svg)
 
-Counted: from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
+Counted: from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
 
 <details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
 
@@ -206,6 +214,7 @@ timeline
 ## Milestones
 
 <!-- journey:begin milestones -->
+
 | Milestone | Goal | Due | Last issue closed | Done / open (counted) |
 |---|---|---|---|---|
 | M0 Unblock | Fixes the build loop needs before anything else | 10-27 | 11-05 | 7 / 0 |
@@ -404,6 +413,10 @@ team, history, settings, setup) follow after the hackathon.
   check slots. The limit is tokens per week, not builders.
 - **Cut the backlog on purpose.** More issues were opened than closed on almost every day; the cut of 11-13 (70
   closed as not planned, 84 parked) made the deadline's work visible again.
+- **A filed alert must know its own work.** On 12-23 one slow CI run was reported 281 times (counted), about once a minute
+  from 00:40 to 07:22 UTC. GitHub does not name the app on the issues it creates, so Intakt took each filing for failed and tried
+  again. All but one are closed as duplicates, which the issue counts on this page leave out
+  ([#5813](https://github.com/shinyredapples/intakt/issues/5813)).
 
 ## How this page is made
 
