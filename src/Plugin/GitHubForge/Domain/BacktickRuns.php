@@ -50,6 +50,10 @@ final class BacktickRuns
 
     public function endOfSpan(InlinePart $opener): ?int
     {
+        if (InlinePartKind::Backticks !== $opener->kind) {
+            return null;
+        }
+
         $length = strlen($opener->text);
 
         if ($length > self::LONGEST || ($this->oneFoundNoPartner && ($this->lastSeenByLength[$length] ?? 0) < $opener->end())) {

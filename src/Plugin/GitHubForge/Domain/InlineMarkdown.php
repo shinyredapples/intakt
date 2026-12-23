@@ -80,7 +80,7 @@ final readonly class InlineMarkdown
         $brackets = new OpenBrackets();
 
         while (($part = self::firstPart($text, $offset)) instanceof InlinePart) {
-            $endOfSpan = InlinePartKind::Backticks === $part->kind ? $runs->endOfSpan($part) : null;
+            $endOfSpan = $runs->endOfSpan($part);
 
             if (null !== $endOfSpan) {
                 $offset = $endOfSpan;
@@ -92,10 +92,6 @@ final readonly class InlineMarkdown
             $offset = $part->end();
             $apart = self::textReadApartAfter($part, $brackets, $text);
 
-            if ('' === $apart) {
-                continue;
-            }
-
             // Read on here and not in a call of its own, because each address in such a rest has one too, and thousands of nested calls would use up the memory.
             if (InlinePartKind::Address === $part->kind && $offset + strlen($apart) === strlen($text)) {
                 [$runs, $brackets] = [$runs->readApart(), new OpenBrackets()];
@@ -103,9 +99,7 @@ final readonly class InlineMarkdown
                 continue;
             }
 
-            // With the "]" before a target, because an address right after "](" ends at the link's ")".
-            $before = InlinePartKind::Bracket === $part->kind ? $part->text : '';
-            array_push($parts, ...self::partsReadApart($before.$apart, $offset - strlen($before)));
+            array_push($parts, ...self::partsReadApartAfter($part, $apart));
             $offset += strlen($apart);
         }
 
@@ -127,6 +121,17 @@ final readonly class InlineMarkdown
         $matched = preg_match('/\G[^\s<`]*+`[^\s<]*+/', $text, $rest, 0, $offset);
 
         return false === $matched ? throw TextNotRead::because(preg_last_error_msg()) : ($rest[0] ?? '');
+    }
+
+    /**
+     * @return list<InlinePart>
+     */
+    private static function partsReadApartAfter(InlinePart $part, string $apart): array
+    {
+        // With the "]" before a target, because an address right after "](" ends at the link's ")".
+        $before = InlinePartKind::Bracket === $part->kind ? $part->text : '';
+
+        return '' === $apart ? [] : self::partsReadApart($before.$apart, $part->end() - strlen($before));
     }
 
     private static function firstPart(string $text, int $offset): ?InlinePart
