@@ -52,7 +52,7 @@
         <p class="label-sm after">Green, verdict overdue</p>
         <ul class="now overdue">
             {% for head in project.overdue %}
-            <li>#{{ head.change }} at {{ head.head|slice(0, 12) }} <span class="muted small">{{ head.reason.plainWords }}</span></li>
+            <li>{{ head.changeName }} at {{ head.head|slice(0, 12) }} <span class="muted small">{{ head.reason.plainWords }}</span></li>
             {% endfor %}
         </ul>
         {% endif %}
