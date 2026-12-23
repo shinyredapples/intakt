@@ -66,23 +66,20 @@ final class CheckMainHeadCommandTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{JobCause, array<string, string>, int, string}>
+     * @return iterable<string, array{JobResult, int, string}>
      */
     public static function endsOfTheJob(): iterable
     {
-        yield 'passed' => [JobCause::Exited, ['check-result' => "passed\n", 'check.log' => "ok\n"], Command::SUCCESS, 'ok passed'];
-        yield 'failed' => [JobCause::Exited, ['check-result' => "failed 2\n", 'check.log' => "1 test failed\n"], Command::FAILURE, 'failed: the check command failed (exit code 2)'];
-        yield 'timed out' => [JobCause::TimedOut, ['check.log' => "still running\n"], Command::FAILURE, 'failed: the job ran out of time'];
+        yield 'passed' => [new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n", 'check.log' => "ok\n"])), Command::SUCCESS, 'ok passed'];
+        yield 'failed' => [new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "failed 2\n", 'check.log' => "1 test failed\n"])), Command::FAILURE, 'failed: the check command failed (exit code 2)'];
+        yield 'timed out' => [new JobResult(new JobEnd(JobCause::TimedOut, 0), OutputFiles::of(['check.log' => "still running\n"])), Command::FAILURE, 'failed: the job ran out of time'];
     }
 
-    /**
-     * @param array<string, string> $files
-     */
     #[DataProvider('endsOfTheJob')]
-    public function testACheckOfMainReportsHowItsJobEnded(JobCause $cause, array $files, int $status, string $report): void
+    public function testACheckOfMainReportsHowItsJobEnded(JobResult $result, int $status, string $report): void
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturn(new JobResult(new JobEnd($cause, 0), OutputFiles::of($files)));
+        $runner->method('run')->willReturn($result);
 
         $tester = $this->executed($runner, $this->history->mirror);
 
