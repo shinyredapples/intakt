@@ -100,7 +100,7 @@ final readonly class MarkConfirmedBlocker
             return new GateFailureOnMain($onMain, 'main\'s own CI runs');
         }
 
-        $onOtherHeads = $this->untouched->latestFailureOf(self::ADVISORY_GATE, $fix, $main);
+        $onOtherHeads = $this->untouched->latestFailureBeside($fix, $main);
 
         return $onOtherHeads instanceof DateTimeImmutable ? new GateFailureOnMain($onOtherHeads, 'other heads that leave its inputs untouched') : null;
     }

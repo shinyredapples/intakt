@@ -1,16 +1,20 @@
 # The journey page
 
-The [journey page](../journey.md) tells how Intakt was built: from an empty repository to a review panel that builds itself, milestone by milestone. It is not the same as the [journey checks](checking-the-whole-product.md), which test the product. This guide explains in plain words how the page stays up to date. The technical details are in [the journey page's architecture](../architecture/journey-page.md).
+The [journey page](../journey.md) tells how Intakt is being built, as a story in a few short chapters: from an empty repository to the day it does all the work on its own code itself, which is still ahead. It is not the same as the [journey checks](checking-the-whole-product.md), which test the product. This guide explains in plain words how the page stays up to date. The technical details are in [the journey page's architecture](../architecture/journey-page.md).
 
 ## Two kinds of text on one page
 
-Most of the page is written by hand: what was planned, what happened, what was learned, and the timeline of key days. These parts are not typed by hand:
+The story comes first and the numbers follow. The story is written by hand, and so are the lessons and the timeline of key days. Each chapter tells one moment worth remembering, such as a first, a mistake or a decision, and names the member of [the team](https://shinyredapples.github.io/intakt/team.html) it belongs to.
 
-- the line "Where we are this week" at the top;
-- the figures at a glance and the merges per week;
+Each chapter opens with one picture, chosen by hand: a member of the team, the octopus, or a screenshot of the dashboard from that time. Every picture comes in a light and a dark version, and your browser shows the one that fits your settings.
+
+These parts are not typed by hand:
+
+- the line "Where we are this week" near the top;
+- the figures at a glance;
 - the token totals, and the sentences that say when the paid API key and GPT's building were first and last used;
 - how many issues were opened so far, and how many of them are done, dropped or still open (an issue closed as a duplicate is not counted);
-- the milestone table and the picture charts.
+- the milestone table and the three picture charts.
 
 The dates in those parts are worked out too, so the words and the numbers cannot disagree. The tokens per merged pull request use the merges of the same days as the tokens. A small program, `bin/journey`, works all of this out again from two sources:
 
@@ -19,7 +23,7 @@ The dates in those parts are worked out too, so the words and the numbers cannot
 
 Each generated part sits between two hidden markers in the page. The program rewrites only what is between them and leaves every other line exactly as it was, so a hand-written sentence is never overwritten. When nothing changed, it writes nothing.
 
-The story grows with events, not with the calendar. A new chapter is written when a milestone closes or something happens for the first time, such as the day Intakt became the whole review panel of the build loop. It starts as an issue, like any other change to the docs.
+The story grows with events, not with the calendar. A new chapter is written when a milestone closes or something happens for the first time, such as the day Intakt became the whole review panel of the build loop. It starts as an issue, like any other change to the docs. The last chapter is always about the milestone Intakt is working on now, and says what will close it.
 
 ```mermaid
 flowchart LR
@@ -33,7 +37,13 @@ flowchart LR
 
 ## The charts
 
-The first of the two picture charts shows tokens per merged pull request. The second shows, at the end of each week, how many issues were closed so far (done or dropped) and how many were still open.
+The page has three picture charts, each with one step per week:
+
+- how many pull requests were merged in the week;
+- how many tokens the week took per merged pull request;
+- how many issues were closed by the end of the week (done or dropped), and how many were still open.
+
+A week runs from Monday to Sunday and is named by its last day. The newest week may not be over yet; then it is named by the last day it counts.
 
 Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
 
@@ -41,9 +51,9 @@ Each figure carries a word saying how it came to be: **counted** (Intakt counted
 
 ## The kept merge count
 
-Tokens per merged pull request divides each day's tokens by the pull requests merged that day. Merges keep coming in after a day is over, so counting them again every time would change old figures.
+The chart of tokens per merged pull request divides each week's tokens by the pull requests merged in it, up to the last day in the usage file. More pull requests can be merged on that day after the file was written, so counting them again every time would change old figures.
 
-So the first time the program counts the merges for a given usage file, it writes the counts into a hidden line at the end of that chart's part. While the usage file stays the same, later runs reuse those counts, and the chart stays exactly as it was. Once the usage file changes, the merges are counted again and the line is written anew.
+So the first time the program counts the merges for a given usage file, it writes the count of each day into a hidden line at the end of that chart's part. While the usage file stays the same, later runs reuse those counts, and the chart stays exactly as it was. Once the usage file changes, the merges are counted again and the line is written anew.
 
 ## A journey page for every project (planned)
 
@@ -53,4 +63,4 @@ You approve that entry, and a pull request adds it to the project's `docs/journe
 
 ## Where you can read it
 
-On GitHub the page shows as it is. The project's published site carries a copy beside the highlights page, with the timeline drawn as a picture, because the site cannot draw the timeline itself.
+On GitHub the page shows as it is. The project's published site carries a copy beside the highlights page, with the same chapter pictures and charts, and with the timeline drawn as a picture, because the site cannot draw the timeline itself.

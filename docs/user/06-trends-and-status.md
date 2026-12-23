@@ -1,6 +1,6 @@
 # 6. Trends and Status
 
-*Chapter 6 of 9 in [the Intakt user guide](README.md).*
+*Chapter 6 of 10 in [the Intakt user guide](README.md).*
 
 ## A week later
 

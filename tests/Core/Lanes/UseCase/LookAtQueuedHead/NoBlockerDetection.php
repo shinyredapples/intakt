@@ -29,6 +29,7 @@ use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\OpenChangesAboveReserve;
 use Intakt\Plugin\GitHubForge\Contract\KeyedComment;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -42,7 +43,7 @@ final class NoBlockerDetection
 {
     public static function create(): MarkConfirmedBlocker
     {
-        return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger(), new LedgerMarkedBlockers(new InMemoryLedger(), new NullLogger()));
+        return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger(), new LedgerMarkedBlockers(new InMemoryLedger(), new NullLogger()));
     }
 
     // No blocker ever held a head, so a red head goes back as usual; the queue has no table, because nothing here may write a hold.
@@ -119,12 +120,17 @@ final class NoBlockerDetection
         };
     }
 
-    private static function noListing(): OpenChanges
+    private static function noListing(): OpenChanges&OpenChangesAboveReserve
     {
-        return new class implements OpenChanges {
+        return new class implements OpenChanges, OpenChangesAboveReserve {
             public function listOpen(string $project, ?string $validator): OpenChangeListing
             {
                 throw new LogicException('No other pull request is listed without an issue.');
+            }
+
+            public function listOpenAboveReserve(string $project): array
+            {
+                throw new LogicException('Only the audit of main lists every open pull request.');
             }
         };
     }

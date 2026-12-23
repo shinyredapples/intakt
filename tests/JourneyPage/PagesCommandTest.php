@@ -25,9 +25,13 @@ final class PagesCommandTest extends TestCase
         'assets/site.css' => "body { color: #111; }\n",
         'assets/theme.js' => "document.documentElement.dataset.theme = 'light';\n",
         'assets/favicon-32.png' => "png\n",
+        'assets/cook-light.webp' => "light cook\n",
+        'assets/cook-dark.webp' => "dark cook\n",
     ];
-    private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png'];
-    private const array DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
+    private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png', 'assets/cook-light.webp', 'assets/cook-dark.webp'];
+    // The merges chart runs to the real clock's day, so only its presence is checked here; JourneyPageTest checks its numbers with a fixed clock.
+    private const array DRAWINGS = ['merges-per-week', ...self::PINNED_DRAWINGS];
+    private const array PINNED_DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
 
     private string $root = '';
 
@@ -69,12 +73,25 @@ final class PagesCommandTest extends TestCase
         self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $page);
     }
 
+    public function testThePublishedJourneyPageShowsItsPicturesFromTheCopiedAssets(): void
+    {
+        $site = self::fixtureBuild()['site'];
+
+        preg_match_all('/(?:src|srcset)="([^"]*)"/', $site['journey/index.md'], $pictures);
+
+        self::assertSame(['../assets/cook-dark.webp', '../assets/cook-light.webp'], $pictures[1]);
+
+        foreach ($pictures[1] as $picture) {
+            self::assertArrayHasKey(substr($picture, strlen('../')), $site, $picture);
+        }
+    }
+
     public function testThePublishedJourneyPageHoldsTheWeekLineTheWeeklyMergesAndTheDatedSentences(): void
     {
         $page = self::fixtureBuild()['site']['journey/index.md'];
 
         self::assertMatchesRegularExpression('/^\*\*Where we are this week\*\* \(from Monday \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}\): pull requests merged: \d+ counted /m', $page);
-        self::assertStringContainsString("| Week (Monday to Sunday) | Pull requests merged (counted) |\n|---|---|\n| 10-26 to 11-01 | 3 |\n", $page);
+        self::assertStringContainsString("| Week to | Pull requests merged (counted) |\n|---|---|\n| 11-01 | 3 |\n", $page);
         self::assertStringContainsString('The token figures and the merges they are divided by run from 2026-10-26 to 2026-10-28', $page);
         self::assertStringContainsString('From 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens', $page);
         self::assertStringContainsString('The Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.', $page);
@@ -85,7 +102,9 @@ final class PagesCommandTest extends TestCase
     {
         $build = self::fixtureBuild();
 
-        foreach (self::DRAWINGS as $name) {
+        self::assertStringContainsString('<title>Pull requests merged per week (counted)</title>', $build['site']['journey/merges-per-week.svg']);
+
+        foreach (self::PINNED_DRAWINGS as $name) {
             self::assertSame($this->expected($name), $build['site']['journey/'.$name.'.svg'], $name);
         }
     }

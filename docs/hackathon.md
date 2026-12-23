@@ -103,4 +103,4 @@ Development continues. The next milestones, from [the plan](plan.md) and the
 - **M7 Builder half:** Intakt builds a task from an issue to a pull request.
 - **M8 Switch:** Intakt runs its own loop.
 
-How Intakt got here, milestone by milestone: [the journey](journey.md).
+How Intakt got here, told in short chapters: [the journey](journey.md).

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
@@ -16,6 +17,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
@@ -24,6 +26,8 @@ use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainLooks;
 use Intakt\Core\Maintainer\UseCase\AuditMain\TrustedAudit;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
@@ -34,6 +38,8 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
@@ -46,9 +52,11 @@ use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
@@ -57,7 +65,7 @@ use Symfony\Component\HttpClient\Response\MockResponse;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Uri\Rfc3986\Uri;
 
-// The watcher's tick as the SQLite test install wires it, with GitHub scripted and Composer a script of its name, so the way from main's red CI to the ledger is proven through the container without reaching either.
+// The watcher's tick as the SQLite test install wires it, with GitHub scripted and Composer a script of its name, so the way from main's red CI, or from two red heads beside its green CI, to the ledger is proven through the container without reaching either.
 #[CoversClass(AuditMain::class)]
 #[CoversClass(AuditFailureOnMain::class)]
 #[CoversClass(TrustedAudit::class)]
@@ -65,11 +73,16 @@ use Uri\Rfc3986\Uri;
 #[CoversClass(MainAuditRecords::class)]
 #[CoversClass(ComposerAudit::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
+#[CoversClass(FindUntouchedGateFailures::class)]
 #[UsesClass(GitHubForge::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
 #[UsesClass(GitHubProjectBranches::class)]
 #[UsesClass(GitHubForgeBranches::class)]
 #[UsesClass(GitHubJobLogs::class)]
+#[UsesClass(GitHubWatchReads::class)]
+#[UsesClass(RateLimitReadings::class)]
+#[UsesClass(FindChangedPullRequests::class)]
+#[UsesClass(SeenListings::class)]
 final class AuditMainOnSqliteTest extends KernelTestCase
 {
     private const array SETTINGS = [
@@ -81,6 +94,8 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
     private const string PRIVATE_KEY = 'GITHUB_APP_PRIVATE_KEY';
     private const string MAIN_HEAD = '5495aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    private const string OLDER_MAIN = '5494eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee';
+    private const string COULD_NOT_RUN = 'CI fails the audit on what main of widget locks, but Intakt\'s audit of '.self::MAIN_HEAD.' could not run, so its state is unknown: no_valid_report';
     private const string ID_IN_THE_LOG = 'GHSA-0000-0000-0000';
     private const string REPORT = '{"advisories":{"twig/twig":[{"advisoryId":"PKSA-aaaa"},{"advisoryId":"PKSA-bbbb"}]},"abandoned":[]}';
     private const string LOCK = '{"packages":[{"name":"twig/twig","version":"3.0.0"}]}';
@@ -104,6 +119,22 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     // Kept across ticks, because GitHub keeps them too.
     /** @var list<array<mixed>> */
     private array $issues = [];
+
+    private bool $mainIsGreen = false;
+
+    // By range; any other range lists a source file, because a head holds the inputs as main does unless a test says otherwise.
+    /** @var array<string, string> */
+    private array $changed = [];
+
+    /** @var list<string> */
+    private array $compared = [];
+
+    /** @var array<int, string> */
+    private array $testedBases = [];
+
+    private int $listings = 0;
+
+    private ?Closure $firstListingTakes = null;
 
     // No build step is in this install's ledger, so it stands for one that only reviews; the second tick starts on an empty ledger, so only the forge can tell that the issue stands.
     public function testATickFilesOneBlockerIssueNamedForThePackagesAndASecondDetectionFilesNothingMore(): void
@@ -138,7 +169,94 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([], $this->issues);
-        self::assertLoggedError('warning', 'Main of widget fails the audit in its own CI, but Intakt\'s audit of '.self::MAIN_HEAD.' could not run, so its state is unknown: no_valid_report');
+        self::assertLoggedError('warning', self::COULD_NOT_RUN);
+    }
+
+    // The second tick starts on an empty ledger, so its own audit found the advisories again and only the forge can tell that the issue stands.
+    public function testTwoUnchangedHeadsFailingTheAuditWhileMainsCiIsGreenFileOneIssueAndASecondDetectionFilesNothingMore(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+
+        $this->tick();
+        self::assertSame(['Update twig/twig: security advisories on main'], array_column($this->issues, 'title'));
+        $this->tick();
+
+        self::assertCount(1, $this->issues);
+        self::assertSame([[self::MAIN_HEAD, '2026-12-11T09:09:00+00:00', 'advisories']], array_map(static fn (mixed $line): array => is_array($line) ? [$line['main'] ?? null, $line['failed_at'] ?? null, $line['state'] ?? null] : [], $this->recorded()));
+    }
+
+    public function testOneUnchangedHeadFailingTheAuditAloneStartsNoAuditAndFilesNothing(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406);
+
+        $this->tick();
+
+        self::assertTrue($this->logWasRead, 'The one head\'s failure is read.');
+        self::assertSame([[], []], [$this->recorded(), $this->issues]);
+    }
+
+    public function testAHeadThatChangesTheLockFileIsNoSecondHeadAndFilesNothing(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+        $this->changed[self::MAIN_HEAD.'...'.self::headOf(5413)] = 'composer.lock';
+
+        $this->tick();
+
+        self::assertTrue($this->logWasRead, 'The other head\'s failure is read.');
+        self::assertSame([[], []], [$this->recorded(), $this->issues]);
+    }
+
+    public function testAHeadTestedOnABaseWithAnotherLockFileIsNoSecondHeadAndFilesNothing(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+        $this->testedBases[5413] = self::OLDER_MAIN;
+        $this->changed[self::OLDER_MAIN.'...'.self::MAIN_HEAD] = 'composer.lock';
+
+        $this->tick();
+
+        self::assertContains(self::OLDER_MAIN.'...'.self::MAIN_HEAD, $this->compared);
+        self::assertSame([[], []], [$this->recorded(), $this->issues]);
+    }
+
+    public function testTwoUnchangedHeadsWhoseTrustedAuditCannotRunLeaveMainUnknownAndFileNothing(): void
+    {
+        $this->composer('echo "curl error 7" >&2; exit 100');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+
+        $this->tick();
+
+        self::assertSame(['unknown'], array_column($this->recorded(), 'state'));
+        self::assertSame([], $this->issues);
+        self::assertLoggedError('warning', self::COULD_NOT_RUN);
+    }
+
+    // A forced slow head step: the heads' listing takes more than half a tick, so the reserve would admit another listing again, and one for the audit would cost the next tick's heads theirs.
+    public function testBelowTheForgesReserveASlowTickReadsNoHeadForTheAuditAndTheNextTickListsTheHeadsAgain(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+        $this->install();
+        $container = self::getContainer();
+        $clock = $container->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        // At the real moment, because the cache that keeps GitHub's budget expires a past reset on system time.
+        $clock->pinAt($clock->now()->format('c'));
+        $this->firstListingTakes = static fn () => $clock->sleep(35);
+        $container->get(RateLimitReadings::class)->observe('678', 200, ['x-ratelimit-limit' => ['5000'], 'x-ratelimit-remaining' => ['999'], 'x-ratelimit-reset' => [(string) $clock->now()->modify('+30 minutes')->getTimestamp()]]);
+        $container->set(FindChangedPullRequests::class, new FindChangedPullRequests($container->get(GitHubWatchReads::class), $container->get(SeenListings::class), new NullLogger()));
+        $handler = $container->get(WatchPullRequestsHandler::class);
+
+        $handler(new WatchPullRequests('widget'));
+        $inTheSlowTick = $this->listings;
+        $clock->sleep(25);
+        $handler(new WatchPullRequests('widget'));
+
+        self::assertSame([1, 2], [$inTheSlowTick, $this->listings]);
+        self::assertSame([[], [], []], [$this->compared, $this->recorded(), $this->issues]);
     }
 
     public function testATickRecordsTheAdvisoriesOfIntaktsOwnAuditAndNotTheIdInMainsCiLog(): void
@@ -175,7 +293,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
             'advisories' => [],
             'cause' => 'no_valid_report',
         ]], $this->recorded());
-        self::assertLoggedError('warning', 'Main of widget fails the audit in its own CI, but Intakt\'s audit of '.self::MAIN_HEAD.' could not run, so its state is unknown: no_valid_report');
+        self::assertLoggedError('warning', self::COULD_NOT_RUN);
     }
 
     protected function setUp(): void
@@ -208,7 +326,29 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($this->folder.'/composer', 0o755);
     }
 
+    // In one recording, because the test container lists the heads from it and the scripted GitHub answers the audit's listing with its pull requests.
+    private function mainIsGreenAndTheAuditFailsOn(int ...$numbers): void
+    {
+        $this->mainIsGreen = true;
+        new Filesystem()->dumpFile($this->folder.'/recording.json', json_encode([
+            'pulls' => array_map(static fn (int $number): array => ['number' => $number, 'html_url' => 'https://github.com/acme/widget/pull/'.$number, 'title' => 'feat: change '.$number, 'head' => ['sha' => self::headOf($number)], 'updated_at' => '2026-12-11T09:00:00Z'], array_values($numbers)),
+            'workflow_runs' => array_map(static fn (int $number): array => ['name' => 'ci', 'event' => 'pull_request', 'created_at' => '2026-12-11T09:00:00Z', 'head_sha' => self::headOf($number), 'status' => 'completed', 'conclusion' => 'failure'], array_values($numbers)),
+        ], JSON_THROW_ON_ERROR));
+    }
+
+    private static function headOf(int $number): string
+    {
+        return str_pad((string) $number, 40, 'c');
+    }
+
     private function tick(): void
+    {
+        $this->install();
+
+        self::getContainer()->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
+    }
+
+    private function install(): void
     {
         self::bootKernel();
         $container = self::getContainer();
@@ -223,8 +363,6 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
         $container->set(GitHubJobLogs::class, new GitHubJobLogs($container->get(GitHubCalls::class), $container->get(CheckedInstallationTokens::class), new MockHttpClient($this->download(...))));
-
-        $container->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
     }
 
     // The filed issue is offered as the next new task, so only the limit of one open pull request can hold it.
@@ -263,9 +401,12 @@ final class AuditMainOnSqliteTest extends KernelTestCase
             '/app/installations/678' === $path => new MockResponse((string) file_get_contents(self::FIXTURES.'installation_issues_write.json')),
             '/repos/acme/widget' === $path => new MockResponse('{"default_branch":"main"}'),
             '/repos/acme/widget/branches' === $path => $this->json([['name' => 'main', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true]]),
-            '/repos/acme/widget/actions/runs' === $path => $this->json(['total_count' => 1, 'workflow_runs' => [$this->failedPushRun()]]),
-            '/repos/acme/widget/actions/runs/802/jobs' === $path => $this->json(['total_count' => 1, 'jobs' => [$this->failedJob()]]),
-            '/repos/acme/widget/actions/jobs/9802/logs' === $path => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOG_ADDRESS]]),
+            '/repos/acme/widget/pulls' === $path => $this->listed(),
+            '/repos/acme/widget/actions/runs' === $path => $this->json(['total_count' => 1, 'workflow_runs' => [$this->runAt((string) $address->getQuery())]]),
+            1 === preg_match('#^/repos/acme/widget/compare/([0-9a-f]{40}\.\.\.[0-9a-f]{40})$#', $path, $range) => $this->comparisonOf($range[1]),
+            1 === preg_match('#^/repos/acme/widget/actions/runs/(\d+)/jobs$#', $path, $run) => $this->json(['total_count' => 1, 'jobs' => [$this->failedJob((int) $run[1])]]),
+            1 === preg_match('#^/repos/acme/widget/commits/[0-9a-f]{40}/check-suites$#', $path) => new MockResponse('{"total_count":0,"check_suites":[]}'),
+            1 === preg_match('#^/repos/acme/widget/actions/jobs/\d+/logs$#', $path) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOG_ADDRESS]]),
             'GET /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues),
             'POST /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues[] = [...(array) json_decode(is_string($options['body'] ?? null) ? $options['body'] : '', true, flags: JSON_THROW_ON_ERROR), 'number' => count($this->issues) + 1, 'state' => 'open', 'user' => ['login' => RecordedTrust::OWN_IDENTITY, 'type' => 'Bot'], 'performed_via_github_app' => null]),
             str_starts_with($path, '/repos/acme/widget/contents/') => $this->fileOfMain($path, (string) $address->getQuery()),
@@ -279,6 +420,33 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     private function json(array $answer): MockResponse
     {
         return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
+    }
+
+    private function listed(): MockResponse
+    {
+        if (1 === ++$this->listings) {
+            $this->firstListingTakes?->__invoke();
+        }
+
+        $recording = json_decode((string) file_get_contents($this->folder.'/recording.json'), true, flags: JSON_THROW_ON_ERROR);
+
+        return $this->json(is_array($recording) && is_array($recording['pulls'] ?? null) ? $recording['pulls'] : throw new LogicException('The recording lists no pull requests.'));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function runAt(string $query): array
+    {
+        parse_str($query, $asked);
+        if (self::MAIN_HEAD === ($asked['head_sha'] ?? null)) {
+            return [...$this->failedPushRun(), 'conclusion' => $this->mainIsGreen ? 'success' : 'failure'];
+        }
+
+        $head = is_string($asked['head_sha'] ?? null) ? $asked['head_sha'] : throw new LogicException('Runs asked without a head: '.$query);
+        $number = (int) $head;
+
+        return [...$this->failedPushRun(), 'id' => $number, 'event' => 'pull_request', 'head_branch' => 'feat/'.$number, 'head_sha' => $head, 'pull_requests' => [['number' => $number, 'base' => ['ref' => 'main', 'sha' => $this->testedBases[$number] ?? self::MAIN_HEAD]]]];
     }
 
     /**
@@ -302,14 +470,21 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         ];
     }
 
+    private function comparisonOf(string $range): MockResponse
+    {
+        $this->compared[] = $range;
+
+        return $this->json(['status' => 'diverged', 'files' => [['filename' => $this->changed[$range] ?? 'src/Board.php', 'status' => 'modified']]]);
+    }
+
     /**
      * @return array<string, mixed>
      */
-    private function failedJob(): array
+    private function failedJob(int $run): array
     {
         $gateStep = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => '2026-12-11T09:09:00Z'];
 
-        return ['id' => 9802, 'run_id' => 802, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [$gateStep]];
+        return ['id' => $run + 9000, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [$gateStep]];
     }
 
     // Answered only at main's head, so an audit of any other commit's files fails the test.

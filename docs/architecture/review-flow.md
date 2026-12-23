@@ -428,7 +428,37 @@ A P1 or P2 repeat of such an open claim starts again under a new id at the revie
 
 ## The review size limit
 
-A project's `review_size_limit` (characters of diff) is split off in `config/packages/ai.php` like `review_job`, validated by `Infrastructure\ReviewSizeLimitConfiguration` (its own tree: a whole number of at least 1, default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS`, 200000; anything else stops boot with a message naming the key) and set for every configured project as the parameter `ReviewServices::SIZE_LIMITS` (plain whole numbers, because a container parameter cannot hold objects). `config/services.yaml` builds `Contract\ReviewSizeLimits` from it with the factory `ReviewSizeLimitConfiguration::sizeLimits()`, which turns each entry into a `Contract\ProjectSizeLimit` (the project name as text, also for a name of digits only such as `2024`, which PHP keeps as an integer key in the parameter, and its `ReviewSizeLimit` value); `Contract\ReviewSizeLimits` holds the list of them, and `Contract\ReviewSizeLimits::for(<project>)` returns the limit of the entry whose project equals the argument, the default for a project missing from the list. The service is not injected anywhere until part 2, so the container removes it from the debug tools; the size check and the size-limit hand-over still run as before and do not use the setting. The limit is filed under the key the projects tree gives the project, computed by one helper, `ReviewSizeLimitConfiguration::keyOf()`: its `name` attribute whenever that is set (in a list entry or under a mapping key; a text or an integer name as is, a float name as the tree exports it, a boolean name as 0 or 1), else the outer key. Each project's limit is validated alone by `limitsOf()`, under a fixed placeholder key, so a project named `0` or a name equal to another project's outer key cannot change how another limit is read; the parameter holds only configured projects. `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container) cover it.
+`SizePushedHead` compares the size of every pushed head, in characters, with the project's `review_size_limit` ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
+
+A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. A head that a rework pushed is measured again like any other.
+
+The setting is split off in `config/packages/ai.php` like `review_job` and validated by `Infrastructure\ReviewSizeLimitConfiguration`: a whole number of at least 1, by default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS` (200000). Anything else stops boot with a message naming the key.
+
+The limits of all configured projects are the parameter `ReviewServices::SIZE_LIMITS`, plain whole numbers because a container parameter cannot hold objects. `config/services.yaml` builds `ReviewSizeLimits` from it with `ReviewSizeLimitConfiguration::sizeLimits()`: one `Contract\ProjectSizeLimit` per entry, with the project name as text, because PHP keeps a name of digits such as `2024` as an integer key.
+
+`ReviewSizeLimitConfiguration::keyOf()` gives the key a limit is filed under, the one the projects tree gives the project: its `name` attribute when that is set (a text or an integer as is, a float as the tree exports it, a boolean as 0 or 1), else the outer key.
+
+`limitsOf()` validates each project's limit alone, under a fixed placeholder key. So a project named `0`, or a name equal to another project's outer key, cannot change how another limit is read.
+
+Tests: `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container).
+
+### The screening and the builder's size measure
+
+The builder's [size measure](build-job.md#the-builders-size-measure) (`precheck.sh size <target>`) counts the same change differently, so a head that passes one can fail the other. The numbers they compare with differ too: Intakt gives the script `DeveloperPrompt::TARGET_CHARACTERS` (120000), and the screening uses the project's limit.
+
+| Part of the change | `precheck.sh size` | The screening (`PushedHeadSize`) |
+| --- | --- | --- |
+| Code | the diff as text: file headers, hunk headings, unchanged context lines, change signs and line ends too | the text of the removed and added lines only |
+| Prose | `.md` files, as the text of a word diff: headers and unchanged words too | `.md` and `.txt` files, the removed and added words only |
+| Lines moved between pages under `docs/` | as removed and added, unless git sees a renamed file | left out in pairs; the lines that enclose them count whole |
+| A renamed file elsewhere that stays `.md`, or stays not `.md` | its header lines and its edits | all its lines, as removed and as added |
+| A binary file | its bytes as text | nothing |
+
+The script diffs `.md` paths apart from all others. A rename between the two, such as `README.txt` to `README.md`, therefore reaches it as a deletion and an addition, and both count with all their lines, under `docs/` too.
+
+Example: the head `d21035a879` of #5347 changes 61 files against its merge base `f9cf541e1`. The script counts 200065 characters (with object IDs of ten digits), the screening 107790. No text moved in it. The other way round, a code file that is only renamed, and not to or from `.md`, costs the script a few header lines and the screening twice its length.
+
+[Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head) says how a change too large for this count is treated. Tests: `PushedHeadSizeTest` and `ReviewSizeScriptTest`.
 
 ## Quote check
 
@@ -930,7 +960,9 @@ A round opening holds the change's lock until it commits, so a round of the same
 
 A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
-On the Doctrine queue that reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
+The read is `Platform\Contract\QueuedMessages` (`AsyncQueuedMessages`), which the [check for stranded build claims](lanes.md#stranded-claims) uses too.
+
+On the Doctrine queue it reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A body stored as base64 (a retry that keeps bytes that are not UTF-8) is searched once decoded. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
 
 A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read).
 
@@ -1026,6 +1058,8 @@ The review lane's admission takes the same lock through `Review/Contract/Publica
 
 ## Red CI before a round
 
+The [size screening](lanes.md#size-screening-of-a-pushed-head) comes before the watcher reads a head's CI, so a head past [the review size limit](#the-review-size-limit) is handed over and not sent back, also when its CI is red.
+
 A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back.
 
 For any other head, before `SendBackRedCi` removes it and appends `red_ci_sent_back`, `RetryTransientCi` matches the redacted excerpt of a failed (not cancelled) head against the short list in `Lanes/Domain/TransientCiFailure` (issue #5324): a host that does not resolve, a connection that times out or is reset (not one refused), or an HTTP 5xx status, each on a line naming a registry or the forge as a host, and a runner that shut down or lost the server.
@@ -1036,11 +1070,13 @@ A project whose `rerun_transient_ci` is `false` (another controller owns its rer
 
 ## Retrying a head
 
-`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` reads `ReviewRounds::ofEverySpelling()` (newest first) and takes the first round whose head is that commit and whose `publishedAt()` is set, so a later round of another head or an unpublished round of the same head hides nothing. With none, the head is unpublished; otherwise its `ReviewRound::publishedStatus()` is the status.
+`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::publicationAt()`, which reads from the database on every call. It selects each round's change address, recorded identity and publication as columns, never its diff.
+
+The first published round of exactly that head decides, in the order of `ofEverySpelling()`: every spelling of the address, newest first. So a later round of another head or an unpublished round of the same head hides nothing. The identities of older rounds are not decoded once it is found. A recorded identity without its five parts matches no head. With no such round the head is unpublished; otherwise the round's kept status is the status.
 
 `HeadVerdict::allowsRetry()` is true only for an unpublished head or the status `error`. A publication without a kept status (before migration `Version20261212110000`, or written again by the release before) counts as published and is refused, because it may have been an approval.
 
-The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group).
+The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
 
 ## A closed pull request
 
@@ -1258,11 +1294,24 @@ Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending r
 
 An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit, and reads it again at the round start ([The review cycle limit](lanes.md#the-review-cycle-limit), issues #4590 and #4650); the rework run limit still counts its own runs.
 
+## What the demo prints while it waits
+
+`ReviewChange` reports a `RoundProgress` on its first read of the round and on every poll. `RoundProgress::$waitingOn` (`ReviewerNames`) holds the role names of the reviewers that have not finished, in panel order; `ReviewRound::progress()` fills it.
+
+`intakt:demo` hands `PrintedProgress` to the review. It prints a line only when the text differs from the last one, so a long wait keeps one line per state:
+
+- `Waiting for correctness, security: 0 of 2 Code reviewers finished.`
+- `Every Code reviewer finished: the verdict step is next.`
+
+The second line is left out when the round is judged by the poll that first sees every reviewer finished. It also shows when the last reviewer failed, so it can stand before the busy error below. A judged round prints no waiting line, because the report follows.
+
+Tests: `tests/Plugin/LocalGitForge/PrintedProgressTest.php` (each line, no repeat, a role name that looks like a console tag), `DemoReviewCommandTest.php` (the lines before the verdict), `ReviewChangeTest.php` (only unfinished reviewers are named) and the journey `DemoWaitingJourneyTest` ([Journeys](journeys.md)).
+
 ## A rate-limited demo reviewer
 
 `ReviewWithReviewerHandler` ends a reviewer of the demo project (`SampleChange::PROJECT`) at once instead of throwing `ReviewerRateLimited`, whose retry waits more than five minutes. `ReviewerLimits` asks whether every provider is limited, reading only `EveryAccountCoolingDown::$isRateLimited` and `ProviderOutage::$isRateLimited`. If so, the reviewer is recorded failed with `DemoProviderBusy::REASON`.
 
-`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints only its fixed `PROVIDER_BUSY` error and exits 1, before the report.
+`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints its fixed `PROVIDER_BUSY` error in place of the report and exits 1.
 
 `ReviewChange` reads the reason on every poll and stops waiting at the first reviewer that failed with it, without waiting for the queued verdict step. It ends the review `blocked` through `ChangeReview::blockedFor()` with `RoundEnds::NoOutcomeInTime` and the reason `RoundEndReasons::providerBusy()` ("no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for").
 

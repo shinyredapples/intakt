@@ -23,6 +23,7 @@ use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
 use Intakt\Plugin\SymfonyAiVendor\Contract\SymfonyAiVendorServices;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Tests\Journeys\Support\AccountPlaces;
+use Intakt\Tests\Journeys\Support\ApprovingAnswer;
 use Intakt\Tests\Journeys\Support\CallRecords;
 use Intakt\Tests\Journeys\Support\ConsumerProcess;
 use Intakt\Tests\Journeys\Support\ConsumerState;
@@ -65,7 +66,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private const float WAIT_SECONDS = 90.0;
     private const float POLL_SECONDS = 0.2;
     private const float STOP_SECONDS = 30.0;
-    private const string APPROVAL = '{"findings":[],"verdict":"approve","resolved":[],"follow_ups":[]}';
 
     // Eight seconds, because docker/entrypoint.sh waits that long after its SIGTERM before it kills what still runs.
     private const float ENTRYPOINT_GRACE_SECONDS = 8.0;
@@ -177,7 +177,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function armTheScriptedVendor(): ScriptDirectory
     {
         $this->scripts = new ScriptDirectory($this->scriptPath(), new MonotonicClock());
-        $this->scripts->arm(self::WEIGHT_SECONDS, [$this->approvingAnswer()]);
+        $this->scripts->arm(self::WEIGHT_SECONDS, [ApprovingAnswer::streamed()]);
 
         return $this->scripts;
     }
@@ -185,26 +185,6 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     private function scriptPath(): string
     {
         return $this->directory.'/scripts';
-    }
-
-    // A streamed Messages API answer, because the Anthropic platform streams a review, carrying an approval without findings, so the judge needs no model call.
-    /**
-     * @return array{content_type: string, body: string}
-     */
-    private function approvingAnswer(): array
-    {
-        $usage = ['input_tokens' => 10, 'cache_creation_input_tokens' => 0, 'cache_read_input_tokens' => 0];
-        $events = [
-            ['type' => 'message_start', 'message' => ['id' => 'msg_journey', 'type' => 'message', 'role' => 'assistant', 'model' => 'journey-model', 'content' => [], 'stop_reason' => null, 'stop_sequence' => null, 'usage' => [...$usage, 'output_tokens' => 1]]],
-            ['type' => 'content_block_start', 'index' => 0, 'content_block' => ['type' => 'text', 'text' => '']],
-            ['type' => 'content_block_delta', 'index' => 0, 'delta' => ['type' => 'text_delta', 'text' => self::APPROVAL]],
-            ['type' => 'content_block_stop', 'index' => 0],
-            ['type' => 'message_delta', 'delta' => ['stop_reason' => 'end_turn', 'stop_sequence' => null], 'usage' => [...$usage, 'output_tokens' => 20]],
-            ['type' => 'message_stop'],
-        ];
-        $body = implode('', array_map(static fn (array $event): string => sprintf("event: %s\ndata: %s\n\n", $event['type'], json_encode($event, JSON_THROW_ON_ERROR)), $events));
-
-        return ['content_type' => 'text/event-stream', 'body' => $body];
     }
 
     // Never rebooted between requests, because the journey keeps using the container it took from the first kernel, and a reboot would shut that kernel down.
@@ -491,7 +471,7 @@ final class ConcurrentConsumerJourneyTest extends JourneyTestCase
     // Started again by the journey as the entrypoint's loop starts an ended consumer, because under --concurrency the message limit counts the consumer's messages and ends the whole consumer, not one of its workers.
     private function replaceAConsumerAtItsMessageLimit(TestContainer $app, ScriptDirectory $scripts): void
     {
-        $scripts->arm(self::SHORT_WEIGHT_SECONDS, [$this->approvingAnswer()]);
+        $scripts->arm(self::SHORT_WEIGHT_SECONDS, [ApprovingAnswer::streamed()]);
         $before = count($scripts->calls());
         // At info level, because only there does its log name the limit it stopped on.
         $limited = $this->startedConsumer(ConsumerProcess::commandWithMessageLimit(self::CONCURRENCY, self::MESSAGE_LIMIT), ['INTAKT_LOG_LEVEL' => 'info']);

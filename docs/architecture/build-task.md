@@ -353,7 +353,7 @@ So the handler holds the `LockFactory` lock `build-claimed-task-<sha256 of the l
 
 A copy handed out while the build still runs usually never reaches the handler: the consumers take messages through `Platform`'s `TrackedAsyncReceiver`, whose `holdOrSkip()` skips a row whose delivery lock the original consumer still holds, and whose `stillQueued()` skips a row that consumer settled during the fetch ([Queue recovery](queue-recovery.md)).
 
-The per-task lock is the fallback for a copy that does reach the handler: that copy finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done.
+The per-task lock is the fallback for a copy that does reach the handler: that copy finds it held and throws `ClaimedBuildStillRunning` (recoverable, retried after ten minutes), so the transport row is not acknowledged as done. The [check for stranded claims](lanes.md#stranded-claims) holds the same lock while it decides about a claim.
 
 Under the per-task lock the handler also holds its claim's running marker (`ClaimRunLock`, keyed by project, task, slot and claim moment) until the run ends, so a deploy can tell a running build from a slot held for parked work ([Lanes](lanes.md#a-deploy-waits-only-for-running-builds)).
 

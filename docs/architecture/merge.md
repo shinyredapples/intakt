@@ -109,7 +109,7 @@ Every release asks for that lock under the slot's row lock and lets go of it at 
 
 A listing during the turn records the merge as seen, leaves it out of review and notes that in `watcher_seen_change.left_to_landing_head` (migration `Version20261223100000`), all in one transaction. So when a turn that recorded a merge ends for any reason but `merged`, `LandingTurns::handOnFreed()` queues `Contract\MergeLeftUnlanded` in the transaction of the release.
 
-The watcher's `ReviewUnlandedMergeHandler` takes the listing's lock (a running listing brings the message back in five seconds) and, only if that commit is still the head last listed and still left to its turn, clears its queued mark and makes it a pending head. The next tick queues it in the review lane and reads its CI, as for any pushed head.
+The watcher's `ReviewUnlandedMergeHandler` takes the listing's lock (a running listing brings the message back in five seconds) and, only if that commit is still the head last listed and still left to its turn, clears its queued mark and makes it a pending head. As for any pushed head, the next tick queues it in the review lane and [measures it](lanes.md#size-screening-of-a-pushed-head) before it reads its CI; one past the limit goes to the Maintainer.
 
 `SeenChange::sendBackToReview()` clears `left_to_landing_head` in the same transaction. `SeenChange::see()` clears it when a later listing shows a new head or update time, and the merge's queued mark (`queued_head`) with it. Once the turn ended, that listing makes the merge a pending head and the same tick queues it in the review lane. While the turn holds the slot, the listing leaves it to landing again.
 

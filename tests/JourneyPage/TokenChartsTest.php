@@ -11,12 +11,12 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(TokenCharts::class)]
-#[CoversClass(DayRange::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(UsageAccount::class)]
 #[UsesClass(UsageLane::class)]
 #[UsesClass(UsageVendor::class)]
+#[UsesClass(JourneyDates::class)]
 #[UsesClass(DailyChart::class)]
 #[UsesClass(ChartSeries::class)]
 #[UsesClass(FigureSource::class)]
@@ -29,19 +29,35 @@ final class TokenChartsTest extends TestCase
         self::assertSame(['tokens-per-merge'], array_map(static fn (DailyChart $chart): string => $chart->name, $charts));
     }
 
-    public function testEveryDayFromTheFirstToTheLastUsageDayIsADayOfTheChart(): void
+    public function testTokensPerMergeDividesAWeeksTokensByItsMergesWithTheTokensOfDaysWithoutAMerge(): void
     {
-        $perMerge = $this->charts([$this->on('2026-10-30', 1), $this->on('2026-10-28', 4)], ['2026-10-28' => 1, '2026-10-29' => 1, '2026-10-30' => 1])[0];
+        $perMerge = $this->charts([$this->on('2026-10-26', 10), $this->on('2026-10-27', 90), $this->on('2026-11-01', 21)], ['2026-10-26' => 1, '2026-10-27' => 3])[0];
 
-        self::assertSame(['10-28', '10-29', '10-30'], array_map(static fn (DateTimeImmutable $day): string => $day->format('m-d'), $perMerge->days));
-        self::assertSame([4, 0, 1], $perMerge->series[0]->values);
+        self::assertSame(['11-01'], $this->days($perMerge));
+        self::assertSame([30], $perMerge->series[0]->values);
     }
 
-    public function testTokensPerMergeDividesADaysTokensByItsMergesAndLeavesADayWithoutAMergeEmpty(): void
+    public function testASundayBelongsToTheWeekThatEndsAndAMondayToTheNext(): void
     {
-        $perMerge = $this->charts([$this->on('2026-10-27', 7), $this->on('2026-10-28', 4)], ['2026-10-27' => 2])[0];
+        $perMerge = $this->charts([$this->on('2026-11-02', 5), $this->on('2026-11-01', 8)], ['2026-11-01' => 2, '2026-11-02' => 1])[0];
 
-        self::assertSame([3, null], $perMerge->series[0]->values);
+        self::assertSame(['11-01', '11-02'], $this->days($perMerge));
+        self::assertSame([4, 5], $perMerge->series[0]->values);
+    }
+
+    public function testAWeekWithoutAMergeHasNoValue(): void
+    {
+        $perMerge = $this->charts([$this->on('2026-10-28', 4), $this->on('2026-11-04', 7), $this->on('2026-11-11', 6)], ['2026-10-28' => 1, '2026-11-11' => 2])[0];
+
+        self::assertSame(['11-01', '11-08', '11-11'], $this->days($perMerge));
+        self::assertSame([4, null, 3], $perMerge->series[0]->values);
+    }
+
+    public function testAWeekWithMergesButNoRecordedTokensHasZeroTokensPerMerge(): void
+    {
+        $perMerge = $this->charts([$this->on('2026-10-28', 4), $this->on('2026-11-11', 6)], ['2026-10-28' => 1, '2026-11-04' => 1, '2026-11-11' => 2])[0];
+
+        self::assertSame([4, 0, 3], $perMerge->series[0]->values);
     }
 
     public function testReservedTokensAreDrawnInNoTokenChart(): void
@@ -65,6 +81,14 @@ final class TokenChartsTest extends TestCase
         self::assertInstanceOf(DateTimeImmutable::class, $date);
 
         return new TokenUsage($date, UsageVendor::Claude, UsageAccount::Claude1, UsageLane::Build, $tokens, $reserved);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function days(DailyChart $chart): array
+    {
+        return array_map(JourneyDates::short(...), $chart->days);
     }
 
     /**

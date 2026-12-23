@@ -26,9 +26,10 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     #[Override]
     public function publish(string $project, MainCheckAlert $alert, ?int $recorded): int
     {
-        $path = $this->repositories->addressOf($project)->path().'/issues';
+        $repository = $this->repositories->addressOf($project);
+        $path = $repository->path().'/issues';
         $mark = $this->markOf($project);
-        $fields = ['title' => $alert->title, 'body' => $mark->under($alert->body)];
+        $fields = ['title' => $alert->title, 'body' => $mark->under($repository->otherProjectLinks()->unlinked($alert->body))];
         $standing = $this->issues->standing($path, $mark, $recorded);
 
         return null === $standing ? $this->issues->filed($path, $mark, $fields) : $this->updated($path.'/'.$standing, $standing, $fields);

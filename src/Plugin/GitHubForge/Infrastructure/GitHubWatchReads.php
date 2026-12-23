@@ -18,14 +18,16 @@ use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\OpenChangesAboveReserve;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use JsonException;
+use Override;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 // Apart from GitHubForge's reads of one change, because the watcher reads whole listings and heads, through the same installation-token client.
-final readonly class GitHubWatchReads implements OpenChanges, HeadChecks, ChangeHeads
+final readonly class GitHubWatchReads implements OpenChanges, OpenChangesAboveReserve, HeadChecks, ChangeHeads
 {
     public const int PAGE_SIZE = 100;
     // A listing of more pages than this fails, because reading on has no end a tick could wait for.
@@ -49,19 +51,20 @@ final readonly class GitHubWatchReads implements OpenChanges, HeadChecks, Change
     public function listOpen(string $project, ?string $validator): OpenChangeListing
     {
         $repository = $this->repositories->addressOf($project);
-        // Only the listing asks, because the reads of a waiting head's CI are essential and always go on.
+        // Only the listings ask, because the reads of a waiting head's CI are essential and always go on.
         $this->reserve->admitListing($project);
-        $first = $this->read($repository->path().'/pulls', ['state' => 'open', 'per_page' => self::PAGE_SIZE, 'page' => 1], $validator);
-        if (self::NOT_MODIFIED === $first['status']) {
-            return OpenChangeListing::unchanged();
-        }
 
-        $pulls = $this->pullsOf($first['body']);
-        $complete = count($pulls) < self::PAGE_SIZE;
-        $later = $complete ? [] : $this->laterPulls($repository);
+        return $this->listingOf($repository, $validator);
+    }
 
-        // The validator belongs to the first page only, and a reopened older pull request can fill page two without changing a full page one, so such a list has none and the next listing is full.
-        return OpenChangeListing::listed($this->onceEach(array_map($this->openChange(...), [...$pulls, ...$later])), $complete ? $first['etag'] : null);
+    // Refused outright below the reserve instead of once a tick, because a slot taken here would hold back the heads' next listing.
+    #[Override]
+    public function listOpenAboveReserve(string $project): array
+    {
+        $repository = $this->repositories->addressOf($project);
+        $this->reserve->admitInformational();
+
+        return $this->listingOf($repository, null)->changes();
     }
 
     public function ciStateOf(string $project, CommitId $head): CiState
@@ -95,17 +98,22 @@ final readonly class GitHubWatchReads implements OpenChanges, HeadChecks, Change
     }
 
     /**
-     * @return array<mixed>
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
      */
-    private function decode(string $body): array
+    private function listingOf(RepositoryAddress $repository, ?string $validator): OpenChangeListing
     {
-        try {
-            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
+        $first = $this->read($repository->path().'/pulls', ['state' => 'open', 'per_page' => self::PAGE_SIZE, 'page' => 1], $validator);
+        if (self::NOT_MODIFIED === $first['status']) {
+            return OpenChangeListing::unchanged();
         }
 
-        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
+        $pulls = $this->pullsOf($first['body']);
+        $complete = count($pulls) < self::PAGE_SIZE;
+        $later = $complete ? [] : $this->laterPulls($repository);
+
+        // The validator belongs to the first page only, and a reopened older pull request can fill page two without changing a full page one, so such a list has none and the next listing is full.
+        return OpenChangeListing::listed($this->onceEach(array_map($this->openChange(...), [...$pulls, ...$later])), $complete ? $first['etag'] : null);
     }
 
     /**
@@ -138,6 +146,20 @@ final readonly class GitHubWatchReads implements OpenChanges, HeadChecks, Change
         }
 
         return ['status' => $status, 'body' => $body, 'etag' => $etag];
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function decode(string $body): array
+    {
+        try {
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+
+        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
     }
 
     /**

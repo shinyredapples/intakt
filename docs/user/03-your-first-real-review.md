@@ -1,6 +1,6 @@
 # 3. Your first real review
 
-*Chapter 3 of 9 in [the Intakt user guide](README.md).*
+*Chapter 3 of 10 in [the Intakt user guide](README.md).*
 
 ## From a recording to the real thing
 
@@ -46,7 +46,7 @@ See [Restarts and the queue](../reference/user-manual.md#restarts-and-the-queue)
 2. Under **First review**, press **Start the first review**.
 3. The live review page opens.
 
-Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line (`unavailable` in JSON) is expected: the demo has no container engine, so reviewers read the change and run nothing.
+Prefer the terminal? `docker compose exec intakt php bin/console intakt:demo` runs the same review, names the reviewers it is waiting for, and prints the outcome, the list of things to fix and the address of the review in the dashboard. Its `probes: unavailable` line (`unavailable` in JSON) is expected: the demo has no container engine, so reviewers read the change and run nothing.
 
 If the provider rate-limits the review, it stops within seconds with "The AI provider is busy" and exit code 1: try again in a few minutes, or add a key for another provider.
 
@@ -81,12 +81,14 @@ On the board, the sample change sits in **In review** while the panel reads it. 
 
 On the default SQLite database, a reviewer may wait a moment before it starts while another job saves its work. It starts once that save is done; you do not need to do anything.
 
-Each project reads only as much of a change as its review size limit allows (200000 characters of diff unless you set `review_size_limit` for the project; see the user manual).
+Before starting a review, the watcher checks the size of the whole change. It counts changed lines of code and changed words in prose, in characters, allowing for moved text. If that count exceeds the project's review size limit (200,000 characters by default), the head goes to the Maintainer for a split. A change exactly at the limit still fits. See the user manual for [`review_size_limit`](../reference/user-manual.md#the-review-size-limit).
 
 If you change your mind, the **Stop** button beside the title asks the running reviewers to stop. On a phone, Stop sits under the review path. Press it twice: the first press asks you to confirm. If the round has already ended, even when a page you left open still shows the button, Intakt refuses the press and stops nothing. The same goes for a **Stop this reviewer** button on a page you left open after all reviewers have finished: Intakt takes you back to the review with a notice that no reviewer runs, and stops nothing.
 
 ## When the owl is done
 
 The Now box goes, and the owl's card and the things to fix take its place. The card gives the owl's call, such as "Changes needed", with "5 to fix". Below it, the findings stand in three groups, **Urgent**, **Should fix** and **Nice to have**, one row each with its short title (its first sentence for an older finding) and its file and line. The rows are the list where your next half hour goes; each one opens its finding's own page.
+
+Where Intakt also comments on a GitHub pull request, an issue of another project named in that comment shows as code, not as a link, so nothing appears on that issue's page ([details](../reference/user-manual.md#references-to-other-projects-in-what-intakt-posts)).
 
 Next: [Reading the verdict](04-reading-the-verdict.md)

@@ -15,6 +15,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
+use Intakt\Core\Build\UseCase\BuildTask\EndedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild;
 use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
@@ -76,6 +77,7 @@ use Throwable;
 #[UsesClass(BuildTask::class)]
 #[UsesClass(ClaimedTaskNotBuilt::class)]
 #[UsesClass(ClaimRunLock::class)]
+#[UsesClass(EndedClaims::class)]
 #[UsesClass(FinishedBuildClaim::class)]
 #[UsesClass(FinishedClaims::class)]
 #[UsesClass(NewestBuildStep::class)]
@@ -270,7 +272,7 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
 
     private function failForGood(BuildClaimedTask $build, Throwable $failure): void
     {
-        $listener = new ReleaseSlotOfFailedBuild(new QueuedSlotRelease($this->queue), new FinishedClaims($this->connection(), $this->clock), $this->locks, new NullLogger());
+        $listener = new ReleaseSlotOfFailedBuild(new QueuedSlotRelease($this->queue), new EndedClaims(new FinishedClaims($this->connection(), $this->clock), $this->locks), new NullLogger());
 
         $listener(new WorkerMessageFailedEvent(new Envelope($build), 'async', $failure));
     }
