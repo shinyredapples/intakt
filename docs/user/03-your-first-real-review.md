@@ -1,6 +1,6 @@
 # 3. Your first real review
 
-*Chapter 3 of 10 in [the Intakt user guide](README.md).*
+*Chapter 3 of 11 in [the Intakt user guide](README.md).*
 
 ## From a recording to the real thing
 

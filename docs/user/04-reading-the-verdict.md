@@ -1,6 +1,6 @@
 # 4. Reading the verdict
 
-*Chapter 4 of 10 in [the Intakt user guide](README.md).*
+*Chapter 4 of 11 in [the Intakt user guide](README.md).*
 
 ## The owl has spoken
 

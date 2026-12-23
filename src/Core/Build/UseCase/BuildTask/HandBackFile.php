@@ -58,7 +58,7 @@ final readonly class HandBackFile
             // Inside the try, because tempnam already made the file, and a write that fails must not leave it behind.
             $this->filesystem->dumpFile($file, $bundle);
 
-            // No credentials, because the build job mounts none yet, so there is nothing to redact; a merge of main only for the rework a move of main released, because no other build is asked for one.
+            // No credentials, because the build job mounts none yet, so there is nothing to redact; a merge of main only for a rework whose decision asked for one, because no other build is.
             return $check(new HandBack($this->checkout->mirrorOf($request->project), $request->branch, $file, $request->mergeMain, new JobCredentials()));
         } finally {
             $this->filesystem->remove($file);

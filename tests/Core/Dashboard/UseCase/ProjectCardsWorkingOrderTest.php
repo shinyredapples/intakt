@@ -22,6 +22,8 @@ use Intakt\Core\Merge\Contract\LandingBoards;
 use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Watcher\Contract\GreenHeads;
+use Intakt\Core\Watcher\Infrastructure\StoredGreenHeads;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -60,6 +62,8 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
         $container->set(StoredLatestRoundStatus::class, self::createStub(LatestRoundStatus::class));
         // An empty landing board, because the card reads the landing holder and queue from tables this test does not create.
         $container->set(StoredLandingBoards::class, self::createConfiguredStub(LandingBoards::class, ['of' => LandingBoard::empty()]));
+        // No green head, because the card reads them from a table this test does not create.
+        $container->set(StoredGreenHeads::class, self::createStub(GreenHeads::class));
         $cards = $container->get(ProjectCards::class);
         self::assertInstanceOf(ProjectCards::class, $cards);
         $pages = $container->get(LedgerReviewPages::class);
