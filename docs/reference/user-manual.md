@@ -774,7 +774,7 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 
 ### Behind a reverse proxy
 
-To open the dashboard from other machines on your own network under a name such as `http://intakt.lan`, put a reverse proxy in front of the container's port and set two values in `intakt.env` (or `.env.local`):
+To open the dashboard from other machines on your own network under a name such as `http://intakt.lan`, put a reverse proxy in front of the container's port and set two values in `intakt.env` (or `.env.local`). The user guide walks through it with `docker compose` ([Running behind a reverse proxy](../user/10-running-behind-a-reverse-proxy.md)).
 
 - `DASHBOARD_HOSTS=intakt.lan`: the addresses the dashboard answers besides `localhost`, comma-separated, each as you type it in the browser (`intakt.lan:8080` when the proxy listens on port 8080; `intakt.lan:80` works as well as `intakt.lan`). Empty by default.
 - `MERCURE_PUBLIC_URL=http://intakt.lan/.well-known/mercure`: where the browser gets live updates. Leave `MERCURE_URL` and `MERCURE_JWT_ISSUER` as they are.

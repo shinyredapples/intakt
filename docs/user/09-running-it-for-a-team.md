@@ -1,10 +1,10 @@
 # 9. Running it for a team
 
-*Chapter 9 of 9 in [the Intakt user guide](README.md).*
+*Chapter 9 of 10 in [the Intakt user guide](README.md).*
 
 ## From your laptop to your team
 
-Your team saw the Trends page and wants Intakt on its own repository, with its own panel. This last chapter shows what you set once: the project, its panel and a team's keys.
+Your team saw the Trends page and wants Intakt on its own repository, with its own panel. This chapter shows what you set once: the project, its panel and a team's keys.
 
 ## Your project and its panel
 
@@ -84,7 +84,7 @@ Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each
 
 ## Who can open the dashboard
 
-The dashboard has no login. By default it answers only on `localhost` ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)), and `compose.yaml` publishes its port on loopback only. Published elsewhere, it serves anyone who reaches it. Keep it on your machine, or behind your own access control.
+The dashboard has no login. By default it answers only on `localhost` ([adding a name](10-running-behind-a-reverse-proxy.md)), and `compose.yaml` publishes its port on loopback only. Published elsewhere, it serves anyone who reaches it. Keep it on your machine, or behind your own access control.
 
 ## Running Intakt's own CI on your machines
 
@@ -112,8 +112,4 @@ Reviewing and posting on GitHub are planned. Intakt keeps each task's state acro
 
 A start also gives back to the queue the messages that workers of the earlier start were handling, before new workers start, so that work resumes at once; the cleanup of job containers still runs only on a Docker-backed start. A running reviewer usually starts again at once ([exceptions](../reference/user-manual.md#restarts-and-the-queue)).
 
-## The end of the day
-
-You started the morning with an agent that said "done". You end it with a panel from two labs, an owl that keeps the list short, and an agent that runs the loop for you and stops by clear rules. Every detail you skipped today waits in the [complete reference](../reference/user-manual.md).
-
-Next: back to [the user guide](README.md)
+Next: [Running behind a reverse proxy](10-running-behind-a-reverse-proxy.md)

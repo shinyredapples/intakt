@@ -1,6 +1,6 @@
 # 8. When something goes wrong
 
-*Chapter 8 of 9 in [the Intakt user guide](README.md).*
+*Chapter 8 of 10 in [the Intakt user guide](README.md).*
 
 ## A review that will not finish
 
@@ -143,7 +143,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## The dashboard says "Open the dashboard on localhost"
 
-On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)).
+On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](10-running-behind-a-reverse-proxy.md)).
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
