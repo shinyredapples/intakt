@@ -1,12 +1,14 @@
 # The journey page
 
-The [journey page](../journey.md) tells how Intakt was built: from an empty repository to a review panel that builds itself, milestone by milestone. It is not the same as the [journey checks](checking-the-whole-product.md), which test the product. This guide explains in plain words how the page stays up to date. The technical details are in [the journey page's architecture](../architecture/journey-page.md).
+The [journey page](../journey.md) tells how Intakt is being built, as a story in a few short chapters: from an empty repository to the day it does all the work on its own code itself, which is still ahead. It is not the same as the [journey checks](checking-the-whole-product.md), which test the product. This guide explains in plain words how the page stays up to date. The technical details are in [the journey page's architecture](../architecture/journey-page.md).
 
 ## Two kinds of text on one page
 
-Most of the page is written by hand: what was planned, what happened, what was learned, and the timeline of key days. These parts are not typed by hand:
+The story comes first and the numbers follow. The story is written by hand, and so are the lessons and the timeline of key days. Each chapter tells one moment worth remembering, such as a first, a mistake or a decision, and names the member of [the team](https://shinyredapples.github.io/intakt/team.html) it belongs to.
 
-- the line "Where we are this week" at the top;
+These parts are not typed by hand:
+
+- the line "Where we are this week" near the top;
 - the figures at a glance;
 - the token totals, and the sentences that say when the paid API key and GPT's building were first and last used;
 - how many issues were opened so far, and how many of them are done, dropped or still open (an issue closed as a duplicate is not counted);
@@ -19,7 +21,7 @@ The dates in those parts are worked out too, so the words and the numbers cannot
 
 Each generated part sits between two hidden markers in the page. The program rewrites only what is between them and leaves every other line exactly as it was, so a hand-written sentence is never overwritten. When nothing changed, it writes nothing.
 
-The story grows with events, not with the calendar. A new chapter is written when a milestone closes or something happens for the first time, such as the day Intakt became the whole review panel of the build loop. It starts as an issue, like any other change to the docs.
+The story grows with events, not with the calendar. A new chapter is written when a milestone closes or something happens for the first time, such as the day Intakt became the whole review panel of the build loop. It starts as an issue, like any other change to the docs. The last chapter is always about the milestone Intakt is working on now, and says what will close it.
 
 ```mermaid
 flowchart LR
