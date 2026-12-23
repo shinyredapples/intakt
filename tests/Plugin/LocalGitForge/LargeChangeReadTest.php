@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
+use Closure;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -19,6 +20,9 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Exception\ProcessSignaledException;
+use Symfony\Component\Process\Process;
 
 #[CoversClass(LocalGitForge::class)]
 #[CoversClass(ReadAllowance::class)]
@@ -95,9 +99,58 @@ final class LargeChangeReadTest extends TestCase
             $this->read('changeAt', $head, self::UNBOUNDED);
             self::fail('A change without its blob was read.');
         } catch (ForgeReadFailed $failed) {
-            self::assertMatchesRegularExpression('/^git diff failed or took more than 60 seconds: .*'.$blob.'/s', $failed->getMessage());
+            self::assertMatchesRegularExpression('/^git diff of [0-9a-f]{40}\.\.'.$head.' failed or took more than 60 seconds: .*'.$blob.'/s', $failed->getMessage());
             self::assertNotInstanceOf(ChangeTooLargeToRead::class, ChangeTooLargeToRead::causeOf($failed));
         }
+    }
+
+    // Silent as a git that ran out of time, because two pull requests with the same message would count as one failure of the whole install and hold every project.
+    #[TestWith(['diff'])]
+    #[TestWith(['cat-file blob'])]
+    public function testFailedReadsOfTwoChangesWithoutAWordFromGitHaveDifferentMessages(string $silent): void
+    {
+        $first = $this->headOnABranch('src/New.php', "first\n");
+        $second = $this->repository->commitFile('src/New.php', "second\n");
+        $wrapper = sprintf('case " $* " in *" %s "*) exit 1 ;; esac', $silent);
+
+        $messages = $this->withGit($wrapper, fn (): array => [$this->failureOf($first)->getMessage(), $this->failureOf($second)->getMessage()]);
+
+        self::assertStringContainsString('failed or took more than 60 seconds', $messages[0]);
+        self::assertNotSame($messages[0], $messages[1]);
+    }
+
+    // Killed at the question the hardened call asks first: at the first call of the read, or only at the diff, which goes through the bounded read.
+    #[TestWith([true, '/^git (?!diff)[a-z-]+ did not run: /'])]
+    #[TestWith([false, '/^git diff did not run: /'])]
+    public function testAGitThatIsKilledBeforeTheCallItselfIsAFailedRead(bool $fromTheStart, string $message): void
+    {
+        $head = $this->headOnABranch('src/New.php', "new\n");
+        $wrapper = sprintf('[ -z "%s" ] || : > "$0.armed"; case " $* " in *" --show-object-format "*) [ ! -e "$0.armed" ] || kill -KILL $$ ;; *" merge-base "*) : > "$0.armed" ;; esac', $fromTheStart ? 'armed' : '');
+
+        $failure = $this->withGit($wrapper, fn (): ForgeReadFailed => $this->failureOf($head));
+
+        self::assertMatchesRegularExpression($message, $failure->getMessage());
+        self::assertInstanceOf(ProcessSignaledException::class, $failure->getPrevious());
+    }
+
+    // In a process of its own, because PHP asks for the folder of temporary files only once.
+    public function testAReadThatCannotKeepGitsErrorsIsAFailedRead(): void
+    {
+        $head = $this->headOnABranch('src/New.php', "new\n");
+        $script = <<<'PHP'
+            require $argv[1];
+            $forge = new Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge(Intakt\Plugin\LocalGitForge\Contract\LocalRepository::existingAt($argv[2], 'main'), new Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser());
+            try {
+                $forge->changeAt(new Intakt\Plugin\Forge\Contract\ChangeId('feature'), new Intakt\Plugin\Forge\Contract\CommitId($argv[3]));
+            } catch (Intakt\Plugin\Forge\Contract\ForgeReadFailed $failed) {
+                echo $failed->getMessage();
+            }
+            PHP;
+        $process = new Process([PHP_BINARY, '-r', $script, '--', dirname(__DIR__, 3).'/vendor/autoload.php', $this->repository->path, $head], env: ['TMPDIR' => '/nonexistent']);
+
+        $process->run();
+
+        self::assertStringStartsWith('git diff did not run, because the file for its errors could not be made: ', $process->getOutput(), $process->getErrorOutput());
     }
 
     protected function setUp(): void
@@ -123,6 +176,42 @@ final class LargeChangeReadTest extends TestCase
     private function forge(int $mostBytes): LocalGitForge
     {
         return new LocalGitForge(LocalRepository::existingAt($this->repository->path, 'main'), new NameStatusParser(), mostBytesRead: $mostBytes);
+    }
+
+    private function failureOf(string $head): ForgeReadFailed
+    {
+        try {
+            $this->read('changeAt', $head, self::UNBOUNDED);
+        } catch (ForgeReadFailed $failed) {
+            return $failed;
+        }
+
+        self::fail('The change was read.');
+    }
+
+    /**
+     * @template T
+     *
+     * @param Closure(): T $read
+     *
+     * @return T
+     */
+    private function withGit(string $before, Closure $read): mixed
+    {
+        $real = trim(new Process(['git', '--exec-path'])->mustRun()->getOutput()).'/git';
+        $folder = sys_get_temp_dir().'/intakt-git-wrapper-'.bin2hex(random_bytes(6));
+        mkdir($folder);
+        file_put_contents($folder.'/git', sprintf("#!/bin/sh\n%s\nexec %s \"\$@\"\n", $before, escapeshellarg($real)));
+        chmod($folder.'/git', 0o700);
+        $path = (string) getenv('PATH');
+        putenv('PATH='.$folder.':'.$path);
+
+        try {
+            return $read();
+        } finally {
+            putenv('PATH='.$path);
+            new Filesystem()->remove($folder);
+        }
     }
 
     private function refused(string $read, string $head, int $mostBytes): ?ChangeTooLargeToRead

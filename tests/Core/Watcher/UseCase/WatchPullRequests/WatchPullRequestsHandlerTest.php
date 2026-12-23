@@ -3711,13 +3711,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->handler = $this->handler();
         $this->listing->opens('alpha', $large, RecordedForge::change('8', self::RED, '2026-11-02T10:05:00Z'));
         $this->clock->modify('+61 seconds');
+        $readsOfTheEarlierRound = count($this->checks->asked);
 
         $this->tick();
 
         $first = array_count_values(array_map(static fn (LedgerEventKind $kind): string => $kind->value, $this->ledger->kinds()));
         $readsBefore = count($this->checks->asked);
         self::assertSame([1, 0, true], [$first[LedgerEventKind::HeadSplitRequested->value] ?? 0, $first[LedgerEventKind::HeadFailed->value] ?? 0, $this->queuedInTheReviewLane('7')->handedOverAt instanceof DateTimeImmutable]);
-        self::assertGreaterThan(0, $readsBefore);
+        self::assertGreaterThan($readsOfTheEarlierRound, $readsBefore, 'The other head was not decided in the same tick.');
 
         // Not fetched stands for not readable here, because the check of the earlier head's round reads the same change and fails the same way.
         $this->queries->fetched = false;

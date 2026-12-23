@@ -31,6 +31,7 @@ use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use NoDiscard;
+use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
@@ -352,7 +353,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
     {
         // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
-        return $this->readWithin($allowance, [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
+        return $this->readWithin($allowance, $this->nameOf($commits), [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
     }
 
     /**
@@ -363,9 +364,14 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return [$commits->base->hash, $commits->head->hash];
     }
 
+    private function nameOf(CommitRange $commits): string
+    {
+        return implode('..', $this->range($commits));
+    }
+
     private function named(string $patch, ReadAllowance $allowance): string
     {
-        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, ['cat-file', 'blob', $id]));
+        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, $id, ['cat-file', 'blob', $id]));
     }
 
     /**
@@ -399,7 +405,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles
     {
-        $files = $this->nameStatus->parse($this->readWithin($allowance, ['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
+        $files = $this->nameStatus->parse($this->readWithin($allowance, $this->nameOf($commits), ['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
 
         // Because -z gives each path's raw bytes while every path reaches prompts and payloads that must be UTF-8; an escaped path could be the valid name of another file, so it is refused.
         foreach ($files as $file) {
@@ -480,20 +486,25 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
     }
 
-    // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md).
+    // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md). The failure names the commits or the blob, because git says nothing when its time runs out, and the same message for two changes would count as one failure of the whole install.
     /**
      * @param list<string> $arguments
      */
-    private function readWithin(ReadAllowance $allowance, array $arguments): string
+    private function readWithin(ReadAllowance $allowance, string $what, array $arguments): string
     {
         $filesystem = new Filesystem();
-        $errors = $filesystem->tempnam(sys_get_temp_dir(), self::ERRORS_PREFIX);
+
+        try {
+            $errors = $filesystem->tempnam(sys_get_temp_dir(), self::ERRORS_PREFIX);
+        } catch (IOException $failure) {
+            throw new ForgeReadFailed(sprintf('git %s did not run, because the file for its errors could not be made: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
+        }
 
         try {
             $text = new GitStream(self::TIMEOUT_SECONDS, $errors)->read($this->callOf($arguments), '', $allowance->textOf(...));
             $said = trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES));
 
-            return $text ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, $said));
+            return $text ?? throw new ForgeReadFailed(sprintf('git %s of %s failed or took more than %d seconds: %s', $this->commandOf($arguments), $what, self::TIMEOUT_SECONDS, $said));
         } finally {
             $filesystem->remove($errors);
         }
@@ -529,7 +540,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::TIMEOUT_SECONDS);
             $process->run();
         } catch (ExceptionInterface $failure) {
-            throw new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
+            throw $this->didNotRun($arguments, $failure);
         }
 
         return $process;
@@ -544,7 +555,18 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             return $this->hardened->call($this->repository->path, ...$arguments);
         } catch (RepositoryAttributesRefused $refused) {
             throw new ForgeReadFailed($refused->getMessage(), $refused->getCode(), previous: $refused);
+            // The hardened call asks git a question of its own first, which can fail to run like the call itself.
+        } catch (ExceptionInterface $failure) {
+            throw $this->didNotRun($arguments, $failure);
         }
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function didNotRun(array $arguments, ExceptionInterface $failure): ForgeReadFailed
+    {
+        return new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
     }
 
     /**

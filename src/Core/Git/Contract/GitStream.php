@@ -15,6 +15,9 @@ final readonly class GitStream
 
     private const int PIECE = 65536;
 
+    // After a failed wait that found nothing to read, so a wait that fails for good does not spin until the deadline.
+    private const int PAUSE_MICROSECONDS = 10_000;
+
     // The errors file takes what git says about a failure, because the read itself answers only that it failed.
     public function __construct(private int $seconds = self::SECONDS, private string $errorsFile = '/dev/null')
     {
@@ -88,6 +91,7 @@ final readonly class GitStream
         return is_string($key);
     }
 
+    // Read on after a wait that failed, because a signal that stops the worker interrupts it while the command is still healthy; the output is non-blocking, so a read returns at once with what is there.
     /**
      * @param resource $output
      *
@@ -103,11 +107,18 @@ final readonly class GitStream
             $left = $this->microsecondsUntil($deadline);
 
             // The time first, because output that is always ready would never let the wait run out.
-            if (0 === $left || 1 !== stream_select($ready, $none, $none, 0, $left)) {
+            if (0 === $left) {
                 return false;
             }
 
-            yield (string) fread($output, self::PIECE);
+            $waited = @stream_select($ready, $none, $none, 0, $left);
+            $piece = (string) fread($output, self::PIECE);
+
+            if ('' !== $piece) {
+                yield $piece;
+            } elseif (false === $waited) {
+                usleep(min($left, self::PAUSE_MICROSECONDS));
+            }
         }
 
         return true;
