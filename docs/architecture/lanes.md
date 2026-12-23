@@ -1047,7 +1047,7 @@ A read needs `claimRead()` (the look still the newest, not handed over, not nudg
 
 The step runs inside the admission step's looks, which the watcher's tick calls ([Admission in the watcher's tick](#admission-in-the-watchers-tick)).
 
-**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start or the [review cycle limit](#the-review-cycle-limit)); the cause is in the ledger row.
+**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start, the [review cycle limit](#the-review-cycle-limit) or the [review size limit](#size-screening-of-a-pushed-head)); the cause is in the ledger row.
 
 Below those rows, under a line telling the Maintainer to push a fix, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
 
@@ -1156,3 +1156,62 @@ Tests, on SQLite:
   `testTheNextTickQueuesTheLatestHeadAgainAfterTheReviewLaneCouldNotTakeIt` (failed write), `testAFailedQueueWriteLeavesTheOpenPullRequestToTheStatusPass`,
   and `testARefusedAcknowledgementOfOneHeadIsLoggedAndTheHeadsAfterItAreStillQueued` (the next head is queued and its `queued_head` stored).
 - `tests/Core/Watcher/UseCase/FindChangedPullRequests/FindChangedPullRequestsTest.php::testAnAcknowledgementIsSeenAtOnceAndALaterFlushOfItsWorkerNeverAcknowledgesANewerListing`: after pushes A, B, A listed and queued by two workers, a later flush of the worker that acknowledged A leaves B in the lane and the newest listing's A unqueued.
+
+## Size screening of a pushed head
+
+Before any CI read, send-back or admission, `LookAtHeads` asks `PushedHeadSizing::screen()` about each due head. `SizePushedHead` asks the query bus for the whole change of exactly that commit (`WholeChangeAt`, merge base to head), which `LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandler` reads from the watched project's clone as the review reads it, with every changed page under `docs/` whole in the patch (`LocalGitForge::changeWithWholeDocsAt()`).
+
+`SizePushedHead` measures that change with `PushedHeadSize` (code by changed lines, Markdown and text files by a word diff, matched moved lines under `docs/` left out one to one, all in characters and summed once) and compares it with `ReviewSizeLimits::for()`.
+
+What encloses a moved line stays in the measure, on the old page and on the new one. `EnclosingLines` finds the headings above it and the opening line of each list item, block quote, table and fence around it.
+
+Each such line counts whole and once per page, also when it moved too or did not change. A page without moved text counts only its edits.
+
+A line in raw HTML is no heading: `MarkdownVerbatim` reads a block such as `<div>` or `<details>` up to its blank line, and a comment or `<pre>` up to its end mark.
+
+The read itself is bounded, so no pull request can use up the watcher's memory. `LocalGitForge` counts every byte git prints for one change (`ReadAllowance`): the patch, both blobs of each changed file and the list of changed files. Past 32 MB it stops git and throws `ForgeReadFailed` with the cause `ChangeTooLargeToRead`.
+
+`SizePushedHead` takes that cause as oversize, whatever `review_size_limit` says, and hands the head over in the same tick; its `head_split_requested` row has `characters: null`, because nothing measured it. `changeAt()`, which the review and the check of an earlier head's round use, has the same bound and fails like any other read. Measured at the bound, the highest peak was 354 MB of the worker's 512 MB, in a process that held 10 MB before the read.
+
+A watcher that already holds much more than that can still be stopped once by such a change. It starts again with little in use, and its next tick hands the head over.
+
+A patch that was read but has more than 4 MB or 250,000 lines is not measured line by line: its size is its own length. No changed text is missing from that length, so at any usual limit such a head is handed over too. Only an unchanged line that encloses moved text counts on both pages and stands in the patch once.
+
+The Markdown scan for enclosing lines and links has an allowance (`MatchingWork`), one step for each level a line is read at and one for each line named. Once it is used up, no line of the change counts as moved, which only counts more.
+
+A line that moved to another page with only a link target rewritten counts as moved too. In a fence, indented code, raw HTML or a code span over several lines, brackets are no link, so there only an identical line does.
+
+A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request.
+
+A head that waits for its split is not read at all until the Maintainer returns it. For any other measured head the clone is asked only for its merge base (`MergeBaseAt`, after a fetch of the base).
+
+While that is the `base` of the head's newest `head_sized` or `head_split_requested` row, the row gives the size and no second diff is read. Another merge base, or a row without one or without a size, measures the head again. The size is compared with today's limit and the current entry:
+
+- a lower limit hands the head over;
+- a raised one lets it proceed once the Maintainer returned it;
+- a head returned unchanged and still past the limit is handed over again.
+
+A project that is not watched starts nothing and hands nothing over, also when its head was measured while it was. A read that returns another commit leaves the head unstarted for a later tick (`Unread`), and so does a push, during the read or since the measurement: a queued entry of another commit is left as it is and records nothing for the old one.
+
+A head that cannot be measured leaves `screen()` as the read's own exception, without the bus's wrapper, and backs off like any other head that fails (`HeadBackOff::tryAlone()`), alone, so the heads after it go on in the same tick:
+
+- a failed read, a database error or a split request the ledger refuses counts as a failure (`head_failed`), and the fourth in a row hands the head over (`head_handed_over`);
+- a head the clone has not fetched yet waits as `waiting_for_head` and counts no failure, and neither does a disk hold or a rate limit;
+- an approval withdrawal it still owes is sent in the same step, and a refused withdrawal is the failure that counts.
+
+The entry is checked and `head_sized` recorded in one transaction that first takes the entry's row lock (`ReviewLaneHeads::heldForWriting()`), so no push replaces the head in between. After the commit the entry is read once more, because a change without an entry has no row to lock.
+
+`DecideRework` asks the same question under its decision lock. It leaves a head that cannot be measured undecided and refuses one past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
+
+Tests:
+
+- `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`:
+  - the limit boundary, a changed limit, a moved merge base, a head without an entry, a returned head, one hand-over and one read for a head seen twice;
+  - a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, and two screenings at once;
+  - a change too large to read, handed over at the highest limit and again after an unchanged return;
+  - an answer of another commit, a failed read and the next one, a split request the ledger refuses, a project that is not or no longer watched.
+- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head, with only the changed pages under `docs/` whole.
+- `tests/Plugin/LocalGitForge/LargeChangeReadTest.php`: both reads at the bound and one byte past it, a small edit in a file with large blobs, the paths of a head move, and git's own words after a failed read, and a patch of a million lines counted without a list of them.
+- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/MergeBaseAtHandlerTest.php`: the merge base before and after the base moved.
+- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure, the ceilings on bytes and lines and a used-up scan allowance; `EnclosingLinesTest.php` beside it: what encloses a moved line, and that a long heading is named once.
+- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round; four failed reads hand it over, one too large to read is handed over in the first tick and the next tick goes on past its earlier round, a head not fetched waits, one failed screening leaves the next head its round, and an owed withdrawal is still sent.

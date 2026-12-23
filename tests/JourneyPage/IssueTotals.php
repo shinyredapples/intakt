@@ -32,7 +32,7 @@ final readonly class IssueTotals
 
         return new PageRegion(self::NAME, implode("\n\n", [
             'From '.$first->format('Y-m-d').' to '.$this->today->format('Y-m-d').', the number of issues opened is '.$this->counted($opened).'. By their state today, done: '.$this->counted($done).', dropped: '.$this->counted($opened - $done - $open).', open: '.$this->counted($open).'.',
-            new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists')->line(),
+            new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists, without those closed as a duplicate')->line(),
         ]));
     }
 

@@ -26,15 +26,26 @@ final class GitHubReaderTest extends TestCase
         self::assertCount(7, $issues);
     }
 
-    public function testAnIssueClosedAsADuplicateCountsAsDroppedNotDone(): void
+    public function testAnIssueClosedAsADuplicateIsLeftOutAndOneNotPlannedCountsAsDropped(): void
     {
         $api = self::createStub(GitHubApi::class);
-        $api->method('pages')->willReturn('[[{"state": "closed", "created_at": "2026-02-26T00:00:00Z", "closed_at": "2026-02-27T00:00:00Z", "state_reason": "duplicate", "milestone": null}]]');
+        $api->method('pages')->willReturn('[[{"state": "closed", "created_at": "2026-02-26T00:00:00Z", "closed_at": "2026-02-27T00:00:00Z", "state_reason": "duplicate", "milestone": null}, {"state": "closed", "created_at": "2026-02-26T00:00:00Z", "closed_at": "2026-02-27T00:00:00Z", "state_reason": "not_planned", "milestone": null}]]');
 
         $issues = new GitHubReader($api)->issues();
 
+        self::assertCount(1, $issues);
         self::assertTrue($issues[0]->dropped);
         self::assertFalse($issues[0]->isDone());
+    }
+
+    public function testADuplicateWithoutTheMomentItWasClosedIsRefused(): void
+    {
+        $api = self::createStub(GitHubApi::class);
+        $api->method('pages')->willReturn('[[{"state": "closed", "created_at": "2026-02-26T00:00:00Z", "closed_at": null, "state_reason": "duplicate", "milestone": null}]]');
+
+        $this->expectException(JourneyInputFailed::class);
+
+        new GitHubReader($api)->issues();
     }
 
     public function testAnIssueKeepsTheMomentItWasCreated(): void

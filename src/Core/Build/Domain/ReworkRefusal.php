@@ -12,6 +12,7 @@ enum ReworkRefusal: string
     case RunLimitReached = 'run_limit_reached';
     case ReviewBudgetReached = 'review_budget_reached';
     case Held = 'held';
+    case PastSplitTier = 'past_split_tier';
 
     public function inWords(int $number, int $limit): string
     {
@@ -22,6 +23,7 @@ enum ReworkRefusal: string
             self::RunLimitReached => sprintf('pull request %d had its %d rework runs, so the task needs a person', $number, $limit),
             self::ReviewBudgetReached => sprintf('the head of pull request %d used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer', $number),
             self::Held => sprintf('the head of pull request %d is on hold, because its last rework left it unchanged waiting for a change outside it; a move of main releases it', $number),
+            self::PastSplitTier => sprintf('the head of pull request %d is past the review size limit, so no run starts and the Maintainer splits the task', $number),
         };
     }
 }

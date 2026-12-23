@@ -7,6 +7,7 @@ namespace Intakt\Core\Dashboard\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
+use Intakt\Core\Maintainer\Contract\HeldBy;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -76,13 +77,19 @@ final readonly class WaitingItem
     // The Maintainer, because it owns the stall check of every blocker; it waits from the moment the check raised it, not from the green one.
     public static function ofStalledBlocker(StalledBlocker $stalled): self
     {
+        [$holder, $state, $outcome] = match ($stalled->hold->by) {
+            HeldBy::Finding => ['an open finding: '.$stalled->hold->finding, 'the finding is still open', 'Shows the finding and the change it holds.'],
+            HeldBy::MissingApproval => ['a missing approval', 'its current version has no approval yet (from a review, or from you when it changes protected files)', 'Shows the reviews so far and the change that waits for approval.'],
+            HeldBy::RedCheck => ['a red check', 'a check has failed or was cancelled since', 'Shows the check that is red.'],
+        };
+
         return new self(
-            sprintf('Blocker %s of %s is held by an open finding: %s', $stalled->name(), $stalled->project, $stalled->finding),
-            'This pull request fixes a gate that fails on main, so other pull requests wait for it. Its CI turned green at '.$stalled->greenAt->format('Y-m-d H:i').' UTC, the finding is still open, and no review, build or CI run is working on it.',
+            sprintf('Blocker %s of %s is held by %s', $stalled->name(), $stalled->project, $holder),
+            'This pull request fixes a gate that fails on main, so other pull requests wait for it. Its CI turned green at '.$stalled->greenAt->format('Y-m-d H:i').' UTC, '.$state.', and no review, build or CI run is working on it.',
             $stalled->since,
             'Open the pull request',
             $stalled->change,
-            'Shows the finding and the change it holds. This card leaves when the pull request merges or closes, or when work on it goes on.',
+            $outcome.' This card leaves when the pull request merges or closes, when work on it goes on, or once nothing holds it any more.',
             Character::Maintainer,
             $stalled->project,
         );

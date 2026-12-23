@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-// One rule for every reader that tells Intakt's own comments, issues and labels from others', because GitHub alone sets the App an object was made through, and anyone can copy its text.
+// One rule for every reader that tells Intakt's own comments and labels from others', because GitHub alone sets the App an object was made through, and anyone can copy its text.
 final class ThisApp
 {
     /**

@@ -68,6 +68,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin glance -->
+
             | | |
             |---|---|
             | First merged pull request | 2026-10-26 |
@@ -109,6 +110,7 @@ final class JourneyPageTest extends TestCase
             # Journey
 
             <!-- journey:begin this-week -->
+
             **Where we are this week** (from Monday 2026-11-09 to 2026-11-13): pull requests merged: 0 counted (in the whole week before: 0 counted); issues opened: 0 counted; issues closed, done or dropped: 2 counted; issues open now: 2 counted. The first milestone by due date with an open issue is M5 Demo: 1 counted done, 1 counted open.
 
             Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
@@ -143,15 +145,15 @@ final class JourneyPageTest extends TestCase
     {
         $page = $this->regenerated()->page;
 
-        self::assertStringContainsString("<!-- journey:begin token-totals -->\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
+        self::assertStringContainsString("<!-- journey:begin token-totals -->\n\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
     }
 
     public function testTheDatedSentencesOnTheAccountsAndTheIssuesAreGenerated(): void
     {
         $page = $this->regenerated()->page;
 
-        self::assertStringContainsString("<!-- journey:begin account-days -->\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
-        self::assertStringContainsString("<!-- journey:begin issue-totals -->\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
+        self::assertStringContainsString("<!-- journey:begin account-days -->\n\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
+        self::assertStringContainsString("<!-- journey:begin issue-totals -->\n\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
     }
 
     public function testTokensReservedForKilledStepsStandBesideTheMeasuredTokensNeverInThem(): void
@@ -176,6 +178,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin milestones -->
+
             | Milestone | Goal | Due | Last issue closed | Done / open (counted) |
             |---|---|---|---|---|
             | M0 Unblock | fixes the build loop needed first | 10-27 | 11-05 | 2 / 0 |
@@ -193,6 +196,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin tokens-per-merge -->
+
             ![Tokens per merged pull request, per week (measured)](journey/tokens-per-merge.svg)
 
             Measured: the week's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers.
@@ -215,6 +219,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin merges-per-week -->
+
             ![Pull requests merged per week (counted)](journey/merges-per-week.svg)
 
             Counted: from the pull requests the GitHub API lists, by the UTC day of their merge, in weeks from Monday to Sunday, each named by its last day; the last one runs to the day the page was generated.
@@ -239,9 +244,10 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin issues-closed-and-open -->
+
             ![Issues closed and still open at the end of each week (counted)](journey/issues-closed-and-open.svg)
 
-            Counted: from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
+            Counted: from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
 
             <details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
 

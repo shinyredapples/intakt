@@ -31,6 +31,7 @@ final readonly class MarkedRegions
             throw new JourneyInputFailed('the end marker for '.$region->name.' comes before its begin marker');
         }
 
-        return substr($page, 0, $start).rtrim($region->text, "\n")."\n".substr($page, $finish);
+        // After an empty line, because the published site's Markdown prints a table that directly follows the marker as plain text.
+        return substr($page, 0, $start)."\n".trim($region->text, "\n")."\n".substr($page, $finish);
     }
 }
