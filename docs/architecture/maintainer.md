@@ -2,7 +2,7 @@
 
 In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
-It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result and files a blocker issue for what it found ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and sends the owner one notice of it ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
