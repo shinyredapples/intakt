@@ -111,6 +111,7 @@ use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\PendingHead;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\Domain\WatchedTaskText;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -265,6 +266,7 @@ use Symfony\Component\Messenger\MessageBus;
 #[UsesClass(FindChangedPullRequests::class)]
 #[UsesClass(SeenListings::class)]
 #[UsesClass(AdmitHeads::class)]
+#[UsesClass(HeadCiObservations::class)]
 #[UsesClass(AdmissionDecision::class)]
 #[UsesClass(HeadDecision::class)]
 #[UsesClass(BootGate::class)]
@@ -887,6 +889,29 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertCount(1, $this->commands->started);
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
+    public function testAGreenHeadKeepsTheMomentItsCiWasFirstReadGreenAfterItsRoundStarted(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T10:00:00Z'));
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertSame('2026-11-02 10:00:00.000000', $this->greenSince('1'));
+    }
+
+    public function testAPendingHeadHasNoGreenMomentUntilItsCiTurnsGreen(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        self::assertSame('', $this->greenSince('1'));
+
+        $this->clock->modify('+5 minutes');
+        $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T10:05:30Z'));
+        $this->tick();
+
+        self::assertSame('2026-11-02 10:05:00.000000', $this->greenSince('1'));
     }
 
     public function testAPendingHeadWhoseRowWentMissingIsReadAgainOnAnUnchangedListingAndStartsOneRoundOnceItsCiIsGreen(): void
@@ -4129,6 +4154,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->handler = $this->handler();
     }
 
+    private function greenSince(string $change): string
+    {
+        /** @var string|false $moment */
+        $moment = $this->entities->getConnection()->fetchOne('SELECT green_since FROM watcher_seen_change WHERE project = ? AND change_ref = ?', ['alpha', $change]);
+
+        return (string) $moment;
+    }
+
     // A pending head whose scheduled row is gone while the listing stays unchanged and its read-again time has passed; each line has its own moment so the order is forced.
     private function stuckPendingHead(): void
     {
@@ -4422,7 +4455,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $installWide ??= new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $this->clock), $this->clock, $logger);
         $slots = $this->reviewSlots();
         $backOff = new HeadBackOff(new FailedHeads($backOffs ?? $pending, $ledger, $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine, $slots), $waits ?? $pending, $doctrine, $logger, $this->connectivity);
-        $decisions = new HeadDecisions(new AdmitHeads($this->watcherChecks ?? $this->checks, $this->listing, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($this->watcherChecks ?? $this->checks, $this->listing, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff, new HeadCiObservations($this->entities, $this->clock));
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $admission = $this->admission ?? $this->reviewLaneAdmission();
