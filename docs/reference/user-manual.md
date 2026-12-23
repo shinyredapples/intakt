@@ -52,13 +52,13 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   Only a merge releases the wait. A failed read is tried again the next round, and after three failures in a row at most once a day; a pull request found open again keeps the wait and is watched in the listing as before, and while a pull request closed without a merge still holds a wait it is read again at most once a day.
 
   A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
-- Running builds on their own (the build lane) is partly in place: a task that takes a build slot is built, and freeing the slot afterwards is planned. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
+- Running builds on their own (the build lane) is partly in place: a new task that takes a build slot is built, and its slot takes the next task when that build ends; reworks get no build yet. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
   Work that waits for CI, whose CI failed, that did not start, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work whose pull request closed or merged leaves the queue at the next listing. Work being reviewed leaves the queue when its review starts and does not count yet, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
-- Keeping every free build slot free while a pause or a drain is in effect; a slot holding a task stays taken, also after its build (see [Running a build](#running-a-build)).
+- Keeping every free build slot free while a pause or a drain is in effect; a slot holding a task keeps it until its build ends, then stays free too (see [Running a build](#running-a-build)).
 - A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. On each watcher pass a step picks that project's heads, without reading another project's CI: a marked blocker first (see [The blocker label](#the-blocker-label)), then finished CI, then one pending for 30 minutes.
 
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. A newer push of the change means that save takes nothing, and no review starts.
@@ -2662,7 +2662,7 @@ php bin/console intakt:pause 2026-12-09T08:00
 
 The end is required: a time in UTC (`Z`, `+00:00` and `UTC` are accepted, any other zone or offset is refused), or a span from now such as `+2 hours` or `tomorrow 08:00`. An end Intakt cannot read, one that is not ahead of now, or one after 9999-12-31 23:59:59 UTC is refused and nothing is paused. Pausing again sets the new end, also when it is sooner.
 
-While the pause holds, a free build slot takes no task, a slot that already holds one keeps it, no new review round opens and a queued reviewer waits, while approved pull requests still merge. The start decision (above) answers `paused` for every account, but nothing else asks it before a call yet, so the other model calls are not held back. The pause ends by itself at its end, or when you lift it:
+While the pause holds, a free build slot takes no task, a slot that already holds one keeps it until its build ends, no new review round opens and a queued reviewer waits, while approved pull requests still merge. The start decision (above) answers `paused` for every account, but nothing else asks it before a call yet, so the other model calls are not held back. The pause ends by itself at its end, or when you lift it:
 
 ```bash
 php bin/console intakt:resume
@@ -2681,7 +2681,7 @@ php bin/console intakt:drain 2026-12-09T08:00
 
 The end follows the same rules as a pause's end: an end Intakt cannot read, one that is not ahead of now, one in another zone, or one after 9999-12-31 23:59:59 UTC is refused and nothing is drained. Draining again sets the new end, also when it is sooner.
 
-While the drain holds, a free build slot takes no task, a slot holding one stays taken, also after its build, and the review lane goes on. The start decision (above) answers `draining` for every account and for every merge, but nothing else asks it before a call or a merge yet, so those are not held back. The drain ends by itself at its end, or when you lift it:
+While the drain holds, a free build slot takes no task, a slot holding one keeps it until its build ends, then stays free too, and the review lane goes on. The start decision (above) answers `draining` for every account and for every merge, but nothing else asks it before a call or a merge yet, so those are not held back. The drain ends by itself at its end, or when you lift it:
 
 ```bash
 php bin/console intakt:undrain
@@ -3652,9 +3652,9 @@ A queue worker (`messenger:consume async`) gives each free slot to an urgent tas
 
 Once a slot takes a task, a queue worker builds it with the same steps as `intakt:build:task`: from the project's `https://github.com/<owner>/<name>` (its `watch.github` entry), in its `review_job` image, on `intakt/issue-<number>`, cloned into a new folder under `var/builds` that is removed once the build ends. A task that reworks an open pull request takes its slot but gets no build yet.
 
-A project without a `github` entry or a `review_job` image gets no build; the message goes to the failed queue with the reason ([details](../architecture/build-task.md#started-by-the-build-lane)). The slot stays taken after the build for now.
+A project without a `github` entry or a `review_job` image gets no build; the message goes to the failed queue with the reason ([details](../architecture/build-task.md#started-by-the-build-lane)), the task is parked and the slot takes the next task.
 
-While a pause or a drain is in effect, a queue worker gives no free slot a task, an urgent one included, asks no project for work and logs `A build slot stays free while a hold stops new builds.` with the slot and the hold (`pause` when both are in effect). A slot that holds a task stays taken, also after its build ([Pause and drain in the fill](../architecture/lanes.md#pause-and-drain-in-the-fill)).
+While a pause or a drain is in effect, a queue worker gives no free slot a task, an urgent one included, asks no project for work and logs `A build slot stays free while a hold stops new builds.` with the slot and the hold (`pause` when both are in effect). A slot that holds a task keeps it until its build ends, then stays free too ([Pause and drain in the fill](../architecture/lanes.md#pause-and-drain-in-the-fill)).
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
@@ -3688,9 +3688,11 @@ Before it starts, and again right before the build, the queue worker checks that
 
 GitHub gives edit times to the second, so an edit within that same second is not caught.
 
-A slot whose build was never queued (a worker stopped between the claim and the send) stays taken until freeing slots is built.
+A slot whose build was never queued (a worker stopped between the claim and the send) stays taken until you free it with `intakt:lanes:release`.
 
-A slot whose task was built stays taken for now: freeing the slot afterwards comes later, so run the commands only to try the slots. The setting starts to matter once build jobs get larger limits.
+When a build ends, its slot is freed and takes the next task. The ended task becomes `pushed` when the build opened its pull request and `failed` when the build failed; it is parked, with the reason, when the build asked a question or could not start. The lane picks none of them again for now ([The slot after the build](../architecture/lanes.md#the-slot-after-the-build)).
+
+The ceiling on gates starts to matter once build jobs get larger limits.
 
 The reason for the setting, measured on Developers that ran without such limits: three Developers on 12 processors that each ran 8 gates at once loaded the machine so much that one check took 7 to 9 minutes; checks that ran past the Developer's 10-minute tool limit went to the background, and the Developers spent most of their time waiting on their own checks.
 
