@@ -14,7 +14,7 @@ final class JourneyCommandTest extends TestCase
 {
     private const string COMMAND = __DIR__.'/../../bin/journey';
     private const string FIXTURES = __DIR__.'/Fixtures';
-    private const array DRAWINGS = ['tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
+    private const array DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
 
     private string $root = '';
 
@@ -65,12 +65,12 @@ final class JourneyCommandTest extends TestCase
     {
         $this->runJourney();
         $tokens = [$this->drawing('tokens-per-merge'), $this->region('tokens-per-merge')];
-        $issues = $this->drawing('issues-per-day');
+        $issues = $this->drawing('issues-closed-and-open');
 
         $later = $this->runJourney(self::FIXTURES.'/api-later');
 
         self::assertSame($tokens, [$this->drawing('tokens-per-merge'), $this->region('tokens-per-merge')]);
-        self::assertNotSame($issues, $this->drawing('issues-per-day'));
+        self::assertNotSame($issues, $this->drawing('issues-closed-and-open'));
         self::assertStringNotContainsString('tokens-', $later->getOutput());
     }
 
