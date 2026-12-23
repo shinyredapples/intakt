@@ -63,11 +63,16 @@ final readonly class BinaryFiles
         return str_contains($bytes, "\0");
     }
 
-    // A replacement character of the text itself is escaped too, so an escape always stands for exactly one set of bytes.
     public function escaped(string $text): string
     {
-        if (mb_check_encoding($text, 'UTF-8')) {
-            return $text;
+        return mb_check_encoding($text, 'UTF-8') ? $text : $this->escapedInAFileThatIsNotText($text);
+    }
+
+    // For a line that is text itself too, because one byte elsewhere in its file has the whole file shown escaped. A replacement character of the text itself is escaped, so an escape always stands for exactly one set of bytes.
+    public function escapedInAFileThatIsNotText(string $line): string
+    {
+        if (mb_check_encoding($line, 'UTF-8') && !str_contains($line, self::REPLACEMENT)) {
+            return $line;
         }
 
         return (string) preg_replace_callback(
@@ -75,7 +80,7 @@ final readonly class BinaryFiles
             static fn (array $match): string => '' !== ($match['character'] ?? '') && self::REPLACEMENT !== $match['character']
                 ? $match['character']
                 : sprintf('%s{%s}', self::REPLACEMENT, strtoupper(bin2hex($match[0]))),
-            $text,
+            $line,
         );
     }
 

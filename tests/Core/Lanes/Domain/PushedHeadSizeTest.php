@@ -248,6 +248,24 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(2 * mb_strlen(str_replace(' ', '', $line)), PushedHeadSize::ofPatch($move, self::fileDiff('docs/a.md', [], ["caf\xE9 opens"]))->characters);
     }
 
+    // A line that is text itself, one a page that is not text shows escaped, and a plain one beside an escape.
+    #[TestWith(["caf\u{FFFD}{E9} opens", "caf\u{FFFD}{E9} opens", 'Moved text.'])]
+    #[TestWith(["caf\u{FFFD}{EFBFBD} opens", "caf\u{FFFD} opens", 'Moved text.'])]
+    #[TestWith(["caf\u{FFFD} opens", "caf\u{FFFD} opens", "\u{FFFD}{E9}"])]
+    public function testALineMainAddedWithAReplacementCharacterIsKnownAsEitherPageShowsIt(string $shown, string $added, string $other): void
+    {
+        $move = self::fileDiff('docs/a.md', [$shown, $other], []).self::fileDiff('docs/b.md', [], [$shown, $other]);
+
+        self::assertSame(2 * mb_strlen(str_replace(' ', '', $shown)), PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', [], [$added]))->characters);
+    }
+
+    public function testAFileHeaderOfMainsPatchIsNoLineMainAdded(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['++ b/docs/c.md'], []).self::fileDiff('docs/b.md', [], ['++ b/docs/c.md']);
+
+        self::assertSame(0, PushedHeadSize::ofPatch($move, self::fileDiff('docs/d.md', [], ['Another line.']).self::fileDiff('docs/c.md', [], ['Another line.']))->characters);
+    }
+
     public function testABlankLineMainAddedLeavesAMoveWithBlankLinesUncounted(): void
     {
         $move = self::fileDiff('docs/a.md', ['Moved text.', ''], []).self::fileDiff('docs/b.md', [], ['Moved text.', '']);

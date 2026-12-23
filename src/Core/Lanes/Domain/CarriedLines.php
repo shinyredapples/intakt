@@ -31,12 +31,16 @@ final readonly class CarriedLines
 
         $held = self::keysOf($files);
         // Only for a change that shows an escape, because escaping megabytes of images on main takes longer than the rest of the measure.
-        $shown = array_any(array_keys($held), static fn (string $key): bool => str_contains($key, self::ESCAPE)) ? new BinaryFiles()->escaped(...) : static fn (string $line): string => $line;
+        $escapes = array_any(array_keys($held), static fn (string $key): bool => str_contains($key, self::ESCAPE));
+        $binaries = new BinaryFiles();
         $keys = [];
         foreach (self::linesAddedBy($mainsPatch) as $line) {
-            $key = self::keyOf($shown($line));
-            if (isset($held[$key])) {
-                $keys[$key] = true;
+            // Both, because a page that is text shows the line as it is, also beside one that shows it escaped.
+            foreach ($escapes ? [$line, $binaries->escapedInAFileThatIsNotText($line)] : [$line] as $shown) {
+                $key = self::keyOf($shown);
+                if (isset($held[$key])) {
+                    $keys[$key] = true;
+                }
             }
         }
 
@@ -72,16 +76,23 @@ final readonly class CarriedLines
         return $keys;
     }
 
-    // One at a time and no list of all, because the patch can have millions; a "+++" header read as a line of its own only counts more.
+    // One at a time and no list of all, because the patch can have millions. Only inside a hunk, where "+++ b" is an added line; outside it names a file.
     /**
      * @return iterable<string>
      */
     private static function linesAddedBy(string $patch): iterable
     {
+        $inHunk = false;
         for ($start = 0, $length = strlen($patch); $start < $length; $start = $end + 1) {
             $end = strpos($patch, "\n", $start);
             $end = false === $end ? $length : $end;
-            if ('+' === $patch[$start] && $end > $start + 1) {
+            // No line of a hunk starts with "@" or "d", only a hunk's header and the next file's "diff --git".
+            $inHunk = match ($patch[$start]) {
+                '@' => true,
+                'd' => false,
+                default => $inHunk,
+            };
+            if ($inHunk && '+' === $patch[$start] && $end > $start + 1) {
                 yield substr($patch, $start + 1, $end - $start - 1);
             }
         }
