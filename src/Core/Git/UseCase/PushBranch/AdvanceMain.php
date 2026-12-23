@@ -27,6 +27,9 @@ final readonly class AdvanceMain implements MainAdvance
     // The remote's own "no" to a ref, because "[remote failure]" only says that its report never came.
     private const string REJECTED = '/^!\t[^\t]*\t\[(?:remote )?rejected\]/m';
 
+    // Main was already at the head when git looked, because somebody moved it there after the check; git then exits with 0 although it pushed nothing.
+    private const string UP_TO_DATE = '/^=\t/m';
+
     public function __construct(
         private BranchGit $git,
         private SignedCommits $signed,
@@ -46,8 +49,17 @@ final readonly class AdvanceMain implements MainAdvance
             return MainStanding::Moved;
         }
 
+        if ($this->branchMoved($git, $landing, $remote)) {
+            return MainStanding::BranchMoved;
+        }
+
         // Both fetched again without writing a ref, because the mirror is a cache that may have been cloned anew since the merge was prepared.
         $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$landing->branch, self::BRANCHES.$landing->mainBranch]);
+
+        // Again after the fetch, because a branch that advanced during it still brings the recorded head along as an ancestor.
+        if ($this->branchMoved($git, $landing, $remote)) {
+            return MainStanding::BranchMoved;
+        }
 
         return $this->refusalOf($repository, $landing) ?? $this->pushOnce($git, $landing, $remote);
     }
@@ -79,6 +91,12 @@ final readonly class AdvanceMain implements MainAdvance
         return $git;
     }
 
+    // A branch that is gone counts as moved, because its pull request no longer offers the recorded head.
+    private function branchMoved(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): bool
+    {
+        return $git->remoteTip($this->mirrorOf($landing->project), $remote, $landing->branch) !== $landing->head;
+    }
+
     // Every commit new to main carries the orchestrator's signature, because a head with another's commits lands by the forge's merge call and never by this push.
     private function refusalOf(string $repository, BranchMerge $landing): ?MainStanding
     {
@@ -107,12 +125,14 @@ final readonly class AdvanceMain implements MainAdvance
         }
 
         $standing = $this->standingAfterThePush($git, $landing, $remote);
-        if (1 !== preg_match(self::REJECTED, $statuses)) {
-            return $standing;
-        }
 
-        // Never landed after a rejection, because main that holds the head all the same was moved by somebody else.
-        return MainStanding::Unsettled === $standing ? MainStanding::PushRefused : MainStanding::Moved;
+        // Never landed after a rejection or an up-to-date main, because main that holds the head all the same was moved by somebody else.
+        return match (true) {
+            1 === preg_match(self::UP_TO_DATE, $statuses) => MainStanding::Moved,
+            1 !== preg_match(self::REJECTED, $statuses) => $standing,
+            MainStanding::Unsettled === $standing => MainStanding::PushRefused,
+            default => MainStanding::Moved,
+        };
     }
 
     // A read that fails here leaves the landing unsettled instead of failed, because the push may have moved main.

@@ -69,6 +69,65 @@ final class AdvanceMainTest extends TestCase
         self::assertSame($ancestor, $this->scenario->tipOf('main'));
     }
 
+    // At exactly the head on purpose, because git then reports the ref as up to date and exits with 0 although this push moved nothing.
+    public function testMainThatSomebodyElseMovedToTheHeadBetweenTheCheckAndThePushIsNotThisLanding(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->moveDuringThePush('main', $landing->head);
+
+        self::assertSame(MainStanding::Moved, $this->advance($landing));
+        self::assertSame($landing->head, $this->scenario->tipOf('main'));
+    }
+
+    public function testARejectedPushToAMainThatHoldsTheHeadBelowALaterCommitIsNotThisLanding(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $later = $this->aCommitOnTopOfTheTaskBranch();
+        $this->scenario->moveDuringThePush('main', $later);
+
+        self::assertSame(MainStanding::Moved, $this->advance($landing));
+        self::assertSame($later, $this->scenario->tipOf('main'));
+    }
+
+    public function testATaskBranchThatAdvancedAfterTheApprovalIsRefusedAndMainStays(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->commitOn('task', 'd.txt', "four\n");
+
+        self::assertSame(MainStanding::BranchMoved, $this->advance($landing));
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    public function testATaskBranchThatIsGoneIsRefusedAndMainStays(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+
+        self::assertSame(MainStanding::BranchMoved, $this->advance($this->scenario->request('gone', $landing->head)));
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    // During the fetch on purpose, because the fetch then still brings the recorded head along as an ancestor of the new tip.
+    public function testATaskBranchThatAdvancesDuringTheFetchIsRefusedAndMainStays(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->moveDuringTheFetch('task', $this->aCommitOnTopOfTheTaskBranch());
+
+        self::assertSame(MainStanding::BranchMoved, $this->advance($landing));
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    // Between the last look at the branch and the push, because no push to main can lease another branch: the recorded head lands and the newer commit does not.
+    public function testATaskBranchThatAdvancesDuringThePushLandsOnlyTheRecordedHead(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $later = $this->aCommitOnTopOfTheTaskBranch();
+        $this->scenario->moveDuringThePush('task', $later);
+
+        self::assertSame(MainStanding::Landed, $this->advance($landing));
+        self::assertSame($landing->head, $this->scenario->tipOf('main'));
+        self::assertSame($later, $this->scenario->tipOf('task'));
+    }
+
     public function testMainThatMovedBeforeTheLandingIsNotPushedTo(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
@@ -93,6 +152,19 @@ final class AdvanceMainTest extends TestCase
         $this->scenario->branch('task', 'b.txt', "two\n");
         $head = $this->scenario->unsignedCommitOn('task', 'c.txt', "three\n");
 
+        self::assertSame(MainStanding::Unsigned, $this->advance($this->scenario->request('task', $head)));
+        self::assertSame($main, $this->scenario->tipOf('main'));
+    }
+
+    // The tip is signed on purpose, because a check of the tip alone would let the commit below it onto main.
+    public function testASignedHeadAboveAnUnsignedCommitIsRefusedAndMainStays(): void
+    {
+        $main = $this->scenario->tipOf('main');
+        $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->unsignedCommitOn('task', 'c.txt', "three\n");
+        $head = $this->scenario->commitOn('task', 'd.txt', "four\n");
+
+        self::assertStringContainsString('Good "git" signature for orchestrator', $this->scenario->verifiedSignatureOf('task'));
         self::assertSame(MainStanding::Unsigned, $this->advance($this->scenario->request('task', $head)));
         self::assertSame($main, $this->scenario->tipOf('main'));
     }
@@ -191,6 +263,15 @@ final class AdvanceMainTest extends TestCase
 
         // A second commit, so the head has an ancestor of its own that main can move to.
         return $this->scenario->request('task', $this->scenario->commitOn('task', 'c.txt', "three\n"));
+    }
+
+    // On a branch of its own, so the remote knows the commit while the task branch still ends at the recorded head.
+    private function aCommitOnTopOfTheTaskBranch(): string
+    {
+        $this->scenario->work->checkout('task');
+        $this->scenario->work->checkoutNewBranch('later');
+
+        return $this->scenario->commitOn('later', 'd.txt', "four\n");
     }
 
     private function advance(BranchMerge $landing): MainStanding
