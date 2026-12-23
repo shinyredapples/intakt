@@ -39,7 +39,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(PageRegion::class)]
 #[UsesClass(TokenCharts::class)]
 #[UsesClass(CountedMerges::class)]
-#[UsesClass(IssueCharts::class)]
+#[UsesClass(IssueChart::class)]
 #[UsesClass(DayRange::class)]
 #[UsesClass(DailyChart::class)]
 #[UsesClass(ChartSeries::class)]
@@ -212,11 +212,34 @@ final class JourneyPageTest extends TestCase
             MD, $page);
     }
 
+    public function testTheIssueChartRegionShowsClosedAndOpenIssuesAtTheEndOfEachWeek(): void
+    {
+        $page = $this->regenerated()->page;
+
+        self::assertStringContainsString(<<<'MD'
+            <!-- journey:begin issues-closed-and-open -->
+            ![Issues closed and still open at the end of each week (counted)](journey/issues-closed-and-open.svg)
+
+            Counted: from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
+
+            <details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
+
+            | Day | Closed so far, done or dropped (counted) | Still open (counted) |
+            |---|---|---|
+            | 11-01 | 0 | 6 |
+            | 11-08 | 3 | 4 |
+            | 11-12 | 5 | 2 |
+
+            </details>
+            <!-- journey:end issues-closed-and-open -->
+            MD, $page);
+    }
+
     public function testTheChartsAndTheTimelineAreDrawnByName(): void
     {
         $drawings = $this->regenerated()->drawings;
 
-        self::assertSame(['tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'], array_keys($drawings));
+        self::assertSame(['tokens-per-merge', 'issues-closed-and-open', 'timeline'], array_keys($drawings));
         self::assertStringContainsString('Hackathon deadline 18:00 CET, repository public', $drawings['timeline']);
     }
 
