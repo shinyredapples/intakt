@@ -96,6 +96,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckDetails;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
@@ -112,6 +113,7 @@ use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\CheckTestReports;
 use Intakt\Plugin\Forge\Contract\CiStartNudges;
 use Intakt\Plugin\Forge\Contract\ClosedPullRequestStop;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -132,9 +134,11 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAuthorTrust;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubChangeReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCheckTestReports;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiJobs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubLabelWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckAlerts;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckDurations;
@@ -146,10 +150,12 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\LogStamps;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\OutvotedLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\TestsGateLine;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustedPullRequestLabels;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -267,7 +273,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(2, preg_match_all('/ main_check_measured /', $this->recordedEvents()));
     }
 
-    // Evidence E2 of #5429 over recorded GitHub answers, the SQLite ledger and a local forge double, because a build has no forge access: main's first slow check files one issue and the next slow run updates it.
+    // Evidence E2 of #5429 and #5431 over recorded GitHub answers and job logs, the SQLite ledger and a local forge double, because a build has no forge access: main's first slow check files one issue and the next slow run updates it, each with the slowest test files and the gates test pass of its own run.
     public function testASlowMainCheckFilesOneIssueThatTheNextSlowRunUpdates(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -275,6 +281,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $this->listing = 'pulls_none.json';
         $this->mainRuns = 'main_ci_runs.json';
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        $filed = $tracker->issues[0]['body'] ?? null;
         $this->mainRuns = 'main_ci_runs_newer.json';
 
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
@@ -286,6 +293,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $body = $tracker->issues[0]['body'] ?? null;
         self::assertIsString($body);
         self::assertStringStartsWith('The `check` job of CI run 32 (attempt 1) on `main` took 17m 01s, over the 17-minute warning.', $body);
+        self::assertIsString($filed);
+        self::assertStringContainsString("\n\nThe slowest test files of CI run 31 (attempt 2):\n\n- `tests/Gates/RegistrationGateRoutesTest.php`: 58.4 seconds\n- `tests/Application/InstanceTest.php`: 45.7 seconds\n\nThe gates test pass ran.\n\n", $filed);
+        self::assertStringContainsString("\n\nThe slowest test files of CI run 32 (attempt 1):\n\n- `tests/Application/InstanceTest.php`: 47.1 seconds\n- `tests/Journeys/Support/LiveRoundDriverTest.php`: 30.0 seconds\n\nThe gates test pass was skipped.\n\n", $body);
         self::assertSame(2, preg_match_all('/ slow_main_check_reported /', $this->recordedEvents()));
     }
 
@@ -308,7 +318,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(1, preg_match_all('/ pull_request_check_measured /', $this->recordedEvents()));
     }
 
-    // Evidence E2 of #5430 over recorded GitHub answers, the SQLite ledger and a local forge double, because a build has no forge access: the first slow head of #8 files nothing, the second files one issue naming both, and the next tick writes nothing more.
+    // Evidence E2 of #5430 and #5431 over recorded GitHub answers and job logs, the SQLite ledger and a local forge double, because a build has no forge access: the first slow head of #8 files nothing, the second files one issue naming both and the tests of the second, and the next tick writes nothing more.
     public function testTwoSlowHeadsOfOnePullRequestFileOneIssue(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -332,6 +342,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertIsString($body);
         self::assertStringContainsString('- `'.self::PUSHED.'` took 17m 01s in CI run 63 (attempt 1).', $body);
         self::assertStringContainsString('- `'.self::GREEN.'` before it took 18m 40s in CI run 62 (attempt 1).', $body);
+        self::assertStringContainsString("\n\nThe slowest test files of CI run 63 (attempt 1):\n\n- `tests/Gates/TestsGateWorkersTest.php`: 72.3 seconds\n- `tests/Application/InstanceTest.php`: 46.0 seconds\n\nThe gates test pass ran.\n\n", $body);
         self::assertSame(1, preg_match_all('/ slow_pull_request_check_measured /', $this->recordedEvents()));
         self::assertSame(1, preg_match_all('/ slow_pull_request_check_reported /', $this->recordedEvents()));
     }
@@ -947,8 +958,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $slowChecks = new SlowCheckLedger($ledgerStore);
         $slowCheckIssue = new SlowCheckIssue($this->alerts ?? self::createStub(MainCheckAlerts::class), $slowChecks, $locks, $logger);
+        $slowCheckDetails = new SlowCheckDetails($this->alerts instanceof MainCheckAlerts ? $this->checkTestReports($clock) : self::createStub(CheckTestReports::class), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks($slowCheckIssue, $slowChecks, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowChecks, $logger)), self::createStub(ReworkHolds::class), self::createStub(MainAudits::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), self::createStub(ReworkHolds::class), self::createStub(MainAudits::class));
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.
@@ -1049,6 +1061,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         return match (true) {
             1 === preg_match('#/pulls/(\d+)(?:\?|$)#', $url, $pull) => $this->pullOfTheListing((int) $pull[1]),
             str_contains($url, '/actions/workflows/ci.yml/runs?') => new MockResponse($this->fixture($this->mainRuns)),
+            1 === preg_match('#/actions/jobs/(\d+)/logs$#', $url, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => 'https://logs.example.com/ci_check_job_'.$job[1].'.log']]),
             1 === preg_match('#/actions/runs/(\d+)/attempts/(\d+)/jobs\?#', $url, $attempt) => new MockResponse($this->fixture(sprintf('%s_ci_jobs_%d_%d.json', $this->jobsOf, $attempt[1], $attempt[2]))),
             str_contains($url, '/pulls') && $this->listingUnchanged => new MockResponse('', ['http_code' => 304]),
             str_contains($url, '/pulls') => new MockResponse($this->fixture($this->listing), ['response_headers' => ['ETag' => 'W/"recorded"']]),
@@ -1120,6 +1133,23 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
 
         return new GitHubStatusLabels(new GitHubStatusReads($wiring->calls, $wiring->tokens), $repositories, $wiring->identities, new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubLabelWrites($wiring->calls, $wiring->tokens));
+    }
+
+    // The real reader too, so the issue's text comes from a job log in the format GitHub serves.
+    private function checkTestReports(MockClock $clock): GitHubCheckTestReports
+    {
+        $identity = new RecordedInstallation($clock, 'installation-secret')->client();
+        $jwt = new AppJwt('12345', AppKey::generate()->private, $clock);
+        $tokens = new InstallationTokens(new InstallationTokenMinter($jwt, $identity, new NullLogger()), '678', $clock);
+        $readings = FreshReadings::at($clock);
+        $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), ExpectedInstallation::fromSettings('contents:write,pull_requests:write,workflows:write', 'acme/widget,acme/gadget'), new NullLogger());
+        $checked = new CheckedInstallationTokens($readBack, $tokens);
+        $calls = new GitHubCalls(new MockHttpClient(fn (string $method, string $url): ResponseInterface => $this->answer($url), 'https://api.github.com'), $readings, $tokens);
+        $logs = new GitHubJobLogs($calls, $checked, new MockHttpClient(fn (string $method, string $url): MockResponse => new MockResponse($this->fixture(basename($url)))));
+        $redactor = self::getContainer()->get(Redactor::class);
+        self::assertInstanceOf(Redactor::class, $redactor);
+
+        return new GitHubCheckTestReports(new GitHubCiJobs(new PartIssueCalls($calls, $checked, new NextLinks()), new GitHubMoments()), $logs, new TestsGateLine(new LogStamps(new GitHubMoments()), $redactor), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]));
     }
 
     // The real reader over the same recorded answers, so the tick lists main's runs and reads their jobs as it does against GitHub.

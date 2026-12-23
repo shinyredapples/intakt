@@ -14,6 +14,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MeasuredHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestAttempt;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckDetails;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowHeads;
@@ -24,13 +25,16 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeTexts;
+use Intakt\Plugin\Forge\Contract\CheckTestReport;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\GatesTestPass;
 use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\SlowTestFile;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordedForge;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
@@ -52,6 +56,9 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(MeasuredHead::class)]
 #[UsesClass(PullRequestChecks::class)]
 #[UsesClass(PullRequestAttempt::class)]
+#[UsesClass(SlowCheckDetails::class)]
+#[UsesClass(CheckTestReport::class)]
+#[UsesClass(SlowTestFile::class)]
 #[UsesClass(SlowCheckIssue::class)]
 #[UsesClass(SlowCheckLedger::class)]
 #[UsesClass(MainChecks::class)]
@@ -78,6 +85,8 @@ final class SlowPullRequestChecksTest extends KernelTestCase
 
     private PublishedMainCheckAlerts $alerts;
 
+    private RecordedCheckTestReports $reports;
+
     private InMemoryLedger $ledger;
 
     private MockClock $clock;
@@ -94,14 +103,15 @@ final class SlowPullRequestChecksTest extends KernelTestCase
 
     private string $change = '7';
 
-    public function testASecondConsecutiveHeadOfSeventeenMinutesAndOneSecondFilesAnIssueNamingBothHeads(): void
+    public function testASecondConsecutiveHeadOfSeventeenMinutesAndOneSecondFilesAnIssueNamingBothHeadsAndTheTestsOfTheNewerOne(): void
     {
+        $this->reports->byRun[62] = new CheckTestReport([new SlowTestFile('tests/Gates/GateTest.php', 45.722), new SlowTestFile('tests/Core/ATest.php', 12.04)], GatesTestPass::Ran);
         $this->measured('a', new MainCiRun(61, 1), 1080);
         $this->measured('b', new MainCiRun(62, 2), 1021);
 
         self::assertEquals([new MainCheckAlert(
             'CI: the check on a pull request runs over 17 minutes',
-            "The `check` job took over the 17-minute warning on two consecutive heads of pull request 7:\n\n- `".str_repeat('b', 40)."` took 17m 01s in CI run 62 (attempt 2). It finished at 2026-11-02T09:30:00+00:00.\n- `".str_repeat('a', 40)."` before it took 18m 00s in CI run 61 (attempt 1). It finished at 2026-11-02T09:30:00+00:00.\n\nIntakt updates this issue while it is open, each time a check on `main` or on two consecutive heads of a pull request takes over 17 minutes. Close it once the check is fast again; a later slow check then files a new one.",
+            "The `check` job took over the 17-minute warning on two consecutive heads of pull request 7:\n\n- `".str_repeat('b', 40)."` took 17m 01s in CI run 62 (attempt 2). It finished at 2026-11-02T09:30:00+00:00.\n- `".str_repeat('a', 40)."` before it took 18m 00s in CI run 61 (attempt 1). It finished at 2026-11-02T09:30:00+00:00.\n\nThe slowest test files of CI run 62 (attempt 2):\n\n- `tests/Gates/GateTest.php`: 45.7 seconds\n- `tests/Core/ATest.php`: 12.0 seconds\n\nThe gates test pass ran.\n\nIntakt updates this issue while it is open, each time a check on `main` or on two consecutive heads of a pull request takes over 17 minutes. Close it once the check is fast again; a later slow check then files a new one.",
         )], $this->alerts->published);
     }
 
@@ -136,7 +146,7 @@ final class SlowPullRequestChecksTest extends KernelTestCase
     {
         $this->measured('a', new MainCiRun(61, 1), 1500);
 
-        self::assertSame([], $this->alerts->published);
+        self::assertSame([[], []], [$this->alerts->published, $this->reports->asked]);
     }
 
     public function testRepeatedSlowAttemptsAndRunsOfOneHeadFileNothing(): void
@@ -207,8 +217,9 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         self::assertSame([0, 1], [$before, count($this->alerts->published)]);
     }
 
-    public function testAThirdConsecutiveSlowHeadUpdatesTheRecordedIssue(): void
+    public function testAThirdConsecutiveSlowHeadUpdatesTheRecordedIssueWithItsOwnTests(): void
     {
+        $this->reports->byRun[63] = new CheckTestReport([new SlowTestFile('tests/Core/BTest.php', 90.0)], GatesTestPass::Skipped);
         $this->measured('a', new MainCiRun(61, 1), 1500);
         $this->measured('b', new MainCiRun(62, 1), 1500);
         $this->measured('c', new MainCiRun(63, 1), 1080);
@@ -216,6 +227,7 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         self::assertSame([null, 7], $this->alerts->recorded);
         self::assertStringContainsString('`'.str_repeat('c', 40).'` took 18m 00s in CI run 63', $this->alerts->published[1]->body);
         self::assertStringContainsString('`'.str_repeat('b', 40).'` before it took 25m 00s in CI run 62', $this->alerts->published[1]->body);
+        self::assertStringContainsString("The slowest test files of CI run 63 (attempt 1):\n\n- `tests/Core/BTest.php`: 90.0 seconds\n\nThe gates test pass was skipped.", $this->alerts->published[1]->body);
     }
 
     public function testAReportedPairIsNotPublishedAgainOnTheNextTicks(): void
@@ -354,7 +366,7 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         $check = new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), 1500);
         $ledger->slowPullRequestCheckMeasured('alpha', new SlowHeads('7', new MeasuredHead('b', new MainCiRun(62, 1), $check), new MeasuredHead('a', new MainCiRun(61, 1), $check)));
 
-        new SlowPullRequestChecks(new SlowCheckIssue($this->alerts, $ledger, new LockFactory(new UnreachableStore()), $this->logger), $ledger, $this->logger)->reportNewest($this->project());
+        new SlowPullRequestChecks(new SlowCheckIssue($this->alerts, $ledger, new LockFactory(new UnreachableStore()), $this->logger), new SlowCheckDetails($this->reports, $this->logger), $ledger, $this->logger)->reportNewest($this->project());
 
         self::assertSame([[], [self::WARNING]], [$this->alerts->published, array_column($this->logger->logged, 0)]);
     }
@@ -368,6 +380,7 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         $this->locks = new LockFactory(new InMemoryStore());
         $this->logger = new RecordingLogger();
         $this->alerts = new PublishedMainCheckAlerts();
+        $this->reports = new RecordedCheckTestReports();
         $this->ledger = new InMemoryLedger();
         $this->clock = new MockClock('2026-11-02 10:00:00 UTC');
         $this->listingPool = new ArrayAdapter();
@@ -396,7 +409,7 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         $durations = $this->durations();
         $durations->method('completedRunsOn')->willReturn([$run]);
 
-        new MainChecks($durations, new WatcherLedger($this->ledger), $this->locks, $this->logger, new SlowMainChecks($this->issue($slowChecks), $slowChecks, $this->logger))->recordNewOf($this->project());
+        new MainChecks($durations, new WatcherLedger($this->ledger), $this->locks, $this->logger, new SlowMainChecks($this->issue($slowChecks), new SlowCheckDetails($this->reports, $this->logger), $slowChecks, $this->logger))->recordNewOf($this->project());
     }
 
     private function durations(): MainCheckDurations&Stub
@@ -417,7 +430,7 @@ final class SlowPullRequestChecksTest extends KernelTestCase
         $slowChecks = new SlowCheckLedger($this->ledger);
         $find = new FindChangedPullRequests(new RecordedForge(), new SeenListings($this->entities, new LockFactory(new InMemoryStore())), $this->logger);
 
-        return new PullRequestChecks($durations, $find, new WatcherLedger($this->ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new SlowPullRequestChecks($this->issue($slowChecks), $slowChecks, $this->logger));
+        return new PullRequestChecks($durations, $find, new WatcherLedger($this->ledger), $this->locks, $this->listingPool, $this->clock, $this->logger, new SlowPullRequestChecks($this->issue($slowChecks), new SlowCheckDetails($this->reports, $this->logger), $slowChecks, $this->logger));
     }
 
     private function issue(SlowCheckLedger $ledger): SlowCheckIssue
