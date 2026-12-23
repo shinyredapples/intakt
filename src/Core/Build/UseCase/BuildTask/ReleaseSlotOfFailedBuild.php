@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildClaimedTask;
+use Intakt\Core\Build\Contract\ClaimedBuilds;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\EndedBuilds;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
-use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
@@ -23,8 +23,7 @@ final readonly class ReleaseSlotOfFailedBuild
 {
     public function __construct(
         private EndedBuilds $ended,
-        private FinishedClaims $finished,
-        private LockFactory $locks,
+        private ClaimedBuilds $builds,
         private LoggerInterface $logger,
     ) {
     }
@@ -49,7 +48,7 @@ final readonly class ReleaseSlotOfFailedBuild
         }
         // Boundary: logs every failure instead of throwing, because the worker does not catch what a failure listener throws, so it would stop before parking the message.
         catch (Throwable $failure) {
-            $this->logger->error('The slot {slot} of the failed build of issue {issue} of project "{project}" could not be released, so it stays held: {reason}', [...get_object_vars($claimed), 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->error('The slot {slot} of the failed build of issue {issue} of project "{project}" could not be released, so it stays held until the check for stranded claims: {reason}', [...get_object_vars($claimed), 'reason' => $failure->getMessage(), 'exception' => $failure]);
         }
     }
 
@@ -64,42 +63,16 @@ final readonly class ReleaseSlotOfFailedBuild
     // A marked claim is never built again, so the end this delivery kept needs no lock; without a kept end, the delivery that marked the claim released it.
     private function releaseOnce(BuildClaimedTask $claimed, ?BuildEnd $kept): void
     {
-        if (!$this->finished->finished($claimed)) {
-            $this->endUnlessBuilding($claimed, $kept ?? BuildEnd::NotStarted);
+        $claim = new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt);
+
+        if (!$this->builds->hasEnded($claim)) {
+            $this->builds->endUnlessBuilding($claim, fn () => $this->ended->release($claim, $kept ?? BuildEnd::NotStarted));
 
             return;
         }
 
         if ($kept instanceof BuildEnd) {
-            $this->release($claimed, $kept);
+            $this->ended->release($claim, $kept);
         }
-    }
-
-    // Under the lock every delivery builds under, so none can start between this check and the mark. Not while another delivery holds it, because that delivery's own end or failure releases the slot.
-    private function endUnlessBuilding(BuildClaimedTask $claimed, BuildEnd $end): void
-    {
-        $lock = $this->locks->createLock(
-            BuildClaimedTaskHandler::runLockKeyOf($claimed),
-            ttl: null,
-            autoRelease: true,
-        );
-
-        if (!$lock->acquire(blocking: false)) {
-            return;
-        }
-
-        try {
-            // Again under the lock, because the delivery that held it until now may have ended the claim.
-            if (!$this->finished->finished($claimed)) {
-                $this->finished->markFinishedWith($claimed, fn () => $this->release($claimed, $end));
-            }
-        } finally {
-            $lock->release();
-        }
-    }
-
-    private function release(BuildClaimedTask $claimed, BuildEnd $end): void
-    {
-        $this->ended->release(new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt), $end);
     }
 }
