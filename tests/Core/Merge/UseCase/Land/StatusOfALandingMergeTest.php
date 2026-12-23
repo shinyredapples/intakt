@@ -139,16 +139,6 @@ final class StatusOfALandingMergeTest extends KernelTestCase
         self::assertNotNull($this->rig->deliver($this->job()));
     }
 
-    private function job(): Land
-    {
-        return new Land('alpha', self::PULL, LandingRig::FIRST, 1);
-    }
-
-    private function reviewStatus(): ?ReviewStatus
-    {
-        return $this->review->latestStatus()->of('alpha', self::PULL);
-    }
-
     private function listAt(string $head): void
     {
         $seen = $this->review->entities->find(SeenChange::class, ['project' => 'alpha', 'change' => self::PULL]);
@@ -163,6 +153,16 @@ final class StatusOfALandingMergeTest extends KernelTestCase
     private function openAt(string $head): OpenChange
     {
         return new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-19T09:00:00+00:00'));
+    }
+
+    private function reviewStatus(): ?ReviewStatus
+    {
+        return $this->review->latestStatus()->of('alpha', self::PULL);
+    }
+
+    private function job(): Land
+    {
+        return new Land('alpha', self::PULL, LandingRig::FIRST, 1);
     }
 
     // Writes only a label that differs, because the GitHub plugin does too, and each write moves the pull request's update time as GitHub's does.
