@@ -257,19 +257,19 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
         return $dispatcher;
     }
 
-    /**
-     * @return list<string>
-     */
-    private function linesOf(Crawler $page, string $project): array
-    {
-        return $page->filter(sprintf('[data-project="%s"] .overdue li', $project))->each(static fn (Crawler $line): string => $line->text());
-    }
-
     private function pushedCards(): Crawler
     {
         $cards = array_last(array_filter($this->pushed->events, static fn (LiveEvent $event): bool => DashboardTopics::SHELL === $event->topic && str_contains($event->turboStream, 'target="project-cards"')));
         self::assertNotNull($cards, 'No project cards were pushed.');
 
         return new Crawler(new Crawler($cards->turboStream)->filter('turbo-stream[target="project-cards"] template')->html());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function linesOf(Crawler $page, string $project): array
+    {
+        return $page->filter(sprintf('[data-project="%s"] .overdue li', $project))->each(static fn (Crawler $line): string => $line->text());
     }
 }
