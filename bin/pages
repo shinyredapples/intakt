@@ -270,8 +270,8 @@ $highlights = explode("\n", [] === $states ? $highlightsText : new HighlightStat
 // Pages serves the journey page at /journey/, so its drawings lie beside it, and its Jekyll does not render Mermaid.
 $files = [
     'highlights/index.md' => $highlights[0]."\n\n".JOURNEY_LINK.([] === $states ? '' : "\n".SETTLED_RULE).($highlights[1] ?? ''),
-    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it).
-    'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
+    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it), and names pages/ only in the quoted paths of its pictures (JourneyPicturesTest pins it).
+    'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace(['](journey/', '"pages/assets/'], ['](', '"../assets/'], $journey)),
     ...$site,
 ];
 

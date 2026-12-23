@@ -16,7 +16,10 @@ final class EnclosingLines
     /** @var non-empty-list<MarkdownScope> */
     private array $scopes;
 
-    private function __construct()
+    // Kept to skip the second reading, because without such a line it is the first one again.
+    private bool $readersDiffer = false;
+
+    private function __construct(private readonly NumberUnderQuote $numberUnderQuote)
     {
         $this->scopes = [MarkdownScope::page()];
     }
@@ -29,13 +32,8 @@ final class EnclosingLines
      */
     public static function of(array $page, array $moved, MatchingWork $work): array
     {
-        $scan = new self();
         $found = [];
-        foreach ($page as $at => $line) {
-            if (!$scan->readWithin($work, $line, $at)) {
-                break;
-            }
-
+        foreach (self::readingsOf($page, $work) as $at => $scan) {
             // Without the line itself, because a line that opens a list item is enclosed by what is above it and encloses only what follows.
             $enclosing = isset($moved[$at]) ? $scan->linesAbove($at) : [];
             $work->spend(count($enclosing));
@@ -52,19 +50,46 @@ final class EnclosingLines
      */
     public static function linesWithoutLinks(array $page, MatchingWork $work): array
     {
-        $scan = new self();
         $found = [];
-        foreach ($page as $at => $line) {
-            if (!$scan->readWithin($work, $line, $at)) {
-                break;
-            }
-
+        foreach (self::readingsOf($page, $work) as $at => $scan) {
             if (!array_last($scan->scopes)->holdsLinks) {
-                $found[] = $at;
+                $found[$at] = true;
             }
         }
 
-        return $found;
+        return array_keys($found);
+    }
+
+    // The page as each kind of Markdown reader takes it, line by line, because what either of them finds counts.
+    /**
+     * @param list<string> $page
+     *
+     * @return iterable<int, self>
+     */
+    private static function readingsOf(array $page, MatchingWork $work): iterable
+    {
+        $first = new self(NumberUnderQuote::GoesOnWithTheQuote);
+        yield from $first->through($page, $work);
+
+        if ($first->readersDiffer) {
+            yield from new self(NumberUnderQuote::OpensAnItem)->through($page, $work);
+        }
+    }
+
+    /**
+     * @param list<string> $page
+     *
+     * @return iterable<int, self>
+     */
+    private function through(array $page, MatchingWork $work): iterable
+    {
+        foreach ($page as $at => $line) {
+            if (!$this->readWithin($work, $line, $at)) {
+                return;
+            }
+
+            yield $at => $this;
+        }
     }
 
     // To the next multiple of four, as Markdown reads a tab, because an item's text is told by its column.
@@ -94,7 +119,7 @@ final class EnclosingLines
         [$depth, $rest] = $this->heldBy($line);
         $innermost = array_last($this->scopes);
         $staysInside = count($this->scopes) === $depth;
-        if (($staysInside && $innermost->isVerbatim()) || (!$staysInside && $innermost->goesOnWith($rest))) {
+        if (($staysInside && $innermost->isVerbatim()) || (!$staysInside && ($innermost->goesOnWith($rest) || $this->goesOnWithAQuote($rest, $depth)))) {
             $innermost->read($rest, $at);
 
             return;
@@ -122,6 +147,23 @@ final class EnclosingLines
         }
 
         return [$depth, $line];
+    }
+
+    // Not for the next item of the list the line falls back to, because every reader takes "2. b" under "1. a" for that item.
+    private function goesOnWithAQuote(string $line, int $depth): bool
+    {
+        if (!array_last($this->scopes)->holdsAnOpenParagraph() || !MarkdownScope::startsPastOne($line)) {
+            return false;
+        }
+
+        $left = array_slice($this->scopes, $depth);
+        if (!array_any($left, static fn (MarkdownScope $scope): bool => $scope->isQuote()) || true === array_first($left)?->isItemOfTheSameListAs($line)) {
+            return false;
+        }
+
+        $this->readersDiffer = true;
+
+        return NumberUnderQuote::GoesOnWithTheQuote === $this->numberUnderQuote;
     }
 
     private function openedIn(string $line, int $at): string

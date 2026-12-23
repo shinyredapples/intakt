@@ -16,6 +16,8 @@ Counted: from the pull requests, issues and milestones the GitHub API lists, in 
 
 ### An empty kitchen
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/octopus-asleep-dark-288.webp"><img src="pages/assets/octopus-asleep-light-288.webp" alt="Intakt's octopus, still asleep, its baton on the floor" width="200"></picture>
+
 On October 24, 2026, Intakt was a name and an empty first commit. Two days later it had a design. A day after that the
 design had become 31 plan tasks ([#5](https://github.com/shinyredapples/intakt/issues/5) to
 [#35](https://github.com/shinyredapples/intakt/issues/35)), each saying how to tell when it is done.
@@ -26,6 +28,8 @@ ingredients were PHP 8.5, Symfony and Symfony AI; what became of them is on
 [Highlights](https://shinyredapples.github.io/intakt/highlights/).
 
 ### One missing program stops the line
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/octopus-waiting-dark-288.webp"><img src="pages/assets/octopus-waiting-light-288.webp" alt="The octopus waiting, its eyes on the lowered baton" width="200"></picture>
 
 On November 2 one pull request held up everything behind it for hours. The CI image lacked a program, FrankenPHP, so
 CI could not turn green. Adding a package also needed the owner's yes, and the loop asked for that only once CI was
@@ -38,6 +42,8 @@ it the hard way: since that day every stall gets a named cause and a way out, an
 
 ### Right answers on unreadable slips
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/code_reviewer-dark.webp"><img src="pages/assets/code_reviewer-light.webp" alt="The Code reviewer, a meerkat with a magnifying glass" width="200"></picture>
+
 On November 9 Intakt's [Code reviewers](https://shinyredapples.github.io/intakt/team.html) got their first tasting, started
 by hand: three pull requests that the older loop judged too. The verdicts matched on all three. Then came the check of
 the records, and every single verdict failed it. The taste was right, and nobody could have used the slip it was written on.
@@ -47,6 +53,8 @@ the same day: no stage of only watching. Intakt would take one reviewer's seat, 
 ([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
 
 ### The first guest finds four faults
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/dashboard-review-dark.webp"><img src="pages/assets/dashboard-review.webp" alt="The dashboard on November 22, 2026: the replayed review of the demo's sample change, with five things to fix" width="640"></picture>
 
 November 22 was the deadline of the hackathon Intakt was started for. Nine days before it, Intakt was set up the way a
 guest would do it: a clean machine, a clone, `docker compose up`. After 202 measured seconds it was running, and at 210 the
@@ -60,6 +68,8 @@ was the first full release.
 
 ### Every seat at the tasting table
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/judge-dark.webp"><img src="pages/assets/judge-light.webp" alt="The Judge, an owl with a gavel" width="200"></picture>
+
 For a month the plan gave Intakt one seat, next to a reviewer of the older loop whose vote stayed required. On
 December 8 the owner decided otherwise: Intakt takes every seat, and its word counts from the first day
 ([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
@@ -71,6 +81,8 @@ review. So Intakt now judges the code it is made of.
 
 ### One slow run, 281 alarms
 
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/octopus-dark.webp"><img src="pages/assets/octopus-light.webp" alt="The octopus conductor, raising its baton" width="200"></picture>
+
 In the first hours of December 23 one CI run was slow. The
 [octopus conductor](https://shinyredapples.github.io/intakt/team.html) filed an issue about it, as it should. Then it
 filed the same issue again, and again, from 00:40 to 07:22 UTC: 281 counted alarms for one slow run.
@@ -80,6 +92,8 @@ more. All but one were closed as duplicates. Now the issue number in the answer 
 ([#5813](https://github.com/shinyredapples/intakt/issues/5813)).
 
 ### Learning the stove
+
+<picture><source media="(prefers-color-scheme: dark)" srcset="pages/assets/developer-dark.webp"><img src="pages/assets/developer-light.webp" alt="The Developer, a beaver with a wrench" width="200"></picture>
 
 This is the chapter being written now, milestone **M7 Builder half**. Three members join
 [the team](https://shinyredapples.github.io/intakt/team.html) with it: the Tech lead, the Developer and the Maintainer. As of
