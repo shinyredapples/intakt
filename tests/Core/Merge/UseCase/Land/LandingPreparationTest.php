@@ -61,22 +61,6 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame($tips, $this->tips());
     }
 
-    // Publishing the merge, CI on it and the fast-forward arrive with part 4 of #5315, so an unpublished merge never counts as landed: the turn keeps the slot for it.
-    public function testABranchBehindMainThatMergesCleanlyKeepsItsTurnForTheMergeWithoutAPush(): void
-    {
-        $head = $this->scenario->branch('task', 'b.txt', "two\n");
-        $this->scenario->commitOn('main', 'c.txt', "three\n");
-        $tips = $this->tips();
-
-        $this->landTheTask($head);
-
-        $holder = $this->rig->slots()->holderOf('alpha');
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], $this->rig->lines());
-        self::assertSame(['7', 1, $head, true], [$holder?->change, $holder?->turn, $holder?->head, 40 === strlen((string) $holder?->merged) && $head !== $holder?->merged]);
-        self::assertSame($tips, $this->tips());
-    }
-
-    // Recorded before the forge shows it, because part 4 of #5315 publishes it only after this record.
     public function testThePreparedMergePushedAndListedKeepsTheApprovedHeadsTurnAndReadyTimeAndIsNotReviewedAgain(): void
     {
         $readyAt = $this->landACleanMergeWithChangeEightWaiting();
@@ -87,7 +71,7 @@ final class LandingPreparationTest extends KernelTestCase
 
         self::assertEquals([$this->listed('7', $merged->hash)], $kept);
         self::assertSame(['7', 1, $merged->hash, ['8']], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->turn, $this->rig->slots()->holderOf('alpha')?->merged, $this->rig->waitingIn('alpha')]);
-        self::assertEquals($readyAt, $this->rig->slots()->readyAtOf('alpha', '7', $this->rig->world->pullHeads['7']));
+        self::assertEquals($readyAt, $this->rig->slots()->readyAtOf('alpha', '7', (string) $this->rig->slots()->holderOf('alpha')?->head));
         self::assertNull($this->laneHeads()->queued('alpha', new ChangeId('7')));
         self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], $this->rig->lines());
     }
@@ -96,7 +80,7 @@ final class LandingPreparationTest extends KernelTestCase
     public function testAnotherMergeOfMainWithTheSameParentsLosesTheTurnAndIsQueuedForReview(): void
     {
         $this->landACleanMergeWithChangeEightWaiting();
-        $head = $this->rig->world->pullHeads['7'];
+        $head = $this->rig->slots()->holderOf('alpha')?->head;
         $other = $this->scenario->mergeMainOn('task');
 
         $this->lane()->queue('alpha', new ChangeId('7'), new CommitId($other));
@@ -271,7 +255,7 @@ final class LandingPreparationTest extends KernelTestCase
         $this->rig->hand('alpha', '7', $head);
         $this->rig->hand('alpha', '8', LandingRig::SECOND);
 
-        $this->rig->land()(new Land('alpha', '7', $head, 1));
+        self::assertNotNull($this->rig->deliver(new Land('alpha', '7', $head, 1)));
 
         return $this->rig->slots()->readyAtOf('alpha', '7', $head) ?? self::fail('The approved head is ready.');
     }

@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Maintainer\Domain\Advisory;
+use Intakt\Core\Maintainer\Domain\AdvisoryFinding;
 use Intakt\Core\Maintainer\Domain\AuditState;
 use Intakt\Core\Maintainer\Domain\FailingAudit;
 use Intakt\Core\Maintainer\Domain\MainAudit;
@@ -57,6 +58,22 @@ final readonly class MainAuditRecords
         }
     }
 
+    // Read back from the record and not handed over by the audit, so a filing that failed is tried again without a second audit. None also for a record that names an advisory it cannot give back, because an issue for a part of the set would read as the whole.
+    public function findingOn(FailingAudit $failing): ?AdvisoryFinding
+    {
+        $newest = $this->newestOn($failing);
+        $failedAt = $newest?->text('failed_at');
+
+        if (!$newest instanceof PayloadFields || null === $failedAt || AuditState::Advisories->value !== $newest->text('state')) {
+            return null;
+        }
+
+        $listed = array_map($this->advisoryIn(...), $newest->each('advisories'));
+        $advisories = array_values(array_filter($listed, static fn (?Advisory $advisory): bool => $advisory instanceof Advisory));
+
+        return [] === $advisories || count($advisories) !== count($listed) ? null : new AdvisoryFinding($failing->project, $failing->main, $failedAt, $advisories);
+    }
+
     private function newestOn(FailingAudit $failing): ?PayloadFields
     {
         $newest = $this->ledger->newestOfKindAbout(LedgerEventKind::MainAudited, $this->subjectOf($failing));
@@ -82,5 +99,12 @@ final readonly class MainAuditRecords
     private function subjectOf(FailingAudit $failing): string
     {
         return 'main-audit:'.$failing->project;
+    }
+
+    private function advisoryIn(PayloadFields $entry): ?Advisory
+    {
+        [$id, $package] = [$entry->text('id'), $entry->text('package')];
+
+        return null === $id || null === $package ? null : new Advisory($id, $package);
     }
 }

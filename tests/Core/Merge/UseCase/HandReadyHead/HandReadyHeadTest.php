@@ -335,7 +335,7 @@ final class HandReadyHeadTest extends KernelTestCase
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
         $this->rig->hand('alpha', '8', LandingRig::SECOND);
         $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, self::MERGED);
-        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+        self::assertNotNull($this->rig->deliver(new Land('alpha', '7', LandingRig::FIRST, 1)));
 
         return $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST) ?? self::fail('The approved head is ready.');
     }

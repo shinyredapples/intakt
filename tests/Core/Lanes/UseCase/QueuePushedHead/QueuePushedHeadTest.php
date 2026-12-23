@@ -24,6 +24,7 @@ use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
@@ -51,6 +52,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(LandingNotChanged::class)]
 #[UsesClass(HandReadyHead::class)]
 #[UsesClass(LandingSlots::class)]
+#[UsesClass(LandingJobLocks::class)]
 #[UsesClass(LandingTurns::class)]
 #[UsesClass(LandingSlot::class)]
 #[UsesClass(ReadyHead::class)]
@@ -124,7 +126,7 @@ final class QueuePushedHeadTest extends KernelTestCase
             $manager = $this->managerOn($pusher);
             new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
             $rig = new LandingRig(self::getContainer());
-            $landing = new HandReadyHead(new LandingSlots($pusher), new LandingTurns(new LandingSlots($pusher), $rig->ledger, $rig, $rig->clock), $rig->clock);
+            $landing = new HandReadyHead(new LandingSlots($pusher), new LandingTurns(new LandingSlots($pusher), $rig->ledger, $rig, $rig->clock, new LandingJobLocks($rig->lockFactory)), $rig->clock);
             $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
             $landing->handReadyHead('alpha', new ChangeId('8'), new CommitId(self::OTHER));
             $slots = new LandingSlots($lander);
