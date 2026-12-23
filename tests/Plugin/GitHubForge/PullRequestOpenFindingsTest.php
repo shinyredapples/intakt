@@ -71,6 +71,24 @@ final class PullRequestOpenFindingsTest extends TestCase
         self::assertSame("Adds the thing.\n\n<!-- intakt-open-findings -->\n".self::SECTION."\n<!-- /intakt-open-findings -->", $this->github->writes[0][1]['body']);
     }
 
+    public function testTheSectionPutsAnotherProjectsReferenceInBackticksAndLeavesAPersonsTextAroundItAsItIs(): void
+    {
+        $this->github->pull['body'] = 'Adds the thing, as in symfony/ai#12.';
+
+        $this->write('- [P2] src/Thing.php:3: Same cause as symfony/symfony#68358.');
+
+        self::assertSame("Adds the thing, as in symfony/ai#12.\n\n<!-- intakt-open-findings -->\n- [P2] src/Thing.php:3: Same cause as `symfony/symfony#68358`.\n<!-- /intakt-open-findings -->", $this->github->writes[0][1]['body'] ?? null);
+    }
+
+    public function testASecondDeliveryOfARepairedSectionWritesNothing(): void
+    {
+        $this->write('- [P2] src/Thing.php:3: Same cause as symfony/symfony#68358.');
+
+        $this->write('- [P2] src/Thing.php:3: Same cause as symfony/symfony#68358.');
+
+        self::assertCount(1, $this->github->writes);
+    }
+
     public function testAPushRightAfterTheWriteLeavesTheWrittenBodyAlone(): void
     {
         $this->github->afterPatch = $this->pushed(...);
