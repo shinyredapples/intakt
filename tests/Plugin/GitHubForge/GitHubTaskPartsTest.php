@@ -148,6 +148,14 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertSame(2, $this->fileOnce($tracker));
     }
 
+    public function testAnotherIssueOfThisAppThatQuotesTheMarkerDoesNotStandForThePart(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->byThisApp('A part that quotes '.self::MARKER." in its text.\n\n<!-- intakt:part task-sizing-other 1 -->");
+
+        self::assertSame(2, $this->fileOnce($tracker));
+    }
+
     public function testAPullRequestOfThisAppThatCarriesTheMarkerDoesNotStandForThePart(): void
     {
         $tracker = new ScriptedIssueTracker();

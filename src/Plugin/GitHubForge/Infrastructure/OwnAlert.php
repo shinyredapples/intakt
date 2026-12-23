@@ -13,7 +13,7 @@ final readonly class OwnAlert
     ) {
     }
 
-    // Open, not a pull request, by this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
+    // Open, not a pull request, by this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with. The marker at the end, where only this code writes it, because this App also files issues whose text a model wrote.
     /**
      * @param array<mixed> $issue
      */
@@ -21,6 +21,6 @@ final readonly class OwnAlert
     {
         $body = $issue['body'] ?? null;
 
-        return 'open' === ($issue['state'] ?? null) && !array_key_exists('pull_request', $issue) && OwnIssues::isBy($this->author, $issue) && is_string($body) && str_contains($body, $this->marker);
+        return 'open' === ($issue['state'] ?? null) && !array_key_exists('pull_request', $issue) && OwnIssues::isBy($this->author, $issue) && is_string($body) && str_ends_with(rtrim($body), $this->marker);
     }
 }

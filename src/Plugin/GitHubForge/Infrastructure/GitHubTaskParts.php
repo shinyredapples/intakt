@@ -200,6 +200,7 @@ final readonly class GitHubTaskParts implements TaskParts
         return array_map(static fn (mixed $issue): array => is_array($issue) ? $issue : throw new ForgeReadFailed('GitHub listed an issue that is not an object.'), $issues);
     }
 
+    // At the end, where only this code writes it, because a part's text comes from a model and may quote another marker.
     /**
      * @param array<mixed> $issue
      */
@@ -207,7 +208,7 @@ final readonly class GitHubTaskParts implements TaskParts
     {
         $body = $issue['body'] ?? null;
 
-        return !array_key_exists('pull_request', $issue) && is_string($body) && str_contains($body, $marker);
+        return !array_key_exists('pull_request', $issue) && is_string($body) && str_ends_with(rtrim($body), $marker);
     }
 
     // Kept before the answer is checked for the marker, because GitHub may have stored a part whose answer lacks it, and the next run must check that issue instead of filing the part again.

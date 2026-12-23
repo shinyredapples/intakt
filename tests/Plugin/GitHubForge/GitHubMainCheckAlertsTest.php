@@ -159,6 +159,16 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertSame([2, 'Copied '.self::markerOf('widget')], [$issue, $this->tracker->issues[0]['body']]);
     }
 
+    public function testAnIssueOfThisAppThatQuotesTheMarkerInItsTextIsNotUpdated(): void
+    {
+        $quoting = 'A part that quotes '.self::markerOf('widget')." in its text.\n\n<!-- intakt:part task-sizing-abc 1 -->";
+        $this->tracker->byThisApp($quoting);
+
+        $issue = $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null);
+
+        self::assertSame([2, $quoting], [$issue, $this->tracker->issues[0]['body']]);
+    }
+
     public function testAPullRequestOfThisAppThatCarriesTheMarkerIsNotUpdated(): void
     {
         $this->tracker->issues[] = [...$this->ofThisApp('A pull request', self::markerOf('widget')), 'pull_request' => ['url' => 'https://api.github.com/x']];
