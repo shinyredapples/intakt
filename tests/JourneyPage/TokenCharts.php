@@ -21,22 +21,27 @@ final readonly class TokenCharts
      */
     public function charts(Usage $usage, array $mergesPerDay): array
     {
-        $days = new DayRange()->days(array_map(static fn (TokenUsage $row): DateTimeImmutable => $row->day, $usage->rows));
-        $perMerge = new FigureSource(FigureKind::Measured, "the day's tokens from ".self::USAGE.', divided by the pull requests merged that day, counted from the GitHub API');
+        $recorded = array_map(static fn (TokenUsage $row): DateTimeImmutable => $row->day, $usage->rows);
+        $weeks = [] === $recorded ? [] : JourneyDates::weekEnds(min($recorded), max($recorded));
+        $perMerge = new FigureSource(FigureKind::Measured, "the week's tokens from ".self::USAGE.', divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers');
 
         return [
-            new DailyChart(self::PER_MERGE, 'Tokens per merged pull request', ChartForm::Line, $days, [$this->perMerge($usage, $mergesPerDay, $days)], $perMerge),
+            new DailyChart(self::PER_MERGE, 'Tokens per merged pull request, per week', ChartForm::Line, $weeks, [$this->perMerge($usage, $mergesPerDay, $weeks)], $perMerge),
         ];
     }
 
     /**
-     * @param array<string, int>      $merges
-     * @param list<DateTimeImmutable> $days
+     * @param array<string, int>      $mergesPerDay
+     * @param list<DateTimeImmutable> $weeks
      */
-    private function perMerge(Usage $usage, array $merges, array $days): ChartSeries
+    private function perMerge(Usage $usage, array $mergesPerDay, array $weeks): ChartSeries
     {
-        $tokens = $this->tokensPerDay($usage->rows);
-        $values = array_map(static fn (DateTimeImmutable $day): ?int => isset($merges[$day->format('Y-m-d')]) ? intdiv($tokens[$day->format('Y-m-d')] ?? 0, $merges[$day->format('Y-m-d')]) : null, $days);
+        $tokensPerDay = $this->tokensPerDay($usage->rows);
+        $values = array_map(function (DateTimeImmutable $end) use ($tokensPerDay, $mergesPerDay): ?int {
+            $merges = $this->inWeekTo($end, $mergesPerDay);
+
+            return 0 === $merges ? null : intdiv($this->inWeekTo($end, $tokensPerDay), $merges);
+        }, $weeks);
 
         return new ChartSeries('Tokens per merge', $values);
     }
@@ -55,5 +60,16 @@ final readonly class TokenCharts
         }
 
         return $tokens;
+    }
+
+    /**
+     * @param array<string, int> $perDay
+     */
+    private function inWeekTo(DateTimeImmutable $end, array $perDay): int
+    {
+        $monday = JourneyDates::monday($end)->format('Y-m-d');
+        $last = $end->format('Y-m-d');
+
+        return array_sum(array_filter($perDay, static fn (string $day): bool => $day >= $monday && $day <= $last, ARRAY_FILTER_USE_KEY));
     }
 }

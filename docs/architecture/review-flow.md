@@ -428,7 +428,17 @@ A P1 or P2 repeat of such an open claim starts again under a new id at the revie
 
 ## The review size limit
 
-A project's `review_size_limit` (characters of diff) is split off in `config/packages/ai.php` like `review_job`, validated by `Infrastructure\ReviewSizeLimitConfiguration` (its own tree: a whole number of at least 1, default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS`, 200000; anything else stops boot with a message naming the key) and set for every configured project as the parameter `ReviewServices::SIZE_LIMITS` (plain whole numbers, because a container parameter cannot hold objects). `config/services.yaml` builds `Contract\ReviewSizeLimits` from it with the factory `ReviewSizeLimitConfiguration::sizeLimits()`, which turns each entry into a `Contract\ProjectSizeLimit` (the project name as text, also for a name of digits only such as `2024`, which PHP keeps as an integer key in the parameter, and its `ReviewSizeLimit` value); `Contract\ReviewSizeLimits` holds the list of them, and `Contract\ReviewSizeLimits::for(<project>)` returns the limit of the entry whose project equals the argument, the default for a project missing from the list. The service is not injected anywhere until part 2, so the container removes it from the debug tools; the size check and the size-limit hand-over still run as before and do not use the setting. The limit is filed under the key the projects tree gives the project, computed by one helper, `ReviewSizeLimitConfiguration::keyOf()`: its `name` attribute whenever that is set (in a list entry or under a mapping key; a text or an integer name as is, a float name as the tree exports it, a boolean name as 0 or 1), else the outer key. Each project's limit is validated alone by `limitsOf()`, under a fixed placeholder key, so a project named `0` or a name equal to another project's outer key cannot change how another limit is read; the parameter holds only configured projects. `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container) cover it.
+`SizePushedHead` compares the size of every pushed head with the project's `review_size_limit` (characters of diff), so no round starts for a head past it ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
+
+The setting is split off in `config/packages/ai.php` like `review_job` and validated by `Infrastructure\ReviewSizeLimitConfiguration`: a whole number of at least 1, by default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS` (200000). Anything else stops boot with a message naming the key.
+
+The limits of all configured projects are the parameter `ReviewServices::SIZE_LIMITS`, plain whole numbers because a container parameter cannot hold objects. `config/services.yaml` builds `ReviewSizeLimits` from it with `ReviewSizeLimitConfiguration::sizeLimits()`: one `Contract\ProjectSizeLimit` per entry, with the project name as text, because PHP keeps a name of digits such as `2024` as an integer key.
+
+`ReviewSizeLimitConfiguration::keyOf()` gives the key a limit is filed under, the one the projects tree gives the project: its `name` attribute when that is set (a text or an integer as is, a float as the tree exports it, a boolean as 0 or 1), else the outer key.
+
+`limitsOf()` validates each project's limit alone, under a fixed placeholder key. So a project named `0`, or a name equal to another project's outer key, cannot change how another limit is read.
+
+Tests: `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container).
 
 ## Quote check
 
