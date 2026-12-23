@@ -94,7 +94,7 @@ final class EnclosingLines
         [$depth, $rest] = $this->heldBy($line);
         $innermost = array_last($this->scopes);
         $staysInside = count($this->scopes) === $depth;
-        if (($staysInside && $innermost->isVerbatim()) || (!$staysInside && $innermost->goesOnWith($rest))) {
+        if (($staysInside && $innermost->isVerbatim()) || (!$staysInside && ($innermost->goesOnWith($rest) || $this->goesOnWithAQuote($rest, $depth)))) {
             $innermost->read($rest, $at);
 
             return;
@@ -122,6 +122,18 @@ final class EnclosingLines
         }
 
         return [$depth, $line];
+    }
+
+    // Markdown readers differ on a line such as "2026. More" right under a quoted paragraph, so the reading that counts more holds: the quote still encloses it, unless it is the next item of the list the line falls back to.
+    private function goesOnWithAQuote(string $line, int $depth): bool
+    {
+        if (!array_last($this->scopes)->holdsAnOpenParagraph() || !MarkdownScope::startsPastOne($line)) {
+            return false;
+        }
+
+        $left = array_slice($this->scopes, $depth);
+
+        return array_any($left, static fn (MarkdownScope $scope): bool => $scope->isQuote()) && true !== array_first($left)?->isItemOfTheSameListAs($line);
     }
 
     private function openedIn(string $line, int $at): string
