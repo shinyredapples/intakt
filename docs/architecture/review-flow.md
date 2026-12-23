@@ -451,10 +451,12 @@ The builder's [size measure](build-job.md#the-builders-size-measure) (`precheck.
 | Code | the diff as text: file headers, hunk headings, unchanged context lines, change signs and line ends too | the text of the removed and added lines only |
 | Prose | `.md` files, as the text of a word diff: headers and unchanged words too | `.md` and `.txt` files, the removed and added words only |
 | Lines moved between pages under `docs/` | as removed and added, unless git sees a renamed file | left out in pairs; the lines that enclose them count whole |
-| A renamed file elsewhere | its header lines and its edits | all its lines, as removed and as added |
+| A renamed file elsewhere that stays `.md`, or stays not `.md` | its header lines and its edits | all its lines, as removed and as added |
 | A binary file | its bytes as text | nothing |
 
-Example: the head `d21035a879` of #5347 changes 61 files against its merge base `f9cf541e1`. The script counts 200065 characters (with object IDs of ten digits), the screening 107790. No text moved in it. The other way round, a code file that is only renamed costs the script a few header lines and the screening twice its length.
+The script diffs `.md` paths apart from all others. A rename between the two, such as `README.txt` to `README.md`, therefore reaches it as a deletion and an addition, and both count with all their lines, under `docs/` too.
+
+Example: the head `d21035a879` of #5347 changes 61 files against its merge base `f9cf541e1`. The script counts 200065 characters (with object IDs of ten digits), the screening 107790. No text moved in it. The other way round, a code file that is only renamed, and not to or from `.md`, costs the script a few header lines and the screening twice its length.
 
 [Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head) says how a change too large for this count is treated. Tests: `PushedHeadSizeTest` and `ReviewSizeScriptTest`.
 

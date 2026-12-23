@@ -34,9 +34,9 @@ The tier is lower when the pool is small: the enabled accounts of every `Provide
 
 A ready verdict below `split` whose `estimated_lines` reach the tier forces a split, unless the task is a part. The tier compares the model's estimate only, in changed lines and before any build.
 
-The [size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head) is another check with a limit of its own. It measures the pushed change in characters, counts prose by words and compares the sum with the project's `review_size_limit`, never with `split_lines`. A head past that limit goes to the Maintainer for a split; this command does not split it.
-
 Because that verdict has no part lines, `SizeTask` calls `SizingVendor::size()` once more with `SizingRequest::askingForParts()`. For that call `SizingPrompt` sends `SizingPrompt::PARTS_INSTRUCTIONS` as the system message instead of `SizingPrompt::INSTRUCTIONS` (which the first call sends unchanged): the same text, except that the paragraph on the size says plain code has already decided the split and asks for size `split` and its parts; the fenced title and body are the same. A second answer of size `split` (so with parts `SplitLines` accepts) is split as usual, its size and estimate in the plan, whatever its `ready` says, because the first answer already found the task ready. Any other second answer, invalid or below `split`, keeps the task whole: the first verdict is recorded as `ready` and the task is never parked. The next run on the same text ends with `already_sized` and makes no call.
+
+The [size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head) is another check with a limit of its own. It measures the pushed change in characters, counts prose by words and compares the sum with the project's `review_size_limit`, never with `split_lines`. A head past that limit goes to the Maintainer for a split; this command does not split it.
 
 ## The verdict
 
