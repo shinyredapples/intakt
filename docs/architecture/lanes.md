@@ -693,7 +693,7 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 
 Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info with the route that found the failure. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged.
 
-**From other heads.** Built in issue #4893 (part 3 of #4882). `FindUntouchedGateFailures::latestFailureOf('audit', head, main)` holds the gate's inputs as a list of paths (`composer.json`, `composer.lock`, `bin/check`, and every path under `config/gates/` and `.github/`) and answers in this order:
+**From other heads.** Built in issue #4893 (part 3 of #4882). `FindUntouchedGateFailures::latestFailureBeside(head, main)` holds the audit's inputs as a list of paths (`composer.json`, `composer.lock`, `bin/check`, and every path under `config/gates/` and `.github/`) and answers in this order:
 
 1. `ChangedFilesBetween::changedFilesBetween(project, main...head)` must list an input among the queued head's changes; otherwise, or when the list is incomplete, nothing else is read.
 2. `OpenChanges::listOpen(project, null)` names the other open pull requests (the queued one is left out by its address).
@@ -701,6 +701,8 @@ Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and
 4. `CiGateEvidence::failedGatesOfChange(project, other, head)` names the `audit` failing at that exact head for that pull request, in a run of the project's `ci.yml`.
 5. Each failure's `base` (the base the run merged the head into) must be main's branch, and its commit main's pinned head or a commit for which both comparisons with that head list no input, so the tested merge held the inputs as main does. A failure without a `base` (also a run that lists pull requests on different bases), or against another branch, is left out.
 6. At least two distinct head commits must show the failure (two pull requests on one commit count once); the answer is the latest `failedAt` among them.
+
+The same class implements `Contract\UntouchedAuditFailures::latestOn(project, main)` (#5487), which starts the [audit of current main](maintainer.md#two-open-heads). It skips step 1 and leaves no pull request out in step 2, because no fix has to exist yet; steps 3 to 6 are the same code. Its listing is `OpenChangesAboveReserve::listOpenAboveReserve(project)`, refused below the forge's reserve. It marks, holds and resumes nothing.
 
 Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green (with #4872 and #4873 listed beside it for the second route) and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 and #4873 other pull requests).
 

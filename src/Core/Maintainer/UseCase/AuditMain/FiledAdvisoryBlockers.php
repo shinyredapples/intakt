@@ -18,7 +18,7 @@ final readonly class FiledAdvisoryBlockers
     {
     }
 
-    // Answered per finding and not per set, because an issue closed while main still fails must be filed again once main's CI fails anew.
+    // Answered per finding and not per set, because an issue closed while main still fails must be filed again once CI fails anew, on main or on the open heads.
     public function cover(AdvisoryFinding $finding): bool
     {
         $newest = $this->newestOf($finding);

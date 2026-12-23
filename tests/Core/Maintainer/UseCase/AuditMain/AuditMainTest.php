@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Contract\UntouchedAuditFailures;
 use Intakt\Core\Maintainer\Domain\Advisory;
 use Intakt\Core\Maintainer\Domain\FailingAudit;
 use Intakt\Core\Maintainer\Domain\MainAudit;
@@ -18,6 +19,8 @@ use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainLooks;
 use Intakt\Core\Maintainer\UseCase\AuditMain\TrustedAudit;
 use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -82,6 +85,9 @@ final class AuditMainTest extends TestCase
 
     /** @var list<FailedCiGate> */
     private array $failures;
+
+    // None by default, because most tests start from main's own CI; a failure stands for a forge that cannot answer.
+    private DateTimeImmutable|ChangeNotFound|null $openHeadsFailedAt = null;
 
     /** @var array<string, string> */
     private array $files = ['composer.json' => '{"name":"acme/widget"}', 'composer.lock' => '{"packages":[]}'];
@@ -358,6 +364,42 @@ final class AuditMainTest extends TestCase
         self::assertSame([], $this->ledger->payloads());
     }
 
+    public function testAFailureOnOpenHeadsFilesOneIssueAndALaterOneIsAuditedAgainAndFilesNothingMore(): void
+    {
+        $tracker = $this->tracker = new ScriptedIssueTracker();
+        $this->failures = [];
+        $this->composerAnswers(self::FOUND, 1);
+        $this->openHeadsFailedAt = new DateTimeImmutable('2026-12-21T09:01:00Z');
+        $this->look();
+        $this->openHeadsFailedAt = new DateTimeImmutable('2026-12-21T09:11:00Z');
+
+        $this->nextLook();
+
+        self::assertSame(['2026-12-21T09:01:00+00:00', '2026-12-21T09:11:00+00:00'], array_column(array_filter($this->ledger->payloads(), static fn (array $line): bool => array_key_exists('state', $line)), 'failed_at'));
+        self::assertCount(1, $tracker->filed());
+    }
+
+    public function testMainsOwnFailureIsUsedAheadOfALaterOneOnOpenHeads(): void
+    {
+        $this->composerAnswers(self::FOUND, 1);
+        $this->openHeadsFailedAt = new DateTimeImmutable('2026-12-21T09:04:00Z');
+
+        $this->look();
+
+        self::assertSame(['2026-12-21T09:00:00+00:00'], $this->recorded('failed_at'));
+    }
+
+    public function testAPullRequestTheForgeNoLongerFindsIsLoggedAndTheTickGoesOn(): void
+    {
+        $this->failures = [];
+        $this->openHeadsFailedAt = ChangeNotFound::named(new ChangeId('7'));
+
+        $this->look();
+
+        self::assertSame([], $this->ledger->payloads());
+        self::assertInstanceOf(ChangeNotFound::class, $this->logger->logged[0][1]['exception'] ?? null);
+    }
+
     public function testAnAnsweredFailureIsNotAuditedAgainAndALaterFailureOfTheSameMainIs(): void
     {
         $this->composerAnswers(self::NOTHING, 0);
@@ -481,6 +523,8 @@ final class AuditMainTest extends TestCase
         $forge->method('of')->willReturn($branches);
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('failedGatesOnBranch')->willReturn($this->failures);
+        $openHeads = self::createStub(UntouchedAuditFailures::class);
+        $openHeads->method('latestOn')->willReturnCallback(fn (): ?DateTimeImmutable => $this->openHeadsFailedAt instanceof ChangeNotFound ? throw $this->openHeadsFailedAt : $this->openHeadsFailedAt);
         $files = self::createStub(FilesAtCommit::class);
         $files->method('fileAt')->willReturnCallback(function (string $project, CommitId $commit, string $path): ?FileContent {
             if ($this->forgeRefusesFiles) {
@@ -493,7 +537,7 @@ final class AuditMainTest extends TestCase
         $records = new MainAuditRecords($this->ledger);
         $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $this->blockers(), $this->logger);
 
-        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, $this->auditSeconds)), $records, $blocker, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence, $openHeads), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, $this->auditSeconds)), $records, $blocker, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
     }
 
     private function blockers(): AdvisoryBlockers

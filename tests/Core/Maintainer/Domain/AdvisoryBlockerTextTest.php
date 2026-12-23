@@ -46,6 +46,12 @@ final class AdvisoryBlockerTextTest extends TestCase
         self::assertStringContainsString("- `a/a`: `id-100`\n- and 1 more\n", $this->text(...$advisories)->body);
     }
 
+    // Neither place named, because main's own CI may still be green when two open heads started the audit.
+    public function testTheTextSaysThatCiFailsTheAuditAndNamesNoPlaceItFailed(): void
+    {
+        self::assertStringStartsWith('CI fails the dependency audit on the packages main locks. Intakt audited the `composer.lock` of main at '.str_repeat('a', 40).' itself', $this->text(new Advisory('A', 'a/a'))->body);
+    }
+
     public function testABacktickInANameCannotEndItsCodeSpan(): void
     {
         self::assertStringContainsString("- `a/a'@all`: `A'`\n", $this->text(new Advisory('A`', 'a/a`@all'))->body);
