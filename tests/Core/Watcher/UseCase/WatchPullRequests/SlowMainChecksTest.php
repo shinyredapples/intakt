@@ -275,7 +275,7 @@ final class SlowMainChecksTest extends TestCase
         self::assertSame('CI: the check on trunk runs over 17 minutes', $this->alerts->published[0]->title);
     }
 
-    public function testAFailedPublicationIsLoggedAndTriedAgainOnTheNextTickWithoutReadingTheJobsAgain(): void
+    public function testAFailedPublicationIsLoggedAndTriedAgainOnTheNextTickWithoutMeasuringTheAttemptAgain(): void
     {
         $this->checkSecondsByRun = [31 => 1021];
         $this->alerts->failure = new ForgeWriteFailed('GitHub answered 502 to a write.');
