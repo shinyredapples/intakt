@@ -134,11 +134,7 @@ final class ReviewRound implements HasPlace
     // Null for an identity that cannot be read, as sharesHeadWith() reads it as no shared head.
     public function headHash(): ?string
     {
-        try {
-            return $this->identity()->commits->head->hash;
-        } catch (RecordedIdentityMalformed) {
-            return null;
-        }
+        return VerdictIdentity::headHashOfRecorded($this->identity);
     }
 
     public function hasStaleVerdicts(): bool

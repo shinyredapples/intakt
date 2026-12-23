@@ -37,8 +37,8 @@ final class ChartSvgTest extends TestCase
 
         $svg = new LineSvg()->svg($chart);
 
-        self::assertStringContainsString('<path d="M56,199L300.67,138" fill="none" stroke="#2a78d6"', $svg);
-        self::assertStringContainsString('<circle cx="790" cy="77" r="4" fill="#2a78d6"', $svg);
+        self::assertStringContainsString('<path d="M56,199L293.33,138" fill="none" stroke="#2a78d6"', $svg);
+        self::assertStringContainsString('<circle cx="768" cy="77" r="4" fill="#2a78d6"', $svg);
         self::assertStringContainsString('>Open issues 3</text>', $svg);
     }
 
@@ -49,8 +49,8 @@ final class ChartSvgTest extends TestCase
         $svg = new LineSvg()->svg($chart);
 
         self::assertStringNotContainsString('<path', $svg);
-        self::assertStringContainsString('<circle cx="56" cy="138" r="3" fill="#2a78d6"/><circle cx="423" cy="89.2" r="3" fill="#2a78d6"/>', $svg);
-        self::assertStringContainsString('<circle cx="790" cy="186.8" r="4" fill="#2a78d6"', $svg);
+        self::assertStringContainsString('<circle cx="56" cy="138" r="3" fill="#2a78d6"/><circle cx="412" cy="89.2" r="3" fill="#2a78d6"/>', $svg);
+        self::assertStringContainsString('<circle cx="768" cy="186.8" r="4" fill="#2a78d6"', $svg);
     }
 
     public function testALineWithoutAnyValueDrawsNoPathAndNoLabel(): void

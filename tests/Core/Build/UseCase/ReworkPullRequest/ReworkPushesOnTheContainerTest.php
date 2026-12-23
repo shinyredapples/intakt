@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\ReworkHolds;
@@ -18,11 +20,16 @@ use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
 use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\SizePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ProjectSizeLimit;
+use Intakt\Core\Review\Contract\ReviewSizeLimit;
+use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -30,17 +37,19 @@ use Intakt\Tests\Core\Build\LocalOpenChanges;
 use Intakt\Tests\Core\Build\RecordedMainBranch;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Git\TemporaryRepository;
-use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Process\Process;
 
 // The whole command on the container with SQLite, the scripted runner and a local git remote, so the real wiring takes a sent-back head to a new head; key and mirrors are the test's own, so nothing goes under var.
@@ -53,6 +62,7 @@ use Symfony\Component\Process\Process;
 #[UsesClass(RecordedMainBranch::class)]
 #[UsesClass(ScriptedJobRunner::class)]
 #[UsesClass(PullRequestHead::class)]
+#[UsesClass(SizePushedHead::class)]
 final class ReworkPushesOnTheContainerTest extends KernelTestCase
 {
     private const string CHANGE = 'https://github.com/acme/widgets/pull/10';
@@ -232,6 +242,24 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertSame([], [...$this->ledger()->readOfKind(LedgerEventKind::ReworkHeld)]);
     }
 
+    // Measured by the production sizing from the remote's own commits, so the head the first rework pushed is what outgrows the limit.
+    public function testAHeadAReworkPushedPastTheSplitTierIsHandedOverWithoutAnotherBuildOrAHold(): void
+    {
+        $first = $this->rework('first-clone');
+        $pushed = $this->onTheRemote('rev-parse', 'feat/10');
+        $this->listAsOpenWithFailedCi($pushed);
+        $steps = count([...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]);
+
+        $again = $this->rework('second-clone');
+
+        self::assertSame([Command::SUCCESS, Command::FAILURE], [$first->getStatusCode(), $again->getStatusCode()], $first->getDisplay());
+        self::assertStringStartsWith("rework refused (past_split_tier): the head of pull request 10 is past the review size limit, so no run starts and the Maintainer splits the task\n", $again->getDisplay());
+        self::assertSame('split_tier', PayloadFields::of($this->only(LedgerEventKind::TaskHandedOver))->text('cause'));
+        self::assertSame($pushed, PayloadFields::of($this->only(LedgerEventKind::HeadSplitRequested))->text('head'));
+        self::assertSame($this->sentBack, PayloadFields::of($this->only(LedgerEventKind::ReworkAccepted))->text('head'));
+        self::assertSame([$steps, 0, $pushed], [count([...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]), count([...$this->ledger()->readOfKind(LedgerEventKind::ReworkHeld)]), $this->onTheRemote('rev-parse', 'feat/10')]);
+    }
+
     public static function tearDownAfterClass(): void
     {
         self::compiledContainers()->remove();
@@ -263,9 +291,9 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $this->containers->useFor([self::PROJECTS]);
         self::bootKernel();
         EmptyDatabase::rowsIn(self::getContainer());
-        self::getContainer()->set(PushedHeadSizing::class, new WithinTheSizeLimit());
         self::getContainer()->set(SigningKey::class, new SigningKey($this->folder.'/keys/signing_key', new Filesystem(), new GuardedRun()));
         self::getContainer()->set(Mirrors::class, new Mirrors($this->folder.'/mirrors'));
+        self::getContainer()->set(PushedHeadSizing::class, $this->sizingOfTheRemote());
         $this->opened();
     }
 
@@ -321,6 +349,19 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         }
     }
 
+    // The production sizing over the remote, because the test's project is not watched; the sent-back head's empty commit fits the limit and the scripted job's commit is past it.
+    private function sizingOfTheRemote(): SizePushedHead
+    {
+        $queries = self::getContainer()->get('query.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $queries);
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $watched = ['acme' => ['repository' => $this->remote->path, 'base' => 'main', 'task' => 'Review the change.']];
+        $limits = new ReviewSizeLimits([new ProjectSizeLimit('acme', new ReviewSizeLimit(2))]);
+
+        return new SizePushedHead($queries, $watched, $limits, new ReviewLaneHeads($entities), $this->ledger(), self::createStub(IssueOfChange::class), new MockClock(), new NullLogger());
+    }
+
     // Shaped as PushRecords and BuildRun record a first build's opening, with a hosted address, because local ids (`project:branch`) have no number.
     private function opened(): void
     {
@@ -337,6 +378,14 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $tester->execute(['project' => 'acme', 'number' => '10', '--remote' => $this->remote->path, '--directory' => $this->folder.'/'.$clone, '--image' => 'intakt-job-acme:1'], ['verbosity' => $verbosity]);
 
         return $tester;
+    }
+
+    // The opening row a later push of this install records, because the local forge lists a pull request at the head of its newest one.
+    private function listAsOpenWithFailedCi(string $head): void
+    {
+        $opening = ['project' => 'acme', 'branch' => 'feat/10', 'head' => $head, 'change' => self::CHANGE, 'opening' => 'updated_own'];
+        self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($opening, JSON_THROW_ON_ERROR)))->succeeded());
+        new Filesystem()->dumpFile($this->folder.'/ci-runs.json', json_encode([$head => [['name' => 'ci', 'change' => self::CHANGE, 'state' => 'failed', 'created_at' => '2026-12-01T11:00:00+00:00']]], JSON_THROW_ON_ERROR));
     }
 
     // No bundle, because docker/job/build.sh hands back a branch without new commits only with the builder's PR.md.

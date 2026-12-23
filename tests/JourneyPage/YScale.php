@@ -39,7 +39,7 @@ final readonly class YScale
 
         [$unit, $suffix] = match (true) {
             $this->top >= 1_000_000 => [1_000_000, 'M'],
-            $this->top >= 1_000 => [1_000, 'k'],
+            $this->top > 1_000 => [1_000, 'k'],
             default => [1, ''],
         };
         $step = $this->top / self::STEPS / $unit;

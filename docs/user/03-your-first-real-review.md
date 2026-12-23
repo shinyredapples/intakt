@@ -81,7 +81,7 @@ On the board, the sample change sits in **In review** while the panel reads it. 
 
 On the default SQLite database, a reviewer may wait a moment before it starts while another job saves its work. It starts once that save is done; you do not need to do anything.
 
-Each project reads only as much of a change as its review size limit allows (200000 characters of diff unless you set `review_size_limit` for the project; see the user manual).
+A watched pull request can be too big to review: over 200000 characters of diff, or the project's `review_size_limit`. Intakt then hands it to the Maintainer to split. Every push is measured again, so a fix can take it past the limit ([details](../reference/user-manual.md#the-review-size-limit)).
 
 If you change your mind, the **Stop** button beside the title asks the running reviewers to stop. On a phone, Stop sits under the review path. Press it twice: the first press asks you to confirm. If the round has already ended, even when a page you left open still shows the button, Intakt refuses the press and stops nothing. The same goes for a **Stop this reviewer** button on a page you left open after all reviewers have finished: Intakt takes you back to the review with a notice that no reviewer runs, and stops nothing.
 

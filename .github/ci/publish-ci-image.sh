@@ -5,6 +5,7 @@
 # confirmed missing image is built and pushed, any other registry error fails the run.
 # Environment: REPOSITORY (owner/name), ACTOR and GHCR_TOKEN (the job's token, packages: write).
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/push-with-retry.sh"
 
 hash=$(.github/ci/build-image.sh --print-hash)
 image=ghcr.io/${REPOSITORY,,}-ci:$hash
@@ -20,7 +21,11 @@ if ! grep -qx -F "ERROR: $image: not found" <<< "$answer" && ! grep -qi 'manifes
 fi
 
 # build-image.sh hands the tag to later steps through GITHUB_ENV; here the tag is known, so that line goes nowhere.
-GITHUB_ENV=/dev/null .github/ci/build-image.sh
-docker tag "intakt-ci:$hash" "$image"
-docker push "$image"
+build() {
+    GITHUB_ENV=/dev/null .github/ci/build-image.sh "$@"
+    docker tag "intakt-ci:$hash" "$image"
+}
+rebuild() { build --no-cache; }
+build
+push_with_retry "$image" rebuild
 echo "Pushed $image."

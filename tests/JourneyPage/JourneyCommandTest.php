@@ -14,7 +14,9 @@ final class JourneyCommandTest extends TestCase
 {
     private const string COMMAND = __DIR__.'/../../bin/journey';
     private const string FIXTURES = __DIR__.'/Fixtures';
-    private const array DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
+    // The merges chart runs to the real clock's day, so only its presence is checked here; JourneyPageTest checks its numbers with a fixed clock.
+    private const array DRAWINGS = ['merges-per-week', ...self::PINNED_DRAWINGS];
+    private const array PINNED_DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
 
     private string $root = '';
 
@@ -38,7 +40,16 @@ final class JourneyCommandTest extends TestCase
     {
         $this->runJourney();
 
-        self::assertSame(array_map($this->expected(...), self::DRAWINGS), array_map($this->drawing(...), self::DRAWINGS));
+        self::assertSame(array_map($this->expected(...), self::PINNED_DRAWINGS), array_map($this->drawing(...), self::PINNED_DRAWINGS));
+    }
+
+    public function testTheCommandWritesTheDrawingOfTheMergesPerWeek(): void
+    {
+        $run = $this->runJourney();
+
+        self::assertStringContainsString("docs/journey/merges-per-week.svg regenerated\n", $run->getOutput());
+        self::assertStringContainsString('<title>Pull requests merged per week (counted)</title>', $this->drawing('merges-per-week'));
+        self::assertStringContainsString("| 11-01 | 3 |\n", $this->region('merges-per-week'));
     }
 
     public function testTheCommandKeepsTheTextOutsideTheMarkers(): void
@@ -81,7 +92,7 @@ final class JourneyCommandTest extends TestCase
 
         $this->runJourney(self::FIXTURES.'/api-later');
 
-        self::assertStringContainsString('| 10-27 | 3,500,000 |', $this->region('tokens-per-merge'));
+        self::assertStringContainsString('| 10-28 | 3,000,000 |', $this->region('tokens-per-merge'));
     }
 
     public function testAKeptMergeCountOfZeroIsCountedAgainFromTheRecordedAnswers(): void
