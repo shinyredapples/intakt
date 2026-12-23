@@ -1059,7 +1059,7 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 - the milestone table;
 - the charts.
 
-It draws five charts as SVG files in `docs/journey/`: tokens per day by lane and by account, tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+It draws four charts as SVG files in `docs/journey/`: tokens per day by account, tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
 
 Every figure it writes is followed by its kind, like the review report:
 
