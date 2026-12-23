@@ -40,20 +40,23 @@ final readonly class LastMergeOfMain
             return null;
         }
 
-        return $merge instanceof BranchMerge ? $this->mergedInto($land, $merge) : $merge;
+        return $merge instanceof BranchMerge ? $this->mergedInto($land, $readyAt, $merge) : $merge;
     }
 
-    private function mergedInto(Land $land, BranchMerge $merge): BranchMerge|string|LandingRefusal|null
+    /**
+     * @throws ForgeRateLimited
+     */
+    private function mergedInto(Land $land, DateTimeImmutable $readyAt, BranchMerge $merge): BranchMerge|string|LandingRefusal|null
     {
         $prepared = $this->prepared($merge);
         if ($prepared instanceof LandingRefusal) {
             return $prepared;
         }
 
-        return $prepared->isNeeded() ? $this->keepTheTurnForTheMerge($land, $prepared, $merge->main) : $merge;
+        return $prepared->isNeeded() ? $this->keepTheTurnForTheMerge($land, $prepared, $merge->main) : $this->readiness->landingOf($land, $readyAt, $merge);
     }
 
-    // No registry list is configured yet, so every conflict is refused. The approved head is checked for protected paths and not its merge, because a clean merge brings in only what main already holds, which a mirror that trails main would list as this head's change.
+    // No registry list is configured yet, so every conflict is refused.
     private function prepared(BranchMerge $merge): PreparedMerge|LandingRefusal
     {
         try {
@@ -64,9 +67,19 @@ final readonly class LastMergeOfMain
 
         return match (true) {
             $prepared instanceof MainConflicts => LandingRefusal::MainConflicts,
-            $this->protected->of($merge->project, $merge->head)->touchesProtectedPaths() => LandingRefusal::ProtectedPaths,
+            $this->touchesProtectedPaths($merge, $prepared) => LandingRefusal::ProtectedPaths,
             default => $prepared,
         };
+    }
+
+    // The merge as well as the approved head, because git carries an edit along when main renamed its file, so a clean merge can change a protected path the head never touched.
+    private function touchesProtectedPaths(BranchMerge $merge, PreparedMerge $prepared): bool
+    {
+        if ($this->protected->ofLanding($merge)->touchesProtectedPaths()) {
+            return true;
+        }
+
+        return $prepared->isNeeded() && $this->protected->ofLanding(new BranchMerge($merge->project, $merge->branch, $prepared->merged, $merge->mainBranch, $merge->main))->touchesProtectedPaths();
     }
 
     // Committed against this turn before the push, so the forge showing that commit keeps the verdicts, approval and place; null when the turn ended while git merged.

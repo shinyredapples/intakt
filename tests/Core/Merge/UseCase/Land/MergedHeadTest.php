@@ -195,6 +195,7 @@ final class MergedHeadTest extends KernelTestCase
         yield 'an edited pull request' => [static function (LandingWorld $world): void { $world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); }, 'pull_request_edited'];
         yield 'an edit the forge gave no later update time' => [static function (LandingWorld $world): void { $world->pullContent = 'edited'; }, 'pull_request_edited'];
         yield 'a closed pull request' => [static function (LandingWorld $world): void { $world->pullOpen = false; }, 'pull_request_not_open'];
+        yield 'a pull request turned into a draft' => [static function (LandingWorld $world): void { $world->pullDraft = true; }, 'pull_request_draft'];
         yield 'a pull request retargeted to another branch' => [static function (LandingWorld $world): void { $world->base = 'release'; }, 'base_not_main'];
         yield 'a push to the pull request' => [static function (LandingWorld $world): void { $world->pullHeads['7'] = LandingRig::SECOND; }, 'head_moved'];
         yield 'a head whose repository is gone' => [static function (LandingWorld $world): void { $world->pullBranch = null; }, 'branch_unavailable'];

@@ -52,7 +52,21 @@ final readonly class LandingReadiness
         }
     }
 
-    // For a head whose clean merge of main is recorded: the pull request shows the approved head before the push and the merged one after it, so both are the head's own, and any other commit replaced it. A failed read reaches the caller, because it says nothing about a merge that may already be published.
+    // For a head that already holds main, right before its push: git's fetches and the protected-path check take long enough for a person to take the item over, so everything but CI is read once more.
+    /**
+     * @throws ForgeRateLimited
+     */
+    public function landingOf(Land $land, DateTimeImmutable $readyAt, BranchMerge $checked): BranchMerge|LandingRefusal
+    {
+        try {
+            return $this->taskRefusal($land, $readyAt)
+                ?? $this->pullRequestMerge($land, $readyAt, new BranchTip($checked->mainBranch, new CommitId($checked->main)));
+        } catch (ChangeNotFound|ForgeReadFailed) {
+            return LandingRefusal::Unreadable;
+        }
+    }
+
+    // For a head whose clean merge of main is recorded:the pull request shows the approved head before the push and the merged one after it, so both are the head's own, and any other commit replaced it. A failed read reaches the caller, because it says nothing about a merge that may already be published.
     /**
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
@@ -113,6 +127,7 @@ final readonly class LandingReadiness
         return match (true) {
             !$pull->openedByIntakt => LandingRefusal::NotOpenedByIntakt,
             BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
+            $pull->isDraft => LandingRefusal::PullRequestDraft,
             $pull->labels->contains(self::HANDS_OFF) => LandingRefusal::PullRequestHandsOff,
             !in_array($pull->head->hash, $heads, true) => LandingRefusal::HeadMoved,
             $pull->base !== $mainBranch => LandingRefusal::BaseNotMain,

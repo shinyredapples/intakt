@@ -23,6 +23,8 @@ final readonly class LandingPullRequest
         public string $content,
         // Opened by Intakt's own App, because only such a pull request lands by moving main; anyone else's lands by the forge's merge call, so its author keeps the credit and a bot keeps its branch.
         public bool $openedByIntakt,
+        // Apart from the digest, because a pull request that already was a draft at the hand-over never changes it.
+        public bool $isDraft,
     ) {
     }
 }

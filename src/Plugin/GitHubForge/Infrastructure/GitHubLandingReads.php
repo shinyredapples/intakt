@@ -45,7 +45,7 @@ final readonly class GitHubLandingReads implements LandingReads
 
         $pull = $this->objectAt($address->pullRequestPath());
 
-        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository), $this->contentOf($pull), $this->isOpenedByIntakt($pull));
+        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository), $this->contentOf($pull), $this->isOpenedByIntakt($pull), $this->isDraft($pull));
     }
 
     // GitHub answers a pull request on the issues path too, so an answer that is one is not the task asked for.
@@ -178,5 +178,13 @@ final readonly class GitHubLandingReads implements LandingReads
         } catch (TrustNotChecked $unanswered) {
             throw new ForgeReadFailed(sprintf('The author of a landing pull request could not be checked against this App: %s', $unanswered->getMessage()), 0, $unanswered);
         }
+    }
+
+    // Refused unless it is a boolean, because a draft read as ready would land a pull request its owner parked.
+    private function isDraft(stdClass $pull): bool
+    {
+        $draft = $pull->draft ?? null;
+
+        return is_bool($draft) ? $draft : throw new ForgeReadFailed('GitHub answered a landing read without a boolean "draft".');
     }
 }

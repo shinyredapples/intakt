@@ -61,7 +61,36 @@ final class GitHubLandingReadsTest extends TestCase
 
         $pull = $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
 
-        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off'), null, $pull->content, false), $pull);
+        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off'), null, $pull->content, false, false), $pull);
+    }
+
+    public function testADraftIsReadAsOne(): void
+    {
+        $this->recordPull(['draft' => true]);
+
+        self::assertTrue($this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->isDraft);
+    }
+
+    /**
+     * @return iterable<string, array{mixed}>
+     */
+    public static function answersThatAreNoDraftState(): iterable
+    {
+        yield 'null' => [null];
+        yield 'a number' => [0];
+        yield 'a word' => ['false'];
+    }
+
+    // Refused instead of taken for ready, because a draft read as ready would land a pull request its owner parked.
+    #[DataProvider('answersThatAreNoDraftState')]
+    public function testAPullRequestAnswerWithoutABooleanDraftFailsTheRead(mixed $draft): void
+    {
+        $this->recordPull(['draft' => $draft]);
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessageIsOrContains('"draft"');
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }
 
     /**
