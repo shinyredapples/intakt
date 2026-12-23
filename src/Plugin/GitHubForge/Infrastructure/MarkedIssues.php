@@ -25,7 +25,7 @@ final readonly class MarkedIssues
     ) {
     }
 
-    // The recorded issue first, because one read tells whether it still stands; then the search, because a create whose answer was lost was never recorded.
+    // The recorded issue first, because it saves the search while that issue stands; then the search, because a create whose answer was lost was never recorded.
     /**
      * @throws ForgeReadFailed
      */

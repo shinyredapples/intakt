@@ -230,7 +230,7 @@ final class ScriptedIssueTracker
         return new MockResponse($body, ['http_code' => 200, 'response_headers' => $headers]);
     }
 
-    // Filtered and sorted as GitHub does: open issues unless every state is asked for, by the author asked for, and only those updated after `since`.
+    // Every filter GitHub applies, because a search by a label must miss an issue filed without it here too (#5813).
     /**
      * @param array<mixed> $query
      *
@@ -240,9 +240,11 @@ final class ScriptedIssueTracker
     {
         $state = $query['state'] ?? 'open';
         $creator = $query['creator'] ?? null;
+        $label = $query['labels'] ?? null;
         $since = $query['since'] ?? '';
         $asked = array_values(array_filter($this->issues, fn (array $issue): bool => ('all' === $state || $state === ($issue['state'] ?? 'open'))
             && (!is_string($creator) || OwnIssues::isBy($creator, $issue))
+            && (null === $label || in_array($label, array_column((array) ($issue['labels'] ?? []), 'name'), true))
             && $this->updateOf($issue) > $since));
 
         if ('updated' === ($query['sort'] ?? null)) {

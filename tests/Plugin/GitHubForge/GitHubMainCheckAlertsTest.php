@@ -81,6 +81,14 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertSame([1, 1], [$issue, $this->creates()]);
     }
 
+    public function testTheSearchAsksForThisAppsOpenIssuesAndForNoLabel(): void
+    {
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null);
+
+        parse_str((string) parse_url($this->tracker->requests[0], PHP_URL_QUERY), $asked);
+        self::assertSame(['state' => 'open', 'creator' => RecordedTrust::OWN_IDENTITY], array_intersect_key($asked, ['state' => 0, 'creator' => 0, 'labels' => 0]));
+    }
+
     public function testAnAlertGitHubKeptWithoutItsMarkerIsReportedByItsNumber(): void
     {
         $this->tracker->storedOtherwise = ['body' => 'Emptied'];

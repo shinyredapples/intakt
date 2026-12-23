@@ -330,7 +330,7 @@ Before each publication it reads the pull request's measured lines again. When t
 
 A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, and a later tick publishes again. It takes the duration from the ledger, but lists the attempt's jobs and reads the `check` job's log again for [its tests](#the-tests-of-a-slow-check). The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
 
-`Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` first reads the recorded issue (`GET .../issues/{number}`), so a recorded alert costs one read. A moved (301), unknown (404) or deleted (410) number, or an issue that is no longer this project's open alert, leads to the search. Any other failed read is `ForgeReadFailed`, and nothing is written.
+`Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` first reads the recorded issue (`GET .../issues/{number}`), which saves the search while that alert stands. Before either it reads its own account (`OwnIssues`, `GET /app`); when that fails, it is `ForgeReadFailed` and nothing is written. A moved (301), unknown (404) or deleted (410) number, or an issue that is no longer this project's open alert, leads to the search. Any other failed read is `ForgeReadFailed`, and nothing is written.
 
 An answer with another number than the recorded one is `ForgeReadFailed` too: nothing is written, and no search runs.
 
