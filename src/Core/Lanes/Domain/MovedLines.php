@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Lanes\Domain;
 
-// One to one, because each match consumes one removed and one added occurrence (docs/design/05-architecture/07-reviews.md): a removed line that reappears among the added lines leaves the measure with its partner, and what encloses it on either page stays.
+// One to one, because each match consumes one removed and one added occurrence (docs/design/05-architecture/07-reviews.md): a removed line that reappears among the added lines leaves the measure with its partner, and what encloses it on either page stays. A line carried from main never matches, because its pair is an edit.
 final class MovedLines
 {
     /**
@@ -12,11 +12,11 @@ final class MovedLines
      *
      * @return list<PatchedFile>
      */
-    public static function leftOut(array $files, MatchingWork $scan): array
+    public static function leftOut(array $files, CarriedLines $carried, MatchingWork $scan): array
     {
-        $unmatched = self::withoutPairs($files, MovedLineMatch::Identical);
+        $unmatched = self::withoutPairs($files, MovedLineMatch::Identical, $carried);
         $linking = array_map(static fn (PatchedFile $whole, PatchedFile $left): PatchedFile => self::withLinks($whole, $left, $scan), $files, $unmatched);
-        $left = array_map(self::withoutMoved(...), $unmatched, $linking, self::withoutPairs($linking, MovedLineMatch::RewrittenLink));
+        $left = array_map(self::withoutMoved(...), $unmatched, $linking, self::withoutPairs($linking, MovedLineMatch::RewrittenLink, $carried));
 
         $measured = array_map(static fn (PatchedFile $whole, PatchedFile $unmoved): PatchedFile => self::withWhatEncloses($whole, $unmoved, $scan), $files, $left);
 
@@ -29,9 +29,9 @@ final class MovedLines
      *
      * @return list<PatchedFile>
      */
-    private static function withoutPairs(array $files, MovedLineMatch $match): array
+    private static function withoutPairs(array $files, MovedLineMatch $match, CarriedLines $carried): array
     {
-        $counts = array_map(static fn (PatchedFile $file): array => self::countsIn($file, $match), $files);
+        $counts = array_map(static fn (PatchedFile $file): array => self::countsIn($file, $match, $carried), $files);
         [$removed, $added] = [array_column($counts, 0), array_column($counts, 1)];
         $shared = self::shared(self::totalOf($removed), self::totalOf($added));
         [$removedBudget, $addedBudget] = [new MovedLineBudget($match, $removed, $shared), new MovedLineBudget($match, $added, $shared)];
@@ -50,14 +50,14 @@ final class MovedLines
     /**
      * @return array{array<string, int>, array<string, int>}
      */
-    private static function countsIn(PatchedFile $file, MovedLineMatch $match): array
+    private static function countsIn(PatchedFile $file, MovedLineMatch $match, CarriedLines $carried): array
     {
         if (!$file->canHoldMovedText()) {
             return [[], []];
         }
 
-        $removed = $match->countsOf(array_merge(...array_map(static fn (ChangeBlock $block): array => $block->removed, $file->blocks)));
-        $added = $match->countsOf(array_merge(...array_map(static fn (ChangeBlock $block): array => $block->added, $file->blocks)));
+        $removed = $match->countsOf($carried->leftOutOf(array_merge(...array_map(static fn (ChangeBlock $block): array => $block->removed, $file->blocks))));
+        $added = $match->countsOf($carried->leftOutOf(array_merge(...array_map(static fn (ChangeBlock $block): array => $block->added, $file->blocks))));
 
         return MovedLineMatch::Identical === $match ? [$removed, $added] : [self::beyond($removed, $added), self::beyond($added, $removed)];
     }

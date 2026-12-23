@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Domain;
 
+use Intakt\Core\Lanes\Domain\CarriedLines;
 use Intakt\Core\Lanes\Domain\ChangeBlock;
 use Intakt\Core\Lanes\Domain\EnclosingLines;
 use Intakt\Core\Lanes\Domain\MarkdownCodeSpan;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(PageSide::class)]
 #[CoversClass(ChangeBlock::class)]
 #[CoversClass(MovedLines::class)]
+#[CoversClass(CarriedLines::class)]
 #[CoversClass(MovedLineMatch::class)]
 #[CoversClass(MovedLineBudget::class)]
 #[CoversClass(EnclosingLines::class)]
@@ -219,6 +221,52 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(strlen('#Old-parent#Newer##Sub'), PushedHeadSize::ofPatch($old.$new)->characters);
     }
 
+    public function testAMovedLineThatStartsWithAYearUnderAQuoteKeepsTheQuotesOpeningLineOnBothPages(): void
+    {
+        [$first, $second] = ['> '.str_repeat('a', 100_000), '> '.str_repeat('b', 100_000)];
+        $patch = "diff --git a/docs/a.md b/docs/a.md\n@@ -1,2 +1,1 @@\n ".$first."\n-2026. More text\n"
+            ."diff --git a/docs/b.md b/docs/b.md\n@@ -1,1 +1,2 @@\n ".$second."\n+2026. More text\n";
+
+        self::assertSame(2 * 100_001, PushedHeadSize::ofPatch($patch)->characters);
+        self::assertSame(0, PushedHeadSize::ofPatch(str_replace('2026.', '1.', $patch))->characters);
+    }
+
+    public function testALineMainAddedCountsOnBothSidesWhereverItStandsInMainsPatch(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['Moved text.', '++ carried'], []).self::fileDiff('docs/b.md', [], ['Moved text.', '++ carried']);
+
+        self::assertSame(2 * strlen('++carried'), PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', ['Moved text.'], ['Another line.', '++ carried']))->characters);
+        self::assertSame(2 * strlen('++carried'), PushedHeadSize::ofPatch($move, "@@ -0,0 +1,1 @@\n+++ carried")->characters);
+    }
+
+    public function testALineMainAddedOnAPageThatIsNotUtf8IsKnownByTheEscapesTheChangeShowsItWith(): void
+    {
+        $line = "caf\u{FFFD}{E9} opens";
+        $move = self::fileDiff('docs/a.md', [$line], []).self::fileDiff('docs/b.md', [], [$line]);
+
+        self::assertSame(0, PushedHeadSize::ofPatch($move)->characters);
+        self::assertSame(2 * mb_strlen(str_replace(' ', '', $line)), PushedHeadSize::ofPatch($move, self::fileDiff('docs/a.md', [], ["caf\xE9 opens"]))->characters);
+    }
+
+    public function testABlankLineMainAddedLeavesAMoveWithBlankLinesUncounted(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['Moved text.', ''], []).self::fileDiff('docs/b.md', [], ['Moved text.', '']);
+
+        self::assertSame(0, PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', [], ['', 'Another line.']))->characters);
+    }
+
+    public function testARewrittenLinkCountsAsMovedOnlyOnALineShortEnoughToSearchForLinks(): void
+    {
+        $line = static fn (int $bytes, string $target): string => '[a]('.$target.')'.str_repeat('b', $bytes - strlen('[a]()'.$target));
+        $move = static fn (int $bytes, string $old, string $new): string => self::fileDiff('docs/a.md', [$line($bytes, $old)], []).self::fileDiff('docs/b.md', [], [$line($bytes, $new)]);
+
+        self::assertSame([0, 20_002, 0], [
+            PushedHeadSize::ofPatch($move(10_000, 'old.md', 'new.md'))->characters,
+            PushedHeadSize::ofPatch($move(10_001, 'old.md', 'new.md'))->characters,
+            PushedHeadSize::ofPatch($move(10_001, 'old.md', 'old.md'))->characters,
+        ]);
+    }
+
     public function testAnEditedHeadingAboveMovedTextCountsWholeAndOnlyOnce(): void
     {
         $patch = self::fileDiff('docs/a.md', ['# The old title', 'moved words'], []).self::fileDiff('docs/b.md', [], ['# The new title', 'moved words']);
@@ -351,7 +399,7 @@ final class PushedHeadSizeTest extends TestCase
         $spent = new MatchingWork();
         $spent->spend(10_000_000);
 
-        self::assertSame([$files, false], [MovedLines::leftOut($files, $spent), $files === MovedLines::leftOut($files, new MatchingWork())]);
+        self::assertSame([$files, false], [MovedLines::leftOut($files, CarriedLines::heldBy($files, ''), $spent), $files === MovedLines::leftOut($files, CarriedLines::heldBy($files, ''), new MatchingWork())]);
     }
 
     /**

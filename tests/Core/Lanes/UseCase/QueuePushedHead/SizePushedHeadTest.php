@@ -16,6 +16,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Contract\MergeBaseAt;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
+use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -90,7 +91,7 @@ final class SizePushedHeadTest extends KernelTestCase
     public function testAPushDuringTheDiffReadLeavesTheReadHeadUnreadAndTheNewHeadUntouched(): void
     {
         $this->queue(self::HEAD);
-        $bus = $this->answeringAfter(function (): Change {
+        $bus = $this->answeringAfter(function (): WholeChange{
             $this->queue(self::NEXT);
 
             return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
@@ -104,7 +105,7 @@ final class SizePushedHeadTest extends KernelTestCase
     public function testAPushDuringAReadWithinTheLimitLeavesTheReplacedHeadUnreadAndUnrecorded(): void
     {
         $this->queue(self::HEAD);
-        $bus = $this->answeringAfter(function (): Change {
+        $bus = $this->answeringAfter(function (): WholeChange{
             $this->queue(self::NEXT);
 
             return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT));
@@ -173,7 +174,7 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $this->queue(self::HEAD);
         $other = null;
-        $bus = $this->answeringAfter(function () use (&$other): Change {
+        $bus = $this->answeringAfter(function () use (&$other): WholeChange{
             $other = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
 
             return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
@@ -232,7 +233,7 @@ final class SizePushedHeadTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('the base could not be fetched'));
 
-        $this->screened($this->answeringAfter(static fn (): Change => throw new ForgeReadFailed('the base could not be fetched')));
+        $this->screened($this->answeringAfter(static fn (): WholeChange=> throw new ForgeReadFailed('the base could not be fetched')));
     }
 
     public function testAChangeTooLargeToReadIsHandedOverWhateverTheLimitIsAndAgainWhenItIsReturnedUnchanged(): void
@@ -351,7 +352,7 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $this->queue(self::HEAD);
         $reads = 0;
-        $sizing = $this->sizing($this->answeringAfter(function () use (&$reads): Change {
+        $sizing = $this->sizing($this->answeringAfter(function () use (&$reads): WholeChange{
             return 1 === ++$reads ? throw new ForgeReadFailed('the clone could not be read') : $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
         }));
 
@@ -401,6 +402,84 @@ final class SizePushedHeadTest extends KernelTestCase
         self::assertSame([PushedHeadScreening::Within, PushedHeadScreening::Unread, false, []], [$first, $screening, $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)]);
     }
 
+    public function testAnEditOfMainCarriedByACommitAfterTheMergeIsCounted(): void
+    {
+        $repository = $this->movedTo('docs/new.md', 'Rule one.');
+        $this->editedOnMain($repository, 'Rule one, as main edited it.');
+        $repository->mergeChanging('main', 'docs/old.md', $this->pageWith(''));
+        $head = $repository->commitFile('docs/new.md', "Rule one, as main edited it.\n");
+
+        self::assertSame([PushedHeadScreening::PastSplitTier, 2 * strlen('Ruleone,asmaineditedit.')], $this->measuredIn($repository, $head));
+    }
+
+    public function testAnEditOfMainThatGitCarriesInsideTheMergeCommitIsCounted(): void
+    {
+        $repository = $this->repositoryWith('Rule one.');
+        $repository->commitFile('docs/new.md', $this->pageWith('Rule one.'));
+        $repository->removeFile('docs/old.md');
+        $this->editedOnMain($repository, 'Rule one, as main edited it.');
+        $head = $repository->merge('main');
+
+        self::assertSame($this->pageWith('Rule one, as main edited it.'), file_get_contents($repository->path.'/docs/new.md'));
+        self::assertSame([PushedHeadScreening::PastSplitTier, 2 * strlen('Ruleone,asmaineditedit.')], $this->measuredIn($repository, $head));
+    }
+
+    public function testAnEditCarriedByAnOlderMergeOfMainIsCountedAfterANewerMerge(): void
+    {
+        $repository = $this->movedTo('docs/new.md', 'Rule one.');
+        $this->editedOnMain($repository, 'Rule one, as main edited it.');
+        $repository->mergeChanging('main', 'docs/old.md', $this->pageWith(''));
+        $repository->commitFile('docs/new.md', "Rule one, as main edited it.\n");
+        $repository->checkout('main');
+        $repository->commitFile('README.md', "Main goes on.\n");
+        $repository->checkout('feature');
+        $head = $repository->merge('main');
+
+        self::assertSame([PushedHeadScreening::PastSplitTier, 2 * strlen('Ruleone,asmaineditedit.')], $this->measuredIn($repository, $head));
+    }
+
+    public function testAnEditCarriedByAMergeWithMainAsItsFirstParentIsCounted(): void
+    {
+        $repository = $this->movedTo('docs/new.md', 'Rule one.');
+        $this->editedOnMain($repository, 'Rule one, as main edited it.');
+        $repository->checkoutDetached('main');
+        $repository->mergeChanging('feature', 'docs/old.md', $this->pageWith(''));
+        $head = $repository->commitFile('docs/new.md', "Rule one, as main edited it.\n");
+
+        self::assertSame([PushedHeadScreening::PastSplitTier, 2 * strlen('Ruleone,asmaineditedit.')], $this->measuredIn($repository, $head));
+    }
+
+    public function testACarriedLineWhoseLinkTargetTheMoveRewroteIsCounted(): void
+    {
+        $repository = $this->movedTo('docs/new/page.md', 'See [the guide](guide.md) first.');
+        $this->editedOnMain($repository, 'See [the guide](guide.md) last.');
+        $repository->mergeChanging('main', 'docs/old.md', $this->pageWith(''));
+        $head = $repository->commitFile('docs/new/page.md', "See [the guide](../guide.md) last.\n");
+
+        self::assertSame([PushedHeadScreening::PastSplitTier, strlen('See[theguide](guide.md)last.') + strlen('See[theguide](../guide.md)last.')], $this->measuredIn($repository, $head));
+    }
+
+    public function testAMoveWithoutAMergeOfMainMeasuresNothing(): void
+    {
+        $repository = $this->movedTo('docs/new.md', 'Rule one.');
+        $head = $repository->objectAt('feature');
+        $this->editedOnMain($repository, 'Rule one, as main edited it.');
+
+        self::assertSame([PushedHeadScreening::Within, 0], $this->measuredIn($repository, $head));
+    }
+
+    public function testAMoveAfterAMergeOfMainThatTouchedNoneOfItsLinesMeasuresNothing(): void
+    {
+        $repository = $this->movedTo('docs/new.md', 'Rule one.');
+        $repository->checkout('main');
+        $repository->commitFile('docs/other.md', "Another page.\n");
+        $repository->commitFile('docs/old.md', str_replace('Last line', 'Last line, edited', $this->pageWith('Rule one.')));
+        $repository->checkout('feature');
+        $head = $repository->merge('main');
+
+        self::assertSame([PushedHeadScreening::Within, 0], $this->measuredIn($repository, $head));
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
@@ -412,6 +491,50 @@ final class SizePushedHeadTest extends KernelTestCase
         $this->second?->close();
 
         parent::tearDown();
+    }
+
+    // On the branch "feature", which left main when the page still held the line.
+    private function movedTo(string $page, string $line): TemporaryRepository
+    {
+        $repository = $this->repositoryWith($line);
+        $repository->commitFile('docs/old.md', $this->pageWith(''));
+        $repository->commitFile($page, $line."\n");
+
+        return $repository;
+    }
+
+    private function repositoryWith(string $line): TemporaryRepository
+    {
+        $repository = new TemporaryRepository();
+        $repository->commitFile('docs/old.md', $this->pageWith($line));
+        $repository->checkoutNewBranch('feature');
+
+        return $repository;
+    }
+
+    // Without a heading, because one would enclose the moved line and count; with enough around it for git to follow a renamed page and to merge an edit of the last line cleanly.
+    private function pageWith(string $line): string
+    {
+        return "First line of the page.\n\nSecond line of the page.\n\n".$line."\n\nThird line of the page.\n\nFourth line of the page.\n\nLast line of the page.\n";
+    }
+
+    private function editedOnMain(TemporaryRepository $repository, string $line): void
+    {
+        $repository->checkout('main');
+        $repository->commitFile('docs/old.md', $this->pageWith($line));
+        $repository->checkout('feature');
+    }
+
+    /**
+     * @return array{PushedHeadScreening, mixed}
+     */
+    private function measuredIn(TemporaryRepository $repository, string $head): array
+    {
+        $bus = self::getContainer()->get('query.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $bus);
+        $screening = $this->sizing($bus, watched: ['alpha' => ['repository' => $repository->path, 'base' => 'main', 'task' => 'Review it.']])->screen('alpha', new ChangeId('feature'), new CommitId($head));
+
+        return [$screening, [...$this->recorded(LedgerEventKind::HeadSized), ...$this->recorded(LedgerEventKind::HeadSplitRequested)][0][0] ?? null];
     }
 
     private function screened(MessageBusInterface $bus, int $limit = self::LIMIT): PushedHeadScreening
@@ -457,7 +580,7 @@ final class SizePushedHeadTest extends KernelTestCase
 
     private function answering(string $head, string $addedLine): MessageBusInterface
     {
-        return $this->answeringAfter(fn (): Change => $this->changeAt($head, $addedLine));
+        return $this->answeringAfter(fn (): WholeChange=> $this->changeAt($head, $addedLine));
     }
 
     /**
@@ -470,15 +593,15 @@ final class SizePushedHeadTest extends KernelTestCase
         return new SizePushedHead($bus, $watched, $limits, $this->heads(), $this->ledger ?? self::getContainer()->get(Ledger::class), $this->issues ?? self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
     }
 
-    private function changeAt(string $head, string $addedLine, string $base = self::BASE): Change
+    private function changeAt(string $head, string $addedLine, string $base = self::BASE): WholeChange
     {
         $patch = sprintf("diff --git a/src/Thing.php b/src/Thing.php\nindex 1111111..2222222 100644\n--- a/src/Thing.php\n+++ b/src/Thing.php\n@@ -0,0 +1,1 @@\n+%s\n", $addedLine);
 
-        return new Change(new ChangeId('7'), new CommitRange(new CommitId($base), new CommitId($head)), new Diff($patch, new ChangedFiles()));
+        return new WholeChange(new Change(new ChangeId('7'), new CommitRange(new CommitId($base), new CommitId($head)), new Diff($patch, new ChangedFiles())), '');
     }
 
     /**
-     * @param Closure(): Change $read
+     * @param Closure(): WholeChange$read
      */
     private function answeringAfter(Closure $read): MessageBusInterface
     {
