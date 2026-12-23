@@ -1041,7 +1041,7 @@ A read needs `claimRead()` (the look still the newest, not handed over, not nudg
 
 The step runs inside the admission step's looks, which the watcher's tick calls ([Admission in the watcher's tick](#admission-in-the-watchers-tick)).
 
-**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start or the [review cycle limit](#the-review-cycle-limit)); the cause is in the ledger row.
+**Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start, the [review cycle limit](#the-review-cycle-limit) or the [review size limit](#size-screening-of-a-pushed-head)); the cause is in the ledger row.
 
 Below those rows, under a line telling the Maintainer to push a fix, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
 
@@ -1163,7 +1163,11 @@ Each such line counts whole and once per page, also when it moved too or did not
 
 A line in raw HTML is no heading: `MarkdownVerbatim` reads a block such as `<div>` or `<details>` up to its blank line, and a comment or `<pre>` up to its end mark.
 
-A patch of more than 4 MB or 250,000 lines is not read line by line: its size is its own length, which is never less than its lines measure. So a head whose change is that large is handed over like any other past the limit, and the watcher does not run out of memory on it.
+The read itself is bounded, so no pull request can use up the watcher's memory. `LocalGitForge` counts every byte git prints for one change (`ReadAllowance`): the patch, both blobs of each changed file and the list of changed files. Past 32 MB it stops git and throws `ForgeReadFailed` with the cause `ChangeTooLargeToRead`.
+
+`SizePushedHead` takes that cause as oversize, whatever `review_size_limit` says, and hands the head over in the same tick; its `head_split_requested` row has `characters: null`, because nothing measured it. `changeAt()`, which the review and the check of an earlier head's round use, has the same bound and fails like any other read.
+
+A patch that was read but has more than 4 MB or 250,000 lines is not measured line by line: its size is its own length. No changed text is missing from that length, so at any usual limit such a head is handed over too. Only an unchanged line that encloses moved text counts on both pages and stands in the patch once.
 
 The Markdown scan for enclosing lines and links has an allowance (`MatchingWork`), one step for each level a line is read at and one for each line named. Once it is used up, no line of the change counts as moved, which only counts more.
 
@@ -1173,7 +1177,7 @@ A head at the limit proceeds; one character above it is handed over (`handOverCo
 
 A head that waits for its split is not read at all until the Maintainer returns it. For any other measured head the clone is asked only for its merge base (`MergeBaseAt`, after a fetch of the base).
 
-While that is the `base` of the head's newest `head_sized` or `head_split_requested` row, the row gives the size and no second diff is read. Another merge base, or a row without one, measures the head again. The size is compared with today's limit and the current entry:
+While that is the `base` of the head's newest `head_sized` or `head_split_requested` row, the row gives the size and no second diff is read. Another merge base, or a row without one or without a size, measures the head again. The size is compared with today's limit and the current entry:
 
 - a lower limit hands the head over;
 - a raised one lets it proceed once the Maintainer returned it;
@@ -1196,8 +1200,10 @@ Tests:
 - `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`:
   - the limit boundary, a changed limit, a moved merge base, a head without an entry, a returned head, one hand-over and one read for a head seen twice;
   - a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, and two screenings at once;
+  - a change too large to read, handed over at the highest limit and again after an unchanged return;
   - an answer of another commit, a failed read and the next one, a split request the ledger refuses, a project that is not or no longer watched.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head, with only the changed pages under `docs/` whole.
+- `tests/Plugin/LocalGitForge/LargeChangeReadTest.php`: both reads at the bound and one byte past it, a small edit in a file with large blobs, the paths of a head move, and git's own words after a failed read.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/MergeBaseAtHandlerTest.php`: the merge base before and after the base moved.
 - `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure, the ceilings on bytes and lines and a used-up scan allowance; `EnclosingLinesTest.php` beside it: what encloses a moved line, and that a long heading is named once.
-- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round; four failed reads hand it over, a head not fetched waits, one failed screening leaves the next head its round, and an owed withdrawal is still sent.
+- `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round; four failed reads hand it over, one too large to read is handed over in the first tick and the next tick goes on past its earlier round, a head not fetched waits, one failed screening leaves the next head its round, and an owed withdrawal is still sent.

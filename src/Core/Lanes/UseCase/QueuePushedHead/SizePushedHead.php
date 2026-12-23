@@ -28,7 +28,9 @@ use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeTooLargeToRead;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -156,10 +158,16 @@ final readonly class SizePushedHead implements PushedHeadSizing
         }
     }
 
-    // Read before any write, so no transaction waits on git. A read of another commit proves nothing about this one, because a push may have replaced it meanwhile.
+    // Read before any write, so no transaction waits on git. A read of another commit proves nothing about this one, because a push may have replaced it meanwhile. A change too large to read is oversize and no failure, because it stays too large on every tick.
     private function measured(PushedHead $pushed, ChangeSource $source): ?MeasuredHead
     {
-        $change = $this->answerTo(new WholeChangeAt($source, $pushed->change, $pushed->head));
+        try {
+            $change = $this->answerTo(new WholeChangeAt($source, $pushed->change, $pushed->head));
+        } catch (ForgeReadFailed $failed) {
+            $tooLarge = ChangeTooLargeToRead::causeOf($failed);
+
+            return $tooLarge instanceof ChangeTooLargeToRead ? new MeasuredHead(PushedHeadSize::tooLargeToRead(), $tooLarge->base) : throw $failed;
+        }
 
         return $change instanceof Change && $change->commits->head->equals($pushed->head) ? new MeasuredHead(PushedHeadSize::ofPatch($change->diff->patch), $change->commits->base) : null;
     }

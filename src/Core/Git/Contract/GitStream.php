@@ -2,11 +2,10 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Core\Build\UseCase\RunBuildJob;
+namespace Intakt\Core\Git\Contract;
 
 use Closure;
 use Generator;
-use Intakt\Core\Git\Contract\GitCall;
 
 // Through proc_open, because Symfony Process reads on inside one call while git prints faster than PHP reads, so what it hands on is as large as the output.
 final readonly class GitStream
@@ -16,8 +15,8 @@ final readonly class GitStream
 
     private const int PIECE = 65536;
 
-    // Another number of seconds comes only from the deadline tests, so they run in about a second.
-    public function __construct(private int $seconds = self::SECONDS)
+    // The errors file takes what git says about a failure, because the read itself answers only that it failed.
+    public function __construct(private int $seconds = self::SECONDS, private string $errorsFile = '/dev/null')
     {
     }
 
@@ -39,7 +38,7 @@ final readonly class GitStream
         }
 
         $deadline = hrtime(true) + $this->seconds * 1_000_000_000;
-        $process = @proc_open($this->commandOf($call), [$file, ['pipe', 'w'], ['file', '/dev/null', 'w']], $pipes, $call->directory, $this->environmentOf($call));
+        $process = @proc_open($this->commandOf($call), [$file, ['pipe', 'w'], ['file', $this->errorsFile, 'w']], $pipes, $call->directory, $this->environmentOf($call));
 
         if (false === $process) {
             return null;

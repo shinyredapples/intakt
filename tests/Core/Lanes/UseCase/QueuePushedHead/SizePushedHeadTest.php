@@ -38,6 +38,9 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
+use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
+use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\KernelTestCase;
@@ -47,6 +50,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 
@@ -229,6 +233,34 @@ final class SizePushedHeadTest extends KernelTestCase
         $this->expectExceptionObject(new ForgeReadFailed('the base could not be fetched'));
 
         $this->screened($this->answeringAfter(static fn (): Change => throw new ForgeReadFailed('the base could not be fetched')));
+    }
+
+    public function testAChangeTooLargeToReadIsHandedOverWhateverTheLimitIsAndAgainWhenItIsReturnedUnchanged(): void
+    {
+        $repository = new TemporaryRepository();
+        $repository->commitFile('x.php', "a\n");
+        $repository->checkoutNewBranch('7');
+        $head = new CommitId($repository->commitFile('x.php', str_repeat("a longer change\n", 50)));
+        $this->heads()->queue(new PushedHead('alpha', new ChangeId('7'), $head), $this->clock->now());
+        $forge = new LocalGitForge(LocalRepository::existingAt($repository->path, 'main'), new NameStatusParser(), mostBytesRead: 100);
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(static function (QueryMessage $query) use ($forge, $head): Envelope {
+            try {
+                return new Envelope($query, [new HandledStamp($query instanceof MergeBaseAt ? $forge->mergeBaseAt($query->change, $head) : $forge->changeWithWholeDocsAt(new ChangeId('7'), $head), 'handler')]);
+            } catch (ForgeReadFailed $failed) {
+                throw new HandlerFailedException(new Envelope($query), [$failed]);
+            }
+        });
+        $sizing = $this->sizing($bus, PHP_INT_MAX);
+
+        $first = $sizing->screen('alpha', new ChangeId('7'), $head);
+        $requested = $this->recorded(LedgerEventKind::HeadSplitRequested);
+        $waiting = $sizing->screen('alpha', new ChangeId('7'), $head);
+        $this->putBack();
+        $second = $sizing->screen('alpha', new ChangeId('7'), $head);
+
+        self::assertSame([array_fill(0, 3, PushedHeadScreening::PastSplitTier), [[null, PHP_INT_MAX]]], [[$first, $waiting, $second], $requested]);
+        self::assertSame([$head->hash, true, 2], [$this->heads()->queued('alpha', new ChangeId('7'))?->head, $this->heads()->isHandedOver(new PushedHead('alpha', new ChangeId('7'), $head)), count($this->recorded(LedgerEventKind::HeadSplitRequested))]);
     }
 
     public function testAReadThatFailsInsideTheBusLeavesWithoutTheBussWrapper(): void

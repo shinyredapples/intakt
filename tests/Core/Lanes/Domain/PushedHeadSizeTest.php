@@ -267,6 +267,11 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame([false, true], [$size->isPast(200), $size->isPast(199)]);
     }
 
+    public function testAChangeTooLargeToReadIsPastEveryLimit(): void
+    {
+        self::assertTrue(PushedHeadSize::tooLargeToRead()->isPast(PHP_INT_MAX));
+    }
+
     public function testAHugeBlockOfProseIsStillMeasuredWithoutAMatchingTable(): void
     {
         $removed = implode(' ', array_map(static fn (int $n): string => 'a'.$n, range(1, 2500)));

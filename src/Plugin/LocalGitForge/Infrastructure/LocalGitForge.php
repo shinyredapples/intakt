@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
+use Intakt\Core\Git\Contract\GitCall;
+use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
 use Intakt\Core\Git\Contract\Paths;
@@ -41,12 +43,17 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private const string SNAPSHOT_PREFIX = 'intakt-review-';
     private const string EXPORT_PREFIX = 'intakt-export-';
+    private const string ERRORS_PREFIX = 'intakt-git-errors-';
+    private const int MOST_ERROR_BYTES = 4096;
     private const int TIMEOUT_SECONDS = 60;
     private const int REFERENCE_MISSING = 2;
     private const int REFERENCE_INVALID = 1;
     private const int NOT_AN_ANCESTOR = 1;
     // More unchanged lines around an edit than any page has, because git has no option for the whole file.
     private const int WHOLE_PAGE = 1_000_000;
+
+    // For all of one change's reads together, blobs included: eight times the size PushedHeadSize still measures, so a few megabytes of images leave the measure as they are, and low enough that the copies made of the worst change, one whose every byte is written as an escape, stay under the worker's 512 MB.
+    private const int MOST_BYTES_READ = 32_000_000;
 
     // Every file is text to git, because an attribute or git's guess from the first bytes would decide what is binary, which BinaryFiles decides from all the bytes of both blobs; submodules are never ignored, because diff.ignoreSubmodules would hide a changed submodule commit.
     private const array DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--ignore-submodules=none'];
@@ -68,6 +75,8 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         private ?PullRequestHeadFetch $fetch = null,
         // Because a round that outlives the process needs its checkout in a folder that survives a restart; system temp when null.
         private ?string $keptDirectory = null,
+        // Another number comes only from the tests, so none of them needs a change of megabytes.
+        private int $mostBytesRead = self::MOST_BYTES_READ,
     ) {
     }
 
@@ -79,21 +88,13 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // The change as it was at a given head, so a caller that checked that head reads it even when the branch moved on or was never fetched under the change's name.
     public function changeAt(ChangeId $id, CommitId $head): Change
     {
-        $this->fetchIfMissing($id, $head);
-        $tip = $this->currentBaseTip($id, $head);
-        $commits = new CommitRange($this->mergeBase($head, $tip), $head);
-
-        return new Change($id, $commits, $this->diff($commits), new CommitId($tip));
+        return $this->readAt($id, $head, fn (CommitRange $commits, ReadAllowance $allowance): string => $this->patch($commits, $allowance));
     }
 
     // With every changed page under docs/ whole in the patch, because the size's move check needs the headings and list items above a moved line however far away they stand; every other file keeps git's few lines, so one edit in a large file never loads all of it.
     public function changeWithWholeDocsAt(ChangeId $id, CommitId $head): Change
     {
-        $change = $this->changeAt($id, $head);
-        $others = array_filter($this->filesIn($change->diff->patch), static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file));
-        $docs = $this->patch($change->commits, ['--unified='.self::WHOLE_PAGE], ['--', 'docs/']);
-
-        return new Change($id, $change->commits, new Diff(implode('', $others).$docs, $change->diff->files), $change->baseTip);
+        return $this->readAt($id, $head, fn (CommitRange $commits, ReadAllowance $allowance): string => $this->patch($commits, $allowance, ['--', ':/', ':(top,exclude)docs/']).$this->patch($commits, $allowance, ['--unified='.self::WHOLE_PAGE, '--', ':(top)docs/']));
     }
 
     // The commit changeAt() would diff the head from now, without the diff.
@@ -340,31 +341,33 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->commitFrom($this->read(['merge-base', $base, $head->hash]));
     }
 
-    private function diff(CommitRange $commits): Diff
+    /**
+     * @param Closure(CommitRange, ReadAllowance): string $patch
+     */
+    private function readAt(ChangeId $id, CommitId $head, Closure $patch): Change
     {
-        return new Diff($this->patch($commits), $this->changedFiles($commits));
+        $this->fetchIfMissing($id, $head);
+        $tip = $this->currentBaseTip($id, $head);
+        $commits = new CommitRange($this->mergeBase($head, $tip), $head);
+        $allowance = $this->allowanceFor($commits);
+
+        return new Change($id, $commits, new Diff($patch($commits, $allowance), $this->changedFiles($commits, $allowance)), new CommitId($tip));
+    }
+
+    private function allowanceFor(CommitRange $commits): ReadAllowance
+    {
+        return new ReadAllowance($commits, $this->mostBytesRead);
     }
 
     /**
-     * @return list<string>
+     * @param list<string> $narrowed options and paths, after the two commits
      */
-    private function filesIn(string $patch): array
+    private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
     {
-        $files = preg_split('/^(?=diff --git )/m', $patch, -1, PREG_SPLIT_NO_EMPTY);
+        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the patch's readers cut it by.
+        $patch = $this->readWithin($allowance, [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
 
-        return false === $files ? throw new ForgeReadFailed('The change\'s patch could not be split into its files.') : $files;
-    }
-
-    /**
-     * @param list<string> $options
-     * @param list<string> $paths
-     */
-    private function patch(CommitRange $commits, array $options = [], array $paths = []): string
-    {
-        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
-        $patch = $this->read([...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$options, ...$this->range($commits), ...$paths]);
-
-        return $this->binaryFiles->named($patch, $this->blob(...));
+        return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, ['cat-file', 'blob', $id]));
     }
 
     /**
@@ -375,9 +378,9 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return [$commits->base->hash, $commits->head->hash];
     }
 
-    private function changedFiles(CommitRange $commits): ChangedFiles
+    private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles
     {
-        $files = $this->nameStatus->parse($this->read(['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
+        $files = $this->nameStatus->parse($this->readWithin($allowance, ['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
 
         // Because -z gives each path's raw bytes while every path reaches prompts and payloads that must be UTF-8; an escaped path could be the valid name of another file, so it is refused.
         foreach ($files as $file) {
@@ -416,7 +419,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private function pathsBetween(CommitRange $commits): Paths
     {
-        return new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, [...$this->changedFiles($commits)]));
+        return new Paths(...array_map(static fn (ChangedFile $file): string => $file->path, [...$this->changedFiles($commits, $this->allowanceFor($commits))]));
     }
 
     // The blob id of the file, because the content read of a binary file names only its size and so cannot tell two of them apart.
@@ -458,6 +461,23 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
     }
 
+    // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md).
+    /**
+     * @param list<string> $arguments
+     */
+    private function readWithin(ReadAllowance $allowance, array $arguments): string
+    {
+        $filesystem = new Filesystem();
+        $errors = $filesystem->tempnam(sys_get_temp_dir(), self::ERRORS_PREFIX);
+
+        try {
+            return new GitStream(self::TIMEOUT_SECONDS, $errors)->read($this->callOf($arguments), '', $allowance->textOf(...))
+                ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES))));
+        } finally {
+            $filesystem->remove($errors);
+        }
+    }
+
     /**
      * @param list<string> $arguments
      */
@@ -482,17 +502,28 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             throw new ForgeReadFailed(sprintf('git %s was given an argument with a NUL byte.', $this->commandOf($arguments)));
         }
 
+        $call = $this->callOf($arguments);
+
         try {
-            $call = $this->hardened->call($this->repository->path, ...$arguments);
             $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::TIMEOUT_SECONDS);
             $process->run();
-        } catch (RepositoryAttributesRefused $refused) {
-            throw new ForgeReadFailed($refused->getMessage(), $refused->getCode(), previous: $refused);
         } catch (ExceptionInterface $failure) {
             throw new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
         }
 
         return $process;
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    private function callOf(array $arguments): GitCall
+    {
+        try {
+            return $this->hardened->call($this->repository->path, ...$arguments);
+        } catch (RepositoryAttributesRefused $refused) {
+            throw new ForgeReadFailed($refused->getMessage(), $refused->getCode(), previous: $refused);
+        }
     }
 
     /**

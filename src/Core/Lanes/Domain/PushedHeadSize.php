@@ -11,14 +11,20 @@ final readonly class PushedHeadSize
     private const int LONGEST_READ = 4_000_000;
     private const int MOST_LINES_READ = 250_000;
 
-    public function __construct(public int $characters)
+    // No number for a change too large to read, because nothing measured it.
+    public function __construct(public ?int $characters)
     {
+    }
+
+    public static function tooLargeToRead(): self
+    {
+        return new self(null);
     }
 
     // The whole change, because the contract measures the pull request and never the latest push alone.
     public static function ofPatch(string $patch): self
     {
-        // Its own length, because that is never less than what its lines measure, so a patch too long to read is handed over instead of read.
+        // Its own length, because no changed text is missing from it, so a patch too long to measure is handed over instead of measured.
         if (strlen($patch) > self::LONGEST_READ || substr_count($patch, "\n") > self::MOST_LINES_READ) {
             return new self(strlen($patch));
         }
@@ -35,10 +41,10 @@ final readonly class PushedHeadSize
         return new self($characters);
     }
 
-    // Strictly above, because a head at the limit still fits the size contract.
+    // Strictly above, because a head at the limit still fits the size contract. Past any limit without a number, because a review could not read that change either.
     public function isPast(int $limit): bool
     {
-        return $this->characters > $limit;
+        return null === $this->characters || $this->characters > $limit;
     }
 
     /**

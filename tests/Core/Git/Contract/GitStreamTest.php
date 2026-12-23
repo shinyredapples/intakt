@@ -2,12 +2,12 @@
 
 declare(strict_types=1);
 
-namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
+namespace Intakt\Tests\Core\Git\Contract;
 
-use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitCommand;
 use Intakt\Core\Git\Contract\GitEnvironment;
+use Intakt\Core\Git\Contract\GitStream;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -31,6 +31,16 @@ final class GitStreamTest extends TestCase
     public function testACommandThatFailsAfterItPrintedGivesNothing(): void
     {
         self::assertNull(new GitStream()->read($this->call('echo one; exit 3'), '', $this->joined(...)));
+    }
+
+    public function testWhatAFailedCommandSaysGoesToTheErrorsFile(): void
+    {
+        $errors = new Filesystem()->tempnam(sys_get_temp_dir(), 'intakt-git-stream-');
+
+        self::assertNull(new GitStream(errorsFile: $errors)->read($this->call('echo broken object >&2; exit 3'), '', $this->joined(...)));
+        self::assertStringEqualsFile($errors, "broken object\n");
+
+        new Filesystem()->remove($errors);
     }
 
     public function testACommandThatDoesNotExistGivesNothing(): void
