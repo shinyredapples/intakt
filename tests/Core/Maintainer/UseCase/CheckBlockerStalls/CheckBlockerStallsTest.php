@@ -522,7 +522,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         return $this->published(new Verdict(Decision::Approve, [], [], []), self::FIX, SampleIdentity::HEAD);
     }
 
-    // With the kept head and the watcher's own observation, as a red read leaves them.
+    // With the kept head and the watcher's own observation, because the red line alone does not count: a green rerun writes none.
     /**
      * @param array<string, string> $fields
      */

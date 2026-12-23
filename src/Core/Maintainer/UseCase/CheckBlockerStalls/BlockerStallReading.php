@@ -58,15 +58,15 @@ final readonly class BlockerStallReading
             || $this->isCiRunningOn($this->headOf($blocker));
     }
 
+    private function headOf(MarkedBlocker $blocker): ListedHead
+    {
+        return new ListedHead($blocker->project, $blocker->change, $blocker->head);
+    }
+
     // Running until the watcher reads another answer, because a failed read, a rate limit or an outage says nothing about the run.
     private function isCiRunningOn(ListedHead $head): bool
     {
         return $this->watched->isCiPendingOn($head) && $this->owed->isOwedOn($head);
-    }
-
-    private function headOf(MarkedBlocker $blocker): ListedHead
-    {
-        return new ListedHead($blocker->project, $blocker->change, $blocker->head);
     }
 
     // The red check first, because no review settles a head whose CI failed, and its approval is withdrawn; the approval last, because an open finding is why it is missing. Null for a head nothing here holds: approved, green and not merged yet.

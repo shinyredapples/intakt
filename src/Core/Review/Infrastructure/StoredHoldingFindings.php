@@ -57,7 +57,7 @@ final readonly class StoredHoldingFindings implements HoldingFindings
         return $this->mostSevere([...$this->buildersOf($project, $change, $round), ...$this->ownersOf($published, $this->heads->ownerFindingsOpenAt($project, $change, $head->hash))]);
     }
 
-    // Read as LatestRoundStatus reads a status, but on this head alone: a pending one stands for a protected head, which only the owner's recorded approval settles; every other status, and one that was never kept, proves no approval.
+    // On this head alone, unlike LatestRoundStatus, because an approval of an older head proves nothing here. A pending status stands for a protected head, so only the owner's recorded approval settles it; a status that was never kept proves no approval.
     #[Override]
     public function lacksApprovalAt(string $project, string $change, CommitId $head): bool
     {
