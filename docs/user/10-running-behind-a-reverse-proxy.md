@@ -1,6 +1,6 @@
 # 10. Running behind a reverse proxy
 
-*Chapter 10 of 10 in [the Intakt user guide](README.md).*
+*Chapter 10 of 11 in [the Intakt user guide](README.md).*
 
 ## From the sofa
 
@@ -44,4 +44,4 @@ The [user manual](../reference/user-manual.md#behind-a-reverse-proxy) covers a p
 
 You started the morning with an agent that said "done". You end it with a panel from two labs, an owl that keeps the list short, and an agent that runs the loop for you and stops by clear rules. Every detail you skipped today waits in the [complete reference](../reference/user-manual.md).
 
-Next: back to [the user guide](README.md)
+Next: [Giving Intakt a share of your tasks](11-giving-intakt-a-labelled-share.md)

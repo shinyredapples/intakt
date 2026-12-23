@@ -1,6 +1,6 @@
 # 9. Running it for a team
 
-*Chapter 9 of 10 in [the Intakt user guide](README.md).*
+*Chapter 9 of 11 in [the Intakt user guide](README.md).*
 
 ## From your laptop to your team
 
@@ -98,7 +98,7 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
-A [runbook](../reference/takeover.md) moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code.
+You can first [give Intakt a share of the tasks](11-giving-intakt-a-labelled-share.md). A [runbook](../reference/takeover.md) moves a whole project to Intakt, and back. It needs Intakt to rework its own pull requests, so it cannot run on the current code.
 
 ## Holding work
 
