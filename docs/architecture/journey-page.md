@@ -21,7 +21,7 @@
   - `UsageReader` refuses a line that does not hold exactly these six fields, in any order, so a limit, a reset time or a quota never passes through, and a line without `reserved` is never read as having none.
   - It also refuses `tokens` or `reserved` that is not a whole number of zero or more, an empty text field, and a `day` that is not a real `YYYY-MM-DD` date.
   - A vendor (`claude`, `gpt`), account (`claude-1`, `claude-2`, `claude-api`, `gpt-1`) or lane (`build`, `review`) outside the backed enums `UsageVendor`, `UsageAccount` and `UsageLane` is refused too.
-  - The file names an account only by these fixed values, never by an email or a plan. The only account a generated region names is the Claude API key (`account-days`).
+  - The file names an account only by these fixed values, never by an email or a plan. No generated region names a vendor, an account or a lane: the token figures cover all of them together.
 - The page's own Mermaid block that starts with `timeline` (`MermaidTimeline`): `title`, `section` and `<period> : <event> : <event>` lines, and lines starting with `:` that add events to the period above. Events are split at a colon with spaces around it, so `18:00` stays in one event. A page without exactly one such block, a period before the first section, or a line of another form refuses the whole run.
 
 ## Outputs
@@ -32,7 +32,7 @@ The story comes first and the numbers second: a hand-written opening, the `this-
 
 "About these numbers" is the last section: a visible heading, so links to it work, over exactly one `<details markdown="1">` block (`JourneyLayoutTest`). It says in short paragraphs what each kind of number counts, how tokens and accounts are counted, which numbers are a hand-written snapshot and how the page is made.
 
-A counting rule goes there or on this page, not between the regions. Two sentences stay beside their figures: whose tokens GPT's reviews before 2026-11-04 count as, with a link to the section, and M6's change of name.
+A counting rule goes there or on this page, not between the regions. One sentence stays beside its figures: M6's change of name.
 
 A chapter is a few short paragraphs around one moment. It names the team member that acted, or whose job it was, and links the [team page](https://shinyredapples.github.io/intakt/team.html). The last chapter is the current milestone's and says what closes it; the text under the milestone table links to it.
 
@@ -47,9 +47,6 @@ A chapter is added when a milestone closes or a first happens, through an issue 
 Every count runs to the end of the clock's UTC day: `JourneyPage` leaves out a merge or an issue recorded after it, and an issue closed after it counts as open (`Moments::before()`, `Issue::before()`).
 
 - `this-week` (`ThisWeek`), under the opening: the counts since Monday 00:00 UTC, up to the clock's UTC day: pull requests merged (and those of the whole week before), issues opened, issues closed (done or dropped) and issues open. It ends with the first milestone by due date that has an open issue and that milestone's done and open counts, left out when no milestone has one. `ForgeText` writes the title as literal text, as in the milestone table.
-- `token-totals` (`TokenTotals`): the measured total from the first to the last day in `usage.jsonl`, split by vendor and lane, then the same up to 2026-11-21, the last full day before the hackathon deadline, when the file holds days on both sides of that cutoff. The second sentence names the cutoff and, apart from it, the first and last day with recorded usage up to it. Reserved tokens follow as `estimated`.
-- `account-days` (`AccountDays`), above the tokens-per-merge chart: the measured tokens of the Claude API key and those GPT spent on building, each with the first and the last day that has measured tokens. A day that holds only reserved tokens moves neither day, and a sentence without measured tokens is left out. When both are left out, the region says no measured tokens of either are recorded yet.
-- `issue-totals` (`IssueTotals`), above the issue chart: the issues opened from the first one's day to the clock's UTC day, split into done, dropped and open. It counts the same issues as the glance table and the issue chart, so the numbers agree: done and dropped together are the closed issues of the chart's last row.
 - `glance` (`GlanceTable`): first merged pull request, pull requests merged (to today's date from the clock), issues closed (done, and dropped for closed as not planned), busiest day by merges (the earliest on a tie) and tokens per merged pull request. A first commit, a first release and first-pass approvals have no source among the inputs, so the table has no such rows.
   - Each figure is followed by its `FigureKind` marker through `Figures::marked()` (both in `Intakt\Core\Platform\Contract`): the merge and issue counts `counted`, the token figures `measured`.
   - Tokens per merged pull request is the measured total (`Usage::total()`) divided by the merges counted for the usage file (`CountedMerges`), so both cover the same days. It reads `<ratio> measured (<total> measured tokens over <merges> counted merges, both from <first day> to <last day>)`, so the ratio of a measured to a counted figure never stands alone.

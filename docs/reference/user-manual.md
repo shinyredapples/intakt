@@ -1078,9 +1078,6 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 
 - the "Where we are this week" line;
 - the "At a glance" table;
-- the token totals with their dates;
-- the tokens of the Claude API key and of GPT building, each with its first and last day;
-- the issues opened so far, split into done, dropped and open;
 - the milestone table;
 - the charts.
 
@@ -1102,7 +1099,7 @@ Each chart names its kind in its title, in the picture's description and in the 
 
 Tokens per merged pull request counts only the merges on the days `usage.jsonl` covers and names those days. It shows the measured tokens and the counted merges beside it, each with its own kind, and the estimated reserved tokens apart from them when there are any.
 
-The token chart and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. The generated parts name only one account, the Claude API key; the other token figures are per vendor, or for all accounts together.
+The token chart and the token figures of the table hold only measured tokens: a reservation is never added to them. The page shows no cost. The generated token figures are for all accounts together and name no vendor or account.
 
 It reads the milestones, issues and pull requests of the repository named by `GITHUB_REPOSITORY` (`<owner>/<name>`) through `gh`, and the token counts in `docs/journey/usage.jsonl`, where every line holds both `tokens` and `reserved`. Set the token in `GH_TOKEN` or `GITHUB_TOKEN`: without one the command stops before calling `gh`. `bin/journey --recorded=<folder>` reads `milestones.json`, `issues.json` and `pulls.json` from that folder instead, with no network and no token.
 

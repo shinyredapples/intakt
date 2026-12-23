@@ -16,9 +16,6 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(MilestoneTable::class)]
 #[UsesClass(ThisWeek::class)]
 #[UsesClass(WeeklyMerges::class)]
-#[UsesClass(TokenTotals::class)]
-#[UsesClass(AccountDays::class)]
-#[UsesClass(IssueTotals::class)]
 #[UsesClass(TokenReading::class)]
 #[UsesClass(Moments::class)]
 #[UsesClass(ForgeText::class)]
@@ -139,21 +136,6 @@ final class JourneyPageTest extends TestCase
         self::assertStringContainsString('| Pull requests merged | 4 counted (to 2026-11-09) |', $page);
         self::assertStringContainsString('| Issues closed | 4 counted (3 done, 1 dropped) |', $page);
         self::assertStringNotContainsString('| 11-12 |', $page);
-    }
-
-    public function testTheTokenTotalsAreGenerated(): void
-    {
-        $page = $this->regenerated()->page;
-
-        self::assertStringContainsString("<!-- journey:begin token-totals -->\n\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
-    }
-
-    public function testTheDatedSentencesOnTheAccountsAndTheIssuesAreGenerated(): void
-    {
-        $page = $this->regenerated()->page;
-
-        self::assertStringContainsString("<!-- journey:begin account-days -->\n\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
-        self::assertStringContainsString("<!-- journey:begin issue-totals -->\n\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
     }
 
     public function testTokensReservedForKilledStepsStandBesideTheMeasuredTokensNeverInThem(): void

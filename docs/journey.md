@@ -153,26 +153,6 @@ Counted: from the pull requests the GitHub API lists, by the UTC day of their me
 
 ## Token usage
 
-<!-- journey:begin token-totals -->
-
-From 2026-10-27 to 2026-12-12 the loop spent 4417M measured tokens on Intakt across every account: Claude 3683M measured (building 3090M measured, reviewing 592M measured) and GPT 735M measured (building 44.31M measured, reviewing 690M measured). Building took 71% measured, reviewing 29% measured.
-
-Up to 2026-11-21, the last full day before the hackathon deadline, with usage recorded from 2026-10-27 to 2026-11-21, the loop spent 2213M measured tokens on Intakt across every account: Claude 1929M measured (building 1612M measured, reviewing 317M measured) and GPT 285M measured (reviewing 285M measured). Building took 73% measured, reviewing 27% measured.
-
-Beside them, 25.61M estimated tokens were reserved for steps that were killed before they reported usage; the totals and the charts leave them out.
-
-Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`. Estimated: the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens.
-<!-- journey:end token-totals -->
-
-What GPT reviewed before 11-04 is counted as Claude's ([why](#about-these-numbers)).
-
-<!-- journey:begin account-days -->
-
-The Claude API key spent 118M measured tokens, first on 2026-11-06 and last on 2026-11-19. GPT spent 44.31M measured tokens on building, first on 2026-12-07 and last on 2026-12-12.
-
-Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.
-<!-- journey:end account-days -->
-
 Tokens per merged pull request, per week:
 
 <!-- journey:begin tokens-per-merge -->
@@ -199,13 +179,6 @@ Measured: the week's tokens from the providers' usage answers, summed per day fr
 
 
 ## Issues closed and still open
-
-<!-- journey:begin issue-totals -->
-
-From 2026-10-27 to 2026-12-13, the number of issues opened is 2782 counted. By their state today, done: 2338 counted, dropped: 145 counted, open: 299 counted.
-
-Counted: from the issues the GitHub API lists, without those closed as a duplicate.
-<!-- journey:end issue-totals -->
 
 Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings.
 

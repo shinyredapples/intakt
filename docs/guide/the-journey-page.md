@@ -11,9 +11,7 @@ Each chapter opens with one picture, chosen by hand: a member of the team, the o
 These parts are not typed by hand:
 
 - the line "Where we are this week" near the top;
-- the figures at a glance;
-- the token totals, and the sentences that say when the paid API key and GPT's building were first and last used;
-- how many issues were opened so far, and how many of them are done, dropped or still open (an issue closed as a duplicate is not counted);
+- the figures at a glance (an issue closed as a duplicate is not counted);
 - the milestone table and the three picture charts.
 
 The dates in those parts are worked out too, so the words and the numbers cannot disagree. The tokens per merged pull request use the merges of the same days as the tokens. A small program, `bin/journey`, works all of this out again from two sources:

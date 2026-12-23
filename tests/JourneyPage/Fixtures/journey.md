@@ -17,17 +17,8 @@ Story between.
 <!-- journey:begin merges-per-week -->
 <!-- journey:end merges-per-week -->
 
-<!-- journey:begin token-totals -->
-<!-- journey:end token-totals -->
-
-<!-- journey:begin account-days -->
-<!-- journey:end account-days -->
-
 <!-- journey:begin tokens-per-merge -->
 <!-- journey:end tokens-per-merge -->
-
-<!-- journey:begin issue-totals -->
-<!-- journey:end issue-totals -->
 
 <!-- journey:begin issues-closed-and-open -->
 <!-- journey:end issues-closed-and-open -->

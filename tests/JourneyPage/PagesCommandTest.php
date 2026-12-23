@@ -86,16 +86,13 @@ final class PagesCommandTest extends TestCase
         }
     }
 
-    public function testThePublishedJourneyPageHoldsTheWeekLineTheWeeklyMergesAndTheDatedSentences(): void
+    public function testThePublishedJourneyPageHoldsTheWeekLineTheWeeklyMergesAndTheDaysOfTheTokenFigures(): void
     {
         $page = self::fixtureBuild()['site']['journey/index.md'];
 
         self::assertMatchesRegularExpression('/^\*\*Where we are this week\*\* \(from Monday \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}\): pull requests merged: \d+ counted /m', $page);
         self::assertStringContainsString("| Week to | Pull requests merged (counted) |\n|---|---|\n| 11-01 | 3 |\n", $page);
         self::assertStringContainsString('The token figures and the merges they are divided by run from 2026-10-26 to 2026-10-28', $page);
-        self::assertStringContainsString('From 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens', $page);
-        self::assertStringContainsString('The Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.', $page);
-        self::assertMatchesRegularExpression('/^From 2026-10-27 to \d{4}-\d{2}-\d{2}, the number of issues opened is 7 counted\. /m', $page);
     }
 
     public function testEveryDrawingLiesBesideTheJourneyPage(): void
