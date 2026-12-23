@@ -68,6 +68,18 @@ flowchart TD
 
 The code under test runs in the same job and can write its output directory, so a result it rewrites is believed; a result channel the code under test cannot rewrite is plan task T78 ([the plan](../plan.md)).
 
+## Check of main's head
+
+`php bin/console intakt:check:main <repository> <image> [--check-command=<command>]` (`UseCase/CheckMainHead/CheckMainHeadCommand`) checks the commit the repository's `HEAD` names, without a bundle. It has no hand-back or lost-content check and nothing to merge. Nothing runs it on its own yet.
+
+`CheckHeadInJob` runs the job for both checks: `RunCheckJob` calls it once the hand-back is accepted, `CheckMainHead` once it has read main's commit. So the limits, the network, the job id, the dependency snapshot, the reading of the result and its storing under the checked commit are the same.
+
+- The script gets `--main <commit>` in place of `<bundle> <branch>`: it checks that commit out detached in its clone and merges nothing, also when main moved meanwhile. A commit the mirror does not hold is `not-applied`.
+- The command reads the repository as it is, so run `intakt:mirror:update` first to check the latest main.
+- It prints the log's end and the verdict like `intakt:check:run`. A path that is no folder, or a repository whose `HEAD` names no commit, is refused with `MainNotChecked` before any job.
+
+Tests: `CheckMainHeadCommandTest` with a stubbed `JobRunner`, and the `testACheckOfMain...` cases of `CheckScriptTest`, which run the script with `sh` on a temporary mirror.
+
 ## In the container
 
 `docker/job/check.sh` (POSIX `sh`, with `git`, `env`, `sed`, `grep`, `wc` and `rm`, and `cp`, `chmod` and `od` for a dependency snapshot) runs as the job's command after the [start check](job-containers.md#start-check).

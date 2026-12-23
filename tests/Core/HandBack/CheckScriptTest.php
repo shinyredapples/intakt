@@ -919,6 +919,64 @@ final class CheckScriptTest extends TestCase
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
     }
 
+    public function testACheckOfMainRunsItsStepsOnMainsHeadWithoutABundle(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked($main, [], 'test "$(git rev-parse HEAD)" = '.$main, 'test -f added-on-main.txt', 'echo last step');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+        self::assertStringEndsWith("\$ echo last step\nlast step\n", $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainWhoseStepFailsLeavesItsExitCodeAndRunsNoLaterStep(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked($main, [], 'exit 3', 'echo never');
+
+        self::assertSame(3, $run->getExitCode());
+        self::assertSame("failed 3\n", $this->outputFile('check-result'));
+        self::assertStringNotContainsString('never', $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainStaysOnTheGivenCommitWhenMainMovedBeforeTheClone(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->mainMovesWith('added-later.txt', "later\n");
+
+        $run = $this->whenMainIsChecked($main, [], 'test "$(git rev-parse HEAD)" = '.$main, 'test ! -e added-later.txt');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertStringNotContainsString('git merge', $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainWithACommitTheMirrorDoesNotHoldLeavesNotAppliedAndRunsNoStep(): void
+    {
+        $run = $this->whenMainIsChecked(str_repeat('a', 40), [], 'echo never');
+
+        self::assertSame(1, $run->getExitCode());
+        self::assertSame("not-applied\n", $this->outputFile('check-result'));
+        self::assertStringNotContainsString('never', $this->outputFile('check.log'));
+    }
+
+    public function testACheckOfMainCopiesAMountedSnapshotAndRunsTheGenerateStep(): void
+    {
+        $main = $this->mainMovesWith('composer.lock', self::LOCK);
+        $snapshot = $this->readOnlySnapshotHolding(['vendor/installed.json' => "{}\n"]);
+
+        $run = $this->whenMainIsChecked(
+            $main,
+            ['--dependencies', $snapshot, self::PLATFORM, self::PROBE, 'exit 9', 'touch vendor/autoload.php', 'composer.lock', $this->blobOf(self::LOCK)],
+            'exit 9',
+            'test -f vendor/installed.json && test -f vendor/autoload.php',
+        );
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+    }
+
     protected function setUp(): void
     {
         $this->history = new BuildHistory();
@@ -1043,6 +1101,21 @@ final class CheckScriptTest extends TestCase
     {
         $run = new Process(
             ['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-check', $this->history->mirror, $bundle, $branch, '--', ...array_values($steps)],
+            null,
+            $this->environment(),
+        );
+        $run->run();
+
+        return $run;
+    }
+
+    /**
+     * @param list<string> $options
+     */
+    private function whenMainIsChecked(string $commit, array $options, string ...$steps): Process
+    {
+        $run = new Process(
+            ['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-check', $this->history->mirror, '--main', $commit, ...$options, '--', ...array_values($steps)],
             null,
             $this->environment(),
         );
