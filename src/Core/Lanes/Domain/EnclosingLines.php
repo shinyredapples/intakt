@@ -16,7 +16,10 @@ final class EnclosingLines
     /** @var non-empty-list<MarkdownScope> */
     private array $scopes;
 
-    private function __construct()
+    // Set once a line was met that the other reading takes differently.
+    private bool $readersDiffer = false;
+
+    private function __construct(private readonly bool $quoteGoesOn)
     {
         $this->scopes = [MarkdownScope::page()];
     }
@@ -29,13 +32,8 @@ final class EnclosingLines
      */
     public static function of(array $page, array $moved, MatchingWork $work): array
     {
-        $scan = new self();
         $found = [];
-        foreach ($page as $at => $line) {
-            if (!$scan->readWithin($work, $line, $at)) {
-                break;
-            }
-
+        foreach (self::readingsOf($page, $work) as $at => $scan) {
             // Without the line itself, because a line that opens a list item is enclosed by what is above it and encloses only what follows.
             $enclosing = isset($moved[$at]) ? $scan->linesAbove($at) : [];
             $work->spend(count($enclosing));
@@ -52,19 +50,47 @@ final class EnclosingLines
      */
     public static function linesWithoutLinks(array $page, MatchingWork $work): array
     {
-        $scan = new self();
         $found = [];
-        foreach ($page as $at => $line) {
-            if (!$scan->readWithin($work, $line, $at)) {
-                break;
-            }
-
+        foreach (self::readingsOf($page, $work) as $at => $scan) {
             if (!array_last($scan->scopes)->holdsLinks) {
-                $found[] = $at;
+                $found[$at] = true;
             }
         }
 
-        return $found;
+        return array_keys($found);
+    }
+
+    // The page as each kind of Markdown reader takes it, line by line, because what either of them finds counts.
+    /**
+     * @param list<string> $page
+     *
+     * @return iterable<int, self>
+     */
+    private static function readingsOf(array $page, MatchingWork $work): iterable
+    {
+        $first = new self(quoteGoesOn: true);
+        yield from $first->through($page, $work);
+
+        // Only for such a page, because on any other the second reading is the first one again.
+        if ($first->readersDiffer) {
+            yield from new self(quoteGoesOn: false)->through($page, $work);
+        }
+    }
+
+    /**
+     * @param list<string> $page
+     *
+     * @return iterable<int, self>
+     */
+    private function through(array $page, MatchingWork $work): iterable
+    {
+        foreach ($page as $at => $line) {
+            if (!$this->readWithin($work, $line, $at)) {
+                return;
+            }
+
+            yield $at => $this;
+        }
     }
 
     // To the next multiple of four, as Markdown reads a tab, because an item's text is told by its column.
@@ -124,7 +150,7 @@ final class EnclosingLines
         return [$depth, $line];
     }
 
-    // Markdown readers differ on a line such as "2026. More" right under a quoted paragraph, so the reading that counts more holds: the quote still encloses it, unless it is the next item of the list the line falls back to.
+    // Markdown readers differ on a line such as "2026. More" right under a quoted paragraph: it goes on with the quote, or it ends the quote and opens an item that encloses what follows. The next item of the list the line falls back to is that item for both.
     private function goesOnWithAQuote(string $line, int $depth): bool
     {
         if (!array_last($this->scopes)->holdsAnOpenParagraph() || !MarkdownScope::startsPastOne($line)) {
@@ -132,8 +158,13 @@ final class EnclosingLines
         }
 
         $left = array_slice($this->scopes, $depth);
+        if (!array_any($left, static fn (MarkdownScope $scope): bool => $scope->isQuote()) || true === array_first($left)?->isItemOfTheSameListAs($line)) {
+            return false;
+        }
 
-        return array_any($left, static fn (MarkdownScope $scope): bool => $scope->isQuote()) && true !== array_first($left)?->isItemOfTheSameListAs($line);
+        $this->readersDiffer = true;
+
+        return $this->quoteGoesOn;
     }
 
     private function openedIn(string $line, int $at): string

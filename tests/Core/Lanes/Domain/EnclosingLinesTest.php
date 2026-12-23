@@ -53,7 +53,10 @@ final class EnclosingLinesTest extends TestCase
         yield 'a heading in a quote encloses nothing after it' => ["## A\n> # B\n\nmoved", ['## A']];
         yield 'a line that goes on with a quote without its marker' => ["> first\nmoved", ['> first']];
         yield 'a year right under a quote goes on with it' => ["> long\n2026. moved", ['> long']];
-        yield 'a line under a year that goes on with a quote' => ["> long\n2026) more\nmoved", ['> long']];
+        yield 'a line under a year that goes on with a quote or opens an item' => ["> long\n2026) more\nmoved", ['> long', '2026) more']];
+        yield 'an indented line right under a number under a quote' => ["> q\n2. a long item\n   moved", ['> q', '2. a long item']];
+        yield 'an indented line a blank line below a number under a quote' => ["> q\n2. a long item\n\n   moved", ['2. a long item']];
+        yield 'an indented line under a later number under a quote' => ["> q\n2. a\n3. b\n   moved", ['> q', '3. b']];
         yield 'a year under a quote that ended' => ["> long\n\n2026. moved", []];
         yield 'a year under a quote that ends with a heading' => ["> long\n> # A\n2026. moved", []];
         yield 'a year right under a quote in a quote' => ["> > long\n> 2026. moved", ['> > long']];
@@ -101,6 +104,8 @@ final class EnclosingLinesTest extends TestCase
     #[TestWith(["\\` [a](b)\n[a](b)", []])]
     #[TestWith(["\\`` [a](b)\n[a](b)\\` [a](b)\n[a](b)", [0, 1]])]
     #[TestWith(["` [a](b)\n\n[a](b)", [0]])]
+    #[TestWith(["> q\n10. item\n\n    [a](b)", [3]])]
+    #[TestWith(["> q\n2. ~~~\n   [a](b)", [1, 2]])]
     public function testLinesOfCodeOrRawHtmlHoldNoLink(string $page, array $without): void
     {
         $lines = explode("\n", $page);
