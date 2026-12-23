@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Contract\DashboardServices;
 use Intakt\Core\Dashboard\Domain\HandledLine;
 use Intakt\Core\Dashboard\Domain\WaitingItem;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
+use Intakt\Core\Maintainer\Contract\StalledBlockers;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -28,6 +29,7 @@ final readonly class WaitingPageReading
         private ClockInterface $clock,
         #[Autowire(param: DashboardServices::STATUS_PAGES)]
         private array $statusPages,
+        private StalledBlockers $stalledBlockers,
     ) {
     }
 
@@ -39,7 +41,7 @@ final readonly class WaitingPageReading
         return new WaitingPage($this->items($ofToday), $this->pages->meanwhileLines(), $this->handledToday($ofToday));
     }
 
-    // Oldest first across both kinds, so the item that waits longest leads the page.
+    // Oldest first across all kinds, so the item that waits longest leads the page.
     /**
      * @return list<WaitingItem>
      */
@@ -48,6 +50,7 @@ final readonly class WaitingPageReading
         $items = [
             ...array_map($this->itemOf(...), $ofToday->waitingOldestFirst),
             ...array_map(WaitingItem::ofHandOver(...), $this->handOvers->stillWaiting()),
+            ...array_map(WaitingItem::ofStalledBlocker(...), $this->stalledBlockers->standingOldestFirst()),
         ];
         usort($items, static fn (WaitingItem $one, WaitingItem $other): int => $one->since <=> $other->since);
 

@@ -32,6 +32,7 @@ use Intakt\Core\Dashboard\Infrastructure\WaitingPageRoundUpdates;
 use Intakt\Core\Dashboard\UseCase\ListWaiting\ListWaitingController;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPageHandler;
+use Intakt\Core\Maintainer\Contract\StalledBlockersChanged;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Override;
@@ -112,6 +113,19 @@ final class WaitingPageLiveUpdatesTest extends DashboardPageTestCase
         $updated = $this->replaced($page, $this->lastWaitingUpdate());
         self::assertSame('1 thing needs you', $updated->filter('#waiting-head h1')->text());
         self::assertSame(['No usage of account claude_code.main has been read since 2026-10-28 08:00 UTC'], $updated->filter('#waiting-list .wait-item h2')->each(static fn (Crawler $lead): string => $lead->text()));
+    }
+
+    public function testABlockerStalledAfterThePageLoadedAddsItsCardThroughThePushedUpdate(): void
+    {
+        $page = $this->browser->request('GET', '/waiting');
+        $this->ledger->stallBlocker('2026-10-28T11:30:00+00:00');
+
+        $events = self::getContainer()->get(EventDispatcherInterface::class);
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+        $events->dispatch(new StalledBlockersChanged());
+
+        $updated = $this->replaced($page, $this->lastWaitingUpdate());
+        self::assertSame(['Blocker #4871 of alpha is held by an open finding: P2: The guard <b>lets</b> all in'], $updated->filter('#waiting-list .wait-item h2')->each(static fn (Crawler $lead): string => $lead->text()));
     }
 
     public function testANoticeEndedAfterThePageLoadedMovesItToYouHandledTodayThroughThePushedUpdate(): void

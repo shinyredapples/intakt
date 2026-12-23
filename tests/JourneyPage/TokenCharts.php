@@ -7,7 +7,7 @@ namespace Intakt\Tests\JourneyPage;
 use DateTimeImmutable;
 use Intakt\Core\Platform\Contract\FigureKind;
 
-// Only measured tokens are drawn, since adding estimated reservations would mix kinds; days and merges come from the usage file and its kept counts, so the charts change only with it.
+// Only measured tokens are drawn, since adding estimated reservations would mix kinds; days and merges come from the usage file and its kept counts, so the chart changes only with it.
 final readonly class TokenCharts
 {
     public const string PER_MERGE = 'tokens-per-merge';
@@ -22,26 +22,11 @@ final readonly class TokenCharts
     public function charts(Usage $usage, array $mergesPerDay): array
     {
         $days = new DayRange()->days(array_map(static fn (TokenUsage $row): DateTimeImmutable => $row->day, $usage->rows));
-
-        $measured = new FigureSource(FigureKind::Measured, self::USAGE);
         $perMerge = new FigureSource(FigureKind::Measured, "the day's tokens from ".self::USAGE.', divided by the pull requests merged that day, counted from the GitHub API');
 
         return [
-            new DailyChart('tokens-by-account', 'Tokens per day by account', ChartForm::StackedBars, $days, $this->byAccount($usage, $days), $measured),
             new DailyChart(self::PER_MERGE, 'Tokens per merged pull request', ChartForm::Line, $days, [$this->perMerge($usage, $mergesPerDay, $days)], $perMerge),
         ];
-    }
-
-    /**
-     * @param list<DateTimeImmutable> $days
-     *
-     * @return list<ChartSeries>
-     */
-    private function byAccount(Usage $usage, array $days): array
-    {
-        $series = array_map(fn (UsageAccount $account): ?ChartSeries => $this->series($account->label(), array_filter($usage->rows, static fn (TokenUsage $row): bool => $row->account === $account), $days), UsageAccount::cases());
-
-        return array_values(array_filter($series));
     }
 
     /**
@@ -57,22 +42,7 @@ final readonly class TokenCharts
     }
 
     /**
-     * @param array<int, TokenUsage>  $rows
-     * @param list<DateTimeImmutable> $days
-     */
-    private function series(string $label, array $rows, array $days): ?ChartSeries
-    {
-        if ([] === $rows) {
-            return null;
-        }
-
-        $tokens = $this->tokensPerDay($rows);
-
-        return new ChartSeries($label, array_map(static fn (DateTimeImmutable $day): int => $tokens[$day->format('Y-m-d')] ?? 0, $days));
-    }
-
-    /**
-     * @param array<int, TokenUsage> $rows
+     * @param list<TokenUsage> $rows
      *
      * @return array<string, int>
      */

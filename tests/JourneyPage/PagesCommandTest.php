@@ -27,7 +27,7 @@ final class PagesCommandTest extends TestCase
         'assets/favicon-32.png' => "png\n",
     ];
     private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png'];
-    private const array DRAWINGS = ['tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
+    private const array DRAWINGS = ['tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'];
 
     private string $root = '';
 

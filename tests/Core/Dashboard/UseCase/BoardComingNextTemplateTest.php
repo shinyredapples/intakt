@@ -97,6 +97,7 @@ final class BoardComingNextTemplateTest extends DashboardPageTestCase
             'working' => $board->whoIsWorking(),
             'waiting' => [],
             'handed_over' => [],
+            'stalled_blockers' => [],
             'columns' => $columns,
             'coming_next' => $comingNext,
             'infrastructure' => InfrastructureRow::refused('not read in this test'),

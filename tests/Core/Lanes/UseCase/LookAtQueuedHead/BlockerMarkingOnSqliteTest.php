@@ -10,10 +10,12 @@ use Intakt\Core\Build\Contract\BlockerMerges;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
@@ -54,6 +56,7 @@ use Intakt\Tests\Support\PinnableClock;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -183,6 +186,38 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(self::WRITES, $this->writes);
         self::assertSame([4870 => ['intakt', 'priority:high', 'blocker'], 4871 => ['intakt', 'blocker'], 4872 => ['intakt'], 4873 => ['intakt']], $this->labels);
         self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
+    }
+
+    public function testAConfirmedBlockerKeepsItsIssueAndGreenTimeInTheLedger(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+
+        $looked = $this->look()->lookedAt($this->queuedFix());
+
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $marked = new LedgerMarkedBlockers($ledger, new NullLogger())->headsOfEachChange()[0]->marks;
+        self::assertSame([[4870, self::PULL_4871, self::FIX_HEAD, $looked->firstGreenAt?->getTimestamp()]], array_map(static fn (MarkedBlocker $blocker): array => [$blocker->issue, $blocker->change, $blocker->head, $blocker->greenAt->getTimestamp()], $marked));
+    }
+
+    public function testALedgerThatRefusesTheMarkChangesNeitherTheLabelsNorTheReviewPriority(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $look = $this->look();
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        $entityManager->getConnection()->executeStatement("CREATE TEMP TRIGGER refuse_mark BEFORE INSERT ON ledger_event WHEN NEW.kind = 'blocker_marked' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        $looked = $look->lookedAt($this->queuedFix());
+
+        self::assertSame(HeadLook::Finished, $looked->look);
+        self::assertNotNull($looked->firstGreenAt);
+        self::assertSame(self::WRITES, $this->writes);
+        self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
+        self::assertLoggedError('error', 'Could not record a marked blocker, so its stall check does not see this head.');
+        $admission = self::getContainer()->get(AdmitToReviewLane::class);
+        self::assertInstanceOf(AdmitToReviewLane::class, $admission);
+        self::assertSame([self::PULL_4871], array_map(static fn (AdmittedHead $admitted): string => $admitted->change()->value, $admission(3)));
     }
 
     public function testASecondGreenLookOfAMarkedHeadStillGoesFirstByTheRecordedMark(): void
