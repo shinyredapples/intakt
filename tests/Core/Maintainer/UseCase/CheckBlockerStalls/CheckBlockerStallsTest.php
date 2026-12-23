@@ -454,7 +454,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         return $this->ciRerunRead();
     }
 
-    // What the watcher stores when it reads a rerun as pending: the line, and the head kept to read again.
+    // With the kept head, because the line alone does not count as a run: the watcher must still owe the next read.
     private function ciRerunRead(): OpenChange
     {
         $open = $this->open(self::FIX, SampleIdentity::HEAD);
