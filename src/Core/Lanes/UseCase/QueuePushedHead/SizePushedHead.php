@@ -10,6 +10,7 @@ use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Lanes\Contract\MergeBaseAt;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
+use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Core\Lanes\Domain\MeasuredHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -26,7 +27,6 @@ use Intakt\Core\Platform\Contract\QueryMessage;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Watcher\Contract\WatcherServices;
-use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeTooLargeToRead;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -162,14 +162,14 @@ final readonly class SizePushedHead implements PushedHeadSizing
     private function measured(PushedHead $pushed, ChangeSource $source): ?MeasuredHead
     {
         try {
-            $change = $this->answerTo(new WholeChangeAt($source, $pushed->change, $pushed->head));
+            $whole = $this->answerTo(new WholeChangeAt($source, $pushed->change, $pushed->head));
         } catch (ForgeReadFailed $failed) {
             $tooLarge = ChangeTooLargeToRead::causeOf($failed);
 
             return $tooLarge instanceof ChangeTooLargeToRead ? new MeasuredHead(PushedHeadSize::tooLargeToRead(), $tooLarge->base) : throw $failed;
         }
 
-        return $change instanceof Change && $change->commits->head->equals($pushed->head) ? new MeasuredHead(PushedHeadSize::ofPatch($change->diff->patch), $change->commits->base) : null;
+        return $whole instanceof WholeChange && $whole->change->commits->head->equals($pushed->head) ? new MeasuredHead(PushedHeadSize::ofPatch($whole->change->diff->patch, $whole->mainsDocsPatch), $whole->change->commits->base) : null;
     }
 
     // The hand-over of exactly this commit and its record in one transaction, so a head never leaves the lane without the size a reader looks for, and a head a push replaced is never touched.

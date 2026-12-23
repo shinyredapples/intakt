@@ -52,6 +52,22 @@ final class EnclosingLinesTest extends TestCase
         yield 'the opening line of a quote and the heading in it' => ["# A\n> first\n> ## B\n> moved", ['# A', '> first', '> ## B']];
         yield 'a heading in a quote encloses nothing after it' => ["## A\n> # B\n\nmoved", ['## A']];
         yield 'a line that goes on with a quote without its marker' => ["> first\nmoved", ['> first']];
+        yield 'a year right under a quote goes on with it' => ["> long\n2026. moved", ['> long']];
+        yield 'a line under a year that goes on with a quote or opens an item' => ["> long\n2026) more\nmoved", ['> long', '2026) more']];
+        yield 'an indented line right under a number under a quote' => ["> q\n2. a long item\n   moved", ['> q', '2. a long item']];
+        yield 'an indented line a blank line below a number under a quote' => ["> q\n2. a long item\n\n   moved", ['2. a long item']];
+        yield 'an indented line under a later number under a quote' => ["> q\n2. a\n3. b\n   moved", ['> q', '3. b']];
+        yield 'a year under a quote that ended' => ["> long\n\n2026. moved", []];
+        yield 'a year under a quote that ends with a heading' => ["> long\n> # A\n2026. moved", []];
+        yield 'a year right under a quote in a quote' => ["> > long\n> 2026. moved", ['> > long']];
+        yield 'a year right under a quote in a bullet item' => ["- > long\n2026. moved", ['- > long']];
+        yield 'a number right under a list in a quote' => ["> 1. a\n2. moved", ['> 1. a']];
+        yield 'an item that starts at 1 right under a quote' => ["> long\n1. More\n   moved", ['1. More']];
+        yield 'a bullet item right under a quote' => ["> long\n- More\n  moved", ['- More']];
+        yield 'a sibling of a numbered item' => ["1. a\n2. b\n   moved", ['2. b']];
+        yield 'a sibling of a numbered item in a quote' => ["> 1. a\n> 2. b\n>    moved", ['> 1. a', '> 2. b']];
+        yield 'a sibling of a numbered item that holds a quote' => ["1. > a\n2. b\n   moved", ['2. b']];
+        yield 'a number of another list under an item that holds a quote' => ["1) > a\n2. moved", ['1) > a']];
         yield 'a list in a quote in a list' => ["- a\n  > - b\n  >   moved", ['- a', '  > - b']];
         yield 'the header row of a table' => ["| h | i |\n|---|:-:|\n| 1 | 2 |\n| moved | 3 |", ['| h | i |']];
         yield 'a table without outer pipes' => ["h | i\n- | -\nmoved | 3", ['h | i']];
@@ -88,6 +104,8 @@ final class EnclosingLinesTest extends TestCase
     #[TestWith(["\\` [a](b)\n[a](b)", []])]
     #[TestWith(["\\`` [a](b)\n[a](b)\\` [a](b)\n[a](b)", [0, 1]])]
     #[TestWith(["` [a](b)\n\n[a](b)", [0]])]
+    #[TestWith(["> q\n10. item\n\n    [a](b)", [3]])]
+    #[TestWith(["> q\n2. ~~~\n   [a](b)", [1, 2]])]
     public function testLinesOfCodeOrRawHtmlHoldNoLink(string $page, array $without): void
     {
         $lines = explode("\n", $page);
