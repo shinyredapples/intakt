@@ -161,6 +161,31 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         self::assertCount(0, $this->browser->request('GET', '/waiting')->filter('.wait-item'));
     }
 
+    public function testAStalledBlockerIsAWaitingItemThatNamesItsFindingAndLinksToItsPullRequest(): void
+    {
+        $this->noticesAre();
+        $this->ledger->stallBlocker('2026-10-28T11:30:00+00:00');
+
+        $page = $this->browser->request('GET', '/waiting');
+
+        $item = $page->filter('.wait-item');
+        self::assertCount(1, $item);
+        self::assertSame('Blocker #4871 of alpha is held by an open finding: P2: The guard <b>lets</b> all in', $item->filter('h2.wait-lead')->text());
+        self::assertSame('Maintainer', $item->filter('.meta span')->first()->text());
+        self::assertStringContainsString('Its CI turned green at 2026-10-28 11:00 UTC, the finding is still open', $item->filter('.conseq')->text());
+        self::assertSame(['Open the pull request', 'https://github.com/acme/widget/pull/4871'], [$item->filter('a.wait-act.primary b')->text(), $item->filter('a.wait-act.primary')->attr('href')]);
+        self::assertSame('1', $page->filter('.rail a.nav[data-k="waiting"] .count')->text());
+    }
+
+    public function testAStalledBlockerLeavesThePageWhenItsStallEnds(): void
+    {
+        $this->noticesAre();
+        $this->ledger->stallBlocker('2026-10-28T11:30:00+00:00');
+        $this->ledger->endBlockerStall();
+
+        self::assertCount(0, $this->browser->request('GET', '/waiting')->filter('.wait-item'));
+    }
+
     public function testTheOldestNoticeComesFirst(): void
     {
         $this->noticesAre(

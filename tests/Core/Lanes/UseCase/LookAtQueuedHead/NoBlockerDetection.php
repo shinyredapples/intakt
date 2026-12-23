@@ -12,6 +12,7 @@ use Doctrine\ORM\ORMSetup;
 use Intakt\Core\Build\Contract\InterruptedMerges;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
@@ -41,7 +42,7 @@ final class NoBlockerDetection
 {
     public static function create(): MarkConfirmedBlocker
     {
-        return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger());
+        return new MarkConfirmedBlocker(self::noIssues(), [], self::noEvidence(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::noEvidence()), self::noMarks(), new NullLogger(), new LedgerMarkedBlockers(new InMemoryLedger(), new NullLogger()));
     }
 
     // No blocker ever held a head, so a red head goes back as usual; the queue has no table, because nothing here may write a hold.

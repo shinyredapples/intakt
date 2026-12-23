@@ -408,6 +408,8 @@ It does nothing while the message will be retried, when the release was queued a
 
 Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a missing setting's failure handled after another delivery built the task, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
 
+`EndedBuildFreesItsSlotOnSqliteTest` joins the two modules (issue #5506): from the claim a real fill queued, through the build handler to each `BuildEnd`, or through a message that failed for good, to the next task in the slot.
+
 ## Weekly shares and the build-start ledger
 
 The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews do not read them yet. A rework of an open pull request is a task the fill picks like any other, so its start counts toward its project's share.
@@ -688,6 +690,8 @@ In that test, an advisory fix whose audit fails on main's nightly run, or on two
 Two pull requests failing on one shared commit, and runs also listed for a pull request into another branch, mark nothing either.
 
 **Recording the mark for review priority.** Built in issue #4883 (part 2 of #4880). `MarkConfirmedBlocker` returns true only when both labels were written; `lookedAt()` then records the mark on the entry (`ReviewLaneHeads::recordBlocker()`, by id, so an entry a push replaced is untouched) and reports it on `LookedHead::$blocker`. A later look reports the recorded `review_lane_head.blocker` the same way.
+
+The entry leaves when the review starts, so `MarkConfirmedBlocker` also appends a `blocker_marked` ledger line with the green time, which the [blocker stall check](maintainer.md#the-blocker-stall-check) reads (#5473).
 
 A database error while recording is logged as an error, and the head goes in ordinary order: the first green is already written, so the look still returns and admission goes on.
 

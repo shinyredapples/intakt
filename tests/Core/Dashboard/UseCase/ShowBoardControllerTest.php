@@ -1211,6 +1211,17 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame(['1 decision', 'Oldest since 12:00 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
     }
 
+    public function testAStalledBlockerIsADecisionOnNeedsYouAndTheYouBadge(): void
+    {
+        self::clockAt('2026-10-28T13:00:00+00:00');
+        $this->noticesAre();
+        $this->ledger->stallBlocker('2026-10-28T11:30:00+00:00');
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame(['1 decision', 'Oldest since 11:30 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
+    }
+
     public function testAnOutageAndAHandedOverTaskAreTwoDecisionsSinceTheOlderOne(): void
     {
         self::clockAt('2026-11-01T12:00:00+00:00');
