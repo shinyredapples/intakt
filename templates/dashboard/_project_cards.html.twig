@@ -48,6 +48,14 @@
             {% endfor %}
         </ul>
         {% endif %}
+        {% if project.overdue is not empty %}
+        <p class="label-sm after">Green, verdict overdue</p>
+        <ul class="now overdue">
+            {% for head in project.overdue %}
+            <li>#{{ head.change }} at {{ head.head|slice(0, 12) }} <span class="muted small">{{ head.reason.plainWords }}</span></li>
+            {% endfor %}
+        </ul>
+        {% endif %}
         {% if project.waitingOnYou > 0 %}
         {# The count is of the board's Waiting on you cards, so it leads to that column; the Waiting on you page lists outage notices, which belong to no project. #}
         <p class="asks"><a class="waits" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::SHOW_BOARD'), {board: 1}) }}#col-waiting-on-you">{{ include('dashboard/components/count.html.twig', {n: project.waitingOnYou, needs: true}, with_context = false) }}<span>{{ project.waitingOnYou == 1 ? 'waits' : 'wait' }} on you</span></a></p>
