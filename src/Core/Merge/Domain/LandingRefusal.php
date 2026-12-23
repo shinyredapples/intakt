@@ -23,7 +23,7 @@ enum LandingRefusal: string
     case PullRequestNotOpen = 'pull_request_not_open';
     // Refused like hands-off, because a draft is how the owner parks a pull request (docs/design/05-architecture/03-choosing-work.md).
     case PullRequestDraft = 'pull_request_draft';
-    case PullRequestHandsOff= 'pull_request_hands_off';
+    case PullRequestHandsOff = 'pull_request_hands_off';
     case PullRequestEdited = 'pull_request_edited';
     case HeadMoved = 'head_moved';
     case BaseNotMain = 'base_not_main';

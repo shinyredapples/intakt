@@ -445,7 +445,7 @@ final class LandHandlerTest extends KernelTestCase
 
         $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
 
-        self::assertSame([['main', 'ci', 'pull request', 'main', 'pull request', 'main'],'landing_slot_released alpha 7 merged'], [$this->rig->world->reads, array_last($this->rig->lines())]);
+        self::assertSame([['main', 'ci', 'pull request', 'main', 'pull request', 'main'], 'landing_slot_released alpha 7 merged'], [$this->rig->world->reads, array_last($this->rig->lines())]);
     }
 
     // Forced between the CI answer and the last read of main, because only that order shows main moving after the checks.
