@@ -9,6 +9,7 @@
 # runner is not supported.
 # With --print-hash it only prints the hash, which .github/actions/ci-image also uses as its cache key. A tag can also
 # come from that cache, which only runs on main write (never a pull request), keyed by the same hash.
+# With --no-cache it builds even when the tag is there, for a push the registry keeps refusing (push-with-retry.sh).
 set -eu
 hash=$(sha256sum .github/ci/Dockerfile composer.json config/gates/php/check.ini | sha256sum | cut -c1-32)
 if [ "${1:-}" = --print-hash ]; then
@@ -16,12 +17,14 @@ if [ "${1:-}" = --print-hash ]; then
     exit 0
 fi
 image="intakt-ci:$hash"
-if ! docker image inspect "$image" > /dev/null 2>&1; then
+fresh=
+if [ "${1:-}" = --no-cache ]; then fresh=--no-cache; fi
+if [ -n "$fresh" ] || ! docker image inspect "$image" > /dev/null 2>&1; then
     # After a failed Docker Hub login a build would pull its base images anonymously, so it fails here, where it is decided.
     if [ "${DOCKERHUB_LOGIN_FAILED:-}" = 1 ]; then
-        echo "::error::The Docker Hub login failed and $image is not on the runner, so it would have to be built." >&2
+        echo "::error::The Docker Hub login failed and $image would have to be built." >&2
         exit 1
     fi
-    docker build --tag "$image" --file .github/ci/Dockerfile .
+    docker build ${fresh:+"$fresh"} --tag "$image" --file .github/ci/Dockerfile .
 fi
 echo "CI_IMAGE=$image" >> "$GITHUB_ENV"

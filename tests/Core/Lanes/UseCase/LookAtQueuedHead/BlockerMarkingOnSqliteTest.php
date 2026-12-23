@@ -31,11 +31,27 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Maintainer\Contract\StalledBlocker;
+use Intakt\Core\Maintainer\Contract\StalledBlockers;
+use Intakt\Core\Maintainer\Infrastructure\LedgerStalledBlockers;
+use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\BlockerStallReading;
+use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\CheckBlockerStallsHandler;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\ReviewSubject;
+use Intakt\Core\Review\Domain\ReviewTarget;
+use Intakt\Core\Review\Infrastructure\StoredHoldingFindings;
+use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
+use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Plugin\Forge\Contract\AdvisoryBlocker;
 use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\ComparedFilesList;
@@ -52,6 +68,8 @@ use Intakt\Plugin\GitHubForge\Infrastructure\RunBaseOfPullRequest;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
@@ -91,6 +109,11 @@ use Uri\Rfc3986\Uri;
 #[UsesClass(GitHubForgeBranches::class)]
 #[UsesClass(GitHubJobLogs::class)]
 #[UsesClass(ReviewLaneHeads::class)]
+#[CoversClass(CheckBlockerStallsHandler::class)]
+#[CoversClass(BlockerStallReading::class)]
+#[UsesClass(LedgerStalledBlockers::class)]
+#[UsesClass(LedgerMarkedBlockers::class)]
+#[UsesClass(StoredHoldingFindings::class)]
 final class BlockerMarkingOnSqliteTest extends KernelTestCase
 {
     private const array SETTINGS = [
@@ -114,6 +137,10 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string PULL_4874 = 'https://github.com/acme/widget/pull/4874';
     private const string CLI_HEAD = '4874ffffffffffffffffffffffffffffffffffff';
     private const string RED_OTHERS = 'others-red-on-the-audit.json';
+    private const string PULL_4875 = 'https://github.com/acme/widget/pull/4875';
+    private const string UNRELATED_HEAD = '4875aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    private const string ADVISORY_CASE = 'advisory-case.json';
+    private const array RED_HEADS = [self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD];
     private const string LOGS = 'https://logs.example.test/job/';
     private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
     // Named apart, because a fix's pass counts only when its gate step started in a later second than main's audit step (BEFORE_MAIN_FAILED to MAIN_FAILED) completed.
@@ -867,6 +894,26 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertLoggedError('warning', 'Could not tell whether an open blocker holds a red head, so it goes back as usual: GitHub answered an event listing that is not a list.');
     }
 
+    // The advisory case of 2026-12-11 from the audit failing on main to the owner action. The numbers are labels only, because the fixture data is shaped like the case and not taken from its records (#5475, decision 2).
+    public function testTheAdvisoryBlockerGoesFirstHoldsTheRedHeadsAndReachesTheOwnerWithItsFindingAfter30Minutes(): void
+    {
+        $admission = $this->advisoryCase();
+        $review = new RoundFixture(self::getContainer());
+        $this->everyHeadOfTheCaseQueued();
+
+        self::assertSame(self::PULL_4871, $this->takenIntoTheOneFreeSlot($admission), 'The blocker goes before the green head that waited longer.');
+        self::assertSame(self::WRITES, $this->writes, 'The advisory issue and its fix are marked.');
+
+        $this->publishedWithOneFinding($review);
+        self::assertSame([self::PULL_4875], $this->tick($admission, '09:39'), 'Only the unrelated green head is admitted next.');
+        self::assertSame([self::PULL_4872 => true, self::PULL_4873 => true, self::PULL_4874 => true], $this->stillQueued());
+        self::assertSame([], $this->sentBack(), 'No red head goes back for rework.');
+        self::assertSame([], array_filter($this->reads, static fn (string $call): bool => str_contains($call, 'rerun')), 'No red head gets its CI run again.');
+
+        self::assertSame([], $this->ownerActionsAt('09:39:59'));
+        self::assertSame([[self::PULL_4871, self::FIX_HEAD, 'P2: Lock the patched release of the advised package.', '09:10:00', '09:40:00']], $this->ownerActionsAt('09:40:00'));
+    }
+
     protected function setUp(): void
     {
         $this->openMarked = [];
@@ -1090,6 +1137,10 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         }
         $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
+        // Listed as open from now on, because GitHub's listing follows the labels it accepted.
+        if (in_array('blocker', $names, true)) {
+            $this->openMarked[$number] = 4870 !== $number;
+        }
         $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
 
         return new MockResponse(json_encode(array_map(static fn (string $name): array => ['name' => $name], $this->labels[$number]), JSON_THROW_ON_ERROR));
@@ -1297,16 +1348,24 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $clock = $this->bootScripted();
         self::assertInstanceOf(PinnableClock::class, $clock);
         $clock->pinAt('2026-12-11T09:10:00Z');
-        $heads = self::getContainer()->get(ReviewLaneHeads::class);
-        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
-        foreach ([self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD] as $change => $head) {
-            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $clock->now());
-        }
+        $this->queueAll(self::RED_HEADS, $clock->now());
         $this->builtHere();
         $admission = self::getContainer()->get(AdmitToReviewLane::class);
         self::assertInstanceOf(AdmitToReviewLane::class, $admission);
 
         return $admission;
+    }
+
+    /**
+     * @param array<string, string> $headOfEachChange
+     */
+    private function queueAll(array $headOfEachChange, DateTimeImmutable $at): void
+    {
+        $heads = self::getContainer()->get(ReviewLaneHeads::class);
+        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
+        foreach ($headOfEachChange as $change => $head) {
+            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $at);
+        }
     }
 
     private function testsFailTooOn4873(): void
@@ -1427,5 +1486,70 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         sort($changes);
 
         return $changes;
+    }
+
+    // No blocker is open at the start, because the replay's own label writes must be what holds the red heads.
+    private function advisoryCase(): AdmitToReviewLane
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success'), ...$this->threeHeadsFailingOnlyTheAudit()];
+        $this->recording = self::ADVISORY_CASE;
+        $this->openMarked = [];
+        $clock = $this->bootScripted();
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt('2026-12-11T09:10:00Z');
+
+        return self::getContainer()->get(AdmitToReviewLane::class);
+    }
+
+    // The unrelated green head first, because only a head that waited longer can show that the blocker goes before it; the fix before the red heads, because a red head looked at before any mark goes back as ordinary red CI.
+    private function everyHeadOfTheCaseQueued(): void
+    {
+        $this->openedByABuild('4870');
+        $this->builtHere();
+        $this->queueAll([self::PULL_4875 => self::UNRELATED_HEAD], new DateTimeImmutable('2026-12-11T09:00:00Z'));
+        $this->queueAll([self::PULL_4871 => self::FIX_HEAD], new DateTimeImmutable('2026-12-11T09:01:00Z'));
+        $this->queueAll(self::RED_HEADS, new DateTimeImmutable('2026-12-11T09:02:00Z'));
+    }
+
+    // Taken out of the queue as a round start does, so the later turns see the fix under review and only its label on the forge.
+    private function takenIntoTheOneFreeSlot(AdmitToReviewLane $admission): string
+    {
+        $changes = array_map(static fn (string $change): ChangeId => new ChangeId($change), [self::PULL_4875, self::PULL_4871, ...array_keys(self::RED_HEADS)]);
+        $admitted = $admission->admit('widget', $changes, 1);
+        self::assertCount(1, $admitted);
+        self::assertTrue(self::getContainer()->get(EntityManagerInterface::class)->getConnection()->transactional(static fn (): bool => $admission->takeAdmitted($admitted[0])));
+
+        return $admitted[0]->change()->value;
+    }
+
+    // Five minutes after the green look and with the watcher's row of the open head, because the stall check counts from the green moment and asks only about a listed head.
+    private function publishedWithOneFinding(RoundFixture $review): void
+    {
+        $review->clock->modify('2026-12-11 09:15:00');
+        $review->entities->persist(new SeenChange('widget', self::PULL_4871, new OpenChange(new ChangeId(self::PULL_4871), new CommitId(self::FIX_HEAD), $review->clock->now())));
+        $review->entities->flush();
+        // With a requirement, because a finding without one can be lowered to a suggestion.
+        $finding = new Finding('A', Severity::P2, 'composer.lock', 3, null, 'Lock the patched release of the advised package.', FixableBy::Developer, false, 'Main passes the audit.', null);
+        $sample = $review->commandFor(self::PULL_4871, 2);
+        $target = new ReviewTarget(new ReviewSubject('widget', __DIR__, RoundFixture::TASK, RoundFixture::DIFF), $review->identityFor(RoundFixture::TASK, self::FIX_HEAD));
+
+        $review->publish(new RunReviewRound($target, $sample->panel, $sample->round), new VerdictPerRole([], null, new Verdict(Decision::Changes, [$finding], [], [])), HeadStatus::Failure);
+    }
+
+    // The install's own check and its own list of owner actions, so their wiring is replayed too.
+    /**
+     * @return list<array{string, string, ?string, string, string}>
+     */
+    private function ownerActionsAt(string $time): array
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt('2026-12-11T'.$time.'Z');
+        self::getContainer()->get(CheckBlockerStallsHandler::class)();
+
+        return array_map(
+            static fn (StalledBlocker $stalled): array => [$stalled->change, $stalled->head, $stalled->hold->finding, $stalled->greenAt->format('H:i:s'), $stalled->since->format('H:i:s')],
+            self::getContainer()->get(StalledBlockers::class)->standingOldestFirst(),
+        );
     }
 }

@@ -6,6 +6,7 @@
 # Environment: TAG (vX.Y.Z), CONTEXT (the tag's checkout), REPOSITORY (owner/name), ACTOR and
 # GHCR_TOKEN (the job's token, packages: write).
 set -euo pipefail
+. "${BASH_SOURCE[0]%/*}/push-with-retry.sh"
 
 release='^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$'
 if ! [[ ${TAG:-} =~ $release ]]; then
@@ -34,22 +35,9 @@ build
 
 printf '%s' "$GHCR_TOKEN" | docker login ghcr.io --username "$ACTOR" --password-stdin
 docker tag intakt:release "$image:$version"
-
-log=$(mktemp)
-trap 'rm -f -- "$log"' EXIT
-for attempt in 1 2 3; do
-    echo "Push attempt $attempt of 3: $image:$version"
-    if docker push "$image:$version" 2>&1 | tee "$log"; then
-        echo "Pushed $image:$version ($revision)."
-        exit 0
-    fi
-    # A repeated "unknown blob" points at what the registry answers about layers it says it has, so the last attempt
-    # must not push the same built layers again.
-    if [ "$attempt" = 2 ] && grep -q 'unknown blob' "$log"; then
-        echo "Building $image:$version again without the cache before the last attempt."
-        build --no-cache
-        docker tag intakt:release "$image:$version"
-    fi
-done
-echo "All 3 push attempts failed: $image:$version is not published." >&2
-exit 1
+rebuild() {
+    build --no-cache
+    docker tag intakt:release "$image:$version"
+}
+push_with_retry "$image:$version" rebuild
+echo "Pushed $image:$version ($revision)."

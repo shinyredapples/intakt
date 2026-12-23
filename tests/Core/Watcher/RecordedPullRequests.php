@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher;
 
+use ArrayObject;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
@@ -31,9 +32,13 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
  */
 final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, AuthorTrust, ChangeHeads, ChangeTexts
 {
+    /**
+     * @param ArrayObject<int, string>|null $ciReads
+     */
     public function __construct(
         #[Autowire('%env(WATCHER_RECORDING)%')]
         private string $recording,
+        private ?ArrayObject $ciReads = null,
     ) {
     }
 
@@ -57,6 +62,7 @@ final readonly class RecordedPullRequests implements OpenChanges, HeadChecks, Au
 
     public function ciStateOf(string $project, CommitId $head): CiState
     {
+        $this->ciReads?->append($head->hash);
         $runs = array_filter($this->read()['workflow_runs'], static fn (array $run): bool => $run['head_sha'] === $head->hash);
 
         return new CiState($head, array_values(array_map(fn (array $run): CiRun => new CiRun(new CiRunOrigin($run['name'], $run['event'], null), $this->stateOf($run), $this->momentOf($run['created_at'])), $runs)));

@@ -25,13 +25,15 @@ final class CiImagePublishTest extends SandboxTestCase
         if [[ "$1" == login ]]; then echo "$* password=$(cat)" >> "$CALLS"; exit 0; fi
         echo "$*" >> "$CALLS"
         if [[ "$1 ${2:-} ${3:-}" == 'buildx imagetools inspect' ]]; then grep -qx -- "$4" "$PUBLISHED" || { echo "${INSPECT_ERROR:-ERROR: $4: not found}" >&2; exit 1; }; fi
+        # The n-th push fails with the n-th line of push-errors, so a test can force which attempt fails and how.
+        if [[ "$1" == push && -f push-errors ]]; then error=$(sed -n "$(grep -c '^push ' "$CALLS")p" push-errors); [[ -z "$error" ]] || { echo "$error" >&2; exit 1; }; fi
         BASH;
 
     // Stands in for build-image.sh: the hash for --print-hash, otherwise one logged build, as the real script builds the image once.
     private const string FAKE_BUILD = <<<'BASH'
         #!/usr/bin/env bash
         if [[ "${1:-}" == --print-hash ]]; then echo 0123abcd; exit 0; fi
-        echo "build-image GITHUB_ENV=$GITHUB_ENV" >> "$CALLS"
+        echo "build-image${1:+ $1} GITHUB_ENV=$GITHUB_ENV" >> "$CALLS"
         BASH;
 
     public function testAnImageThatIsNotPublishedYetIsBuiltAndPushedUnderItsHash(): void
@@ -59,6 +61,39 @@ final class CiImagePublishTest extends SandboxTestCase
         self::assertTrue($result->succeeded(), $result->errors);
         self::assertStringContainsString('is published already', $result->output);
         self::assertSame([], array_values(array_filter($this->calls($sandbox), static fn (string $call): bool => !str_starts_with($call, 'login ') && !str_starts_with($call, 'buildx '))));
+    }
+
+    public function testAPushThatFailsOnceIsRetriedWithTheSameImage(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob');
+
+        $result = $this->runScript($sandbox);
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        self::assertSame(['build-image GITHUB_ENV=/dev/null', 'tag intakt-ci:0123abcd '.self::IMAGE, 'push '.self::IMAGE, 'push '.self::IMAGE], array_slice($this->calls($sandbox), 2));
+    }
+
+    public function testAPushThatKeepsFailingWithUnknownBlobIsBuiltFreshUnderTheSameHashBeforeTheLastAttempt(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob', 'unknown blob');
+
+        $result = $this->runScript($sandbox);
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        self::assertSame(['push '.self::IMAGE, 'push '.self::IMAGE, 'build-image --no-cache GITHUB_ENV=/dev/null', 'tag intakt-ci:0123abcd '.self::IMAGE, 'push '.self::IMAGE], array_slice($this->calls($sandbox), 4));
+        self::assertStringContainsString('Push attempt 3 of 3: '.self::IMAGE."\nPushed ".self::IMAGE, $result->output);
+    }
+
+    public function testAPushThatFailsOnEveryAttemptFailsTheRun(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob', '503 Service Unavailable', 'unknown blob');
+
+        $result = $this->runScript($sandbox);
+
+        self::assertFalse($result->succeeded());
+        self::assertSame(['build-image GITHUB_ENV=/dev/null', 'tag intakt-ci:0123abcd '.self::IMAGE, ...array_fill(0, 3, 'push '.self::IMAGE)], array_slice($this->calls($sandbox), 2));
+        self::assertStringNotContainsString('Pushed ghcr.io', $result->output);
+        self::assertStringContainsString('All 3 push attempts failed', $result->errors);
     }
 
     #[DataProvider('registryErrors')]
@@ -104,6 +139,14 @@ final class CiImagePublishTest extends SandboxTestCase
         $sandbox->write('published', $published ? self::IMAGE."\n" : "\n");
         $sandbox->write('bin/docker', self::FAKE_DOCKER);
         $sandbox->write('.github/ci/build-image.sh', self::FAKE_BUILD);
+
+        return $sandbox;
+    }
+
+    private function sandboxWithFailingPushes(string ...$errors): Sandbox
+    {
+        $sandbox = $this->sandbox(published: false);
+        $sandbox->write('push-errors', implode("\n", $errors)."\n");
 
         return $sandbox;
     }

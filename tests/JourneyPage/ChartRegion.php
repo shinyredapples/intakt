@@ -11,7 +11,7 @@ final readonly class ChartRegion
 {
     public function region(DailyChart $chart): PageRegion
     {
-        $header = '| Day | '.implode(' | ', array_map(static fn (ChartSeries $series): string => $chart->labeled($series->label), $chart->series)).' |';
+        $header = '| Week to | '.implode(' | ', array_map(static fn (ChartSeries $series): string => $chart->labeled($series->label), $chart->series)).' |';
         $rule = '|---|'.str_repeat('---|', count($chart->series));
         $rows = array_map(fn (int $day, DateTimeImmutable $date): string => '| '.JourneyDates::short($date).' | '.implode(' | ', $this->cells($chart, $day)).' |', array_keys($chart->days), $chart->days);
 
