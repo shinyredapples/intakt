@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Review\Contract\FinishedState;
+use Intakt\Core\Review\Contract\ReviewerNames;
 use Intakt\Core\Review\Contract\RoundOpened;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -26,6 +27,7 @@ use RuntimeException;
 #[CoversClass(RoundProgress::class)]
 #[CoversClass(FinishedState::class)]
 #[CoversClass(PublishRoundStartHandler::class)]
+#[UsesClass(ReviewerNames::class)]
 #[UsesClass(ReviewWithReviewerHandler::class)]
 #[UsesClass(PublishDecidedRound::class)]
 #[UsesClass(ReviewRounds::class)]
@@ -110,6 +112,13 @@ final class LiveRoundProgressTest extends KernelTestCase
     public function testAProgressThatDiffersOnlyInStartedReviewersIsNotTheSameProgress(): void
     {
         self::assertFalse(new RoundProgress(0, 2, false, [], 1)->isSameAs(new RoundProgress(0, 2, false, [], 0)));
+    }
+
+    public function testAProgressWhoseJudgingFailedKeepsTheNamesItWaitsOn(): void
+    {
+        $progress = new RoundProgress(1, 2, false, waitingOn: new ReviewerNames('security'))->withFailedJudging();
+
+        self::assertSame(['security'], [...$progress->waitingOn]);
     }
 
     public function testTheRoundsFirstProgressIsPublishedAtItsStartBeforeAnyReviewerRuns(): void

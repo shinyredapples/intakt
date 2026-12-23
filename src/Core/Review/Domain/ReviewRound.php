@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\ReviewerNames;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictStanding;
@@ -308,6 +309,7 @@ final class ReviewRound implements HasPlace
     public function progress(array $stopped = []): RoundProgress
     {
         $finished = [];
+        $waitingOn = [];
         $started = 0;
 
         foreach ($this->reviewers() as $reviewer) {
@@ -319,10 +321,12 @@ final class ReviewRound implements HasPlace
 
             if ($reviewer->isFinished()) {
                 $finished[$id] = in_array($id, $stopped, true) ? FinishedState::Stopped : FinishedState::from($reviewer->state()->value);
+            } else {
+                $waitingOn[] = $reviewer->roleName();
             }
         }
 
-        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started);
+        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started, waitingOn: new ReviewerNames(...$waitingOn));
     }
 
     public function state(): RoundState
