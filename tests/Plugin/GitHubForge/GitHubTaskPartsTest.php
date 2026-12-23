@@ -78,6 +78,34 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertSame("A person wrote symfony/symfony#68358 here.\n\n".self::MARKER, $tracker->issues[0]['body'] ?? null);
     }
 
+    public function testAFiledPartWhoseBodyCannotBeRepairedIsFoundAgain(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $filed = $this->fileOnce($tracker);
+
+        self::assertSame($filed, $this->filePartWith($tracker, $this->unrepairable()));
+
+        // Without the ledger too, because then only the search by the marker finds the part.
+        $tracker->ledger = new InMemoryLedger();
+
+        self::assertSame([$filed, 1], [$this->filePartWith($tracker, $this->unrepairable()), count($tracker->filed())]);
+    }
+
+    public function testANewPartWhoseBodyCannotBeRepairedIsRefusedAndLeavesTheNextRunFree(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+
+        try {
+            $this->filePartWith($tracker, $this->unrepairable());
+            self::fail('A part whose body cannot be repaired must not be filed.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertStringStartsWith('The text could not be read for references to other projects, so it is not posted', $failed->getMessage());
+        }
+
+        self::assertSame([], $tracker->filed());
+        self::assertSame(1, $this->fileOnce($tracker));
+    }
+
     public function testAPartOfThisAppThatCarriesTheMarkerIsNotFiledAgain(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -633,9 +661,17 @@ final class GitHubTaskPartsTest extends TestCase
         return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part($marker));
     }
 
-    private function filePartWith(ScriptedIssueTracker $tracker, string $body): void
+    private function filePartWith(ScriptedIssueTracker $tracker, string $body): int
     {
-        $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, new PartIssue('Read the cart', $body, self::MARKER, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
+        return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, new PartIssue('Read the cart', $body, self::MARKER, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
+    }
+
+    // With a backtick run of every length GitHub reads as code, because then no run is left to enclose the reference.
+    private function unrepairable(): string
+    {
+        $runs = array_map(static fn (int $length): string => str_repeat('`', $length), range(1, 80));
+
+        return 'See <a href="https://github.com/symfony/ai/pull/12" title="'.implode(' ', $runs).'">x</a>';
     }
 
     private function part(string $marker, DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue

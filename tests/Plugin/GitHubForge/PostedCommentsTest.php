@@ -110,6 +110,20 @@ final class PostedCommentsTest extends TestCase
         self::assertSame(["Same cause as `symfony/ai#12`.\n\n".self::MARKER], $this->toShow('Same cause as symfony/ai#12.', 'Same cause as `symfony/ai#13`.'));
     }
 
+    public function testAStoredCommentThatCannotBeRepairedStillCountsAsShown(): void
+    {
+        $unrepairable = $this->unrepairable();
+
+        self::assertSame([], $this->toShow($unrepairable, $unrepairable));
+    }
+
+    public function testANewCommentThatCannotBeRepairedIsRefusedBeforeItsPost(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('The text could not be read for references to other projects, so it is not posted: a reference holds backtick runs of every length that could enclose it.'));
+
+        $this->toShow($this->unrepairable(), 'An earlier text under the marker.');
+    }
+
     public function testNoCommentToPostReadsNothing(): void
     {
         $comments = $this->comments(static fn (): ResponseInterface => throw new LogicException('No comment, no read.'));
@@ -177,6 +191,14 @@ final class PostedCommentsTest extends TestCase
         $posted = ['body' => $stored."\n\n".self::MARKER, 'performed_via_github_app' => ['id' => self::APP_ID]];
 
         return $this->comments($this->listing([1 => [$posted]]))->bodiesNotYetPosted($this->address(), [self::MARKER => [$comment]], StatusPublication::UnlessPublished);
+    }
+
+    // With a backtick run of every length GitHub reads as code, because then no run is left to enclose the reference.
+    private function unrepairable(): string
+    {
+        $runs = array_map(static fn (int $length): string => str_repeat('`', $length), range(1, 80));
+
+        return 'See <a href="https://github.com/symfony/ai/pull/12" title="'.implode(' ', $runs).'">x</a>';
     }
 
     /**

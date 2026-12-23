@@ -116,6 +116,8 @@ On that second read, when a push moved the head meanwhile, Intakt leaves the bod
 
 Repairing a repaired text changes nothing. A text PCRE cannot read, or a reference that itself holds backtick runs of every length from 1 to 80 (GitHub reads no longer ones as code), is a `ForgeWriteFailed`, never returned unrepaired, so nothing is posted.
 
+What GitHub already holds is looked up without needing the repair: a hand-over comment an earlier release posted plain still counts as shown, and a split part already filed is found by its number or marker, also when the text cannot be repaired. Only a comment or part still to be written then fails.
+
 Tests: `OtherProjectLinksTest` for the rules; `OutgoingReferencesOnSqliteTest` for the description, comment, review and issue payloads the container's writers send on a SQLite install, over recorded GitHub answers; and the test of each writer in the table, in `tests/Plugin/GitHubForge/`.
 
 ### Filing split parts

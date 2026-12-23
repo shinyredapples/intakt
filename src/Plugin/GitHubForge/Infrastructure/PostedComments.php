@@ -47,9 +47,9 @@ final readonly class PostedComments
     public function notYetShown(PullRequestAddress $address, string $marker, array $comments): array
     {
         return array_values(array_filter($comments, function (string $comment) use ($address, $marker): bool {
-            $unlinked = $address->otherProjectLinks()->unlinked($comment);
+            $counted = [$comment, ...$this->repairedOrNone($address, $comment)];
 
-            return !$this->holdsOwn($address, static fn (string $body): bool => VerdictComments::states($body, $unlinked, $marker) || VerdictComments::states($body, $comment, $marker));
+            return !$this->holdsOwn($address, static fn (string $body): bool => array_any($counted, static fn (string $text): bool => VerdictComments::states($body, $text, $marker)));
         }));
     }
 
@@ -110,6 +110,19 @@ final readonly class PostedComments
         }
 
         return $this->listIn($body);
+    }
+
+    // None for a text that cannot be repaired, because an earlier release may have posted it plain and then it still counts; one not posted yet is refused when its body is built.
+    /**
+     * @return list<string>
+     */
+    private function repairedOrNone(PullRequestAddress $address, string $comment): array
+    {
+        try {
+            return [$address->otherProjectLinks()->unlinked($comment)];
+        } catch (ForgeWriteFailed) {
+            return [];
+        }
     }
 
     // Posted through this App, which GitHub alone sets, because anyone who learns the round's id can write its marker into a comment of their own; the marker only at the end, where the post puts it, so a finding that quotes another round's marker never counts.
