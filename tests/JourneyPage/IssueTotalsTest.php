@@ -30,7 +30,7 @@ final class IssueTotalsTest extends TestCase
         self::assertSame(<<<'MD'
             From 2026-10-27 to 2026-11-13, the number of issues opened is 4 counted. By their state today, done: 2 counted, dropped: 1 counted, open: 1 counted.
 
-            Counted: from the issues the GitHub API lists.
+            Counted: from the issues the GitHub API lists, without those closed as a duplicate.
             MD, $region->text);
     }
 
