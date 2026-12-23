@@ -91,7 +91,10 @@ final readonly class AdvanceMain implements MainAdvance
         return $git;
     }
 
-    // A branch that is gone counts as moved, because its pull request no longer offers the recorded head.
+    // A branch that is gone counts as moved, because its pull request no longer offers the recorded head. Impure, because it is asked again after the fetch.
+    /**
+     * @phpstan-impure
+     */
     private function branchMoved(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): bool
     {
         return $git->remoteTip($this->mirrorOf($landing->project), $remote, $landing->branch) !== $landing->head;
