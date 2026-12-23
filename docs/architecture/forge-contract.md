@@ -345,7 +345,16 @@ Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded ans
 - **Checked before either write:** a project without a `github` repository and an issue number below 1 are `ForgeWriteFailed`; a pull request address outside the project's repository is `ChangeNotFound`; an issue number equal to the pull request's number is `ForgeWriteFailed`. A refused pair leaves nothing marked.
 - **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller (the lane's detection logs it and goes on). When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
 
-Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+### Filing an advisory blocker
+
+`Plugin/Forge/Contract/AdvisoryBlockers::fileOnce(project, AdvisoryBlocker, recorded)` (issue #5486) returns the number of the one open issue about a set of advisories. Its caller is [the audit of current main](maintainer.md#the-blocker-issue).
+
+- **GitHub:** `GitHubAdvisoryBlockers` looks as the slow-check alert does, through the shared `MarkedIssues`: the recorded issue first, then the issues labelled `blocker` (at most 10 reads of 100, open and closed). It returns an open one of this App with the marker `<!-- intakt:advisory-blocker:<sha256> -->` untouched, and files one with that label otherwise.
+- **The marker:** the hash covers the project's length, its name and the set. A closed issue, a pull request and a person's copy do not count.
+- **Failures:** a failed or incomplete search is `ForgeReadFailed` and files nothing.
+- **Permission:** filing needs the installation's `issues:write`; without it nothing is filed and each look logs a warning.
+
+Tests: `tests/Plugin/GitHubForge/GitHubAdvisoryBlockersTest.php` for the filing, and for the marks `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
 
 ### Open blockers
 

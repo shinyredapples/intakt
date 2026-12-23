@@ -82,6 +82,32 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
     private ?RecordedTrust $trust = null;
 
+    // Kept across ticks, because GitHub keeps them too.
+    /** @var list<array<mixed>> */
+    private array $issues = [];
+
+    // No build step is in this install's ledger, so it stands for one that only reviews; the second tick starts on an empty ledger, so only the forge can tell that the issue stands.
+    public function testATickFilesOneBlockerIssueNamedForThePackagesAndASecondDetectionFilesNothingMore(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+
+        $this->tick();
+        $this->tick();
+
+        self::assertSame([['Update twig/twig: security advisories on main', ['blocker']]], array_map(static fn (array $issue): array => [$issue['title'] ?? null, $issue['labels'] ?? null], $this->issues));
+        self::assertCount(1, iterator_to_array(self::getContainer()->get(Ledger::class)->readOfKind(LedgerEventKind::AdvisoryBlockerFiled), false));
+    }
+
+    public function testATickWhoseAuditCannotRunFilesNoIssue(): void
+    {
+        $this->composer('echo "curl error 7" >&2; exit 100');
+
+        $this->tick();
+
+        self::assertSame([], $this->issues);
+        self::assertLoggedError('warning', 'Main of widget fails the audit in its own CI, but Intakt\'s audit of '.self::MAIN_HEAD.' could not run, so its state is unknown: no_valid_report');
+    }
+
     public function testATickRecordsTheAdvisoriesOfIntaktsOwnAuditAndNotTheIdInMainsCiLog(): void
     {
         $this->composer('cp composer.lock "$(dirname "$0")/audited.lock"; echo \''.self::REPORT.'\'; exit 1');
@@ -183,6 +209,8 @@ final class AuditMainOnSqliteTest extends KernelTestCase
             '/repos/acme/widget/actions/runs' === $path => $this->json(['total_count' => 1, 'workflow_runs' => [$this->failedPushRun()]]),
             '/repos/acme/widget/actions/runs/802/jobs' === $path => $this->json(['total_count' => 1, 'jobs' => [$this->failedJob()]]),
             '/repos/acme/widget/actions/jobs/9802/logs' === $path => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOG_ADDRESS]]),
+            'GET /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues),
+            'POST /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues[] = [...(array) json_decode(is_string($options['body'] ?? null) ? $options['body'] : '', true, flags: JSON_THROW_ON_ERROR), 'number' => count($this->issues) + 1, 'state' => 'open', 'performed_via_github_app' => ['id' => 12345]]),
             str_starts_with($path, '/repos/acme/widget/contents/') => $this->fileOfMain($path, (string) $address->getQuery()),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };

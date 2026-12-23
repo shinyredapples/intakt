@@ -2153,7 +2153,11 @@ If the fix closed unmerged, or more than the audit fails (also after the merge o
 
 When main's own CI fails the audit, Intakt also runs its own `composer audit` of main's current `composer.json` and `composer.lock`, at most every ten minutes, in every install that watches the project's `github` repository. It records in the ledger (`main_audited`) which advisories hit which packages, never what a CI log says. Advisories main's `composer.json` ignores (`config.audit` or `config.policy`) are recorded too.
 
-If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning and tries again. The record changes nothing else yet: no issue is filed and no alert is raised.
+If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning, tries again and files no issue.
+
+When it finds advisories, Intakt files one issue, labelled `blocker` and named for the packages to update. The same advisories found again file nothing more while that issue is open; a different set gets its own issue. This also works in an install that only reviews. It needs the App's `issues:write`; without it, Intakt logs a warning and tries again.
+
+Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked. No alert is raised yet.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 

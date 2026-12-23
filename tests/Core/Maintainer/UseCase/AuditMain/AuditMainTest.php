@@ -11,10 +11,13 @@ use Intakt\Core\Maintainer\Domain\MainAudit;
 use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditFailureOnMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
+use Intakt\Core\Maintainer\UseCase\AuditMain\FileAdvisoryBlocker;
+use Intakt\Core\Maintainer\UseCase\AuditMain\FiledAdvisoryBlockers;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditNotRecorded;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainLooks;
 use Intakt\Core\Maintainer\UseCase\AuditMain\TrustedAudit;
+use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -24,8 +27,14 @@ use Intakt\Plugin\Forge\Contract\FilesAtCommit;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAdvisoryBlockers;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
+use Intakt\Tests\Plugin\GitHubForge\ScriptedIssueTracker;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -35,11 +44,16 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\Exception\LockConflictedException;
+use Symfony\Component\Lock\Key;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 // The forge is a stub and Composer a script of its name, because a test reaches neither GitHub nor Packagist.
 #[CoversClass(AuditMain::class)]
+#[CoversClass(FileAdvisoryBlocker::class)]
+#[CoversClass(FiledAdvisoryBlockers::class)]
 #[CoversClass(AuditFailureOnMain::class)]
 #[CoversClass(TrustedAudit::class)]
 #[CoversClass(MainLooks::class)]
@@ -73,6 +87,106 @@ final class AuditMainTest extends TestCase
     private array $files = ['composer.json' => '{"name":"acme/widget"}', 'composer.lock' => '{"packages":[]}'];
 
     private bool $forgeRefusesFiles = false;
+
+    // None by default, and every filing is then refused, because most tests count the lines of the audit alone.
+    private ?ScriptedIssueTracker $tracker = null;
+
+    public function testAFindingFilesOneBlockerIssueNamedForItsPackagesAndTheSameSetOnANewMainFilesNothingMore(): void
+    {
+        $tracker = $this->tracker = new ScriptedIssueTracker();
+        $this->composerAnswers(self::FOUND, 1);
+        $this->look();
+        $this->main = new CommitId(str_repeat('d', 40));
+        $this->failures = [$this->failure(new DateTimeImmutable('2026-12-21T09:10:00Z'))];
+
+        $this->nextLook();
+
+        self::assertSame(['Update twig/twig: security advisories on main'], array_column($tracker->filed(), 'title'));
+        self::assertSame([[['name' => 'blocker']]], array_column($tracker->filed(), 'labels'));
+        self::assertSame([['advisories', 'advisories'], [1, 1]], [$this->recorded('state'), $this->recorded('issue')]);
+    }
+
+    public function testARefusedFilingIsLoggedAndTriedAgainWithoutASecondAuditAndAFiledOneAsksTheForgeNoMore(): void
+    {
+        $tracker = $this->tracker = new ScriptedIssueTracker();
+        $tracker->answerToAnUnstoredCreate = 422;
+        $this->composerAnswers(self::FOUND, 1);
+        $this->look();
+        self::assertSame([], $tracker->filed());
+        self::assertTrue(array_any($this->logger->logged, static fn (array $entry): bool => ($entry[1]['exception'] ?? null) instanceof ForgeWriteFailed));
+
+        $tracker->answerToAnUnstoredCreate = null;
+        $this->composer('exit 100');
+        $this->nextLook();
+        $asked = count($tracker->requests);
+        $this->nextLook();
+
+        self::assertSame([['advisories'], [1], $asked], [$this->recorded('state'), $this->recorded('issue'), count($tracker->requests)]);
+    }
+
+    public function testAnIssueTheLedgerDidNotRecordIsFoundAtTheNextLookAndNotFiledAgain(): void
+    {
+        $tracker = $this->tracker = new ScriptedIssueTracker();
+        $this->ledger = new InMemoryLedger(lockedOut: [2]);
+        $this->composerAnswers(self::FOUND, 1);
+        $this->look();
+        self::assertSame([], $this->recorded('issue'));
+
+        $this->nextLook();
+
+        self::assertSame([1, [1]], [count($tracker->filed()), $this->recorded('issue')]);
+    }
+
+    public function testAnAuditThatFindsNothingOrCannotRunAsksTheForgeForNoIssue(): void
+    {
+        $tracker = $this->tracker = new ScriptedIssueTracker();
+        $this->composerAnswers(self::NOTHING, 0);
+        $this->look();
+        $this->composer('exit 100');
+        $this->failures = [$this->failure(new DateTimeImmutable('2026-12-21T10:00:00Z'))];
+
+        $this->nextLook();
+
+        self::assertSame([['no_advisories', 'unknown'], []], [$this->recorded('state'), $tracker->requests]);
+    }
+
+    // Forced at the renewal before the filing, the third after the one of the acquire and the one before the record.
+    public function testALockLostBeforeTheFilingFilesNothing(): void
+    {
+        $tracker = $this->tracker = new ScriptedIssueTracker();
+        $this->locks = new LockFactory(new class implements PersistingStoreInterface {
+            private int $renewals = 0;
+
+            #[Override]
+            public function save(Key $key): void
+            {
+            }
+
+            #[Override]
+            public function delete(Key $key): void
+            {
+            }
+
+            #[Override]
+            public function exists(Key $key): bool
+            {
+                return true;
+            }
+
+            #[Override]
+            public function putOffExpiration(Key $key, float $ttl): void
+            {
+                if (3 === ++$this->renewals) {
+                    throw new LockConflictedException();
+                }
+            }
+        });
+        $this->composerAnswers(self::FOUND, 1);
+
+        $this->look();
+
+        self::assertSame([['advisories'], []], [$this->recorded('state'), $tracker->requests]);
+    }
 
     public function testAnAuditFailureInMainsOwnCiRecordsTheAdvisoriesOfTheTrustedAuditOfThatCommit(): void
     {
@@ -374,7 +488,22 @@ final class AuditMainTest extends TestCase
             return $commit->equals($this->main) && isset($this->files[$path]) ? new FileContent($path, $commit, $this->files[$path]) : null;
         });
 
-        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, 1.0)), new MainAuditRecords($this->ledger), $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+        $records = new MainAuditRecords($this->ledger);
+        $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $this->blockers(), $this->logger);
+
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, 1.0)), $records, $blocker, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+    }
+
+    private function blockers(): AdvisoryBlockers
+    {
+        if ($this->tracker instanceof ScriptedIssueTracker) {
+            return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID), new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+        }
+
+        $refusing = self::createStub(AdvisoryBlockers::class);
+        $refusing->method('fileOnce')->willThrowException(new ForgeWriteFailed('GitHub answered 403 to a write.'));
+
+        return $refusing;
     }
 
     /**
