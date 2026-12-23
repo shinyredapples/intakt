@@ -67,25 +67,6 @@ final readonly class GitHubWatchReads implements OpenChanges, OpenChangesAboveRe
         return $this->listingOf($repository, null)->changes();
     }
 
-    /**
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     */
-    private function listingOf(RepositoryAddress $repository, ?string $validator): OpenChangeListing
-    {
-        $first = $this->read($repository->path().'/pulls', ['state' => 'open', 'per_page' => self::PAGE_SIZE, 'page' => 1], $validator);
-        if (self::NOT_MODIFIED === $first['status']) {
-            return OpenChangeListing::unchanged();
-        }
-
-        $pulls = $this->pullsOf($first['body']);
-        $complete = count($pulls) < self::PAGE_SIZE;
-        $later = $complete ? [] : $this->laterPulls($repository);
-
-        // The validator belongs to the first page only, and a reopened older pull request can fill page two without changing a full page one, so such a list has none and the next listing is full.
-        return OpenChangeListing::listed($this->onceEach(array_map($this->openChange(...), [...$pulls, ...$later])), $complete ? $first['etag'] : null);
-    }
-
     public function ciStateOf(string $project, CommitId $head): CiState
     {
         $repository = $this->repositories->addressOf($project);
@@ -114,6 +95,25 @@ final readonly class GitHubWatchReads implements OpenChanges, OpenChangesAboveRe
 
         // Open only, because a closed pull request keeps its head.
         return 'open' === ($pull['state'] ?? null) && $this->text($pull, 'head', 'sha') === $head->hash;
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function listingOf(RepositoryAddress $repository, ?string $validator): OpenChangeListing
+    {
+        $first = $this->read($repository->path().'/pulls', ['state' => 'open', 'per_page' => self::PAGE_SIZE, 'page' => 1], $validator);
+        if (self::NOT_MODIFIED === $first['status']) {
+            return OpenChangeListing::unchanged();
+        }
+
+        $pulls = $this->pullsOf($first['body']);
+        $complete = count($pulls) < self::PAGE_SIZE;
+        $later = $complete ? [] : $this->laterPulls($repository);
+
+        // The validator belongs to the first page only, and a reopened older pull request can fill page two without changing a full page one, so such a list has none and the next listing is full.
+        return OpenChangeListing::listed($this->onceEach(array_map($this->openChange(...), [...$pulls, ...$later])), $complete ? $first['etag'] : null);
     }
 
     /**
