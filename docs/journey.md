@@ -34,17 +34,23 @@ Merged pull requests per week:
 
 <!-- journey:begin merges-per-week -->
 
-| Week (Monday to Sunday) | Pull requests merged (counted) |
-|---|---|
-| 10-26 to 11-01 | 214 |
-| 11-02 to 11-08 | 228 |
-| 11-09 to 11-15 | 302 |
-| 11-16 to 11-22 | 523 |
-| 11-23 to 11-29 | 298 |
-| 11-30 to 12-06 | 114 |
-| 12-07 to 12-13 | 166 (so far, to 12-13) |
+![Pull requests merged per week (counted)](journey/merges-per-week.svg)
 
-Counted: from the pull requests the GitHub API lists, by the UTC day of their merge.
+Counted: from the pull requests the GitHub API lists, by the UTC day of their merge, in weeks from Monday to Sunday, each named by its last day; the last one runs to the day the page was generated.
+
+<details markdown="1"><summary>Pull requests merged per week (counted), as a table</summary>
+
+| Week to | Pull requests merged (counted) |
+|---|---|
+| 11-01 | 214 |
+| 11-08 | 228 |
+| 11-15 | 302 |
+| 11-22 | 523 |
+| 11-29 | 298 |
+| 12-06 | 114 |
+| 12-13 | 166 |
+
+</details>
 <!-- journey:end merges-per-week -->
 
 ## Token usage
@@ -79,65 +85,25 @@ The Claude API key spent 118M measured tokens, first on 2026-11-06 and last on 2
 Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.
 <!-- journey:end account-days -->
 
-Tokens per merged pull request, per day:
+Tokens per merged pull request, per week:
 
 <!-- journey:begin tokens-per-merge -->
 
-![Tokens per merged pull request (measured)](journey/tokens-per-merge.svg)
+![Tokens per merged pull request, per week (measured)](journey/tokens-per-merge.svg)
 
-Measured: the day's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged that day, counted from the GitHub API.
+Measured: the week's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers.
 
-<details markdown="1"><summary>Tokens per merged pull request (measured), as a table</summary>
+<details markdown="1"><summary>Tokens per merged pull request, per week (measured), as a table</summary>
 
-| Day | Tokens per merge (measured) |
+| Week to | Tokens per merge (measured) |
 |---|---|
-| 10-27 | 697,395 |
-| 10-28 | 815,265 |
-| 10-29 | 465,553 |
-| 10-30 | 580,795 |
-| 10-31 | 614,820 |
-| 11-01 | 1,119,241 |
-| 11-02 | 1,125,351 |
-| 11-03 | 930,182 |
-| 11-04 | 1,101,219 |
-| 11-05 | 1,640,071 |
-| 11-06 | 1,602,748 |
-| 11-07 | 2,256,405 |
-| 11-08 | 2,473,839 |
-| 11-09 | 2,983,376 |
-| 11-10 | 1,891,810 |
-| 11-11 | 2,095,725 |
-| 11-12 | 1,115,264 |
-| 11-13 | 2,561,402 |
-| 11-14 | 1,799,343 |
-| 11-15 | 1,839,083 |
-| 11-16 | 2,174,016 |
-| 11-17 | 2,120,858 |
-| 11-18 | 3,309,910 |
-| 11-19 | 3,832,238 |
-| 11-20 | 2,633,797 |
-| 11-21 | 2,811,223 |
-| 11-22 | 2,184,375 |
-| 11-23 | 2,355,092 |
-| 11-24 | 2,962,107 |
-| 11-25 | 3,626,811 |
-| 11-26 | 1,624,855 |
-| 11-27 | 4,726,557 |
-| 11-28 | 4,829,598 |
-| 11-29 | 2,947,572 |
-| 11-30 | 3,635,341 |
-| 12-01 | 2,912,109 |
-| 12-02 | 6,017,378 |
-| 12-03 | none |
-| 12-04 | none |
-| 12-05 | 4,200,805 |
-| 12-06 | 5,852,799 |
-| 12-07 | 3,585,544 |
-| 12-08 | 4,836,531 |
-| 12-09 | 2,521,922 |
-| 12-10 | 2,437,674 |
-| 12-11 | 3,850,450 |
-| 12-12 | 5,647,456 |
+| 11-01 | 716,863 |
+| 11-08 | 1,472,302 |
+| 11-15 | 1,877,804 |
+| 11-22 | 2,670,622 |
+| 11-29 | 3,088,739 |
+| 12-06 | 4,504,955 |
+| 12-12 | 3,641,150 |
 
 </details>
 <!-- merges counted for usage sha256:7757231b5c3e78f8a4f8bbbb29b9100d621d0a408a0d336e0c1c14faefb48958: 2026-10-27=16 2026-10-28=23 2026-10-29=52 2026-10-30=22 2026-10-31=51 2026-11-01=48 2026-11-02=42 2026-11-03=49 2026-11-04=34 2026-11-05=18 2026-11-06=32 2026-11-07=30 2026-11-08=23 2026-11-09=17 2026-11-10=30 2026-11-11=34 2026-11-12=73 2026-11-13=51 2026-11-14=52 2026-11-15=45 2026-11-16=62 2026-11-17=64 2026-11-18=80 2026-11-19=51 2026-11-20=76 2026-11-21=81 2026-11-22=109 2026-11-23=78 2026-11-24=66 2026-11-25=45 2026-11-26=28 2026-11-27=3 2026-11-28=47 2026-11-29=31 2026-11-30=39 2026-12-01=13 2026-12-02=6 2026-12-05=21 2026-12-06=35 2026-12-07=32 2026-12-08=19 2026-12-09=28 2026-12-10=28 2026-12-11=19 2026-12-12=20 -->
@@ -165,7 +131,7 @@ Counted: from the issues the GitHub API lists, without those closed as a duplica
 
 <details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
 
-| Day | Closed so far, done or dropped (counted) | Still open (counted) |
+| Week to | Closed so far, done or dropped (counted) | Still open (counted) |
 |---|---|---|
 | 11-01 | 225 | 106 |
 | 11-08 | 514 | 217 |
@@ -420,7 +386,7 @@ team, history, settings, setup) follow after the hackathon.
 
 ## How this page is made
 
-[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the weekly merges, the token totals, the days of the API key and of GPT building, the issue totals, the milestone table and the charts with a table of their numbers.
+[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the token totals, the days of the API key and of GPT building, the issue totals, the milestone table and the three weekly charts with a table of their numbers.
 
 They come from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
 
