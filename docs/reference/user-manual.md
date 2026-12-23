@@ -3642,6 +3642,10 @@ The act list is empty when Intakt never reviewed the head. It holds only the ent
 
 The failed checks are read once, so a rerun that passes in between does not empty them. Other people's text and check names are fenced as untrusted, so the builder reads them as data.
 
+**Red CI after main moved:** CI checks the head merged with main, so the two can fail together though neither fails alone. When CI failed on a head that passed Intakt's own check before the push, and the head lacks the current main, the rework merges main first. The builder is told that CI checks the merge, runs `git merge main` before it fixes the checks, and may hand back that one merge.
+
+A head that already holds the current main is reworked without a merge. If main or the project's clone cannot be read for this, the command prints `rework not decided: ...`, exits with 1 and counts no run.
+
 Only reviews and comments by accounts with write access count. Intakt's own and the maintainer's GitHub App are recognized, and both also need write access to the repository for their text to be read. A line comment joins its review only when the same account wrote both; otherwise it is read on its own, under its author. When a reviewer's access cannot be checked, that reviewer is left out entirely, even if a later check would have answered.
 
 A review of an older head is left out, and so is a review by Intakt's own App that carries its hidden marker, with the line comments Intakt wrote on it; a line comment someone with write access added to that review stays, under their name, and anyone else's review that quotes the marker stays.
