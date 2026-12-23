@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\MergeMainCause;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -25,6 +26,7 @@ final readonly class ReworkDecision
         // The blocker's merge commit, which the pushed head must contain, and the lock that says the run is alive.
         public ?CommitId $blockerMerge = null,
         public ?LockInterface $running = null,
+        private bool $redBehindMain = false,
     ) {
     }
 
@@ -37,10 +39,15 @@ final readonly class ReworkDecision
         return new self(null, $run, $change, $failedChecks);
     }
 
-    // The id of the hold release this run spends, so only this run merges main and no later run of the unchanged head reuses it.
+    // The id of the hold release this run spends, so no later run of the unchanged head merges main for that hold again.
     public function spending(?string $release): self
     {
-        return new self($this->refusal, $this->run, $this->change, $this->failedChecks, $release);
+        return clone($this, ['release' => $release]);
+    }
+
+    public function ofARedHeadBehindMain(): self
+    {
+        return clone($this, ['redBehindMain' => true]);
     }
 
     // Counts no rework run, because the head was never sent back (docs/design/05-architecture/08-merge.md#blockers).
@@ -54,9 +61,14 @@ final readonly class ReworkDecision
         return clone($this, ['running' => $lock]);
     }
 
-    public function mergesMain(): bool
+    // Red CI first, because a released head that is red behind main must still learn that CI checks the merge.
+    public function mergeMainCause(): ?MergeMainCause
     {
-        return null !== $this->release;
+        return match (true) {
+            $this->redBehindMain => MergeMainCause::RedCiBehindMain,
+            null !== $this->release => MergeMainCause::HeadHeld,
+            default => null,
+        };
     }
 
     public static function refused(ReworkRefusal $refusal): self

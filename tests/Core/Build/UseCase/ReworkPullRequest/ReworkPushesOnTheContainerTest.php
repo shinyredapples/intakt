@@ -13,6 +13,8 @@ use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\RedHeadBehindMain;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Domain\Mirrors;
@@ -58,6 +60,8 @@ use Symfony\Component\Process\Process;
 #[CoversClass(BuildTask::class)]
 #[CoversClass(HeldHeads::class)]
 #[CoversClass(HoldReason::class)]
+#[CoversClass(RedHeadBehindMain::class)]
+#[UsesClass(MainHead::class)]
 #[UsesClass(LocalOpenChanges::class)]
 #[UsesClass(RecordedMainBranch::class)]
 #[UsesClass(ScriptedJobRunner::class)]
@@ -219,6 +223,46 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertSame($this->sentBack, $this->onTheRemote('rev-parse', 'feat/10'));
     }
 
+    public function testARedHeadBehindMainWhoseOwnCheckPassedIsReworkedWithAMergeOfMainAndPushed(): void
+    {
+        $this->pushedAfterAPassedCheck();
+        $this->bundleAMergeOfTheMovedMain();
+
+        $tester = $this->rework(verbosity: OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringStartsWith("rework accepted: run 1 of 3\n", $tester->getDisplay());
+        self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN_FOR_RED_CI, $tester->getDisplay());
+        self::assertStringEndsWith("rework pushed: the new head is on feat/10, the branch of pull request 10\n", $tester->getDisplay());
+        self::assertSame(['1', '0'], [$this->onTheRemote('rev-list', '--count', '--merges', 'feat/10', '^'.$this->sentBack), $this->onTheRemote('rev-list', '--count', 'main', '^feat/10')]);
+    }
+
+    public function testARedHeadThatHoldsCurrentMainGetsAnOrdinaryRework(): void
+    {
+        $this->pushedAfterAPassedCheck();
+
+        $tester = $this->rework(verbosity: OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringNotContainsString(DeveloperPrompt::MERGE_MAIN_FOR_RED_CI, $tester->getDisplay());
+    }
+
+    public function testAReleasedHoldIsStillSpentWhenItsRedHeadIsAlsoBehindMain(): void
+    {
+        $this->pushedAfterAPassedCheck();
+        $this->leaveTheHeadUnchanged(self::NEEDS_OUTSIDE);
+        $this->rework('first-clone');
+        $this->moveMain();
+        $this->holds()->releaseWhereMainMoved('acme');
+
+        $released = $this->rework('second-clone', OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN_FOR_RED_CI, $released->getDisplay());
+        self::assertStringNotContainsString(DeveloperPrompt::MERGE_MAIN, $released->getDisplay());
+        $accepted = array_map(static fn (RecordedEvent $row): ?string => PayloadFields::of($row)->text('release'), [...$this->ledger()->readOfKind(LedgerEventKind::ReworkAccepted)]);
+        self::assertSame([null, $this->only(LedgerEventKind::ReworkHoldReleased)->id->toRfc4122()], $accepted);
+    }
+
     public function testAnUnchangedReworkThatNamesNoOutsideChangeStillFailsAndHoldsNothing(): void
     {
         $this->leaveTheHeadUnchanged("feat(widgets): add the thing\n\nNothing to change here.\n");
@@ -294,6 +338,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::getContainer()->set(SigningKey::class, new SigningKey($this->folder.'/keys/signing_key', new Filesystem(), new GuardedRun()));
         self::getContainer()->set(Mirrors::class, new Mirrors($this->folder.'/mirrors'));
         self::getContainer()->set(PushedHeadSizing::class, $this->sizingOfTheRemote());
+        self::getContainer()->set(RedHeadBehindMain::class, new RedHeadBehindMain($this->ledger(), new MainHead([new RecordedMainBranch($this->folder.'/main')]), $this->queries(), $this->watched()));
         $this->opened();
     }
 
@@ -352,14 +397,27 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
     // The production sizing over the remote, because the test's project is not watched; the sent-back head's empty commit fits the limit and the scripted job's commit is past it.
     private function sizingOfTheRemote(): SizePushedHead
     {
-        $queries = self::getContainer()->get('query.bus');
-        self::assertInstanceOf(MessageBusInterface::class, $queries);
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $watched = ['acme' => ['repository' => $this->remote->path, 'base' => 'main', 'task' => 'Review the change.']];
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('acme', new ReviewSizeLimit(2))]);
 
-        return new SizePushedHead($queries, $watched, $limits, new ReviewLaneHeads($entities), $this->ledger(), self::createStub(IssueOfChange::class), new MockClock(), new NullLogger());
+        return new SizePushedHead($this->queries(), $this->watched(), $limits, new ReviewLaneHeads($entities), $this->ledger(), self::createStub(IssueOfChange::class), new MockClock(), new NullLogger());
+    }
+
+    private function queries(): MessageBusInterface
+    {
+        $queries = self::getContainer()->get('query.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $queries);
+
+        return $queries;
+    }
+
+    /**
+     * @return array<string, array{repository: string, base: string, task: string}>
+     */
+    private function watched(): array
+    {
+        return ['acme' => ['repository' => $this->remote->path, 'base' => 'main', 'task' => 'Review the change.']];
     }
 
     // Shaped as PushRecords and BuildRun record a first build's opening, with a hosted address, because local ids (`project:branch`) have no number.
@@ -369,6 +427,16 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $step = ['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'step' => 'pull_request', 'outcome' => 'passed', 'change' => self::CHANGE];
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($opening, JSON_THROW_ON_ERROR)))->succeeded());
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    // As BuildRun records the two steps of the run that pushed the sent-back head.
+    private function pushedAfterAPassedCheck(): void
+    {
+        $step = ['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'outcome' => 'passed'];
+
+        foreach ([['step' => 'pre_push_check'], ['step' => 'push', 'branch' => 'feat/10', 'head' => $this->sentBack]] as $fields) {
+            self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step + $fields, JSON_THROW_ON_ERROR)))->succeeded());
+        }
     }
 
     private function rework(string $clone = 'clone', int $verbosity = OutputInterface::VERBOSITY_NORMAL): CommandTester

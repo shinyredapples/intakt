@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\Domain;
 
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\MergeMainCause;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Review\Contract\Evidence;
@@ -50,8 +51,13 @@ final readonly class DeveloperPrompt
     // Formatted with HoldReason's own prefix, so the instruction and the parser cannot drift apart.
     private const string OUTSIDE_CHANGE = 'If an open finding can only be resolved by a change outside this pull request (another repository, a release of a tool, an update of main), make no commit and add a line that starts with "%s" followed by what it needs to PR.md. Intakt then holds the head until main moves, instead of reviewing it again unchanged.';
 
+    private const string MERGE_MAIN_FIRST = 'Merge main into the branch first with "git merge main" (never a rebase), then fix what is still open. This run may hand back that one merge of main, so the line of your own check about a merge commit does not apply to it.';
+
     // Public, so a test can find it in the prompt of exactly the run a released hold asks for.
-    public const string MERGE_MAIN = 'Main moved since this head was held for a change outside it. Merge main into the branch first with "git merge main" (never a rebase), then fix what is still open. This run may hand back that one merge of main, so the line of your own check about a merge commit does not apply to it.';
+    public const string MERGE_MAIN = 'Main moved since this head was held for a change outside it. '.self::MERGE_MAIN_FIRST;
+
+    // With what CI checks, because a builder that runs the branch alone sees no failure to fix; public for the same reason.
+    public const string MERGE_MAIN_FOR_RED_CI = 'This head passed its own check before the push, its CI is red, and main holds commits the branch does not. CI checks the head merged with main, so the failure can come from the two together and not show on the branch alone. '.self::MERGE_MAIN_FIRST;
 
     // Because the head is checked again after the hand-back (the check job before the push, CI in full on the pushed head), a builder that runs the whole check after every step spends the machine for nothing.
     private const string CHECKS = 'While you work, run either "bin/check --fast" (where the project has bin/check) or only the checks your change affects (the test files of the code you change, one file at a time, and the gates it touches), not both. Run the whole check once, at the end, before you hand the head over. When a check names a report file, read that file for the details. Never pipe a check through tail, head or grep, and never run a check again only because you committed: a commit does not change what it checks.';
@@ -122,7 +128,7 @@ final readonly class DeveloperPrompt
 
         return [
             new PromptPart(self::REWORK),
-            ...($rework->mergeMain ? [new PromptPart(self::MERGE_MAIN)] : []),
+            ...$this->mergeMainOf($rework),
             new PromptPart(sprintf(self::OUTSIDE_CHANGE, HoldReason::NEEDS_OUTSIDE_CHANGE)),
             new PromptPart(self::CHECKS),
             $this->selfCheckPart(),
@@ -134,6 +140,18 @@ final readonly class DeveloperPrompt
             ...$this->ciLogOf($rework),
             new PromptPart('The published pull request text to edit:', $this->cut->fenced(UntrustedSource::PullRequestText, $rework->publishedText)),
         ];
+    }
+
+    /**
+     * @return list<PromptPart>
+     */
+    private function mergeMainOf(Rework $rework): array
+    {
+        return match ($rework->mergeMain) {
+            null => [],
+            MergeMainCause::HeadHeld => [new PromptPart(self::MERGE_MAIN)],
+            MergeMainCause::RedCiBehindMain => [new PromptPart(self::MERGE_MAIN_FOR_RED_CI)],
+        };
     }
 
     private function selfCheckPart(): PromptPart
@@ -195,7 +213,9 @@ final readonly class DeveloperPrompt
 
         $names = array_map(static fn (FailedCheck $check): string => $check->name, $rework->failedChecks);
 
-        return [new PromptPart('The checks that failed on this head:', $this->cut->fenced(UntrustedSource::CheckNames, implode("\n", $names)))];
+        $lead = MergeMainCause::RedCiBehindMain === $rework->mergeMain ? 'The checks that failed on this head merged with main, which is what CI checks:' : 'The checks that failed on this head:';
+
+        return [new PromptPart($lead, $this->cut->fenced(UntrustedSource::CheckNames, implode("\n", $names)))];
     }
 
     // Fenced although it is a number, because a prompt lead stays Intakt's own literal: docs/design/05-architecture/14-threat-model.md#third-party-text
