@@ -21,7 +21,7 @@ final readonly class AdvisoryFinding
     }
 
     // Of the ids alone, sorted and each once, because the same advisories stay one finding in any order; as JSON, so no id can run into the next.
-    public function set(): string
+    public function fingerprint(): string
     {
         return hash('sha256', json_encode($this->ids(), JSON_THROW_ON_ERROR));
     }

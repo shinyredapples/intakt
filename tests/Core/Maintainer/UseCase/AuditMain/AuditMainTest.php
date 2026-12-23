@@ -150,7 +150,7 @@ final class AuditMainTest extends TestCase
         self::assertSame([['no_advisories', 'unknown'], []], [$this->recorded('state'), $tracker->requests]);
     }
 
-    // Forced at the renewal before the filing, the third after the one of the acquire and the one before the record.
+    // Forced at the third renewal, because the acquire and the record each renew the lock once before the filing does.
     public function testALockLostBeforeTheFilingFilesNothing(): void
     {
         $tracker = $this->tracker = new ScriptedIssueTracker();
@@ -447,11 +447,6 @@ final class AuditMainTest extends TestCase
         }
     }
 
-    private function failure(DateTimeImmutable $at): FailedCiGate
-    {
-        return new FailedCiGate('audit', $this->main, new CiRunOrigin('1', 'push', null), $at);
-    }
-
     private function composerAnswers(string $report, int $exitCode): void
     {
         $this->composer('cp composer.lock "$(dirname "$0")/composer.lock"; echo \''.$report.'\'; exit '.$exitCode);
@@ -461,12 +456,6 @@ final class AuditMainTest extends TestCase
     {
         new Filesystem()->dumpFile($this->folder.'/composer', "#!/bin/sh\n".$script."\n");
         new Filesystem()->chmod($this->folder.'/composer', 0o755);
-    }
-
-    private function nextLook(): void
-    {
-        $this->clock->sleep(MainLooks::SECONDS);
-        $this->look();
     }
 
     private function look(): void
@@ -504,6 +493,17 @@ final class AuditMainTest extends TestCase
         $refusing->method('fileOnce')->willThrowException(new ForgeWriteFailed('GitHub answered 403 to a write.'));
 
         return $refusing;
+    }
+
+    private function failure(DateTimeImmutable $at): FailedCiGate
+    {
+        return new FailedCiGate('audit', $this->main, new CiRunOrigin('1', 'push', null), $at);
+    }
+
+    private function nextLook(): void
+    {
+        $this->clock->sleep(MainLooks::SECONDS);
+        $this->look();
     }
 
     /**

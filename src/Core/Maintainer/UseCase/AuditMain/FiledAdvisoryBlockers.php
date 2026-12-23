@@ -57,9 +57,9 @@ final readonly class FiledAdvisoryBlockers
         return $newest instanceof RecordedEvent ? PayloadFields::of($newest) : null;
     }
 
-    // The set first, because its fixed length keeps it apart from any project name.
+    // The fingerprint first, because its fixed length keeps it apart from any project name.
     private function subjectOf(AdvisoryFinding $finding): string
     {
-        return 'advisory-blocker:'.$finding->set().':'.$finding->project;
+        return 'advisory-blocker:'.$finding->fingerprint().':'.$finding->project;
     }
 }

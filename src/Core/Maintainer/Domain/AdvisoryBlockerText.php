@@ -15,7 +15,7 @@ final readonly class AdvisoryBlockerText
 
     public static function of(AdvisoryFinding $finding): AdvisoryBlocker
     {
-        return new AdvisoryBlocker($finding->set(), self::title($finding->packages()), self::body($finding));
+        return new AdvisoryBlocker($finding->fingerprint(), self::title($finding->packages()), self::body($finding));
     }
 
     /**
