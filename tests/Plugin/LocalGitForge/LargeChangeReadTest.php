@@ -5,9 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\LocalGitForge;
 
 use Intakt\Plugin\Forge\Contract\Change;
+use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeTooLargeToRead;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
@@ -21,6 +23,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(LocalGitForge::class)]
 #[CoversClass(ReadAllowance::class)]
 #[CoversClass(ChangeTooLargeToRead::class)]
+#[CoversClass(Diff::class)]
 final class LargeChangeReadTest extends TestCase
 {
     private const int UNBOUNDED = 1_000_000;
@@ -54,6 +57,17 @@ final class LargeChangeReadTest extends TestCase
 
         self::assertLessThan(1000, strlen($this->read($read, $head, self::UNBOUNDED)->diff->patch));
         self::assertInstanceOf(ChangeTooLargeToRead::class, $this->refused($read, $head, 20_000));
+    }
+
+    public function testTheLinesOfAPatchOfManyShortLinesAreCountedWithoutHoldingThemAll(): void
+    {
+        $patch = "diff --git a/x b/x\n--- a/x\n+++ b/x\n@@ -1 +1 @@\n--- removed\n".str_repeat("+\n", 1_000_000).'+last';
+        $diff = new Diff($patch, new ChangedFiles());
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        self::assertSame([1_000_001, 1], [$diff->addedLines(), $diff->removedLines()]);
+        self::assertLessThan(1_000_000, memory_get_peak_usage() - $before);
     }
 
     public function testThePathsOfAHeadMoveAreReadWithinTheBoundToo(): void

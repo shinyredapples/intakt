@@ -348,7 +348,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     /**
      * @param list<string> $narrowed
      */
-    // Narrowed by options and literal paths, which git takes after the two commits.
+    // Narrowed after the two commits, because a path given to git stands behind them; options may, too.
     private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
     {
         // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
@@ -488,8 +488,10 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $errors = $filesystem->tempnam(sys_get_temp_dir(), self::ERRORS_PREFIX);
 
         try {
-            return new GitStream(self::TIMEOUT_SECONDS, $errors)->read($this->callOf($arguments), '', $allowance->textOf(...))
-                ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES))));
+            $text = new GitStream(self::TIMEOUT_SECONDS, $errors)->read($this->callOf($arguments), '', $allowance->textOf(...));
+            $said = trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES));
+
+            return $text ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, $said));
         } finally {
             $filesystem->remove($errors);
         }
