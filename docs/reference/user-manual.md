@@ -1681,6 +1681,16 @@ The workflow `.github/workflows/pull-request-text.yml` applies the same rule to 
 
 Fix it as for a commit: put the reference in backticks, or add `<!-- upstream-link: <reason> -->` on its line where a real link absolutely makes sense. An entry GitHub already put on the other project's timeline stays. Pull requests from forks and from Dependabot are not checked.
 
+### References to other projects in what Intakt posts
+
+Intakt repairs its own text instead of refusing it. In every pull request description, review, comment and issue body it writes to GitHub, a plain reference to another repository's issue, pull request or commit is put in backticks before posting (inside an HTML block, in a `<code>` tag), so GitHub does not link it and the other project gets no entry on its timeline. A Markdown link to one becomes its text followed by the address in backticks.
+
+- **To keep a real link:** put `<!-- upstream-link: <reason> -->` on the same line. That line is posted as it is.
+- **Left as it is:** references to the repository the text is written to, such as `#12`, titles, and text people wrote on GitHub, also around the open findings Intakt adds to a description.
+- **Not undone:** Intakt does not go back over text posted before; an entry already on the other project's timeline stays even when the reference is edited.
+
+A text Intakt cannot read for references is not posted: the write fails with `The text could not be read for references to other projects, so it is not posted`.
+
 ## Running a probe against an install
 
 `php bin/probe tests/Probe/NAME.php` boots the same scratch instance and runs one small PHPUnit test (a name ending in `Test.php`) or PHP script against it, with the network cut, so anything that reaches for the network fails. The script or test finds the instance's address in the environment variable `INTAKT_INSTANCE_URL`. Its output is printed, followed by a line `exit code: N`, and the command exits with that code. A probe still running after 60 seconds is stopped with exit code 124. The instance, its files and anything the probe started are removed afterwards. It needs Linux with `unshare` and `ip`, which cut the network for the run.

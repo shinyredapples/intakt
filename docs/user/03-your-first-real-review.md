@@ -89,4 +89,6 @@ If you change your mind, the **Stop** button beside the title asks the running r
 
 The Now box goes, and the owl's card and the things to fix take its place. The card gives the owl's call, such as "Changes needed", with "5 to fix". Below it, the findings stand in three groups, **Urgent**, **Should fix** and **Nice to have**, one row each with its short title (its first sentence for an older finding) and its file and line. The rows are the list where your next half hour goes; each one opens its finding's own page.
 
+Where Intakt also comments on a GitHub pull request, an issue of another project named in that comment shows as code, not as a link, so nothing appears on that issue's page ([details](../reference/user-manual.md#references-to-other-projects-in-what-intakt-posts)).
+
 Next: [Reading the verdict](04-reading-the-verdict.md)

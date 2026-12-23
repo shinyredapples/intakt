@@ -70,12 +70,13 @@ final readonly class GitHubIssueComments implements IssueCommentReads
     {
         try {
             $path = $this->commentsPath($issue);
+            $unlinked = $this->repositories->addressOf($issue->project)->otherProjectLinks()->unlinked($body);
         } catch (ForgeReadFailed $unknown) {
             throw new ForgeWriteFailed($unknown->getMessage(), $unknown->getCode(), previous: $unknown);
         }
 
         // Never retried, because GitHub can store a comment and still answer 502, and a retry would post it twice.
-        $options = ['auth_bearer' => $this->writeBearer(), 'json' => ['body' => $body], 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
+        $options = ['auth_bearer' => $this->writeBearer(), 'json' => ['body' => $unlinked], 'headers' => ['Accept' => 'application/vnd.github+json'], 'max_retries' => 0];
 
         try {
             $response = $this->calls->asInstallation('POST', $path, $options);
@@ -89,7 +90,7 @@ final readonly class GitHubIssueComments implements IssueCommentReads
             throw new ForgeWriteFailed(sprintf('GitHub answered %d to a write.', $status), previous: self::UNAUTHORIZED === $status ? new ForgeCredentialsRefused() : null);
         }
 
-        $this->confirmStored($stored, $body);
+        $this->confirmStored($stored, $unlinked);
     }
 
     /**

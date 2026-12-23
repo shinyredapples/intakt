@@ -114,7 +114,7 @@ The Developer never pushes anything itself; it has no access to GitHub at all. I
 
 1. It **signs the commits with its own key**, so every commit on the branch is verifiably Intakt's.
 2. It **pushes the branch** to GitHub. First it asks GitHub whether the branch has an open pull request someone else opened (a person, another loop or another App). If so, Intakt stops and pushes nothing, so it never takes over someone else's pull request.
-3. In a step of its own, it **opens or updates the pull request** with the Developer's description. It updates only its own pull request to main; for one of its own to another branch it opens a new one to main. If this step fails, the branch stays pushed.
+3. Next, it **opens or updates the pull request** with the Developer's description, other projects' issues shown as code, not links. It updates only its own pull request to main; for one to another branch it opens a new one to main. If this step fails, the branch stays pushed.
 4. GitHub's **CI** runs the checks again on GitHub's machines, as a second, independent opinion.
 
 Git itself can check Intakt's signatures, but GitHub does not show these commits as "Verified": it checks such a signature only against a key on a person's account, and Intakt's GitHub App has none.

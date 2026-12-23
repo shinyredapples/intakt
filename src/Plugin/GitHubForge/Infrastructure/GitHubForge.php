@@ -140,11 +140,12 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
             throw RoundStale::on($change);
         }
 
-        $this->post(PullRequestAddress::of($change->id)->pullRequestPath().'/reviews', [
+        $address = PullRequestAddress::of($change->id);
+        $this->post($address->pullRequestPath().'/reviews', [
             // Pinned to the reviewed head, so a push between the check and the post cannot attach the review to a head it did not see.
             'commit_id' => $change->commits->head->hash,
             'event' => 'COMMENT',
-            'body' => $body."\n\n".sprintf(self::TOKEN_MARKER, $comment->token->value),
+            'body' => $address->otherProjectLinks()->unlinked($body)."\n\n".sprintf(self::TOKEN_MARKER, $comment->token->value),
         ]);
     }
 
