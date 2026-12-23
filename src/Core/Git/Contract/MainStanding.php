@@ -14,4 +14,6 @@ enum MainStanding: string
     case PushRefused = 'push_refused';
     case NotFastForward = 'not_fast_forward';
     case Unsigned = 'unsigned';
+    // Never answered by a push or a read, because one that could not run throws; a landing records it so that a later move of main by somebody else is not taken for its own.
+    case NotPushed = 'not_pushed';
 }

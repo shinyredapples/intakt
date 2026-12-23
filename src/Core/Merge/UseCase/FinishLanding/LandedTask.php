@@ -25,7 +25,7 @@ final readonly class LandedTask
     ) {
     }
 
-    // The comment carries the landed commit, so a task a person reopened after it stays open and one that lands a second change is closed again.
+    // The comment carries the landed commit, so a job killed right after it leaves a task a person reopened open, and a task that lands a second change is closed again.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed

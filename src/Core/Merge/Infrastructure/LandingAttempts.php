@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Merge\Domain\ChangeHead;
+use Intakt\Core\Merge\Domain\LandedBranchDecision;
 use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Domain\LandingIdentity;
 
@@ -17,7 +18,7 @@ final readonly class LandingAttempts
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
 
-    private const string COLUMNS = 'project, change_id, head, main_commit, branch, main_branch, identity, turn, recorded_at, outcome, settled_at, finished_at';
+    private const string COLUMNS = 'project, change_id, head, main_commit, branch, main_branch, identity, turn, recorded_at, outcome, settled_at, finished_at, task_done_at, branch_decision';
 
     private const string KEY = 'project = ? AND change_id = ? AND head = ? AND main_commit = ?';
 
@@ -26,7 +27,7 @@ final readonly class LandingAttempts
     ) {
     }
 
-    // Run inside LandingSlots::inTurnOf. False while an earlier push of the same head onto the same main may still arrive, because its answer then has to be read back before anything counts as a refusal. An attempt that ended in a refusal has no such push, so it starts again.
+    // Run inside LandingSlots::inTurnOf. False while an earlier push of the same head onto the same main may still arrive, because its answer then has to be read back before anything counts as a refusal. An attempt that ended in a refusal, or whose push never ran, has no such push, so it starts again. The branches are the new push's unless main already holds the head, because either can be renamed between two turns and the read-back and the cleanup use the stored names.
     public function open(LandingAttempt $attempt): bool
     {
         $known = $this->of(new ChangeHead($attempt->project, $attempt->change, $attempt->head), $attempt->main);
@@ -36,15 +37,21 @@ final readonly class LandingAttempts
             return true;
         }
 
-        if (!$known->outcome instanceof MainStanding || MainStanding::Landed === $known->outcome) {
+        if (MainStanding::Landed === $known->outcome) {
             $this->connection->executeStatement('UPDATE landing_attempt SET turn = ? WHERE '.self::KEY, [$attempt->turn, ...$this->keyOf($attempt)]);
 
             return false;
         }
 
+        if (!$known->outcome instanceof MainStanding) {
+            $this->connection->executeStatement('UPDATE landing_attempt SET turn = ?, branch = ?, main_branch = ? WHERE '.self::KEY, [$attempt->turn, $attempt->branch, $attempt->mainBranch, ...$this->keyOf($attempt)]);
+
+            return false;
+        }
+
         $this->connection->executeStatement(
-            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, outcome = NULL, settled_at = NULL WHERE '.self::KEY,
-            [$attempt->turn, $attempt->recordedAt, ...$this->keyOf($attempt)],
+            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, outcome = NULL, settled_at = NULL WHERE '.self::KEY,
+            [$attempt->turn, $attempt->recordedAt, $attempt->branch, $attempt->mainBranch, ...$this->keyOf($attempt)],
             [Types::INTEGER, self::UTC_INSTANT],
         );
 
@@ -70,6 +77,20 @@ final readonly class LandingAttempts
             [$outcome->value, $at, ...$this->keyOf($attempt)],
             [Types::STRING, self::UTC_INSTANT],
         );
+    }
+
+    public function markTaskDone(LandingAttempt $attempt, DateTimeImmutable $at): void
+    {
+        $this->connection->executeStatement(
+            'UPDATE landing_attempt SET task_done_at = ? WHERE '.self::KEY,
+            [$at, ...$this->keyOf($attempt)],
+            [self::UTC_INSTANT],
+        );
+    }
+
+    public function decideBranch(LandingAttempt $attempt, LandedBranchDecision $decision): void
+    {
+        $this->connection->executeStatement('UPDATE landing_attempt SET branch_decision = ? WHERE '.self::KEY, [$decision->value, ...$this->keyOf($attempt)]);
     }
 
     public function finish(LandingAttempt $attempt, DateTimeImmutable $at): void
@@ -131,6 +152,8 @@ final readonly class LandingAttempts
             null === $row['outcome'] ? null : MainStanding::from($this->text($row['outcome'])),
             $this->instant($row['settled_at']),
             $this->instant($row['finished_at']),
+            $this->instant($row['task_done_at']),
+            null === $row['branch_decision'] ? null : LandedBranchDecision::from($this->text($row['branch_decision'])),
         );
     }
 

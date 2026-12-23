@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Merge\UseCase\FinishLanding;
 
 use Closure;
 use Intakt\Core\Git\Contract\BranchHead;
+use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\MirroredHead;
@@ -55,7 +56,7 @@ final class FinishLandingHandlerTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
 
-    private const string COMMENT = LandingRig::FIRST.' landed on `main`, but the forge has not reported this pull request as merged. The branch `task` is kept.';
+    private const string COMMENT = LandingRig::FIRST.' landed on `main`, but Intakt did not see this pull request reported as merged within 5 minutes. The branch `task` is kept.';
 
     private LandingRig $rig;
 
@@ -123,6 +124,80 @@ final class FinishLandingHandlerTest extends KernelTestCase
         self::assertSame(['task' => LandingRig::FIRST], $this->forge->heads);
     }
 
+    // Open at the last look before the bound and merged at the first one after it, because only that order lets the late report arrive unseen.
+    public function testAMergeReportedAfterTheBoundButBeforeTheNextLookKeepsTheBranch(): void
+    {
+        $job = $this->landedChange();
+        $this->rig->clock->sleep(5 * 60 - 1);
+        self::assertNotNull($this->rig->deliverFinish($job, $this->forge));
+        $this->rig->clock->sleep(60);
+        $this->rig->world->pullState = BranchChangeState::Merged;
+
+        self::assertNull($this->rig->deliverFinish($job, $this->forge));
+
+        self::assertSame([['close 12', 'comment 7'], ['task' => LandingRig::FIRST]], [$this->forge->writes, $this->forge->heads]);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LandedForge, Closure(): never): void}>
+     */
+    public static function momentsAroundTheComment(): iterable
+    {
+        yield 'before the comment stands' => [static function (LandedForge $forge, Closure $die): void { $forge->before['comment'] = $die; }];
+        yield 'after the comment stands' => [static function (LandedForge $forge, Closure $die): void { $forge->afterTheComment = $die; }];
+    }
+
+    /**
+     * @param Closure(LandedForge, Closure(): never): void $dieAt
+     */
+    #[DataProvider('momentsAroundTheComment')]
+    public function testAJobKilledAroundTheCommentStillKeepsTheBranchWhenTheReportComesLate(Closure $dieAt): void
+    {
+        $job = $this->landedChange();
+        $this->rig->clock->sleep(5 * 60);
+        $dieAt($this->forge, static fn (): never => throw new RuntimeException('killed'));
+        $this->killedWhileFinishing($job);
+        $this->forge->before = [];
+        $this->forge->afterTheComment = null;
+        $this->rig->world->pullState = BranchChangeState::Merged;
+
+        self::assertNull($this->rig->deliverFinish($job, $this->forge));
+
+        self::assertSame([self::COMMENT, ['task' => LandingRig::FIRST]], [$this->forge->comments['7 landed-'.LandingRig::FIRST], $this->forge->heads]);
+        self::assertNotContains('delete task', $this->forge->writes);
+    }
+
+    // The other side of the bound: a report seen in time stays the answer, however long the delete itself takes.
+    public function testABranchWhoseMergeWasReportedInTimeIsDeletedByARetryAfterTheBound(): void
+    {
+        $job = $this->landedChange();
+        $this->rig->world->pullState = BranchChangeState::Merged;
+        $this->forge->before['delete'] = static fn (): never => throw new ForgeWriteFailed('GitHub answered 502 to a write.');
+        self::assertNotNull($this->rig->deliverFinish($job, $this->forge));
+        $this->forge->before = [];
+        $this->rig->clock->sleep(10 * 60);
+
+        self::assertNull($this->rig->deliverFinish($job, $this->forge));
+
+        self::assertSame([[], 'delete task'], [$this->forge->heads, array_last($this->forge->writes)]);
+    }
+
+    // Closed by the forge with the merge, so no comment of Intakt's marks the close and only the attempt can tell that this step is done.
+    public function testATaskTheForgeClosedAndAPersonReopenedStaysOpenWhenTheBranchStepIsRetried(): void
+    {
+        $job = $this->landedChange();
+        $this->rig->world->pullState = BranchChangeState::Merged;
+        $this->rig->world->taskOpen = false;
+        $this->forge->before['archive'] = static fn (): never => throw new ForgeWriteFailed('GitHub answered 502 to a write.');
+        self::assertNotNull($this->rig->deliverFinish($job, $this->forge));
+        $this->forge->before = [];
+        $this->rig->world->taskOpen = true;
+
+        self::assertNull($this->rig->deliverFinish($job, $this->forge));
+
+        self::assertSame([true, ['archive task', 'delete task']], [$this->rig->world->taskOpen, $this->forge->writes]);
+    }
+
     /**
      * @return iterable<string, array{string, list<string>}>
      */
@@ -143,12 +218,7 @@ final class FinishLandingHandlerTest extends KernelTestCase
         $job = $this->landedChange();
         $this->rig->world->pullState = BranchChangeState::Merged;
         $this->forge->before[$write] = static fn (): never => throw new RuntimeException('killed');
-        try {
-            $this->rig->deliverFinish($job, $this->forge);
-            self::fail('The job must stop at the write.');
-        } catch (RuntimeException $killed) {
-            self::assertSame('killed', $killed->getMessage());
-        }
+        $this->killedWhileFinishing($job);
         $this->forge->before = [];
 
         self::assertNull($this->rig->deliverFinish($job, $this->forge));
@@ -272,6 +342,20 @@ final class FinishLandingHandlerTest extends KernelTestCase
         self::assertSame([[], null], [$this->forge->writes, $this->storedAttempt()?->outcome]);
     }
 
+    // The boundary again, now of an open attempt, because a main nobody can read must reach a person as every other failure does.
+    public function testAFailedReadOfMainIsRetriedForTheFirstHourOfAnOpenAttemptAndThenFails(): void
+    {
+        $job = $this->changeWithAnOpenAttempt();
+        $this->rig->world->standing = static fn (): never => throw BranchNotPushed::because('the remote cannot be reached');
+        $this->rig->clock->sleep(60 * 60 - 1);
+        self::assertSame(60_000, $this->rig->deliverFinish($job, $this->forge)?->getRetryDelay());
+        $this->rig->clock->sleep(1);
+
+        $this->expectException(ForgeWriteFailed::class);
+
+        $this->rig->deliverFinish($job, $this->forge);
+    }
+
     public function testAPushThatCanNoLongerArriveClosesItsAttemptWithoutFinishingAnything(): void
     {
         $job = $this->changeWithAnOpenAttempt();
@@ -325,6 +409,17 @@ final class FinishLandingHandlerTest extends KernelTestCase
         $this->rig->deliver(new Land('alpha', self::PULL, LandingRig::FIRST, 1));
 
         return $this->rig->finishing[0];
+    }
+
+    // An exception no step expects, because it ends the job on the spot as a killed worker would.
+    private function killedWhileFinishing(FinishLanding $job): void
+    {
+        try {
+            $this->rig->deliverFinish($job, $this->forge);
+            self::fail('The job must stop at the write.');
+        } catch (RuntimeException $killed) {
+            self::assertSame('killed', $killed->getMessage());
+        }
     }
 
     private function changeWithAnOpenAttempt(): FinishLanding

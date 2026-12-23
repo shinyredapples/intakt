@@ -168,7 +168,7 @@ final class LandingRig implements MessageBusInterface
             $this->slots(),
             $this->world,
             new LandedTask($this->world, $this->world, $forge),
-            new LandedBranch($this->world, $forge, $forge, [$forge], $this->clock),
+            new LandedBranch($this->world, $forge, $forge, [$forge], $this->attempts(), $this->clock),
             $this->clock,
         );
     }

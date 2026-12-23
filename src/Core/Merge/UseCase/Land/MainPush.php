@@ -57,7 +57,7 @@ final readonly class MainPush
             $isFirst = $this->slots->inTurnOf($land->project, fn (): bool => $this->records->open($land, $landing));
             $attempt = $this->attempts->of(new ChangeHead($land->project, $land->change, $landing->head), $landing->main);
 
-            return $attempt instanceof LandingAttempt && $this->settles($land, $attempt, $isFirst ? $this->branches->moveMain($landing) : $this->standingAfterAnotherPush($landing));
+            return $attempt instanceof LandingAttempt && $this->settles($land, $attempt, $isFirst ? $this->standingAfterTheOnlyPush($attempt) : $this->standingAfterAnotherPush($landing));
         });
     }
 
@@ -80,7 +80,7 @@ final readonly class MainPush
     {
         return match ($standing) {
             MainStanding::Landed => LandingRelease::Merged,
-            MainStanding::Unsettled => null,
+            MainStanding::Unsettled, MainStanding::NotPushed => null,
             MainStanding::Moved => LandingRefusal::MainMoved,
             MainStanding::BranchMoved => LandingRefusal::HeadMoved,
             MainStanding::PushRefused => LandingRefusal::MainPushRefused,
@@ -89,7 +89,23 @@ final readonly class MainPush
         };
     }
 
-    // An earlier push can still arrive while this one runs, which the second push would read as somebody else's move or a refusal, so main is asked before it and has the last word after it.
+    // A push that never ran settles its attempt and keeps the turn, because an attempt left open would later claim a person's own merge of this head as Intakt's.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     */
+    private function standingAfterTheOnlyPush(LandingAttempt $attempt): MainStanding
+    {
+        try {
+            return $this->branches->moveMain($attempt->landing());
+        } catch (ForgeRateLimited|ForgeWriteFailed $neverRan) {
+            $this->slots->inTurnOf($attempt->project, fn () => $this->records->settle($attempt, MainStanding::NotPushed));
+
+            throw $neverRan;
+        }
+    }
+
+    // An earlier push can still arrive while this one runs, which the second push would read as somebody else's move or a refusal, so main is asked before it and has the last word after it. A second push that never ran leaves the attempt open for the same reason.
     private function standingAfterAnotherPush(BranchMerge $landing): MainStanding
     {
         $standing = $this->branches->standingOnMain($landing);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Merge\UseCase\Land;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\Holds;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Contract\StartGuard;
@@ -29,7 +30,9 @@ use Intakt\Core\Merge\UseCase\Land\MainPush;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Merge\UseCase\Land\TurnPush;
+use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Merge\LandedForge;
 use Intakt\Tests\Core\Merge\LandingRig;
@@ -287,14 +290,125 @@ final class MainPushTest extends KernelTestCase
         self::assertSame([self::LANDED, []], [$this->rig->lines(), $this->rig->unlanded]);
     }
 
-    public function testAPushThatCouldNotRunKeepsTheSlotForAnotherTry(): void
+    /**
+     * @return iterable<string, array{Closure(): never}>
+     */
+    public static function reasonsAPushNeverRan(): iterable
+    {
+        yield 'an unreachable remote' => [static fn (): never => throw BranchNotPushed::because('the remote cannot be reached')];
+        yield 'a rate limit on the push token' => [static fn (): never => throw new ForgeRateLimited(new DateTimeImmutable('2026-12-19T10:00:30+00:00'))];
+    }
+
+    // The person's merge comes after the failed try, because an attempt still open then would claim it for Intakt.
+    /**
+     * @param Closure(): never $failure
+     */
+    #[DataProvider('reasonsAPushNeverRan')]
+    public function testAPushThatNeverRanSettlesItsAttemptAndAPersonsLaterMergeIsNotRecordedAsIntakts(Closure $failure): void
     {
         $job = $this->aMergedHeadWithGreenCi();
-        $this->rig->world->movingMain = static fn (): never => throw BranchNotPushed::because('the remote cannot be reached');
-
+        $merged = $this->scenario->tipOf('task');
+        $this->rig->world->movingMain = $failure;
         self::assertNotNull($this->rig->deliver($job));
+        self::assertSame(['7', null, MainStanding::NotPushed], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->attemptOn($merged)?->outcome]);
+        $this->scenario->move('main', $merged);
+        $this->rig->world->pullOpen = false;
 
-        self::assertSame(['7', null, self::ATTEMPTED], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->rig->lines()]);
+        self::assertNull($this->rig->deliverFinish($this->rig->finishing[0], new LandedForge([], $this->rig->world)));
+        self::assertNull($this->rig->deliver($job));
+
+        self::assertSame([...self::ATTEMPTED, 'landing_refused alpha 7 pull_request_not_open', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
+    }
+
+    /**
+     * @param Closure(): never $failure
+     */
+    #[DataProvider('reasonsAPushNeverRan')]
+    public function testAHeadWhosePushNeverRanOpensItsAttemptAgainAndLandsWhenTheJobComesBack(Closure $failure): void
+    {
+        $job = $this->aMergedHeadWithGreenCi();
+        $moving = $this->rig->world->movingMain;
+        $this->rig->world->movingMain = $failure;
+        self::assertNotNull($this->rig->deliver($job));
+        $this->rig->world->movingMain = $moving;
+
+        self::assertNull($this->rig->deliver($job));
+
+        self::assertSame([...self::ATTEMPTED, 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame($this->scenario->tipOf('task'), $this->scenario->tipOf('main'));
+    }
+
+    // The other order: the first push may still arrive, so a second one that never ran proves nothing about it.
+    public function testAPushThatNeverRanAfterAnUnresolvedOneLeavesTheAttemptOpenForTheFirst(): void
+    {
+        $job = $this->aMergedHeadWithGreenCi();
+        $merged = $this->scenario->tipOf('task');
+        $this->scenario->failThePushWithoutAnAnswer();
+        self::assertNotNull($this->rig->deliver($job));
+        $this->scenario->answerAgain();
+        $this->rig->world->movingMain = static fn (): never => throw BranchNotPushed::because('the remote cannot be reached');
+        self::assertNotNull($this->rig->deliver($job));
+        self::assertNull($this->attemptOn($merged)?->outcome);
+        $this->scenario->move('main', $merged);
+
+        self::assertNull($this->rig->deliver($job));
+
+        self::assertSame(self::LANDED, $this->rig->lines());
+    }
+
+    public function testAWorkerKilledAfterThePushLeavesItsAttemptOpen(): void
+    {
+        $job = $this->aMergedHeadWithGreenCi();
+        $this->dieAfterThePush($job);
+
+        $attempt = $this->attemptOn($this->scenario->tipOf('task'));
+
+        self::assertSame([true, null], [$attempt instanceof LandingAttempt, $attempt?->outcome]);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): void}>
+     */
+    public static function endsOfAnEarlierTurn(): iterable
+    {
+        yield 'refused by the remote' => [static function (self $test): void { $test->rig->world->movingMain = static fn (): MainStanding => MainStanding::PushRefused; }];
+        yield 'without an answer until the wait ceiling' => [static function (self $test): void {
+            $test->rig->world->movingMain = static function () use ($test): MainStanding {
+                $test->rig->clock->sleep(20 * 60);
+
+                return MainStanding::Unsettled;
+            };
+        }];
+    }
+
+    // The head and the main commit stay the same on purpose, because only then does the second turn meet the attempt of the first.
+    /**
+     * @param Closure(self): void $end
+     */
+    #[DataProvider('endsOfAnEarlierTurn')]
+    public function testAnAttemptOfALaterTurnNamesTheBranchesAsRenamedBetweenTheTurns(Closure $end): void
+    {
+        $this->before = $this->scenario->tipOf('main');
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $moving = $this->rig->world->movingMain;
+        $end($this);
+        $this->rig->hand('alpha', '7', $head);
+        $this->rig->deliver(new Land('alpha', '7', $head, 1));
+        $this->rig->check()();
+        self::assertNull($this->rig->holderOf('alpha'));
+        $this->rig->world->movingMain = $moving;
+        $this->renameTheBranches($head);
+        $this->rig->hand('alpha', '7', $head);
+
+        self::assertNull($this->rig->deliver(new Land('alpha', '7', $head, 2)));
+
+        $attempt = $this->attemptOn($head);
+        self::assertSame([$head, $this->before], [$this->scenario->tipOf('trunk'), $this->scenario->tipOf('main')]);
+        self::assertSame(['renamed', 'trunk', MainStanding::Landed], [$attempt?->branch, $attempt?->mainBranch, $attempt?->outcome]);
+        $forge = new LandedForge(['renamed' => $head], $this->rig->world);
+        $this->rig->world->pullState = BranchChangeState::Merged;
+        self::assertNull($this->rig->deliverFinish(array_last($this->rig->finishing) ?? self::fail('The attempt queues its finishing job.'), $forge));
+        self::assertSame(['close 12', 'archive renamed', 'delete renamed'], $forge->writes);
     }
 
     // A second turn of the same head on the same main, because its first attempt ended in a refusal that no late push can undo.
@@ -342,6 +456,16 @@ final class MainPushTest extends KernelTestCase
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
 
         return $job;
+    }
+
+    // The old main stays on the remote, because a landing that still named it would then move the wrong branch instead of failing.
+    private function renameTheBranches(string $head): void
+    {
+        $this->scenario->move('renamed', $head);
+        $this->scenario->move('trunk', $this->before);
+        $this->rig->world->pullBranch = 'renamed';
+        $this->rig->world->mainName = 'trunk';
+        $this->rig->world->base = 'trunk';
     }
 
     private function attemptOn(string $head): ?LandingAttempt

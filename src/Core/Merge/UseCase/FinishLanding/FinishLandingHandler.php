@@ -95,16 +95,28 @@ final readonly class FinishLandingHandler
 
     private function finishTheLanded(LandingAttempt $landed): void
     {
-        $this->task->close($landed);
+        $this->closeTheTaskOnce($landed);
         $this->branch->deleteOrKeep($landed);
         $this->attempts->finish($landed, $this->clock->now());
     }
 
-    // An open attempt is always asked about again, because only main can settle it.
+    // Recorded also when the forge had closed the task itself, because that close leaves no comment of Intakt's and a retry would close a task a person reopened meanwhile.
+    private function closeTheTaskOnce(LandingAttempt $landed): void
+    {
+        if ($landed->taskDoneAt instanceof DateTimeImmutable) {
+            return;
+        }
+
+        $this->task->close($landed);
+        $this->attempts->markTaskDone($landed, $this->clock->now());
+    }
+
+    // Counted from the push while the attempt is open, because a main nobody can read needs a person too; a main that is read and has not moved is no failure and is asked again without a limit.
     private function isWorthARetry(FinishLanding $finish): bool
     {
-        $settledAt = $this->attemptOf($finish)?->settledAt;
+        $attempt = $this->attemptOf($finish);
+        $since = $attempt->settledAt ?? $attempt?->recordedAt;
 
-        return !$settledAt instanceof DateTimeImmutable || $this->clock->now() < $settledAt->modify('+'.self::RETRIED_FOR);
+        return $since instanceof DateTimeImmutable && $this->clock->now() < $since->modify('+'.self::RETRIED_FOR);
     }
 }

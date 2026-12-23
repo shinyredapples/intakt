@@ -8,7 +8,9 @@ use Intakt\Core\Git\Contract\BranchArchive;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BranchNotArchived;
 use Intakt\Core\Git\Contract\MirroredHead;
+use Intakt\Core\Merge\Domain\LandedBranchDecision;
 use Intakt\Core\Merge\Domain\LandingAttempt;
+use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -39,6 +41,7 @@ final readonly class LandedBranch
         private BranchArchive $archive,
         #[AutowireIterator(ProjectForgeBranches::class)]
         private iterable $forges,
+        private LandingAttempts $attempts,
         private ClockInterface $clock,
     ) {
     }
@@ -53,17 +56,32 @@ final readonly class LandedBranch
      */
     public function deleteOrKeep(LandingAttempt $landed): void
     {
-        if (BranchChangeState::Merged === $this->reads->pullRequestOf($landed->project, new ChangeId($landed->change))->state) {
-            $this->delete($landed);
+        match ($landed->branchDecision ?? $this->decided($landed)) {
+            LandedBranchDecision::Delete => $this->delete($landed),
+            LandedBranchDecision::Keep => $this->sayWhatLanded($landed),
+        };
+    }
 
-            return;
-        }
+    // Stored before it is carried out, because a job killed after the comment must keep the branch the comment calls kept. Past the bound the forge is not even asked, because only a report seen within it may delete.
+    /**
+     * @throws ChangeNotFound
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws LandingUnfinished
+     */
+    private function decided(LandingAttempt $landed): LandedBranchDecision
+    {
+        $decision = $this->clock->now() < $landed->settledAt?->modify('+'.self::REPORTED_WITHIN) ? $this->deletedOnceReported($landed) : LandedBranchDecision::Keep;
+        $this->attempts->decideBranch($landed, $decision);
 
-        if ($this->clock->now() < $landed->settledAt?->modify('+'.self::REPORTED_WITHIN)) {
-            throw LandingUnfinished::untilReportedMerged($landed->change);
-        }
+        return $decision;
+    }
 
-        $this->sayWhatLanded($landed);
+    private function deletedOnceReported(LandingAttempt $landed): LandedBranchDecision
+    {
+        return BranchChangeState::Merged === $this->reads->pullRequestOf($landed->project, new ChangeId($landed->change))->state
+            ? LandedBranchDecision::Delete
+            : throw LandingUnfinished::untilReportedMerged($landed->change);
     }
 
     // Archived first, because every deleted branch must stay restorable. A branch that is gone, moved on or carries another pull request is left as it is.
@@ -95,6 +113,6 @@ final readonly class LandedBranch
     {
         $number = ChangeAddress::pullRequestNumber($landed->change) ?? throw new ForgeWriteFailed(sprintf('%s is no pull request that takes a comment.', $landed->change));
 
-        $this->comments->postOnce($landed->project, (int) $number, new KeyedComment(sprintf('%s landed on `%s`, but the forge has not reported this pull request as merged. The branch `%s` is kept.', $landed->head, $landed->mainBranch, $landed->branch), 'landed-'.$landed->head));
+        $this->comments->postOnce($landed->project, (int) $number, new KeyedComment(sprintf('%s landed on `%s`, but Intakt did not see this pull request reported as merged within %s. The branch `%s` is kept.', $landed->head, $landed->mainBranch, self::REPORTED_WITHIN, $landed->branch), 'landed-'.$landed->head));
     }
 }

@@ -42,6 +42,10 @@ final class LandedForge implements TaskCloses, TaskComments, BranchArchive, Proj
     /** @var array<string, Closure(): void> */
     public array $before = [];
 
+    // Run once the comment stands on the pull request, because a job killed there leaves a promise the next delivery must keep.
+    /** @var (Closure(): void)|null */
+    public ?Closure $afterTheComment = null;
+
     /**
      * @param array<string, string> $heads
      */
@@ -70,6 +74,7 @@ final class LandedForge implements TaskCloses, TaskComments, BranchArchive, Proj
     {
         $this->write('comment '.$number);
         $this->comments[$number.' '.$comment->key] = $comment->body;
+        $this->afterTheComment?->__invoke();
     }
 
     public function archive(MirroredHead $head): ArchivedBranch

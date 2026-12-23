@@ -61,6 +61,8 @@ final class Version20261223120000 extends AbstractMigration
                 Column::editor()->setUnquotedName('outcome')->setTypeName(Types::STRING)->setLength(32)->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('settled_at')->setTypeName('utc_datetime_immutable')->setNotNull(false)->create(),
                 Column::editor()->setUnquotedName('finished_at')->setTypeName('utc_datetime_immutable')->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('task_done_at')->setTypeName('utc_datetime_immutable')->setNotNull(false)->create(),
+                Column::editor()->setUnquotedName('branch_decision')->setTypeName(Types::STRING)->setLength(16)->setNotNull(false)->create(),
             )
             ->setPrimaryKeyConstraint(
                 PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'), UnqualifiedName::unquoted('change_id'), UnqualifiedName::unquoted('head'), UnqualifiedName::unquoted('main_commit'))->create(),

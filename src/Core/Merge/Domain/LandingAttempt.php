@@ -48,6 +48,11 @@ final readonly class LandingAttempt
         // Set once the task is closed and the branch is deleted or kept, so a job delivered again repeats neither.
         #[ORM\Column(name: 'finished_at', type: 'utc_datetime_immutable', nullable: true)]
         public ?DateTimeImmutable $finishedAt = null,
+        // Apart from the end of the whole job, because a person can reopen the task while the branch step is still retried.
+        #[ORM\Column(name: 'task_done_at', type: 'utc_datetime_immutable', nullable: true)]
+        public ?DateTimeImmutable $taskDoneAt = null,
+        #[ORM\Column(name: 'branch_decision', length: 16, nullable: true, enumType: LandedBranchDecision::class)]
+        public ?LandedBranchDecision $branchDecision = null,
     ) {
     }
 
