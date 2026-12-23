@@ -216,7 +216,7 @@ The project filter hides the banners of other projects. The board does not updat
 - tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request));
 - usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices));
 - a drain older than two hours;
-- stalled blockers: a pull request that fixes a gate failing on main and that an open finding holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
+- stalled blockers: a pull request that fixes a gate failing on main and that a red check, an open finding or a missing approval holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
 
 All of them count on the board's Needs you card and in the You badge.
 
@@ -257,14 +257,14 @@ A hand-over item shows as soon as Intakt records the hand-over, also when writin
 
 A stalled blocker is a card with the Maintainer and these parts:
 
-- A first line naming the pull request, its project and the most severe finding that holds it ("Blocker #7 of alpha is held by an open finding: P2: Vulnerable release still locked").
+- A first line naming the pull request, its project and the one thing that holds it: "Blocker #7 of alpha is held by a red check", "... by an open finding: P2: Vulnerable release still locked" (the most severe one) or "... by a missing approval".
 - A line with the project's name and how long it has waited, counted from the check that raised it.
-- When its CI turned green (UTC), and that no review, build or CI run is working on it.
+- When its CI turned green (UTC), what holds it now, and that no review, build or CI run is working on it.
 - One button, "Open the pull request".
 
-The card leaves at the next check, at most a minute later, once the pull request merges, closes or gets a new commit, or once a review, a build or a CI run works on it. It is never listed under You handled today. If the work ends and the finding still holds the pull request, the card comes back.
+The card leaves at the next check, at most a minute later, once the pull request merges, closes or gets a new commit, once a review, a build or a CI run works on it, or once nothing named above holds it any more. It is never listed under You handled today. If the work ends and something still holds the pull request, the card comes back.
 
-With Home Assistant set up, a stalled blocker also pushes one notice to your phone with the finding and the link, once per commit and finding.
+With Home Assistant set up, a stalled blocker also pushes one notice to your phone with what holds it and the link, once per commit and hold (two findings are two holds).
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -721,7 +721,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a blocker an open finding holds ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a stalled blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -731,7 +731,7 @@ Run `php bin/console intakt:notifier:test` to send a test notice. It prints `del
 
 The reason never shows the token or the address: it names a malformed setting, not its value. An address with a user name or password (`user@` or `user:password@`) is refused as malformed; Home Assistant takes only the token.
 
-Each notice is sent at most once per item and state: a hand-over run again, or a blocker still held by the same finding at the same commit, sends none once one was tried, delivered or not.
+Each notice is sent at most once per item and state: a hand-over run again, or a blocker still held by the same thing at the same commit, sends none once one was tried, delivered or not.
 
 Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
@@ -2184,13 +2184,19 @@ Filing starts no build: add the project's eligibility label to make the issue a 
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
 
-The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green, no review, build or CI run works on it and an open finding holds it, the [Waiting on you page](#the-dashboard) shows a card naming the finding, with the pull request's link. A blocker that merges before that raises nothing.
+The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green and no review, build or CI run works on it, the [Waiting on you page](#the-dashboard) shows a card naming what holds it, with the pull request's link. A blocker that merges before that raises nothing. The card names the first of these that applies:
+
+- a red check: CI on its current commit has failed since, or was cancelled and not run again;
+- an open finding, the most severe one;
+- a missing approval: no published review has approved its current commit, or the commit touches protected paths and waits for your approval.
+
+An approved blocker with green CI raises no card, also when it is not merged yet.
 
 A CI run that Intakt read as still running counts until Intakt reads another result, so a failed read, a GitHub rate limit or a network outage raises no card for it.
 
 The check reads Intakt's own record of the mark, so a `blocker` label added by hand is never checked, and neither is a blocker marked before this check was installed. On an install from a clone, keep `php bin/console messenger:consume scheduler_blocker_stalls` running; the container image does it for you.
 
-Planned: marking for other gates, merging a blocker first (#5147), a card for a blocker held by a missing approval or a red check, and the Security engineer's work on it.
+Planned: marking for other gates, merging a blocker first (#5147), and the Security engineer's work on it.
 
 ### Project mode
 

@@ -14,6 +14,7 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Core\Maintainer\Contract\HeldBy;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Tests\Support\EventsReadAfter;
@@ -494,6 +495,11 @@ final class DashboardLedger implements Ledger
     public function stallBlocker(string $since): void
     {
         $this->add(LedgerEventKind::BlockerStalled, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871', 'head' => 'a', 'finding' => 'P2: The guard <b>lets</b> all in', 'finding_id' => 'F1', 'green_at' => '2026-10-28T11:00:00+00:00', 'since' => $since]);
+    }
+
+    public function stallBlockerHeldBy(HeldBy $hold): void
+    {
+        $this->add(LedgerEventKind::BlockerStalled, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871', 'head' => 'a', 'held_by' => $hold->value, 'green_at' => '2026-10-28T11:00:00+00:00', 'since' => '2026-10-28T11:30:00+00:00']);
     }
 
     public function endBlockerStall(): void

@@ -133,6 +133,45 @@ final class StoredHoldingFindingsTest extends KernelTestCase
         self::assertNull($this->holding());
     }
 
+    public function testOnlyAPublishedApprovalOfTheSameHeadGivesItAnApproval(): void
+    {
+        self::assertTrue($this->lacksApproval(), 'No review ran.');
+
+        $this->published(new Verdict(Decision::Approve, [], [], []), HeadStatus::Success);
+
+        self::assertFalse($this->lacksApproval());
+        self::assertTrue($this->lacksApproval(SampleIdentity::NEW_HEAD), 'An approval of an older head leaves the new one without.');
+    }
+
+    public function testARequestForChangesIsNoApproval(): void
+    {
+        $this->published($this->oneFinding(), HeadStatus::Failure);
+
+        self::assertTrue($this->lacksApproval());
+    }
+
+    public function testAProtectedHeadLacksItsApprovalUntilTheOwnersIsRecorded(): void
+    {
+        $round = $this->published(new Verdict(Decision::Approve, [], [], []), HeadStatus::Pending);
+        self::assertTrue($this->lacksApproval(), 'A pending status without a recorded ask proves no approval.');
+        $this->line(LedgerEventKind::OwnerAsked, ['round' => $round]);
+        self::assertTrue($this->lacksApproval());
+
+        $this->line(LedgerEventKind::OwnerApprovedHead, ['round' => $round]);
+
+        self::assertFalse($this->lacksApproval());
+    }
+
+    public function testARunningReviewLeavesTheApprovalOpenOnlyUntilItsWaitCeiling(): void
+    {
+        $running = $this->fixture->startAtHead(self::FIX, SampleIdentity::HEAD);
+        self::assertSame([true, false], [$this->findings()->isUnderReview('alpha', self::FIX), $this->lacksApproval()]);
+
+        $this->stalls->stall($running);
+
+        self::assertSame([false, true], [$this->findings()->isUnderReview('alpha', self::FIX), $this->lacksApproval()]);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -190,11 +229,20 @@ final class StoredHoldingFindingsTest extends KernelTestCase
 
     private function holding(string $head = SampleIdentity::HEAD): ?string
     {
+        return $this->findings()->mostSevereAt('alpha', self::FIX, new CommitId($head))?->text;
+    }
+
+    private function lacksApproval(string $head = SampleIdentity::HEAD): bool
+    {
+        return $this->findings()->lacksApprovalAt('alpha', self::FIX, new CommitId($head));
+    }
+
+    private function findings(): StoredHoldingFindings
+    {
         $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $ledger, new ChangeDecision());
         $requests = new StoredChangeRequests($this->fixture->transactions(), $verdicts, $this->fixture->ledger(), $this->fixture->ledgerPayloads(), $this->fixture->findingStore(), $ledger);
-        $findings = new StoredHoldingFindings($this->fixture->transactions(), $this->stalls, $this->fixture->escalationsOfChange(), $requests, new WatchedHeads($this->fixture->ledger()), $this->fixture->findingStore(), $ledger);
 
-        return $findings->mostSevereAt('alpha', self::FIX, new CommitId($head))?->text;
+        return new StoredHoldingFindings($this->fixture->transactions(), $this->stalls, $this->fixture->escalationsOfChange(), $requests, new WatchedHeads($this->fixture->ledger()), $this->fixture->findingStore(), $ledger);
     }
 }
