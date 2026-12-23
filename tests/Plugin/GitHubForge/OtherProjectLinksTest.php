@@ -122,12 +122,20 @@ final class OtherProjectLinksTest extends TestCase
         yield 'after a backtick in the title of a link' => ['[a](https://example.com/ "b `") symfony/ai#12 `', '[a](https://example.com/ "b \\`") `symfony/ai#12` \\`'];
         yield 'after a backtick in the address of an image' => ['![a](<b `c>) symfony/ai#12 `', '![a](<b \\`c>) `symfony/ai#12` \\`'];
         yield 'after a backtick in the title of a link definition' => ["[a]: https://example.com/ \"b `\"\nsymfony/ai#12 `", "[a]: https://example.com/ \"b \\`\"\n`symfony/ai#12` \\`"];
+        yield 'in a link definition after one with a backtick in its title' => ["[a]: https://example.com/ \"a `\"\n[b]: https://github.com/symfony/ai/pull/12 \"b `\"\n\nSee [b].", "[a]: https://example.com/ \"a \\`\"\n[b]\\: `https://github.com/symfony/ai/pull/12` \"b \\`\"\n\nSee [b]."];
+        yield 'in a link definition with a backtick in its label' => ['[a `]: https://github.com/symfony/ai/pull/12 "b `"', '[a \\`]\\: `https://github.com/symfony/ai/pull/12` "b \\`"'];
         yield 'after a backtick at the end of an address' => ['https://example.com/` symfony/ai#12 `', 'https://example.com/\\` `symfony/ai#12` \\`'];
         yield 'after a link another one is taken apart in' => ['[ [a](https://github.com/symfony/ai/pull/1) ](b "`") symfony/ai#2 `', '[ [a] (`https://github.com/symfony/ai/pull/1`) ](b "\\`") `symfony/ai#2` \\`'];
         yield 'in the second code span after an unpaired backtick' => ['`` `a` `symfony/ai#12`', '\\`\\` `a` \\` `symfony/ai#12` \\`'];
         yield 'after a fence in a quote on the line of its list marker' => ["- > ```\n  > code\n  > ```\n  > Same as symfony/ai#12", "- > ```\n  > code\n  > ```\n  > Same as `symfony/ai#12`"];
         yield 'an opt-in split across lines' => ["symfony/ai#12 <!-- upstream-link:\nreply -->", "`symfony/ai#12` <!-- upstream-link:\nreply -->"];
         yield 'an opt-in that closes on the next line' => ["symfony/ai#12 <!-- upstream-link: reply\n-->", "`symfony/ai#12` <!-- upstream-link: reply\n-->"];
+        yield 'an opt-in in the title of a link' => ['[a](url "<!-- upstream-link: title -->") symfony/ai#12', '[a](url "&lt;!-- upstream-link: title -->") `symfony/ai#12`'];
+        yield 'an opt-in in the title of the link itself' => ['[a](https://github.com/symfony/ai/pull/12 "<!-- upstream-link: title -->")', '[a] (`https://github.com/symfony/ai/pull/12` "&lt;!-- upstream-link: title -->")'];
+        yield 'an opt-in in the address of a link' => ['[a](<!-- upstream-link: address -->) symfony/ai#12', '[a](&lt;!-- upstream-link: address -->) `symfony/ai#12`'];
+        yield 'an opt-in in the title of a link definition' => ['[a]: https://github.com/symfony/ai/pull/12 "<!-- upstream-link: title -->"', '[a]\\: `https://github.com/symfony/ai/pull/12` "&lt;!-- upstream-link: title -->"'];
+        yield 'an opt-in in the title of a link in another cell' => ["| a | b |\n|---|---|\n| [a](url \"<!-- upstream-link: title -->\") | symfony/ai#12 |", "| a | b |\n|---|---|\n| [a](url \"<!-- upstream-link: title -->\") | `symfony/ai#12` |"];
+        yield 'an opt-in in the title of a link taken apart in another one' => ['[ [a](https://github.com/symfony/ai/pull/1 "<!-- upstream-link: title -->") ](b "`") symfony/ai#2 `', '[ [a] (`https://github.com/symfony/ai/pull/1` "&lt;!-- upstream-link: title -->") ](b "\\`") `symfony/ai#2` \\`'];
     }
 
     #[DataProvider('textsThatStay')]
@@ -200,6 +208,31 @@ final class OtherProjectLinksTest extends TestCase
         self::assertSame(str_repeat('\\* `symfony/ai#12` ', 5000), $this->unlinked(str_repeat('\\* symfony/ai#12 ', 5000)));
     }
 
+    public function testALongRunOfAddressesAndBackticksIsRepairedInLittleMemory(): void
+    {
+        $text = str_repeat('https://a.b`', 5000);
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        self::assertSame($text.' `symfony/ai#12`', $this->unlinked($text.' symfony/ai#12'));
+        self::assertLessThan(32 * 1024 * 1024, memory_get_peak_usage() - $before);
+    }
+
+    public function testAReferenceThatLeavesOnlyTheLongestFenceFreeIsPutInCode(): void
+    {
+        $tag = $this->linkWithBacktickRunsUpTo(79);
+        $fence = str_repeat('`', 80);
+
+        self::assertSame('See '.$fence.$tag.$fence.'x</a>', $this->unlinked('See '.$tag.'x</a>'));
+    }
+
+    public function testAReferenceThatLeavesNoFenceFreeIsRefused(): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed('The text could not be read for references to other projects, so it is not posted: a reference holds backtick runs of every length that could enclose it.'));
+
+        $this->unlinked('See '.$this->linkWithBacktickRunsUpTo(80).'x</a>');
+    }
+
     public function testATextThatCannotBeReadIsRefusedAndNotReturnedAsItIs(): void
     {
         $limit = ini_get('pcre.backtrack_limit');
@@ -215,6 +248,13 @@ final class OtherProjectLinksTest extends TestCase
             ini_set('pcre.backtrack_limit', (string) $limit);
             ini_set('pcre.jit', (string) $jit);
         }
+    }
+
+    private function linkWithBacktickRunsUpTo(int $longest): string
+    {
+        $runs = array_map(static fn (int $length): string => str_repeat('`', $length), range(1, $longest));
+
+        return '<a href="https://github.com/symfony/ai/pull/1" title="'.implode(' ', $runs).'">';
     }
 
     private function unlinked(string $text): string

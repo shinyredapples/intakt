@@ -27,18 +27,23 @@ final readonly class LinkTarget
         return null === $end ? '' : substr($text, $offset, $end - $offset);
     }
 
-    // The link definitions a paragraph starts with, with the markers before them, because the paragraph's text begins after them (https://spec.commonmark.org/0.31.2/#link-reference-definitions).
-    public static function definitionsIn(string $text): string
+    // The link definitions a paragraph starts with, with the markers before them, because the paragraph's text begins after them (https://spec.commonmark.org/0.31.2/#link-reference-definitions); each as its label and its target, because a backtick in one pairs with none in the other.
+    /**
+     * @return list<string>
+     */
+    public static function definitionsIn(string $text): array
     {
+        $pieces = [];
         $end = 0;
         $start = self::endOf(self::MARKERS.self::START_OF_A_DEFINITION, $text, 0);
 
         while (null !== $start && null !== $defined = self::endOfDefinition($text, $start)) {
+            array_push($pieces, substr($text, $end, $start - $end), substr($text, $start, $defined - $start));
             $end = $defined;
             $start = self::endOf(self::START_OF_A_DEFINITION, $text, $end);
         }
 
-        return substr($text, 0, $end);
+        return $pieces;
     }
 
     private static function endOf(string $pattern, string $text, int $offset): ?int

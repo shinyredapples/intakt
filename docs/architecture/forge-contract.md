@@ -86,13 +86,13 @@ On that second read, when a push moved the head meanwhile, Intakt leaves the bod
 
 `new OtherProjectLinks('owner/name')->unlinked($text)` takes the repository the text is written to; references to that one stay, in any letter case. It follows the rules of the [`commits` gate](quality-gates.md), which the image does not hold; `OtherProjectLinksTest` runs that gate over the repaired texts.
 
-- **Stays as it is:** a code span, a fenced block, an HTML comment, and a line with `<!-- upstream-link: <reason> -->`. In a table the opt-in counts for its whole row. It needs a reason and must close on its line.
+- **Stays as it is:** a code span, a fenced block, an HTML comment, and a line with `<!-- upstream-link: <reason> -->`. In a table the opt-in counts for its whole row. It needs a reason and must close on its line. In a link's address or title, or in a link definition, it does not count, because GitHub reads it as text there.
 - **Taken apart:** a Markdown link, an autolink or a link definition to such a reference, so its address shows as code.
 - **Inside an HTML block:** the reference goes into a `<code>` tag, because GitHub shows backticks there as text.
-- **Around a repair:** a backtick without a partner in the same block gets a backslash, so it cannot pair with the new ones.
+- **Around a repair:** a backtick without a partner in the same block gets a backslash, so it cannot pair with the new ones. A comment in a link's address or title gets `&lt;` for its `<`, so it stays text when the link is taken apart.
 - **In doubt:** a line counts as prose, so a reference in an indented code block gets backticks too.
 
-Repairing a repaired text changes nothing. A text PCRE cannot read is a `ForgeWriteFailed`, never returned unrepaired.
+Repairing a repaired text changes nothing. A text PCRE cannot read, or a reference that itself holds backtick runs of every length from 1 to 80 (GitHub reads no longer ones as code), is a `ForgeWriteFailed`, never returned unrepaired.
 
 ### Filing split parts
 

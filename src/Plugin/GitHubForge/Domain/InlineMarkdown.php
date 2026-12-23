@@ -25,9 +25,15 @@ final readonly class InlineMarkdown
      */
     public static function partsOf(string $text): array
     {
-        $definitions = LinkTarget::definitionsIn($text);
+        $parts = [];
+        $offset = 0;
 
-        return [...self::partsFrom(0, $definitions), ...self::partsFrom(strlen($definitions), $text)];
+        foreach (LinkTarget::definitionsIn($text) as $piece) {
+            array_push($parts, ...self::partsReadApart($piece, $offset));
+            $offset += strlen($piece);
+        }
+
+        return [...$parts, ...self::partsFrom($offset, $text)];
     }
 
     // Without escapes and backticks, because GitHub reads no Markdown inside an HTML block.
@@ -51,6 +57,19 @@ final readonly class InlineMarkdown
         return $parts;
     }
 
+    // Apart from the text around it, because a backtick in there pairs with none outside.
+    /**
+     * @return list<InlinePart>
+     */
+    private static function partsReadApart(string $apart, int $start): array
+    {
+        return array_map(static fn (InlinePart $part): InlinePart => new InlinePart(
+            InlinePartKind::Comment === $part->kind ? InlinePartKind::CommentInTarget : $part->kind,
+            $part->text,
+            $start + $part->start,
+        ), self::partsFrom(0, $apart));
+    }
+
     /**
      * @return list<InlinePart>
      */
@@ -69,9 +88,25 @@ final readonly class InlineMarkdown
                 continue;
             }
 
+            $parts[] = $part;
+            $offset = $part->end();
             $apart = self::textReadApartAfter($part, $brackets, $text);
-            array_push($parts, $part, ...self::partsReadApart($apart, $part));
-            $offset = $part->end() + strlen($apart);
+
+            if ('' === $apart) {
+                continue;
+            }
+
+            // Read on here and not in a call of its own, because each address in such a rest has one too, and thousands of nested calls would use up the memory.
+            if (InlinePartKind::Address === $part->kind && $offset + strlen($apart) === strlen($text)) {
+                [$runs, $brackets] = [$runs->readApart(), new OpenBrackets()];
+
+                continue;
+            }
+
+            // With the "]" before a target, because an address right after "](" ends at the link's ")".
+            $before = InlinePartKind::Bracket === $part->kind ? $part->text : '';
+            array_push($parts, ...self::partsReadApart($before.$apart, $offset - strlen($before)));
+            $offset += strlen($apart);
         }
 
         return $parts;
@@ -92,23 +127,6 @@ final readonly class InlineMarkdown
         $matched = preg_match('/\G[^\s<`]*+`[^\s<]*+/', $text, $rest, 0, $offset);
 
         return false === $matched ? throw TextNotRead::because(preg_last_error_msg()) : ($rest[0] ?? '');
-    }
-
-    // Apart from the text around it, because a backtick in there pairs with none outside.
-    /**
-     * @return list<InlinePart>
-     */
-    private static function partsReadApart(string $apart, InlinePart $after): array
-    {
-        if ('' === $apart) {
-            return [];
-        }
-
-        // With the "]" before a target, because an address right after "](" ends at the link's ")".
-        $before = InlinePartKind::Bracket === $after->kind ? $after->text : '';
-        $start = $after->end() - strlen($before);
-
-        return array_map(static fn (InlinePart $part): InlinePart => new InlinePart($part->kind, $part->text, $start + $part->start), self::partsFrom(0, $before.$apart));
     }
 
     private static function firstPart(string $text, int $offset): ?InlinePart

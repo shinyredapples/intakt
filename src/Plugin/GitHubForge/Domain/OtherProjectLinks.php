@@ -148,12 +148,13 @@ final readonly class OtherProjectLinks
         $repaired = '';
         $offset = 0;
 
-        foreach ($this->withUnpairedBackticks($references, $parts) as $part) {
+        foreach ($this->withPartsToEscape($references, $parts) as $part) {
             $before = substr($prose, $offset, $part->start - $offset);
             $offset = $part->end();
+            $escaped = $this->escaped($part);
 
-            if (InlinePartKind::Backticks === $part->kind) {
-                $repaired .= $before.str_repeat('\\`', strlen($part->text));
+            if (null !== $escaped) {
+                $repaired .= $before.$escaped;
 
                 continue;
             }
@@ -166,19 +167,29 @@ final readonly class OtherProjectLinks
         return $this->repairedProse($repaired.substr($prose, $offset));
     }
 
-    // Those get a backslash, because GitHub reads only one more code span of each length after a backtick without a partner, and a link taken apart is text, where the backticks of its title count.
     /**
      * @param list<InlinePart> $references
      * @param list<InlinePart> $parts
      *
      * @return list<InlinePart>
      */
-    private function withUnpairedBackticks(array $references, array $parts): array
+    private function withPartsToEscape(array $references, array $parts): array
     {
-        $changed = [...$references, ...array_filter($parts, static fn (InlinePart $part): bool => InlinePartKind::Backticks === $part->kind)];
+        $changed = [...$references, ...array_filter($parts, fn (InlinePart $part): bool => null !== $this->escaped($part))];
         usort($changed, static fn (InlinePart $one, InlinePart $other): int => $one->start <=> $other->start);
 
         return $changed;
+    }
+
+    // A backtick without a partner, because GitHub reads only one more code span of each length after it, and a comment in a link's title, because a link taken apart is text, where it would be a comment that opts in.
+    private function escaped(InlinePart $part): ?string
+    {
+        return match ($part->kind) {
+            InlinePartKind::Backticks => str_repeat('\\`', strlen($part->text)),
+            // As an entity, because an address right before it would take a backslash in.
+            InlinePartKind::CommentInTarget => '&lt;'.substr($part->text, 1),
+            default => null,
+        };
     }
 
     // A link's destination and a link definition would take the code span as their address, so the one is set apart and the other's colon escaped; a backslash or a backtick right before the span would change its opening run.
@@ -195,7 +206,12 @@ final readonly class OtherProjectLinks
         $code = InlinePartKind::Autolink === $reference->kind ? substr($reference->text, 1, -1) : $reference->text;
         preg_match_all('/`+/', $code, $runs);
         $taken = array_map(strlen(...), $runs[0]);
-        $length = array_find(range(1, count($taken) + 1), static fn (int $length): bool => !in_array($length, $taken, true)) ?? 1;
+        $length = array_find(range(1, BacktickRuns::LONGEST), static fn (int $length): bool => !in_array($length, $taken, true));
+
+        if (null === $length) {
+            throw TextNotRead::because('a reference holds backtick runs of every length that could enclose it');
+        }
+
         $fence = str_repeat('`', $length);
         $gap = str_ends_with($code, '`') ? ' ' : '';
 

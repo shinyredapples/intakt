@@ -10,7 +10,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final class BacktickRuns
 {
-    private const int LONGEST = 80;
+    public const int LONGEST = 80;
 
     private int $next = 0;
     private bool $oneFoundNoPartner = false;
@@ -37,6 +37,15 @@ final class BacktickRuns
         }
 
         return new self($runs);
+    }
+
+    // With the runs already listed, because a text can hold thousands of addresses whose rest is read apart.
+    public function readApart(): self
+    {
+        $apart = new self($this->runs);
+        $apart->next = $this->next;
+
+        return $apart;
     }
 
     public function endOfSpan(InlinePart $opener): ?int
