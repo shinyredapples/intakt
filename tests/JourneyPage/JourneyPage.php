@@ -64,7 +64,6 @@ final readonly class JourneyPage
     private function drawn(DailyChart $chart): string
     {
         return match ($chart->form) {
-            ChartForm::StackedBars => new StackedBarSvg()->svg($chart),
             ChartForm::GroupedBars => new GroupedBarSvg()->svg($chart),
             ChartForm::Line => new LineSvg()->svg($chart),
         };
