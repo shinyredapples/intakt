@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -11,9 +12,12 @@ use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
+use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild;
+use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -28,6 +32,7 @@ use Intakt\Core\Lanes\Infrastructure\LaneTaskMarkingStore;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LaneTaskStateMachine;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Infrastructure\SlotHeldClaims;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
@@ -35,6 +40,7 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\QueuedSlotRelease;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlotHandler;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
@@ -42,9 +48,12 @@ use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Build\UseCase\BuildTask\ScriptedBuildTask;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightChecks;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
+use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -53,25 +62,27 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Throwable;
 
-// From the claim of a real fill to the next one, because the build names the claim by the moment its message carries, and only a release that matches the moment the slot stored frees it.
+// From the claim of a real fill, through the build handler, to the next fill, because the build names the claim by the moment its message carries, and only a release that matches the moment the slot stored frees it.
 #[Group('persistence')]
+#[CoversClass(BuildClaimedTaskHandler::class)]
 #[CoversClass(QueuedSlotRelease::class)]
 #[CoversClass(ReleaseBuildSlotHandler::class)]
 #[CoversClass(ReleaseSlotOfFailedBuild::class)]
 #[UsesClass(BuildClaimedTask::class)]
-#[UsesClass(BuildClaimedTaskHandler::class)]
+#[UsesClass(BuildTask::class)]
 #[UsesClass(ClaimedTaskNotBuilt::class)]
+#[UsesClass(ClaimRunLock::class)]
 #[UsesClass(FinishedBuildClaim::class)]
 #[UsesClass(FinishedClaims::class)]
+#[UsesClass(NewestBuildStep::class)]
 #[UsesClass(PassedOverTasks::class)]
 #[UsesClass(ReleaseBuildSlot::class)]
 #[UsesClass(SlotClaim::class)]
+#[UsesClass(SlotHeldClaims::class)]
 #[UsesClass(FillBuildSlot::class)]
 #[UsesClass(FillBuildSlotHandler::class)]
 #[UsesClass(BuildSlots::class)]
@@ -88,6 +99,8 @@ use Throwable;
 #[UsesClass(ProjectsWithAShare::class)]
 final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
 {
+    use ScriptedBuildTask;
+
     private QueuedBuilds $queue;
 
     private MockClock $clock;
@@ -98,9 +111,11 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
     #[TestWith([BuildEnd::NotStarted, 'parked'])]
     public function testABuildThatEndedMovesItsTaskOnAndItsSlotTakesTheNextTask(BuildEnd $end, string $place): void
     {
+        $this->scriptABuildThatEnds($end);
         $build = $this->buildOfTheFirstTask();
 
-        new QueuedSlotRelease($this->queue)->release(new SlotClaim($build->project, $build->issue, $build->slot, $build->claimedAt), $end);
+        // Only a refused push also fails the message, after its release was queued.
+        self::assertSame(BuildEnd::NotStarted === $end, $this->stoppedBy($build) instanceof ClaimedTaskNotBuilt);
         $this->workTheQueue();
 
         self::assertSame([7 => $place, 8 => 'building'], $this->places());
@@ -132,6 +147,7 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        $this->prepareBuildParts();
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
         $this->queue = new QueuedBuilds($this->connection());
@@ -139,17 +155,42 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
         $this->clock = new MockClock('2026-12-07T10:00:00.123456Z');
     }
 
+    protected function tearDown(): void
+    {
+        $this->removeBuildParts();
+        parent::tearDown();
+    }
+
+    private function scriptABuildThatEnds(BuildEnd $end): void
+    {
+        match ($end) {
+            BuildEnd::Pushed => null,
+            BuildEnd::Failed => $this->cloneFails = true,
+            BuildEnd::Asked => $this->issue = Issues::task(7, ['intakt', 'bug']),
+            BuildEnd::NotStarted => $this->remoteCheckedAgainst = 'acme/beta',
+        };
+    }
+
     private function buildOfTheFirstTask(): BuildClaimedTask
     {
-        $this->fill(new FillBuildSlot('demo', 1));
+        $this->fill(new FillBuildSlot('alpha', 1));
 
         self::assertSame([1 => 7], $this->heldBySlots());
         self::assertCount(1, $this->queue->messages);
+        // Later than the claim, so a release that names the current moment in place of the claim's frees nothing.
+        $this->clock->sleep(3600);
 
         return $this->queue->messages[0];
     }
 
     private function fill(FillBuildSlot $fill): void
+    {
+        $source = $this->workSource();
+
+        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 1, ['alpha' => 100], $this->clock, new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 100]), $this->queue, new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds())($fill);
+    }
+
+    private function workSource(): WorkSource
     {
         $source = self::createStub(WorkSource::class);
         $source->method('nextWork')->willReturnCallback(static function (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick {
@@ -157,15 +198,30 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
 
             return $next instanceof Task ? WorkPick::picked($next) : WorkPick::nothing(NothingPicked::NoTaskReady);
         });
+        // The revision Issues::task() reads, so the build handler finds the claim still vouched for.
+        $source->method('stillLists')->willReturn(new DateTimeImmutable('2026-11-10T10:00:00Z'));
 
-        new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 1, ['demo' => 100], $this->clock, new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['demo' => 100]), $this->queue, new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds())($fill);
+        return $source;
     }
 
-    private function failForGood(BuildClaimedTask $build, Throwable $failure): void
+    private function stoppedBy(BuildClaimedTask $build): ?ClaimedTaskNotBuilt
     {
-        $listener = new ReleaseSlotOfFailedBuild(new QueuedSlotRelease($this->queue), new FinishedClaims($this->connection(), $this->clock), new LockFactory(new InMemoryStore()), new NullLogger());
+        try {
+            $this->handler()($build);
+        } catch (ClaimedTaskNotBuilt $stopped) {
+            return $stopped;
+        }
 
-        $listener(new WorkerMessageFailedEvent(new Envelope($build), 'async', $failure));
+        return null;
+    }
+
+    private function handler(): BuildClaimedTaskHandler
+    {
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn('acme/alpha');
+        $ledger = new InMemoryLedger();
+
+        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), new SlotHeldClaims($this->slots(), $this->workSource()), new FinishedClaims($this->connection(), $this->clock), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->queue));
     }
 
     // Handled after the send returned, as a worker does, because the listener queues inside its own transaction.
@@ -181,7 +237,7 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
 
     private function release(ReleaseBuildSlot $release): void
     {
-        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $this->queue, ['demo' => 100])($release);
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $this->queue, ['alpha' => 100])($release);
     }
 
     /**
@@ -210,6 +266,13 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
         }
 
         return $held;
+    }
+
+    private function failForGood(BuildClaimedTask $build, Throwable $failure): void
+    {
+        $listener = new ReleaseSlotOfFailedBuild(new QueuedSlotRelease($this->queue), new FinishedClaims($this->connection(), $this->clock), $this->locks, new NullLogger());
+
+        $listener(new WorkerMessageFailedEvent(new Envelope($build), 'async', $failure));
     }
 
     private function slots(): BuildSlots
