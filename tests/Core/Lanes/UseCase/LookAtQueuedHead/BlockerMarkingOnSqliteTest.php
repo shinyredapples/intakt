@@ -967,7 +967,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
      */
     private function github(string $method, string $url, array $options): ResponseInterface
     {
-        $address = new Uri($url);
+        // Escaped here, because the HTTP client sends the brackets of `[bot]` as they are, which GitHub accepts and RFC 3986 does not.
+        $address = new Uri(strtr($url, ['[' => '%5B', ']' => '%5D']));
         $path = $address->getPath();
         if (str_starts_with($path, '/repos/acme/widget/actions/')) {
             $this->reads[] = substr($path, strlen('/repos/acme/widget/actions/')).('/repos/acme/widget/actions/runs' === $path ? '@'.$this->headAsked((string) $address->getQuery()) : '');
@@ -984,7 +985,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/commits/[0-9a-f]{40}/check-suites$#', $path) => new MockResponse('{"total_count":0,"check_suites":[]}'),
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
             // Before the open blockers' arm, because the filing's search and create share its path.
-            'GET /repos/acme/widget/issues' === $method.' '.$path && str_starts_with((string) $address->getQuery(), 'state=all') => new MockResponse('[]'),
+            'GET /repos/acme/widget/issues' === $method.' '.$path && str_contains((string) $address->getQuery(), 'creator=') => new MockResponse('[]'),
             'POST /repos/acme/widget/issues' === $method.' '.$path => $this->issueFiled($options),
             '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
@@ -1021,7 +1022,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
      */
     private function issueFiled(array $options): MockResponse
     {
-        return new MockResponse(json_encode(['number' => 4870, 'state' => 'open', 'performed_via_github_app' => ['id' => 12345], ...(array) json_decode($this->bodyOf($options), true, flags: JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR), ['http_code' => 201]);
+        return new MockResponse(json_encode(['number' => 4870, 'state' => 'open', 'performed_via_github_app' => null, ...(array) json_decode($this->bodyOf($options), true, flags: JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR), ['http_code' => 201]);
     }
 
     // Answered only to the query the read must send, so a listing without the label filter fails the test.
