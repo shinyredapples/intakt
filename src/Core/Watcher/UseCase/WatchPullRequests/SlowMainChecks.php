@@ -16,11 +16,12 @@ use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
 
-// A check on main over the warning files or updates one issue (#5429), from the recorded durations alone, so a failed publication is tried again on the next tick without reading the jobs again; a failure leaves the rest of the tick as it was.
+// A check on main over the warning files or updates one issue (#5429), decided from the recorded durations alone, so a failed publication is tried again on the next tick without measuring the attempt again; a failure leaves the rest of the tick as it was.
 final readonly class SlowMainChecks
 {
     public function __construct(
         private SlowCheckIssue $issue,
+        private SlowCheckDetails $details,
         private SlowCheckLedger $ledger,
         private LoggerInterface $logger,
     ) {
@@ -70,6 +71,9 @@ final readonly class SlowMainChecks
         return null === $standing || [$run->id, $run->attempt] > [$standing->id, $standing->attempt];
     }
 
+    /**
+     * @throws ForgeRateLimited
+     */
     private function alertOf(WatchedProject $project, MainCiRun $run, MainCheckDuration $check): MainCheckAlert
     {
         $branch = $project->source->base;
@@ -78,7 +82,7 @@ final readonly class SlowMainChecks
 
         return new MainCheckAlert(
             sprintf('CI: the check on %s runs over %d minutes', $branch, SlowCheckIssue::WARNING_MINUTES),
-            sprintf("The `check` job of CI run %d (attempt %d) on `%s` took %s, over the %d-minute warning. It finished at %s.\n\nIntakt updates this issue while it is open, each time a newer run on `%s` takes over %d minutes. Close it once the check is fast again; a later slow run then files a new one.", $run->id, $run->attempt, $branch, $took, SlowCheckIssue::WARNING_MINUTES, $finished, $branch, SlowCheckIssue::WARNING_MINUTES),
+            sprintf("The `check` job of CI run %d (attempt %d) on `%s` took %s, over the %d-minute warning. It finished at %s.\n\n%s\n\nIntakt updates this issue while it is open, each time a newer run on `%s` takes over %d minutes. Close it once the check is fast again; a later slow run then files a new one.", $run->id, $run->attempt, $branch, $took, SlowCheckIssue::WARNING_MINUTES, $finished, $this->details->of($project->name, $run), $branch, SlowCheckIssue::WARNING_MINUTES),
         );
     }
 }

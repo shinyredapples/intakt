@@ -18,6 +18,7 @@ final readonly class SlowPullRequestChecks
 {
     public function __construct(
         private SlowCheckIssue $issue,
+        private SlowCheckDetails $details,
         private SlowCheckLedger $ledger,
         private LoggerInterface $logger,
     ) {
@@ -95,6 +96,10 @@ final readonly class SlowPullRequestChecks
         return array_last($ofHead);
     }
 
+    // Details of the current head alone, because its run is the one the next push can still make faster.
+    /**
+     * @throws ForgeRateLimited
+     */
     private function alertOf(WatchedProject $project, SlowHeads $heads): MainCheckAlert
     {
         $body = <<<'TEXT'
@@ -103,12 +108,14 @@ final readonly class SlowPullRequestChecks
             - `%3$s` took %4$s
             - `%5$s` before it took %6$s
 
-            Intakt updates this issue while it is open, each time a check on `%7$s` or on two consecutive heads of a pull request takes over %1$d minutes. Close it once the check is fast again; a later slow check then files a new one.
+            %7$s
+
+            Intakt updates this issue while it is open, each time a check on `%8$s` or on two consecutive heads of a pull request takes over %1$d minutes. Close it once the check is fast again; a later slow check then files a new one.
             TEXT;
 
         return new MainCheckAlert(
             sprintf('CI: the check on a pull request runs over %d minutes', SlowCheckIssue::WARNING_MINUTES),
-            sprintf($body, SlowCheckIssue::WARNING_MINUTES, $heads->change, $heads->current->head, $this->tookOf($heads->current), $heads->previous->head, $this->tookOf($heads->previous), $project->source->base),
+            sprintf($body, SlowCheckIssue::WARNING_MINUTES, $heads->change, $heads->current->head, $this->tookOf($heads->current), $heads->previous->head, $this->tookOf($heads->previous), $this->details->of($project->name, $heads->current->run), $project->source->base),
         );
     }
 
