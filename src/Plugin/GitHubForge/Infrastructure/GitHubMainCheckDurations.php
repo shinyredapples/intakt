@@ -14,8 +14,6 @@ use Override;
 // The runs of the workflow that holds the gates, on main's own events or the pull request's, because a run of the other kind or another workflow's job of the same name says nothing about the check asked for.
 final readonly class GitHubMainCheckDurations implements MainCheckDurations
 {
-    // Only this job of .github/workflows/ci.yml, because it runs `bin/check` under the time limit the status watches.
-    private const string JOB = 'check';
     // As many as the status shows, so the watcher lists nothing it would not report.
     private const int RUNS = 10;
     private const string CHANGE_EVENT = 'pull_request';
@@ -57,17 +55,12 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         return array_values(array_map($this->runOf(...), array_filter($listed, $this->isCompletedForChange(...))));
     }
 
-    // Every job's name read as text, because a check job without a readable name would otherwise record the attempt for good as one without a check.
     #[Override]
     public function checkOf(string $project, MainCiRun $run): ?MainCheckDuration
     {
-        $checks = array_values(array_filter($this->ci->jobsOfAttempt($this->repositories->addressOf($project), $run->id, $run->attempt), fn (array $job): bool => self::JOB === $this->text($job, 'name')));
+        $check = $this->ci->checkJobOf($this->repositories->addressOf($project), $run);
 
-        if (count($checks) > 1) {
-            throw new ForgeReadFailed(sprintf('GitHub listed more than one "%s" job for attempt %d of run %d.', self::JOB, $run->attempt, $run->id));
-        }
-
-        return [] === $checks ? null : $this->durationOf($checks[0]);
+        return null === $check ? null : $this->durationOf($check);
     }
 
     /**
@@ -129,7 +122,7 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
     private function durationOf(array $job): ?MainCheckDuration
     {
         if ('completed' !== $this->text($job, 'status')) {
-            throw new ForgeReadFailed(sprintf('GitHub listed the "%s" job of a completed run as not completed.', self::JOB));
+            throw new ForgeReadFailed(sprintf('GitHub listed the "%s" job of a completed run as not completed.', GitHubCiJobs::CHECK_JOB));
         }
 
         if ('skipped' === $this->text($job, 'conclusion')) {
@@ -139,6 +132,6 @@ final readonly class GitHubMainCheckDurations implements MainCheckDurations
         $started = $this->moments->parse($this->text($job, 'started_at'));
         $completed = $this->moments->parse($this->text($job, 'completed_at'));
 
-        return $completed >= $started ? new MainCheckDuration($completed, $completed->getTimestamp() - $started->getTimestamp()) : throw new ForgeReadFailed(sprintf('GitHub listed the "%s" job as completed before it started.', self::JOB));
+        return $completed >= $started ? new MainCheckDuration($completed, $completed->getTimestamp() - $started->getTimestamp()) : throw new ForgeReadFailed(sprintf('GitHub listed the "%s" job as completed before it started.', GitHubCiJobs::CHECK_JOB));
     }
 }
