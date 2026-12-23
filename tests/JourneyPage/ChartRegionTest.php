@@ -57,9 +57,9 @@ final class ChartRegionTest extends TestCase
 
         $region = new ChartRegion()->region($chart);
 
-        self::assertStringContainsString('![Tokens per day by lane (measured)]', $region->text);
+        self::assertStringContainsString('![Tokens per day by account (measured)]', $region->text);
         self::assertStringContainsString("Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.", $region->text);
-        self::assertStringContainsString('| Day | Claude, building (measured) |', $region->text);
+        self::assertStringContainsString('| Day | Claude account 1 (measured) |', $region->text);
     }
 
     public function testAnIssueChartNamesItsSeriesAsCountedAndSaysTheyComeFromTheForgesApi(): void
