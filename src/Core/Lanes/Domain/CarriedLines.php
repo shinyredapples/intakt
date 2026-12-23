@@ -55,7 +55,7 @@ final readonly class CarriedLines
         return [] === $this->lines ? $lines : array_values(array_filter($lines, fn (string $line): bool => !isset($this->lines[MovedLineMatch::Identical->keyOf($line)])));
     }
 
-    // Each line's text with its key without link targets, because the move may have rewritten one in a line it carried.
+    // Each line's text with its key without link targets, because the move may have rewritten one.
     /**
      * @param list<PatchedFile> $files
      *
@@ -75,7 +75,7 @@ final readonly class CarriedLines
         return $keys;
     }
 
-    // One at a time and no list of all, because the patch can have millions, and none over the longest, because a copy of one with its escapes could take the worker's memory. Only inside a hunk, where "+++ b" is an added line; outside it names a file.
+    // One at a time and no list of all, because the patch can have millions, and none over the longest, because its escaped copy could take the worker's memory. Only inside a hunk, where "+++ b" is an added line; outside it names a file.
     /**
      * @return iterable<string>
      */

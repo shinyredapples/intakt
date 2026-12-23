@@ -11,7 +11,7 @@ final readonly class WholeChange
 {
     public function __construct(
         public Change $change,
-        // From the oldest commit where the branch left main to the merge base, so it is empty for a branch that never merged main, because nothing was carried then.
+        // From the oldest commit where the branch left main to the merge base; empty without a merge of main, because nothing was carried then.
         public string $mainsDocsPatch,
     ) {
     }

@@ -21,7 +21,7 @@ final readonly class PushedHeadSize
         return new self(null);
     }
 
-    // The whole change, because the contract measures the pull request and never the latest push alone; with what main changed under docs/ since the branch left it, because a line carried from there is no move.
+    // The whole change, because the contract measures the pull request and never the latest push alone; with main's own change under docs/, because a line carried from there is no move.
     public static function ofPatch(string $patch, string $mainsDocsPatch = ''): self
     {
         // Its own length, because no changed text is missing from it, so a patch too long to measure is handed over instead of measured.
