@@ -33,13 +33,13 @@ flowchart LR
 
 ## The charts
 
-The picture charts show tokens per day by account, tokens per merged pull request, issues opened and closed per day, and how many issues were open each day. Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
+The three picture charts show tokens per merged pull request, issues opened and closed per day, and how many issues were open each day. Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
 
 Each figure carries a word saying how it came to be: **counted** (Intakt counted it from GitHub), **measured** (the AI companies reported it) or **estimated** (worked out, such as tokens reserved for steps that were stopped before they reported their use).
 
 ## The kept merge count
 
-Tokens per merged pull request divides each day's tokens by the pull requests merged that day. Merges keep coming in after a day is over, so counting them again every time would change old figures. So the first time the program counts the merges for a given usage file, it writes the counts into a hidden line at the end of that chart's part. While the usage file stays the same, later runs reuse those counts, and the token charts stay exactly as they were. Once the usage file changes, the merges are counted again and the line is written anew.
+Tokens per merged pull request divides each day's tokens by the pull requests merged that day. Merges keep coming in after a day is over, so counting them again every time would change old figures. So the first time the program counts the merges for a given usage file, it writes the counts into a hidden line at the end of that chart's part. While the usage file stays the same, later runs reuse those counts, and the chart stays exactly as it was. Once the usage file changes, the merges are counted again and the line is written anew.
 
 ## A journey page for every project (planned)
 

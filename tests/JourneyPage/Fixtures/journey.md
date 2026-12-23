@@ -21,9 +21,6 @@ Story between.
 <!-- journey:begin account-days -->
 <!-- journey:end account-days -->
 
-<!-- journey:begin tokens-by-account -->
-<!-- journey:end tokens-by-account -->
-
 <!-- journey:begin tokens-per-merge -->
 <!-- journey:end tokens-per-merge -->
 
