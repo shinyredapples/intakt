@@ -2191,7 +2191,11 @@ If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) f
 
 If the fix closed unmerged, or more than the audit fails (also after the merge or comment), red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
 
-When main's own CI fails the audit, Intakt also runs its own `composer audit` of main's current `composer.json` and `composer.lock`, at most every ten minutes, in every install that watches the project's `github` repository. It records in the ledger (`main_audited`) which advisories hit which packages, never what a CI log says. Advisories main's `composer.json` ignores (`config.audit` or `config.policy`) are recorded too.
+Intakt also runs its own `composer audit` of main's current `composer.json` and `composer.lock`, at most every ten minutes, in every install that watches the project's `github` repository. It does so when main's own CI fails the audit, or when at least two open pull requests fail it whose heads and tested bases leave the audit's inputs as main has them.
+
+So a new advisory is found while main's last CI is still green and before anyone opened a fix. One such pull request alone, or one that changes an input, starts nothing. While the GitHub App's hourly calls are below `github.reserve_percent`, Intakt does not look at the pull requests for this.
+
+It records in the ledger (`main_audited`) which advisories hit which packages, never what a CI log says. Advisories main's `composer.json` ignores (`config.audit` or `config.policy`) are recorded too.
 
 If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning, tries again and files no issue.
 

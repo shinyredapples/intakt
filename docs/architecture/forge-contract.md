@@ -269,7 +269,7 @@ An answer that is not a JSON object, a run without `head_sha`, a run of the head
 
 `Plugin/Forge/Contract/CiGateEvidence` (issue #4891, part 1 of #4882) names the gates that failed on one exact head, for [blocker](../design/05-architecture/08-merge.md#blockers) detection, and whether and when a candidate fix's head passed the gate step (issue #5093, part 1 of #5000; the moment since #5108). It is apart from `HeadChecks` and `FailedJobs`, because a red workflow, job or step names no gate: one step runs every gate.
 
-It has two production callers. The [audit of current main](maintainer.md#the-audit-of-current-main) (#5485) reads `failedGatesOnBranch` for main from the watcher's tick, at most every ten minutes.
+It has two production callers. The [audit of current main](maintainer.md#the-audit-of-current-main) (#5485) reads `failedGatesOnBranch` for main from the watcher's tick, at most every ten minutes. When main shows no audit failure, it reads `failedGatesOfChange` for the open pull requests whose heads hold the audit's inputs as main does (#5487).
 
 The other is the lane's blocker detection (#5108, part 2 of #5094): at a queued head's first green look it reads `failedGatesOnBranch` for main and `gatePassStartedAt` for the head, then calls [marking a blocker pair](#marking-a-blocker-pair) (see [Review lane](lanes.md)). When main shows no audit failure, the same detection reads `failedGatesOfChange` for other open pull requests whose heads hold the audit's inputs as main does (#4893, part 3 of #4882; see [Changed files between two commits](#changed-files-between-two-commits)).
 
@@ -304,7 +304,7 @@ The other is the lane's blocker detection (#5108, part 2 of #5094): at a queued 
 
 **Trust boundary.** A summary is evidence only as far as the code that printed it can be trusted, because the code under test writes to the same log as the gate step. On main's own head (`push`, `schedule` and `workflow_dispatch` runs on the default branch) that code was reviewed and merged.
 
-On a pull request's head it was not: that head's code can print a summary and so name any gate. The reader does not authenticate log text against the code under test. Every `FailedCiGate` carries its origin and base, and the caller weighs evidence from a pull request's head: the lane's blocker detection counts it only for heads and bases that leave the code running the gate untouched, and only when two distinct heads agree (see [Review lane](lanes.md)).
+On a pull request's head it was not: that head's code can print a summary and so name any gate. The reader does not authenticate log text against the code under test. Every `FailedCiGate` carries its origin and base, and the caller weighs evidence from a pull request's head: the lane's blocker detection and the audit of main count it only for heads and bases that leave the code running the gate untouched, and only when two distinct heads agree (see [Review lane](lanes.md)).
 
 A pass is the step's own conclusion, not a log line, and only `ci.yml` can give it, because a pull request's head can add a workflow of its own. A head that edits `ci.yml` also controls that step; that trust question belongs to #4880.
 
@@ -405,7 +405,7 @@ Tests: `TestsGateLineTest`, `GitHubCheckTestReportsTest`, `SlowCheckDetailsTest`
 
 ### Changed files between two commits
 
-`Plugin/Forge/Contract/ChangedFilesBetween::changedFilesBetween(project, CommitRange)` (issue #4893, part 3 of #4882) lists the files the range's head changed since its merge base with the range's base, as `ChangedFiles`, or null when the forge cannot list them completely. Its caller is the lane's blocker detection, which pins both ends to commits (main's listed head and a pull request's head) instead of a base branch that moves meanwhile.
+`Plugin/Forge/Contract/ChangedFilesBetween::changedFilesBetween(project, CommitRange)` (issue #4893, part 3 of #4882) lists the files the range's head changed since its merge base with the range's base, as `ChangedFiles`, or null when the forge cannot list them completely. Its callers include the rule the lane's blocker detection and the audit of main share (`FindUntouchedGateFailures`), which pins both ends to commits (main's listed head and a pull request's head) instead of a base branch that moves meanwhile.
 
 - **GitHub:** `GitHubForge` asks `GET /repos/<owner>/<repo>/compare/<base>...<head>` of the project's watched repository and maps the files as `change()` does: a rename is a deletion of its old path and an addition of its new one.
 - **Incomplete:** a comparison without `files`, or with 300 files or more (GitHub's cap), is null. No comparison (404), or `files` that is not a JSON list (an object, even an empty one), is `ForgeReadFailed`.
