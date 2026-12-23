@@ -31,7 +31,7 @@ final readonly class ClaimedBuildQueue
         }
         // Boundary: the send after the claim committed, because a slot whose build was never queued would stay held with nothing building in it. The release parks the task and queues the slot's fills, then the failure goes on to Messenger.
         catch (Throwable $failure) {
-            $this->bus->dispatch(new ReleaseBuildSlot($slotClaim->project, $slotClaim->slot, $slotClaim->task, FillBuildSlotHandler::NOT_QUEUED));
+            $this->bus->dispatch(new ReleaseBuildSlot($slotClaim->project, $slotClaim->slot, $slotClaim->task, FillBuildSlotHandler::NOT_QUEUED, claimedAt: $slotClaim->claimedAt));
 
             throw $failure;
         }
