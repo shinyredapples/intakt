@@ -8,7 +8,7 @@ use Symfony\Component\Clock\MonotonicClock;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// The install both intakt:demo journeys run on: a SQLite database of their own, the seeded sample project, a scripted provider, the review server and one real consumer.
+// The install both intakt:demo journeys run on, kept in one place so they prove the command on the same database, sample project, scripted provider, review server and consumer.
 abstract class DemoCommandJourney extends JourneyTestCase
 {
     private const string ROOT = __DIR__.'/../../..';

@@ -309,7 +309,6 @@ final class ReviewRound implements HasPlace
     public function progress(array $stopped = []): RoundProgress
     {
         $finished = [];
-        $waitingOn = [];
         $started = 0;
 
         foreach ($this->reviewers() as $reviewer) {
@@ -321,12 +320,10 @@ final class ReviewRound implements HasPlace
 
             if ($reviewer->isFinished()) {
                 $finished[$id] = in_array($id, $stopped, true) ? FinishedState::Stopped : FinishedState::from($reviewer->state()->value);
-            } else {
-                $waitingOn[] = $reviewer->roleName();
             }
         }
 
-        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started, waitingOn: new ReviewerNames(...$waitingOn));
+        return new RoundProgress(count($finished), count($this->reviewers()), RoundState::Judged === $this->state, $finished, $started, waitingOn: $this->unfinishedReviewers());
     }
 
     public function state(): RoundState
@@ -349,5 +346,12 @@ final class ReviewRound implements HasPlace
         $minutes = self::RETRY_PAUSES[min($attempt, count(self::RETRY_PAUSES) - 1)];
 
         return $now->modify(sprintf('+%d minutes', $minutes));
+    }
+
+    private function unfinishedReviewers(): ReviewerNames
+    {
+        $unfinished = array_filter($this->reviewers(), static fn (RoundReviewer $reviewer): bool => !$reviewer->isFinished());
+
+        return new ReviewerNames(...array_map(static fn (RoundReviewer $reviewer): string => $reviewer->roleName(), array_values($unfinished)));
     }
 }
