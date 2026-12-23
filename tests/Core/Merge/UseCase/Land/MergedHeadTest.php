@@ -238,6 +238,64 @@ final class MergedHeadTest extends KernelTestCase
     /**
      * @return iterable<string, array{Closure(self): void}>
      */
+    public static function publishedMergesNobodyReadBack(): iterable
+    {
+        yield 'the read after the push failed' => [static function (self $test): void { $test->failTheReadAfterThePush(); }];
+        yield 'the worker died after the push' => [static function (self $test): void { $test->stopTheJobAfterThePush(); }];
+    }
+
+    // Edited before any read showed the merge, because the update time that read finds is then the edit's and not the push's.
+    /**
+     * @param Closure(self): void $given
+     */
+    #[DataProvider('publishedMergesNobodyReadBack')]
+    public function testAnEditBeforeThePublishedMergeIsFirstReadBackIsNotHandedOff(Closure $given): void
+    {
+        $given($this);
+        $this->rig->world->pullContent = 'edited';
+        $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:30+00:00');
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 pull_request_edited', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    /**
+     * @param Closure(self): void $given
+     */
+    #[DataProvider('publishedMergesNobodyReadBack')]
+    public function testAnUneditedMergeThatIsReadBackLateStillLands(Closure $given): void
+    {
+        $given($this);
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertContains('landing_slot_released alpha 7 merged', $this->rig->lines());
+    }
+
+    public function testAnEditWhileTheMergeIsPushedIsNotHandedOff(): void
+    {
+        $this->rig->world->publishing = function (): void { $this->rig->world->pullContent = 'edited'; };
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertContains('landing_refused alpha 7 pull_request_edited', $this->rig->lines());
+    }
+
+    // The update time stays, because the forge counts whole seconds and an edit can share the second of the push.
+    public function testAnEditInTheSameSecondAsThePushIsNotHandedOff(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->pullContent = 'edited';
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertContains('landing_refused alpha 7 pull_request_edited', $this->rig->lines());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): void}>
+     */
     public static function turnsThatDoNotLandTheirMerge(): iterable
     {
         yield 'failed CI' => [static function (self $test): void { $test->deliverWithCi(CiRunState::Failed); }];
@@ -469,14 +527,45 @@ final class MergedHeadTest extends KernelTestCase
         $this->job = new Land('alpha', '7', LandingRig::FIRST, 1);
     }
 
-    // An exception no step expects, because it ends the job at that exact point as a killed worker would.
+    private function failTheReadAfterThePush(): void
+    {
+        $this->rig->world->publishing = function (): void {
+            $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00');
+            $this->rig->world->unreachable = true;
+        };
+
+        self::assertNotNull($this->rig->deliver($this->job));
+        self::assertNull($this->rig->slots()->holderOf('alpha')?->mergeShownAt);
+
+        $this->rig->world->unreachable = false;
+    }
+
+    private function stopTheJobAfterThePush(): void
+    {
+        $this->stopTheJobWhilePublishing(function (PreparedMerge $merge): never {
+            $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00');
+            $this->rig->world->showOnThePullRequest($merge);
+
+            throw new RuntimeException('killed');
+        });
+    }
+
     private function stopTheJobBeforeThePush(): void
     {
-        $this->rig->world->publishing = static fn (): never => throw new RuntimeException('killed');
+        $this->stopTheJobWhilePublishing(static fn (): never => throw new RuntimeException('killed'));
+    }
+
+    // An exception no step expects, because it ends the job at that exact point as a killed worker would.
+    /**
+     * @param Closure(PreparedMerge): never $publishing
+     */
+    private function stopTheJobWhilePublishing(Closure $publishing): void
+    {
+        $this->rig->world->publishing = $publishing;
 
         try {
             $this->rig->deliver($this->job);
-            self::fail('The job must stop before the push.');
+            self::fail('The job must stop while it publishes.');
         } catch (RuntimeException $killed) {
             self::assertSame('killed', $killed->getMessage());
         }

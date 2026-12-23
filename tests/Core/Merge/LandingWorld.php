@@ -57,6 +57,9 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public DateTimeImmutable $pullUpdatedAt;
 
+    // Apart from the update time, because the push moves that time and leaves what people wrote alone.
+    public string $pullContent = 'as handed over';
+
     /** @var list<CiRunState> */
     public array $ci = [CiRunState::Succeeded];
 
@@ -124,7 +127,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
             throw ChangeNotFound::named($change);
         }
 
-        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch);
+        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent);
     }
 
     public function taskOf(string $project, int $number): LandingTask

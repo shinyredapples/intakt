@@ -17,6 +17,8 @@ final readonly class LandingPullRequest
         public DateTimeImmutable $updatedAt,
         public Labels $labels,
         public ?string $branch,
+        // A digest of what people change on a pull request and a push does not, because a push moves the update time as an edit does and only this tells the two apart.
+        public string $content,
     ) {
     }
 }

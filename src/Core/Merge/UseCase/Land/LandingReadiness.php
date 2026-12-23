@@ -140,12 +140,16 @@ final readonly class LandingReadiness
         };
     }
 
-    // Until the pull request shows the merge, an edit is anything after the hand-off. The push of the merge updates the pull request too, so from then on only a time later than the first one shown with the merge counts, whatever that first one is, because the forge's clock can run behind the one that stamped the hand-off.
+    // The push of the merge updates the pull request too, so once the merge shows, only a time later than the first one shown with it counts, whatever that first one is, because the forge's clock can run behind the one that stamped the hand-off. That first time can be an edit's own, so the content must also still be the one read before the push.
     private function isEdited(Land $land, DateTimeImmutable $readyAt, LandingPullRequest $pull): bool
     {
         $holder = $this->slots->holderOf($land->project);
         if ($holder?->turn !== $land->turn || $pull->head->hash !== $holder->mergeOfThisTurn()) {
-            return $pull->updatedAt > $readyAt;
+            return $this->isEditedBeforeThePush($land, $readyAt, $pull);
+        }
+
+        if ($pull->content !== $holder->contentBeforePush) {
+            return true;
         }
 
         if ($holder->mergeShownAt instanceof DateTimeImmutable) {
@@ -153,6 +157,18 @@ final readonly class LandingReadiness
         }
 
         $this->slots->keepMergeShownAt($land->project, $land->turn, $pull->updatedAt);
+
+        return false;
+    }
+
+    // Stored before the push, because the worker can die right after it and the next delivery then has nothing else to compare with.
+    private function isEditedBeforeThePush(Land $land, DateTimeImmutable $readyAt, LandingPullRequest $pull): bool
+    {
+        if ($pull->updatedAt > $readyAt) {
+            return true;
+        }
+
+        $this->slots->keepContentBeforePush($land->project, $land->turn, $pull->content);
 
         return false;
     }

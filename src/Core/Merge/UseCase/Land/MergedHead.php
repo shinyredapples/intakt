@@ -63,7 +63,7 @@ final readonly class MergedHead
             return $this->failedPushRefusal($land, $readyAt, $merged);
         }
 
-        // Read at once, so the update time the push gave the pull request is known before anyone edits it.
+        // Read at once, because the update time first seen with the merge is the one every later edit is told from.
         $shown = $this->branchDuringTheTurn($land, $readyAt, $merged);
 
         return $shown instanceof LandingRefusal ? $shown : null;

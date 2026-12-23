@@ -18,7 +18,7 @@ use Psr\Log\NullLogger;
 final class LandingSlotMergeShownMigrationTest extends KernelTestCase
 {
     // A rollback swaps the image and keeps the database, so the release before must still store its slots on the new schema.
-    public function testASlotOfTheReleaseBeforeKeepsItsMergeAndHasNoShownTime(): void
+    public function testASlotOfTheReleaseBeforeKeepsItsMergeAndHasNoShownTimeOrContent(): void
     {
         $connection = $this->slotsOnSqlite();
         $connection->executeStatement("INSERT INTO landing_slot (project, change_id, merged, turn) VALUES ('alpha', 7, 'fed987', 3)");
@@ -26,14 +26,14 @@ final class LandingSlotMergeShownMigrationTest extends KernelTestCase
         $this->migrate($connection, 'up');
         $connection->executeStatement("INSERT INTO landing_slot (project, change_id, merged, turn) VALUES ('beta', 8, 'def456', 1)");
 
-        self::assertSame([['merged' => 'fed987', 'merge_shown_at' => null], ['merged' => 'def456', 'merge_shown_at' => null]], $connection->fetchAllAssociative('SELECT merged, merge_shown_at FROM landing_slot ORDER BY project'));
+        self::assertSame([['merged' => 'fed987', 'merge_shown_at' => null, 'content_before_push' => null], ['merged' => 'def456', 'merge_shown_at' => null, 'content_before_push' => null]], $connection->fetchAllAssociative('SELECT merged, merge_shown_at, content_before_push FROM landing_slot ORDER BY project'));
     }
 
-    public function testTheWayBackDropsTheShownTimeAndKeepsTheMerge(): void
+    public function testTheWayBackDropsTheShownTimeAndTheContentAndKeepsTheMerge(): void
     {
         $connection = $this->slotsOnSqlite();
         $this->migrate($connection, 'up');
-        $connection->executeStatement("INSERT INTO landing_slot (project, change_id, merged, turn, merge_shown_at) VALUES ('alpha', 7, 'fed987', 3, '2026-12-22 10:00:00')");
+        $connection->executeStatement("INSERT INTO landing_slot (project, change_id, merged, turn, merge_shown_at, content_before_push) VALUES ('alpha', 7, 'fed987', 3, '2026-12-22 10:00:00', 'abc123')");
 
         $this->migrate($connection, 'down');
 
