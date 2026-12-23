@@ -10,7 +10,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Process\Process;
 use Symfony\Component\Yaml\Yaml;
 
-/** @phpstan-type Workflow array{on: mixed, permissions: mixed, jobs: array{rerun: array{if: string, permissions: mixed, steps: list<array{env: mixed, run: string}>}}} */
+/** @phpstan-type RerunWorkflow array{on: mixed, permissions: mixed, jobs: array{rerun: array{if: string, permissions: mixed, steps: list<array{env: mixed, run: string}>}}} */
 #[CoversNothing]
 final class ReleaseImageRerunTest extends SandboxTestCase
 {
@@ -100,10 +100,10 @@ final class ReleaseImageRerunTest extends SandboxTestCase
         );
     }
 
-    /** @return Workflow */
+    /** @return RerunWorkflow */
     private function workflow(): array
     {
-        /** @var Workflow $workflow */
+        /** @var RerunWorkflow $workflow */
         $workflow = Yaml::parseFile(__DIR__.'/../../.github/workflows/release-image-rerun.yml');
 
         return $workflow;
