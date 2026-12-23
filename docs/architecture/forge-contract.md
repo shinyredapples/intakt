@@ -156,7 +156,13 @@ Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and log
 
 ### Reading a CI job's log
 
-`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin. Its callers are the gate evidence read ([Failed gates of an exact head](#failed-gates-of-an-exact-head)), which hands out gate names only, and the excerpt check `GitHubCiExcerpt` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-the-exact-failed-job)), which `GitHubExactHeadFailedJobs::resultOf()` calls ([Counting failed CI jobs](#counting-failed-ci-jobs)).
+`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin, and none of its three callers hands out a raw log:
+
+- **The gate evidence read** ([Failed gates of an exact head](#failed-gates-of-an-exact-head)) hands out gate names only.
+- **The excerpt check** `GitHubCiExcerpt` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-the-exact-failed-job)), which `GitHubExactHeadFailedJobs::resultOf()` calls ([Counting failed CI jobs](#counting-failed-ci-jobs)), hands out redacted lines.
+- **The tests of a slow check**, `GitHubCheckTestReports` ([The tests of a slow check](#the-tests-of-a-slow-check)), hands out test paths, their times and whether the gates test pass ran.
+
+How the log is read:
 
 - **The lookup:** `GET /repos/{owner}/{name}/actions/jobs/{job_id}/logs` through `GitHubCalls` with the installation token, so the installation's rate-limit pause applies, and with `max_redirects` 0. A job ID below 1 is `ForgeReadFailed` before any request.
 - **The redirect:** only a 302 with exactly one `Location` that parses (`Uri\Rfc3986\Uri`) as an absolute `https` address with a host and no user info is followed. Any other answer, no location, two locations or an unsafe one is `ForgeReadFailed` without a download; a 401 carries `ForgeCredentialsRefused`.
@@ -271,7 +277,7 @@ For `soleFailedGateOf`: the audit alone, in one or two jobs, names `audit`. Null
 
 - **`completedRunsOn(project, branch)`:** the completed runs of `.github/workflows/ci.yml` on the branch, newest first, as `MainCiRun` (run id and the attempt GitHub lists). It asks `GET .../actions/workflows/ci.yml/runs?branch=<name>&status=completed&per_page=10`, one page only, and keeps a run only when its `status` is `completed`, its `head_branch` is the branch, its `event` is `push`, `schedule` or `workflow_dispatch` (`GitHubCiGateEvidence::BRANCH_EVENTS`) and its `path` is `ci.yml` (`GATE_WORKFLOW`). A project without a `github` repository has none, with nothing read.
 - **`completedRunsOfChange(project, OpenChange)`:** the completed runs of `ci.yml` for the pull request's current head, as `MainCiRun`, through `GitHubCiJobs::runsOfChange()` (the read the gate evidence of a pull request uses: `GET .../actions/runs?head_sha=<sha>&per_page=100`, the runs at that head whose `pull_requests` hold the pull request's number). It keeps a run only when its `status` is `completed`, its `event` is `pull_request` and its `path` is `ci.yml`. A pull request of another repository is `ChangeNotFound` with nothing read; a project without a `github` repository has none.
-- **`checkOf(project, MainCiRun)`:** the job named exactly `check` of that one attempt (`GET .../actions/runs/<id>/attempts/<attempt>/jobs`, `GitHubCiJobs::jobsOfAttempt()`), as `MainCheckDuration`: its `completed_at` and the whole seconds from `started_at` to `completed_at`. A job that timed out or failed is measured too. It is null when the attempt has no `check` job or the job was skipped (main reuses a pull request's pass), never a zero.
+- **`checkOf(project, MainCiRun)`:** the job named exactly `check` of that one attempt (`GET .../actions/runs/<id>/attempts/<attempt>/jobs`, `GitHubCiJobs::checkJobOf()`), as `MainCheckDuration`: its `completed_at` and the whole seconds from `started_at` to `completed_at`. A job that timed out or failed is measured too. It is null when the attempt has no `check` job or the job was skipped (main reuses a pull request's pass), never a zero.
 - **Its failures:** an answer that is not a list of runs or jobs, a run without a positive `id` or `run_attempt`, a job of another run or attempt, a job without a nonempty text `name`, a jobs listing GitHub pages, more than one `check` job, an unfinished `check` job, an unreadable moment and an end before the start are `ForgeReadFailed`.
 
 Below the installation's reserve, `completedRunsOfChange()` reads nothing and throws `ForgeRateLimited` with the reading's reset (`BudgetReserve::admitInformational()`), because these durations only inform the owner and the rest of the hour belongs to the heads (see [GitHub App identity](github-app-identity.md)). `completedRunsOn()` and `checkOf()` do not ask the reserve.
@@ -286,7 +292,9 @@ A `ForgeReadFailed` of one attempt's jobs is logged as a warning and leaves that
 
 Still under that lock, after the reads and also when one failed, it takes the newest `slow_main_check_measured` line of the project, whether or not the listing still names its attempt.
 
-When the project's newest `slow_main_check_reported` line does not name that attempt, it builds a `Plugin/Forge/Contract/MainCheckAlert` (title and body naming the base branch, run, attempt, duration and end) and calls `MainCheckAlerts::publish(project, alert, recorded)`, `recorded` being the issue number of the newest report of main or of a pull request (null without one). It returns the issue number, which a new line keeps (see [Ledger](ledger.md)).
+When the project's newest `slow_main_check_reported` line does not name that attempt, it builds a `Plugin/Forge/Contract/MainCheckAlert`: a title and a body naming the base branch, run, attempt, duration, end and [the tests of that run](#the-tests-of-a-slow-check).
+
+It then calls `MainCheckAlerts::publish(project, alert, recorded)`, `recorded` being the issue number of the newest report of main or of a pull request (null without one). It returns the issue number, which a new line keeps (see [Ledger](ledger.md)).
 
 `SlowCheckIssue` (#5430) holds the 17-minute warning and makes that call for main and for pull requests. It reads the recorded issue, publishes and records the report under one more per-project lock, tried without waiting, because the two are measured under locks of their own. A busy lock leaves the report to the next tick. `SlowCheckLedger` writes and reads the lines about slow checks; it dispatches no `WatcherLineRecorded`, because no page shows them.
 
@@ -298,7 +306,7 @@ After the reads, also when one failed, and while it still holds its lock, `PullR
 
 Before each publication it reads the pull request's measured lines again. When the newest measured run and attempt of either head is within the 17 minutes by then, the pair is not published. A rerun that finished while a publication waited is so taken into account.
 
-A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, so a later tick publishes again from the recorded duration without reading the jobs. The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
+A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, and a later tick publishes again. It takes the duration from the ledger, but lists the attempt's jobs and reads the `check` job's log again for [its tests](#the-tests-of-a-slow-check). The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
 
 `Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` first reads the recorded issue (`GET .../issues/{number}`), so the alert is found even after someone removes its label. A moved (301), unknown (404) or deleted (410) number, or an issue that is no longer this project's open alert, leads to the search. Any other failed read is `ForgeReadFailed`, and nothing is written.
 
@@ -328,6 +336,23 @@ A lock another tick took meanwhile (`LockConflictedException`, `LockExpiredExcep
 
 Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded answers), `tests/Core/Watcher/UseCase/WatchPullRequests/MainChecksTest.php`, `PullRequestChecksTest.php`, the main-check and pull-request-check tests of `WatchPullRequestsHandlerTest`, and `WatchTickOverRecordedGitHubTest`.
 
+### The tests of a slow check
+
+`Plugin/Forge/Contract/CheckTestReports::reportOf(project, MainCiRun)` (#5431, part 3 of #5283) gives a `CheckTestReport`: the slowest test files (`SlowTestFile`, path and seconds) and `GatesTestPass` (`ran`, `skipped` or `unknown`). It is apart from `MainCheckDurations`, because it downloads a whole job log and is asked only of a slow check about to be reported.
+
+- **The read:** `GitHubCheckTestReports` lists the attempt's jobs (`GitHubCiJobs::checkJobOf()`) and reads the `check` job's log through `GitHubJobLogs`. An attempt without that job gives null and asks for no log. Neither call asks the reserve.
+- **The line:** `TestsGateLine` takes the log line that starts with `{"gate":"tests",`, which `bin/check` prints for its `tests` gate ([Quality gates](quality-gates.md)). A log without one gives null.
+- **What it refuses:** the change under test writes to the same log, so each of these fails the whole read as `ForgeReadFailed`: a second such line, invalid JSON, a repeated `gate` field that names another gate, a `slowest` that is no list, or more than ten files.
+- **Each file:** a plain path `tests/...php` of at most 255 letters, digits, `_`, `-` and `/`, which the redactor leaves unchanged, with 0 to 86400 seconds. Any other entry fails the read too.
+- **The gates test pass:** `skipped` when the line's note starts with `gates pass skipped, `; `ran` when it has no note and names files; else `unknown`.
+
+`Watcher/UseCase/WatchPullRequests/SlowCheckDetails` writes this into the issue for main and for pull requests, there for the newer of the two heads alone. It reads before `SlowCheckIssue` takes its lock, on every try to publish, so a try that finds the lock busy reads again on the next tick.
+
+- **`ForgeReadFailed`:** logged as a warning. The issue is still published and says that the tests are not known, as it does for null. Once that report is recorded, the run's log is not read again.
+- **`ForgeRateLimited`:** holds the report back to a later tick, because the limit ends by itself.
+
+Tests: `TestsGateLineTest`, `GitHubCheckTestReportsTest`, `SlowCheckDetailsTest`, `SlowMainChecksTest`, `SlowPullRequestChecksTest` and `WatchTickOverRecordedGitHubTest` (recorded job logs `tests/Plugin/GitHubForge/Fixtures/ci_check_job_*.log`).
+
 ### Changed files between two commits
 
 `Plugin/Forge/Contract/ChangedFilesBetween::changedFilesBetween(project, CommitRange)` (issue #4893, part 3 of #4882) lists the files the range's head changed since its merge base with the range's base, as `ChangedFiles`, or null when the forge cannot list them completely. Its caller is the lane's blocker detection, which pins both ends to commits (main's listed head and a pull request's head) instead of a base branch that moves meanwhile.
@@ -345,7 +370,16 @@ Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded ans
 - **Checked before either write:** a project without a `github` repository and an issue number below 1 are `ForgeWriteFailed`; a pull request address outside the project's repository is `ChangeNotFound`; an issue number equal to the pull request's number is `ForgeWriteFailed`. A refused pair leaves nothing marked.
 - **A failed write:** any answer outside 2xx, an unreachable GitHub or no installation token is `ForgeWriteFailed`, thrown to the caller (the lane's detection logs it and goes on). When the issue's write succeeded and the pull request's failed, the issue stays marked; the same call again adds the label to the issue a second time, which changes nothing, and then completes the pull request.
 
-Tests: `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+### Filing an advisory blocker
+
+`Plugin/Forge/Contract/AdvisoryBlockers::fileOnce(project, AdvisoryBlocker, recorded)` (issue #5486) returns the number of the one open issue about a set of advisories. Its caller is [the audit of current main](maintainer.md#the-blocker-issue).
+
+- **GitHub:** `GitHubAdvisoryBlockers` looks as the slow-check alert does, through the shared `MarkedIssues`: the recorded issue first, then the issues labelled `blocker` (at most 10 reads of 100, open and closed). It returns an open one of this App with the marker `<!-- intakt:advisory-blocker:<sha256> -->` untouched, and files one with that label otherwise.
+- **The marker:** the hash covers the project's length, its name and the set. A closed issue, a pull request and a person's copy do not count.
+- **Failures:** a failed or incomplete search is `ForgeReadFailed` and files nothing.
+- **Permission:** filing needs the installation's `issues:write`; without it nothing is filed and each look logs a warning.
+
+Tests: `tests/Plugin/GitHubForge/GitHubAdvisoryBlockersTest.php` for the filing, and for the marks `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
 
 ### Open blockers
 
@@ -590,7 +624,7 @@ A head handed back for a failed boot carries no read-again time and is removed, 
 
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 
-After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
+After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, a landing turn's unlanded merge, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
 
 Between the commit and the queue, `ChangedHeads` dispatches `Watcher\Contract\ListedHeadsChanged` when the listing moved a pull request to another commit than the one listed before, or listed one for the first time; a new timestamp or title at the same commit dispatches nothing. A rolled-back listing dispatches nothing either. The board pushes on it ([Dashboard](dashboard.md)).
 
@@ -688,7 +722,9 @@ The step first tries a lock keyed by the project and the change id in lower case
 
 It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`.
 
-The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`.
+The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
+
+A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`; the landing turn's own merge of main is no such head ([Merge](merge.md#the-landing-step)).
 
 Without such an owner action, a round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 

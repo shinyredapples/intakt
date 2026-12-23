@@ -10,10 +10,12 @@ use Intakt\Core\Build\Contract\BlockerMerges;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
@@ -29,6 +31,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
+use Intakt\Plugin\Forge\Contract\AdvisoryBlocker;
+use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -54,6 +58,7 @@ use Intakt\Tests\Support\PinnableClock;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -185,6 +190,38 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
     }
 
+    public function testAConfirmedBlockerKeepsItsIssueAndGreenTimeInTheLedger(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+
+        $looked = $this->look()->lookedAt($this->queuedFix());
+
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $marked = new LedgerMarkedBlockers($ledger, new NullLogger())->headsOfEachChange()[0]->marks;
+        self::assertSame([[4870, self::PULL_4871, self::FIX_HEAD, $looked->firstGreenAt?->getTimestamp()]], array_map(static fn (MarkedBlocker $blocker): array => [$blocker->issue, $blocker->change, $blocker->head, $blocker->greenAt->getTimestamp()], $marked));
+    }
+
+    public function testALedgerThatRefusesTheMarkChangesNeitherTheLabelsNorTheReviewPriority(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $look = $this->look();
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        $entityManager->getConnection()->executeStatement("CREATE TEMP TRIGGER refuse_mark BEFORE INSERT ON ledger_event WHEN NEW.kind = 'blocker_marked' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        $looked = $look->lookedAt($this->queuedFix());
+
+        self::assertSame(HeadLook::Finished, $looked->look);
+        self::assertNotNull($looked->firstGreenAt);
+        self::assertSame(self::WRITES, $this->writes);
+        self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
+        self::assertLoggedError('error', 'Could not record a marked blocker, so its stall check does not see this head.');
+        $admission = self::getContainer()->get(AdmitToReviewLane::class);
+        self::assertInstanceOf(AdmitToReviewLane::class, $admission);
+        self::assertSame([self::PULL_4871], array_map(static fn (AdmittedHead $admitted): string => $admitted->change()->value, $admission(3)));
+    }
+
     public function testASecondGreenLookOfAMarkedHeadStillGoesFirstByTheRecordedMark(): void
     {
         $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
@@ -313,6 +350,21 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame(HeadLook::Finished, $looked->look);
         self::assertSame([], $this->reads);
         self::assertSame([], $this->writes);
+    }
+
+    // Filed by the maintainer's own write and on CI answers that mark a built fix, so only the missing build step can keep this one unmarked.
+    public function testAPersonsFixWhoseTextClosesTheFiledAdvisoryBlockerIsNotMarked(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $look = $this->look(task: null);
+        $filed = self::getContainer()->get(AdvisoryBlockers::class)->fileOnce('widget', new AdvisoryBlocker('PKSA-aaaa', 'Update twig/twig', 'PKSA-aaaa'), null);
+        new Filesystem()->dumpFile($this->liveRecording, str_replace('"title":', '"body":"Closes #'.$filed.'","title":', new Filesystem()->readFile($this->liveRecording)));
+
+        $looked = $look->lookedAt($this->queuedFix());
+
+        self::assertSame([4870, HeadLook::Finished], [$filed, $looked->look]);
+        self::assertSame([[], []], [$this->reads, $this->writes]);
+        self::assertSame([false, false], [$looked->blocker, $this->queuedFix()->blocker]);
     }
 
     public function testAnUnreadableMainLeavesTheLookFinishedAndNothingMarked(): void
@@ -931,6 +983,9 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             // The recordings hold no check suite of another app, so every head's suites are only those of its workflow runs.
             1 === preg_match('#^/repos/acme/widget/commits/[0-9a-f]{40}/check-suites$#', $path) => new MockResponse('{"total_count":0,"check_suites":[]}'),
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
+            // Before the open blockers' arm, because the filing's search and create share its path.
+            'GET /repos/acme/widget/issues' === $method.' '.$path && str_starts_with((string) $address->getQuery(), 'state=all') => new MockResponse('[]'),
+            'POST /repos/acme/widget/issues' === $method.' '.$path => $this->issueFiled($options),
             '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/comments$#', $path, $commented) => $this->commentsOf($method.' '.$path, (int) $commented[1], $this->bodyOf($options)),
@@ -958,6 +1013,15 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $this->comparisons[] = $range;
 
         return $this->answered('compare/'.$range);
+    }
+
+    // Numbered 4870, because the CI answers are about that blocker.
+    /**
+     * @param array<mixed> $options
+     */
+    private function issueFiled(array $options): MockResponse
+    {
+        return new MockResponse(json_encode(['number' => 4870, 'state' => 'open', 'performed_via_github_app' => ['id' => 12345], ...(array) json_decode($this->bodyOf($options), true, flags: JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR), ['http_code' => 201]);
     }
 
     // Answered only to the query the read must send, so a listing without the label filter fails the test.

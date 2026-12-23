@@ -52,13 +52,13 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   Only a merge releases the wait. A failed read is tried again the next round, and after three failures in a row at most once a day; a pull request found open again keeps the wait and is watched in the listing as before, and while a pull request closed without a merge still holds a wait it is read again at most once a day.
 
   A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
-- Running builds on their own (the build lane) is partly in place: a task that takes a build slot is built, and freeing the slot afterwards is planned. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
+- Running builds on their own (the build lane) is partly in place: a new task that takes a build slot is built, and its slot takes the next task when that build ends; reworks get no build yet. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
   Work that waits for CI, whose CI failed, that did not start, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work whose pull request closed or merged leaves the queue at the next listing. Work being reviewed leaves the queue when its review starts and does not count yet, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
 - Holding a project's new tasks at its limit on open pull requests when a build slot is filled; reworks and merges of main still start (see [The in-flight limit](#the-in-flight-limit)).
-- Keeping every free build slot free while a pause or a drain is in effect; a slot holding a task stays taken, also after its build (see [Running a build](#running-a-build)).
+- Keeping every free build slot free while a pause or a drain is in effect; a slot holding a task keeps it until its build ends, then stays free too (see [Running a build](#running-a-build)).
 - A queue for the review lane, partly built: the watcher puts each pushed head in it, one per project and change, and a newer push of a change replaces the one queued before. On each watcher pass a step picks that project's heads, without reading another project's CI: a marked blocker first (see [The blocker label](#the-blocker-label)), then finished CI, then one pending for 30 minutes.
 
   A picked head stays queued and is picked again next turn until a review start that is saved takes it out with the same save, so a start that is put off or fails leaves it queued, also when the database ended that save on its own. A newer push of the change means that save takes nothing, and no review starts.
@@ -119,7 +119,7 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage or a long drain), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage, a long drain or a stalled blocker), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
 
 The card also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
@@ -147,7 +147,7 @@ Each round keeps its own mark: a round started before its project was marked as 
 
 Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you.
 
-Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices, a long drain and stalled blockers are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -211,7 +211,12 @@ Above the status line, the board shows one red banner for each pull request whos
 
 The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
-**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request)) and usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), and a drain older than two hours.
+**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are:
+
+- tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request));
+- usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices));
+- a drain older than two hours;
+- stalled blockers: a pull request that fixes a gate failing on main and that an open finding holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
 
 All of them count on the board's Needs you card and in the You badge.
 
@@ -249,6 +254,17 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 With Home Assistant set up, a hand-over also pushes one notice to your phone, "Task #7 of alpha needs you: review_cycles." (see [Notices on your phone](#notices-on-your-phone)).
 
 A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes at the run limit, or a second pull request of the same issue, adds no second item, and only a new build of the task can lead to a new one.
+
+A stalled blocker is a card with the Maintainer and these parts:
+
+- A first line naming the pull request, its project and the most severe finding that holds it ("Blocker #7 of alpha is held by an open finding: P2: Vulnerable release still locked").
+- A line with the project's name and how long it has waited, counted from the check that raised it.
+- When its CI turned green (UTC), and that no review, build or CI run is working on it.
+- One button, "Open the pull request".
+
+The card leaves at the next check, at most a minute later, once the pull request merges, closes or gets a new commit, or once a review, a build or a CI run works on it. It is never listed under You handled today. If the work ends and the finding still holds the pull request, the card comes back.
+
+With Home Assistant set up, a stalled blocker also pushes one notice to your phone with the finding and the link, once per commit and finding.
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -614,12 +630,15 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
     - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
+    - The issue also lists the run's slowest test files with their seconds (at most ten) and says whether the gates test pass ran or was skipped. That pass runs the tests of `bin/check`'s own gates; `bin/check` skips it when a change leaves the gates unchanged.
+    - Both come from the log of the `check` job. When that log cannot be read or holds no result of the tests, for example because CI stopped the job first, the issue says that they are not known and stays that way until a newer slow run updates it.
     - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
     - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
     - When the checks of two consecutive measured heads of one pull request take over 17 minutes, the watcher files the same issue main's slow check uses, or updates it while it is open. It is then titled "CI: the check on a pull request runs over 17 minutes" and names the pull request and both heads with their run, attempt, duration and end time.
+    - The slowest test files and the gates test pass in that issue are those of the newer head's run.
     - Several attempts of one head count as one head, by the newest. A shorter check in between starts the count again; a head without a `check` job is passed over.
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
   - `overdue_green_heads`: open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict.
@@ -702,7 +721,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you. Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a blocker an open finding holds ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -712,7 +731,9 @@ Run `php bin/console intakt:notifier:test` to send a test notice. It prints `del
 
 The reason never shows the token or the address: it names a malformed setting, not its value. An address with a user name or password (`user@` or `user:password@`) is refused as malformed; Home Assistant takes only the token.
 
-Each notice is sent at most once per item and state: a hand-over run again sends none once one was tried, delivered or not. Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
+Each notice is sent at most once per item and state: a hand-over run again, or a blocker still held by the same finding at the same commit, sends none once one was tried, delivered or not.
+
+Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
 The Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
@@ -2109,6 +2130,8 @@ A protected head waits on you until your `approve <sha>` comment naming it, give
 
 Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your `approve <sha>` comment naming that version, after the review's comment, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
+While a pull request lands, the merge of main Intakt pushes to it is no newer version: the label and the card stay as they were.
+
 Every other pull request keeps `status:in-review`: while the round is running or its verdict is not yet published, once the forge took a request for changes (it waits for its builder), and once the forge took an approval (it waits for CI or the merge).
 
 Red CI on the pull request's head also keeps `status:in-review` and puts the card in In review, whatever the verdict, also an approval or an ask for your approval: the builder has to fix it first. Once CI runs again on a new or the same head, the published verdict counts again.
@@ -2153,9 +2176,21 @@ If the fix closed unmerged, or more than the audit fails (also after the merge o
 
 When main's own CI fails the audit, Intakt also runs its own `composer audit` of main's current `composer.json` and `composer.lock`, at most every ten minutes, in every install that watches the project's `github` repository. It records in the ledger (`main_audited`) which advisories hit which packages, never what a CI log says. Advisories main's `composer.json` ignores (`config.audit` or `config.policy`) are recorded too.
 
-If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning and tries again. The record changes nothing else yet: no issue is filed and no alert is raised.
+If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning, tries again and files no issue.
 
-Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
+When it finds advisories, Intakt files one issue, labelled `blocker` and named for the packages to update. The same advisories found again file nothing more while that issue is open; a different set gets its own issue. This also works in an install that only reviews. It needs the App's `issues:write`; without it, Intakt logs a warning and tries again.
+
+Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked. No alert is raised yet.
+
+Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
+
+The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green, no review, build or CI run works on it and an open finding holds it, the [Waiting on you page](#the-dashboard) shows a card naming the finding, with the pull request's link. A blocker that merges before that raises nothing.
+
+A CI run that Intakt read as still running counts until Intakt reads another result, so a failed read, a GitHub rate limit or a network outage raises no card for it.
+
+The check reads Intakt's own record of the mark, so a `blocker` label added by hand is never checked, and neither is a blocker marked before this check was installed. On an install from a clone, keep `php bin/console messenger:consume scheduler_blocker_stalls` running; the container image does it for you.
+
+Planned: marking for other gates, merging a blocker first (#5147), a card for a blocker held by a missing approval or a red check, and the Security engineer's work on it.
 
 ### Project mode
 
@@ -2620,7 +2655,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs and stalled blockers are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
@@ -2662,7 +2697,7 @@ php bin/console intakt:pause 2026-12-09T08:00
 
 The end is required: a time in UTC (`Z`, `+00:00` and `UTC` are accepted, any other zone or offset is refused), or a span from now such as `+2 hours` or `tomorrow 08:00`. An end Intakt cannot read, one that is not ahead of now, or one after 9999-12-31 23:59:59 UTC is refused and nothing is paused. Pausing again sets the new end, also when it is sooner.
 
-While the pause holds, a free build slot takes no task, a slot that already holds one keeps it, no new review round opens and a queued reviewer waits, while approved pull requests still merge. The start decision (above) answers `paused` for every account, but nothing else asks it before a call yet, so the other model calls are not held back. The pause ends by itself at its end, or when you lift it:
+While the pause holds, a free build slot takes no task, a slot that already holds one keeps it until its build ends, no new review round opens and a queued reviewer waits, while approved pull requests still merge. The start decision (above) answers `paused` for every account, but nothing else asks it before a call yet, so the other model calls are not held back. The pause ends by itself at its end, or when you lift it:
 
 ```bash
 php bin/console intakt:resume
@@ -2681,7 +2716,7 @@ php bin/console intakt:drain 2026-12-09T08:00
 
 The end follows the same rules as a pause's end: an end Intakt cannot read, one that is not ahead of now, one in another zone, or one after 9999-12-31 23:59:59 UTC is refused and nothing is drained. Draining again sets the new end, also when it is sooner.
 
-While the drain holds, a free build slot takes no task, a slot holding one stays taken, also after its build, and the review lane goes on. The start decision (above) answers `draining` for every account and for every merge, but nothing else asks it before a call or a merge yet, so those are not held back. The drain ends by itself at its end, or when you lift it:
+While the drain holds, a free build slot takes no task, a slot holding one keeps it until its build ends, then stays free too, and the review lane goes on. The start decision (above) answers `draining` for every account and for every merge, but nothing else asks it before a call or a merge yet, so those are not held back. The drain ends by itself at its end, or when you lift it:
 
 ```bash
 php bin/console intakt:undrain
@@ -3658,9 +3693,9 @@ A queue worker (`messenger:consume async`) gives each free slot to an urgent tas
 
 Once a slot takes a task, a queue worker builds it with the same steps as `intakt:build:task`: from the project's `https://github.com/<owner>/<name>` (its `watch.github` entry), in its `review_job` image, on `intakt/issue-<number>`, cloned into a new folder under `var/builds` that is removed once the build ends. A task that reworks an open pull request takes its slot but gets no build yet.
 
-A project without a `github` entry or a `review_job` image gets no build; the message goes to the failed queue with the reason ([details](../architecture/build-task.md#started-by-the-build-lane)). The slot stays taken after the build for now.
+A project without a `github` entry or a `review_job` image gets no build; the message goes to the failed queue with the reason ([details](../architecture/build-task.md#started-by-the-build-lane)), the task is parked and the slot takes the next task.
 
-While a pause or a drain is in effect, a queue worker gives no free slot a task, an urgent one included, asks no project for work and logs `A build slot stays free while a hold stops new builds.` with the slot and the hold (`pause` when both are in effect). A slot that holds a task stays taken, also after its build ([Pause and drain in the fill](../architecture/lanes.md#pause-and-drain-in-the-fill)).
+While a pause or a drain is in effect, a queue worker gives no free slot a task, an urgent one included, asks no project for work and logs `A build slot stays free while a hold stops new builds.` with the slot and the hold (`pause` when both are in effect). A slot that holds a task keeps it until its build ends, then stays free too ([Pause and drain in the fill](../architecture/lanes.md#pause-and-drain-in-the-fill)).
 
 When a task's build cannot start for a reason of its own, `php bin/console intakt:lanes:release <project> <task> <reason>` gives its slot back: a queue worker parks the task, keeps the reason with it, and lets the slot take the next task of the order; a parked task is not picked again for now. The command refuses a project that is not configured, an empty reason and a task that holds no slot.
 
@@ -3694,9 +3729,11 @@ Before it starts, and again right before the build, the queue worker checks that
 
 GitHub gives edit times to the second, so an edit within that same second is not caught.
 
-A slot whose build was never queued (a worker stopped between the claim and the send) stays taken until freeing slots is built.
+A slot whose build was never queued (a worker stopped between the claim and the send) stays taken until you free it with `intakt:lanes:release`.
 
-A slot whose task was built stays taken for now: freeing the slot afterwards comes later, so run the commands only to try the slots. The setting starts to matter once build jobs get larger limits.
+When a build ends, its slot is freed and takes the next task. The ended task becomes `pushed` when the build opened its pull request and `failed` when the build failed; it is parked, with the reason, when the build asked a question or could not start. The lane picks none of them again for now ([The slot after the build](../architecture/lanes.md#the-slot-after-the-build)).
+
+The ceiling on gates starts to matter once build jobs get larger limits.
 
 The reason for the setting, measured on Developers that ran without such limits: three Developers on 12 processors that each ran 8 gates at once loaded the machine so much that one check took 7 to 9 minutes; checks that ran past the Developer's 10-minute tool limit went to the background, and the Developers spent most of their time waiting on their own checks.
 
@@ -3762,17 +3799,25 @@ Before the landing step hands a head off, it reads main, CI on exactly that head
 
 When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
 
-A head that passes has main merged into its branch, in the project's mirror only. A head that already holds main is handed off. A clean merge keeps the slot and records `landing_merge_prepared`: when the forge later shows exactly that merged commit, the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
+A head that passes has main merged into its branch. A head that already holds main is handed off. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
-A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused. Nothing is pushed: pushing the merged head and moving main come later, so today the slot is given back at the 20-minute wait ceiling.
+A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. So is a pull request of another bot, such as Dependabot, whose branch is behind main (`branch_left_to_its_bot`): the bot brings its own branch up to date. Intakt's own App and the maintainer's App (`GITHUB_MAINTAINER_APP_SLUG`) do not count as another bot.
 
-Otherwise the head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
+After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
+
+When the head is not handed off after the push, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it. When the task or pull request changed before the push, the merge never reaches the branch.
+
+`merge_not_published` means Intakt could not confirm the push: the branch refused it, or its answer was lost. The merge is then usually not on the branch. If it did arrive, it is reviewed like any new head.
+
+A refused head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.
-- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`.
+- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`. While Intakt pushes the merge, the command fails and changes nothing; run it again a moment later.
 
-Intakt also gives the slot back by itself: a push of a different commit or a closed pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`). On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step itself.
+Intakt also gives the slot back by itself: a push of a different commit or a closed pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`, after a push that is still running), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`).
+
+On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step itself.
 
 ## Checking what a build hands back
 

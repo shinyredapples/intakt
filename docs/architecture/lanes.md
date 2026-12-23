@@ -408,6 +408,8 @@ It does nothing while the message will be retried, when the release was queued a
 
 Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a missing setting's failure handled after another delivery built the task, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
 
+`EndedBuildFreesItsSlotOnSqliteTest` joins the two modules (issue #5506): from the claim a real fill queued, through the build handler to each `BuildEnd`, or through a message that failed for good, to the next task in the slot.
+
 ## Weekly shares and the build-start ledger
 
 The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews do not read them yet. A rework of an open pull request is a task the fill picks like any other, so its start counts toward its project's share.
@@ -599,6 +601,8 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 
 **Queuing pushed heads.** Each watcher tick's `ChangedHeads` (in `Core/Watcher`) records its listing in `watcher_seen_change` in one transaction. `SeenChange::see()` empties the row's `queued_head` (migration `Version20261207130000`) when the listing brings a different head, and a pull request not seen before starts with it empty. A title, label or update time that alone moved leaves it as it was, so a head already taken for review is not queued again.
 
+Only a merge left to its landing turn loses `queued_head` on a later update time too, or when that turn ends without landing it ([Merge](merge.md#a-published-merge-that-does-not-land)).
+
 After that transaction commits, still under the listing's lock, `ChangedHeads` hands every seen head that differs from its `queued_head` to the module's contract `Contract\ReviewLaneQueue::queue(project, change, head)`. The lock keeps an overlapping tick that listed a newer head from queuing it before the older one.
 
 Before commit, `ChangedHeads` calls `ReviewLaneQueue::releaseClosed()` for closed and replaced heads. It returns the listed heads that are a landing turn's prepared merge of main, which `ChangedHeads` leaves out of the pending heads. A failure rolls back the listing and skips push queuing until the next successful tick.
@@ -686,6 +690,8 @@ In that test, an advisory fix whose audit fails on main's nightly run, or on two
 Two pull requests failing on one shared commit, and runs also listed for a pull request into another branch, mark nothing either.
 
 **Recording the mark for review priority.** Built in issue #4883 (part 2 of #4880). `MarkConfirmedBlocker` returns true only when both labels were written; `lookedAt()` then records the mark on the entry (`ReviewLaneHeads::recordBlocker()`, by id, so an entry a push replaced is untouched) and reports it on `LookedHead::$blocker`. A later look reports the recorded `review_lane_head.blocker` the same way.
+
+The entry leaves when the review starts, so `MarkConfirmedBlocker` also appends a `blocker_marked` ledger line with the green time, which the [blocker stall check](maintainer.md#the-blocker-stall-check) reads (#5473).
 
 A database error while recording is logged as an error, and the head goes in ordinary order: the first green is already written, so the look still returns and admission goes on.
 

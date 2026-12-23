@@ -90,7 +90,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [GitHub App identity](github-app-identity.md): how Intakt acts on GitHub as its App.
 - [Pull requests handed to Intakt](handed-to-intakt.md): how Intakt decides which pull requests are its own to review and publish on.
 - [Work intake from GitHub issues](work-intake.md): how labeled issues become tasks, and how `GitHubWorkSource` picks the next one.
-- [The Maintainer's flow report and audit of main](maintainer.md): how plain code counts hand-overs, overdue milestones and the priority mix, and how Intakt audits current main itself when main's CI fails the audit.
+- [The Maintainer's flow report, stall check and audit of main](maintainer.md): how plain code counts hand-overs, overdue milestones and the priority mix, raises an owner action for a blocker an open finding holds, and audits current main itself when main's CI fails the audit.
 - [Dependency policy](dependency-policy.md): the `language` plugin's Composer rules (what counts as a setting, what cannot be read), the upstream tag check, `intakt:dependencies:decide` against each merge base with main, and the owner's trusted vendors and package types.
 - [Workflow risk scan](workflow-risk-scan.md): how a change to the CI workflows is checked, and held for the owner when risky.
 
@@ -116,7 +116,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Retried network git calls](network-git.md): how a failed network git call is tried again.
 - [Branch push](branch-push.md): signing, pushing and opening the pull request.
 - [Protected paths of a head](protected-paths.md): the paths that need the owner's approval.
-- [Merge](merge.md): the landing slot of each project, the queue of heads ready to land, the ways a head gives the slot back, and the landing step with its re-reads and its merge of main before a hand-off (it pushes nothing yet).
+- [Merge](merge.md): the landing slot of each project, the queue of heads ready to land, the ways a head gives the slot back, and the landing step with its re-reads, its merge of main pushed to the branch, and the wait for CI on that merge before a hand-off (main does not move yet).
 - [Watchdog over main](watchdog.md): the rules that check every new commit on main.
 
 ### Checks, CI and releases

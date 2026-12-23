@@ -29,6 +29,10 @@ final class SeenChange
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $queuedHead = null;
 
+    // The merge a listing left to its landing turn instead of making it a pending head, because only such a merge may be sent back to review when that turn ends.
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $leftToLandingHead = null;
+
     // The first moment the watcher read this head's CI green, written by HeadCiObservations' guarded statements; null while unknown, so a listing from before the column has no time until its next CI read.
     #[ORM\Column(length: 26, nullable: true)]
     public private(set) ?string $greenSince = null;
@@ -63,6 +67,16 @@ final class SeenChange
             $this->greenSince = null;
         }
 
+        // Kept only by a listing that shows nothing new, because any other one makes the head pending unless it leaves it to its landing turn once more.
+        if (!$this->isStillAt($open)) {
+            // The acknowledgement of a merge left to landing goes too, because the lane kept no entry for it and would otherwise never be asked again.
+            if ($this->leftToLandingHead === $open->head->hash) {
+                $this->queuedHead = null;
+            }
+
+            $this->leftToLandingHead = null;
+        }
+
         $this->head = $open->head->hash;
         $this->updatedAt = $this->momentOf($open);
     }
@@ -70,6 +84,24 @@ final class SeenChange
     public function isQueued(): bool
     {
         return $this->head === $this->queuedHead;
+    }
+
+    public function leaveToLanding(): void
+    {
+        $this->leftToLandingHead = $this->head;
+    }
+
+    // False for another head and for one no listing left to its landing turn since, because neither may lose what the review lane took.
+    public function sendBackToReview(string $head): bool
+    {
+        if ($this->head !== $head || $this->leftToLandingHead !== $head) {
+            return false;
+        }
+
+        $this->leftToLandingHead = null;
+        $this->queuedHead = null;
+
+        return true;
     }
 
     // Never called by the watcher, whose only acknowledgement is SeenListings' guarded statement; kept because without a string write static analysis narrows the mapped column to null.

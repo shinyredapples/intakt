@@ -56,7 +56,7 @@ Watching keeps working as your review history grows over months. Each watcher pa
 
 When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first, as soon as a review place is free; merge it first yourself. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order and holds back no rework.
 
-Intakt sees this in main's CI, or in two other pull requests failing the audit without touching dependency files or checks. After the first, it audits main itself and records the advisories, or `unknown` if it cannot.
+Intakt sees this in main's CI, or in two other pull requests failing the audit without touching dependency files or checks. After the first, it audits main and files one `blocker` issue, or records `unknown` if unable.
 
 While such a fix is open, a pull request whose only failure is that audit is not sent back to its builder: it waits, because its own change did not cause the failure.
 
@@ -78,6 +78,6 @@ A failure that is not the code's fault, such as a package registry out of reach 
 
 A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other pull request gets one comment naming the files both it and main changed, and is reviewed again once a new head is pushed.
 
-When a task is handed over to you, Intakt pushes one notice to your phone through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once its three settings are set. `php bin/console intakt:notifier:test` sends a test notice, or prints why it failed. A notice that failed is recorded and not sent again; the task still waits for you under **You**.
+When a task is handed over to you, or a finding stalls a fix for main, Intakt pushes one notice to your phone through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once set up. `php bin/console intakt:notifier:test` sends a test notice, or prints why it failed. A failed notice is recorded, not sent again; it still waits under **You**.
 
 Next: [The first five minutes](02-the-first-five-minutes.md)

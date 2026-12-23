@@ -338,7 +338,7 @@ Once they come, a card here and a notification on your phone are the same thing:
 
 Anything Intakt or its Maintainer can settle never shows here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks, usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours) and a drain older than two hours (check whether its update stalled), not as column cards.
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks, usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours), a drain older than two hours (check whether its update stalled) and stalled blockers, not as column cards.
 
 A task is handed over once its rework runs are used up. Its card shows the Developer, issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented, or, until confirmed, that it is not finished. It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 
@@ -346,7 +346,9 @@ An outage card shows the Maintainer (the tortoise, named beside it), says what i
 
 Readings usually come back by themselves; the card says it leaves when they do. On a wide screen the button sits beside the words, else last. A newer reading of the account removes the item from the open page; without live updates, from the next load.
 
-If saving that end fails, the reading is not kept either and the next reading ends the item. It stays off even if that reading is removed later, because Intakt keeps when the outage ended (only an outage that ended before Intakt kept these ends can come back). When nothing waits, the page says **Nothing needs you**. Cards of the other kinds above, and answering an item on the page, come later.
+A stalled blocker is a fix for main that everyone waits for. If a finding still holds it 30 minutes after its checks passed and nobody works on it, its card names the finding and opens the pull request.
+
+When nothing waits, the page says **Nothing needs you**. Cards of the other kinds above, and answering an item on the page, come later.
 
 Two short panels sit beside the list (under it on a small screen). **Meanwhile** shows what Intakt does while it waits: each review running now, with how long it has run and a link to watch it. Builds join later. **You handled today** lists what left the list today, with the time it left.
 
@@ -358,7 +360,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. Most of the diagram is planned; today a hand-over also notifies your phone, and other alerts stay on the dashboard.
+Every event that might need attention is sorted by one question: who can act on it. Most of the diagram is planned; today a hand-over or a stalled blocker also notifies your phone, and other alerts stay on the dashboard.
 
 ```mermaid
 flowchart TD

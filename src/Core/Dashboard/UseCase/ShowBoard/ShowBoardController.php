@@ -75,6 +75,7 @@ final readonly class ShowBoardController
         // One reading for the Needs you card and the You badge, so a notice that clears meanwhile cannot show one without the other.
         $waiting = $this->waiting->stillRunningOldestFirst();
         $handedOver = $this->waiting->handedOver();
+        $stalled = $this->waiting->stalledBlockers();
         $project = $this->knownProject($placed, $request->query->getString('project'));
         // Only the cards the column pages show are priced and marked; the pages are chosen again on the priced board, because a page names its cards by identity (#4858).
         $shown = $this->columnPagesOf($placed, $project, $request);
@@ -92,7 +93,8 @@ final readonly class ShowBoardController
             'working' => $board->whoIsWorking(),
             'waiting' => $waiting,
             'handed_over' => $handedOver,
-            'waiting_listed' => count($waiting) + count($handedOver),
+            'stalled_blockers' => $stalled,
+            'waiting_listed' => count($waiting) + count($handedOver) + count($stalled),
             'now' => $this->clock->now(),
             'columns' => $board->shownColumns(),
             'coming_next' => $board->comingNext(),
@@ -129,7 +131,7 @@ final readonly class ShowBoardController
     private function quietRoundOf(Board $board): ?RedirectResponse
     {
         $newest = $board->newestReviewAtRest();
-        if (!$newest instanceof Review || [] !== $this->waiting->stillRunningOldestFirst() || [] !== $this->waiting->handedOver()) {
+        if (!$newest instanceof Review || $this->waiting->now() > 0) {
             return null;
         }
 

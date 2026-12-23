@@ -30,9 +30,10 @@ final readonly class StoredLandingBoards implements LandingBoards
         }
 
         $own = array_find($ready, static fn (ReadyHead $head): bool => $head->change === $holder->change);
+        $merge = $holder->mergeOfThisTurn();
 
         return new LandingBoard(
-            new LandingHead(new ChangeId($holder->change), new CommitId($holder->head), $own->readyAt ?? $holder->takenAt ?? new DateTimeImmutable('@0'), $holder->takenAt),
+            new LandingHead(new ChangeId($holder->change), new CommitId($holder->head), $own->readyAt ?? $holder->takenAt ?? new DateTimeImmutable('@0'), $holder->takenAt, null === $merge ? null : new CommitId($merge)),
             array_map($this->waitingHead(...), array_values(array_filter($ready, static fn (ReadyHead $head): bool => $head->change !== $holder->change))),
         );
     }

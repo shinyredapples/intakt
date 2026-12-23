@@ -40,6 +40,12 @@ final readonly class BuildRun
         return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework, $request->pullRequest);
     }
 
+    // Length-prefixed, so no project name can make the key of another project's task.
+    public static function runLockKeyOf(string $project, int $task): string
+    {
+        return 'build-run-'.hash('sha256', strlen($project).':'.$project.':'.$task);
+    }
+
     // After the task, which the start reads and records under its lock; a rework ends at the push, because its open pull request shows the new head (#4396, D3).
     /**
      * @return list<BuildStep::Mirror|BuildStep::Clone|BuildStep::BuildJob|BuildStep::HandBackCheck|BuildStep::PrePushCheck|BuildStep::Push|BuildStep::PullRequest>

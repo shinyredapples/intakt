@@ -90,12 +90,13 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
     }
 
     // The job ends after the check read its start mark, so the free lock no longer means a dead job.
-    public function testAJobThatPreparedItsMergeAfterTheCheckReadItsStartKeepsTheTurn(): void
+    public function testAJobThatWaitsForItsMergedHeadAfterTheCheckReadItsStartKeepsTheTurn(): void
     {
         $this->twoHeadsReady();
         $this->rig->slots()->markJobStarted('alpha', 1, $this->rig->clock->now());
         $prepared = new LockStoreWithAnInterlude(function (): void {
             $this->rig->slots()->keepPreparedMerge('alpha', 1, str_repeat('c', 40));
+            $this->rig->slots()->markJobWaiting('alpha', 1);
         });
 
         $this->rig->check(locks: new LockFactory($prepared))();
