@@ -102,6 +102,7 @@ The `phpstan` gate also runs `php` as `PHP_BINARY`: it starts the checked tree's
 | `bash`, `git`, `mktemp`, `rm` | `image-needed.sh` (the `image` job, and the `journeys` job's decision step, which also runs `git diff --quiet` on the journeys' test code) | deciding from the pull request's diff whether the app image is needed | yes |
 | `bash` 4 or later, `git`, `mktemp`, `rm` | `upgrade-needed.sh` (the `image` job) | deciding from the pull request's diff whether the upgrade check is needed, reading paths NUL-separated as bytes | yes |
 | `npm`, `env`, `gh` | `install-check.yml`, GitHub's `ubuntu-24.04` only | `npm ci` of `.github/install-check/` and its `playwright install --with-deps chromium`; `bin/install-check` daily or by dispatch; `bin/journey-alarm` in the CI image with `gh` mounted | on GitHub's runners |
+| `gh` | the `rerun` job of `release-image-rerun.yml`, GitHub's `ubuntu-24.04` only | `gh api` reads a failed release image run as it is now, `gh run rerun <id> --failed` reruns its failed jobs; `ReleaseImageRerunTest.php` needs `jq` | on GitHub's `ubuntu-24.04` |
 
 Inside the image, `.github/ci/run-on-copy.sh` uses `php`, `cp`, `env` and `composer` (above); it runs `composer install` without `GH_TOKEN` in its environment, so only the command it then runs gets the token.
 

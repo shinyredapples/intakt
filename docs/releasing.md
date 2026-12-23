@@ -52,6 +52,8 @@ Every pushed release tag publishes the app image to GitHub's container registry:
 
 A failed push is tried again, three attempts in all, and the log numbers each one. If the second one fails with `unknown blob`, the image is built again without the build cache (`--no-cache`; the base image's layers stay the same) and smoke-tested again before the third. When all three attempts fail, the run fails and the version gets no image.
 
+That is not final: when a pushed tag's run fails, at any step, `.github/workflows/release-image-rerun.yml` reruns its failed jobs. A cancelled run and a run started by hand are not rerun. A run that is still red after its third attempt needs you: publish the image by hand, as below.
+
 Then the `latest` job points `:latest` at the highest release tag in version order, as the tags are at that moment, and only once that tag's image is on the registry. A registry it cannot read (an outage, a refused token) fails the job, so it shows red and can be run again, rather than leaving `latest` behind. Its runs go one at a time across all tags, and none of them uses its own tag, so two releases close together can finish in any order and `latest` never moves back. For a tag cut before the workflow existed, or after a failed run, publish it by hand: `gh workflow run release-image.yml -f tag=v0.1.0`. The script runs from the workflow's own revision, so this works for a tag whose tree has no release script.
 
 A new package on the registry is private, whatever the repository's visibility. After the first publish, the owner makes it public once in the package's settings (Package settings, Danger Zone, Change visibility); while it is private, pulling needs a GitHub token with `read:packages` (`docker login ghcr.io`).
