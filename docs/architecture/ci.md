@@ -58,7 +58,11 @@ The concurrency group `install-check` runs one check at a time and never cancels
 
 Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-retry.sh`: three attempts, each named in the log, and after a second failure with `unknown blob` a build without the cache before the last one. `build-image.sh --no-cache` does that build for the CI image, even when the tag is already on the runner.
 
-- **Runner:** every job of `ci.yml` except `ref`, `persistence` and `nightly-failed` (its `journeys` job included), the `journeys` job of `journeys.yml`, the `image` job of `release-image.yml`, the `publish` job of `ci-image.yml` and the `publish` job of `highlights.yml` have `runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}`. Nine jobs always run on GitHub's `ubuntu-24.04`, each for the reason its workflow states.
+`.github/workflows/release-image-rerun.yml` starts when a `release-image` run completes (`workflow_run`). For a failed run of a `v*` tag pushed to this repository its `rerun` job calls `gh run rerun <id> --failed` while the run's attempt is below 3; its log names the run, the tag and the attempt. It has only `actions: write` and checks out no code, the reason for its `dangerous-triggers` ignore. `tests/Gates/ReleaseImageRerunTest.php` checks its trigger, condition and permissions and runs its step with a fake `gh`.
+
+- **Runner:** every job of `ci.yml` except `ref`, `persistence` and `nightly-failed` (its `journeys` job included), the `journeys` job of `journeys.yml`, the `image` job of `release-image.yml`, the `publish` job of `ci-image.yml` and the `publish` job of `highlights.yml` have `runs-on: ${{ fromJSON(vars.CI_RUNS_ON || '"ubuntu-24.04"') }}`. Twelve jobs always run on GitHub's `ubuntu-24.04`.
+
+  The `rerun` job of `release-image-rerun.yml` and the `publish` job of `check-result.yml` use its `gh`, and the `text` job of `pull-request-text.yml` pulls from Docker Hub without a login.
 
   The `ref` job of `ci.yml` runs no repository code and stays independent of a self-hosted runner, so a broken one does not fail it. The `install-check` job of `install-check.yml` needs a fresh GitHub-hosted machine on every run, as a stranger's is.
 
