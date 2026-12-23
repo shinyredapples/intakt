@@ -11,6 +11,7 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\PushedHead;
@@ -50,6 +51,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\RunBaseOfPullRequest;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
@@ -943,6 +945,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::bootKernel();
         $container = self::getContainer();
         // The fix's own CI recorded green, so the look reaches its first green; the evidence reads go to the scripted GitHub.
+        $container->set(PushedHeadSizing::class, new WithinTheSizeLimit());
         new Filesystem()->copy(__DIR__.'/recorded/'.$this->recording, $this->liveRecording, true);
         $container->set(RecordedPullRequests::class, new RecordedPullRequests($this->liveRecording));
         EmptyDatabase::rowsIn($container);

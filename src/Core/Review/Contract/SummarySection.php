@@ -22,10 +22,18 @@ final readonly class SummarySection
 
     private const string SETEXT = '/^ {0,3}(=+|-+)[ \t]*$/';
 
-    // An absent page is an empty one, so an added or deleted page with a summary counts as touching it.
+    // Many times the longest page people write, because each line read here takes about 300 bytes of the worker's 512 MB.
+    private const int MOST_LINES_READ = 250_000;
+
+    // An absent page is an empty one, so an added or deleted page with a summary counts as touching it. Any change of a page too long to read counts too, because that can only add a reviewer.
     public function changedBetween(string $before, string $after): bool
     {
-        return $this->of($before) !== $this->of($after);
+        return $this->isTooLong($before) || $this->isTooLong($after) ? $before !== $after : $this->of($before) !== $this->of($after);
+    }
+
+    private function isTooLong(string $page): bool
+    {
+        return substr_count($page, "\n") > self::MOST_LINES_READ;
     }
 
     // From its heading up to the next heading of the same or a higher level, because a deeper heading is part of the section.

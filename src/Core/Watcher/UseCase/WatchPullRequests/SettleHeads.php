@@ -58,6 +58,15 @@ final readonly class SettleHeads
         }
     }
 
+    // Without the check of earlier heads, because that one reads the repository, which just failed to give this head.
+    /**
+     * @throws VerdictsWithdrawalRefused
+     */
+    public function withdrawOwedOf(WatchedProject $project, OpenChange $head): void
+    {
+        $this->settle->withdrawOwed($project, $head);
+    }
+
     // Ordered by the lane's admission, not by the watcher's reads, because a rerun between the two reads can leave a head the watcher read green admitted only by age, and the lane puts a blocker first, then finished CI, then age; the round start counts the slots again, so the order decides who starts when one is taken meanwhile. Heads the lane did not admit come last in the watcher's order.
     /**
      * @param list<HeadDecision>       $decisions

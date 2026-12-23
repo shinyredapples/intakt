@@ -54,9 +54,17 @@ final readonly class SettleHead
         $this->withoutRound->settled($project->name, $decision);
     }
 
-    public function retryOwed(WatchedProject $project, OpenChange $head): void
+    /**
+     * @throws VerdictsWithdrawalRefused
+     */
+    public function withdrawOwed(WatchedProject $project, OpenChange $head): void
     {
         $this->stale->withdrawOwed($project, $head);
+    }
+
+    public function retryOwed(WatchedProject $project, OpenChange $head): void
+    {
+        $this->withdrawOwed($project, $head);
         $this->stale->noteMovedHead($project, $head, $project->taskAt($head));
     }
 
