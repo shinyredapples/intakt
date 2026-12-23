@@ -1,5 +1,15 @@
 # The journey page
 
+## In short
+
+- `docs/journey.md` tells the story by hand and holds generated regions between markers; `bin/journey` rewrites only those regions and the drawings in `docs/journey/`.
+- Its inputs are the GitHub API (or recorded answers), `docs/journey/usage.jsonl` and the page's own Mermaid timeline. Input it does not accept refuses the whole run.
+- Every figure is marked `counted`, `measured` or `estimated`, and measured and estimated tokens are never added.
+- The page ends with one collapsed section, "About these numbers", for the reader; the exact rules are on this page.
+- `bin/pages` builds the published site, the journey page included, and refuses any path that could lead a write into a source.
+
+## The command
+
 `bin/journey` regenerates the numbers, tables and charts of `docs/journey.md` and draws its charts and timeline as SVG files in `docs/journey/`. The classes live in `tests/JourneyPage/` (namespace `Intakt\Tests\JourneyPage`), beside the tests that run them, like `bin/journey-alarm`; they are tooling, not application code.
 
 ## Inputs
@@ -18,7 +28,11 @@
 
 Only the lines between `<!-- journey:begin NAME -->` and `<!-- journey:end NAME -->` change (`MarkedRegions`), and each region starts with an empty line, because the published site's kramdown prints a table directly under a comment as plain text; everything else on the page stays byte for byte, the Mermaid timeline block included. A name with no marker or more than one, or an end marker before its begin, refuses the whole run and writes nothing.
 
-The story comes first and the numbers second: a hand-written opening, the `this-week` region, the chapters under "The story so far", then the other regions, the timeline and the reference sections. The opening and the chapters stand outside the markers, so no run adds or changes one.
+The story comes first and the numbers second: a hand-written opening, the `this-week` region, the chapters under "The story so far", then the other regions with the timeline before the milestone table, then "What we learned" and "About these numbers". The opening, the chapters and these last two sections stand outside the markers, so no run adds or changes one.
+
+"About these numbers" is the last section: a visible heading, so links to it work, over exactly one `<details markdown="1">` block (`JourneyLayoutTest`). It says in short paragraphs what each kind of number counts, how tokens and accounts are counted, which numbers are a hand-written snapshot and how the page is made.
+
+A counting rule goes there or on this page, not between the regions. Two sentences stay beside their figures: whose tokens GPT's reviews before 2026-11-04 count as, with a link to the section, and M6's change of name.
 
 A chapter is a few short paragraphs around one moment. It names the team member that acted, or whose job it was, and links the [team page](https://shinyredapples.github.io/intakt/team.html). The last chapter is the current milestone's and says what closes it; the text under the milestone table links to it.
 
@@ -75,6 +89,28 @@ Series colors come from the fixed order of `ChartPalette` (`#2a78d6`, `#eb6834`,
 `TimelineSvg` draws the Mermaid timeline as `docs/journey/timeline.svg` for GitHub Pages, whose Jekyll does not render Mermaid: the title, each section with a rule, and each period with one event per line. github.com keeps rendering the Mermaid block itself; `docs/journey.md` does not reference `timeline.svg`, only the Pages copy below does.
 
 The command computes everything before it writes, then writes each SVG and last `docs/journey.md`, only the files whose content changed, and prints `<path> regenerated` for each. When nothing changed it prints `docs/journey.md and its drawings are current` and writes nothing, so a rerun with the same inputs leaves every file alone. A file it cannot write exits 1 with `cannot write <path>`, before the page is written.
+
+## Behind the timeline: capacity and CI
+
+The timeline on the page names most of these changes to the build loop in a few words. This table keeps the reasons. All dates are in 2026, and its numbers are counted.
+
+| Date | Change | Why |
+|---|---|---|
+| 10-24 | second build slot | two issues build at once |
+| 10-26 | CI on GitHub-hosted runners, with pinned actions and Dependabot | a gate on every pull request from day two |
+| 10-28 | persistence tests on MySQL, MariaDB and PostgreSQL | the ledger must work on all three |
+| 10-29 | CI code runs as an unprivileged user in a built image, without a Docker socket | the code of a pull request is untrusted |
+| 10-30 | disposable self-hosted CI runners | job containers that are thrown away after each job |
+| 10-31 | a pool of AI accounts, and GPT as a stand-in reviewer | one account held up the whole loop |
+| 11-02 | FrankenPHP in the CI image | the live dashboard's tests could not run, which stalled the critical path |
+| 11-02 | third build slot | capacity went unused |
+| 11-03 | GPT reviews every head, next to Claude | every head gets a second vendor's review |
+| 11-04 | an API key as overflow | paid capacity only after the subscriptions |
+| 11-10 | CI on Ubicloud runners | CI no longer competes with the build loop |
+| 11-12 | second review worker | builders stood idle 158 times in one day, waiting for a review |
+| 11-12 | Composer cache restored from the Actions cache | 25 failures with a withheld log were downloads on an empty cache, not tests |
+| 11-12 | the head's CI run is the build's check | local check runs slowed each other down |
+| 11-13 | build slots 4 and 5, third review worker | 118 ready issues waited |
 
 ## The Pages site
 
