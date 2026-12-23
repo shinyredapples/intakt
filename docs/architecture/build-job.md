@@ -1,6 +1,12 @@
 # Build job
 
-Plan task T49, the job itself (#1709; design: [overview](../design/05-architecture/01-overview.md), [threat model](../design/05-architecture/14-threat-model.md#builder)). A build job runs the Claude Code CLI on the [builder prompt](builder-prompt.md) in a [job container](job-containers.md) of its own, and returns a git bundle and the pull request text, or a question. The session is bounded by a turn limit and an allowance, and a cut session keeps its commits (#1710); the allowance is a fixed constant until T60 sizes it per task. A build that needs a decision ends with a structured question, checked by its refusal rule and carried in the outcome (#2672); `BuildTask` parks the task on an accepted question. The builder's own check is mounted in the job, so a refusal the hand-back would give is fixed in the same session (#1697, [The builder's own check](#the-builders-own-check)). After the job, the session's usage is read from `usage.log` in a separate process under limits ([Build usage](build-usage.md), #1576). An automated build's job holds the login of one Claude Code account ([In the container](#in-the-container), step 2). Not built yet: posting the question.
+Plan task T49, the job itself (#1709; design: [overview](../design/05-architecture/01-overview.md), [threat model](../design/05-architecture/14-threat-model.md#builder)). A build job runs the Claude Code CLI on the [builder prompt](builder-prompt.md) in a [job container](job-containers.md) of its own, and returns a git bundle and the pull request text, or a question.
+
+The session is bounded by a turn limit and an allowance, and a cut session keeps its commits (#1710); the allowance is a fixed constant until T60 sizes it per task. A build that needs a decision ends with a structured question, checked by its refusal rule and carried in the outcome (#2672); `BuildTask` parks the task on an accepted question.
+
+The builder's own check is mounted in the job, so a refusal the hand-back would give is fixed in the same session (#1697, [The builder's own check](#the-builders-own-check)). After the job, the session's usage is read from `usage.log` in a separate process under limits ([Build usage](build-usage.md), #1576).
+
+An automated build's job holds the login of one Claude Code account ([In the container](#in-the-container), step 2). Not built yet: posting the question.
 
 `php bin/console intakt:build:run <project> <clone> <branch> <task> <image> <bundle> [--tier=<tier>] [--decision=<text> ...]` (`RunBuildJobCommand`) calls `UseCase/RunBuildJob/RunBuildJob::run(BuildJob)` (marked `#[NoDiscard]`) in `Core/Build`. [`intakt:build:task`](build-task.md) calls it too, as its build job step, with the tier the routing rules choose. The build lane reaches it through `intakt:build:task`'s use case, once a slot's claim committed ([Started by the build lane](build-task.md#started-by-the-build-lane)).
 
@@ -20,7 +26,7 @@ Plan task T49, the job itself (#1709; design: [overview](../design/05-architectu
 4. **Job** (`JobRunner::run()`, watched by a `RunningBuildWatch` of its own, [The watch of a running build](build-allowance.md#the-watch-of-a-running-build)):
    - the image given, as the project's job image ([Job images](job-images.md));
    - three read-only inputs, the build clone at `/input/clone`, the prompt file at `/input/prompt.md` and the [builder's own check](#the-builders-own-check) `docker/job/precheck.sh` at `/input/precheck.sh` (`DeveloperPrompt::PRECHECK`; the script's `realpath`, which must be a readable regular file, checked before the prompt file is made, or `RunBuildJob` throws an `IOException` and no job starts), and no mount of the [dependency snapshot store](check-job.md#the-dependency-snapshot-store), which only the orchestrator's own process writes, so a builder cannot change an install a later check reuses;
-   - the command `/bin/sh -c <docker/job/build.sh> intakt-build /input/clone /input/prompt.md <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds>` (100 turns and 3000 seconds, builder's choice until T60), the script's text read from the project folder for each job;
+   - the command `/bin/sh -c <docker/job/build.sh> intakt-build /input/clone /input/prompt.md <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login file>]` (100 turns and 3000 seconds, builder's choice until T60), the script's text read from the project folder for each job;
    - `<tool time limit seconds>` is the parameter `intakt.build.tool_time_limit_seconds` (`BuildServices::TOOL_TIME_LIMIT`, 1500 in `config/services.yaml`), injected into `RunBuildJob` with `#[Autowire(param: ...)]`. The constructor refuses a value that is not an integer (a YAML boolean, a string or a float), below 1, or not below the allowance (3000) with an `InvalidArgumentException`, because a tool call that outlives the session is cut with it anyway. The reason for 25 minutes: a `bin/check --fast` on a host shared by three builders took 7 to 9 minutes, and checks past the CLI's 10-minute default tool limit went to the background and were polled (#1140, [Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md));
    - `<gates at once>` is `Domain/GatesAtOnce::loweringTheDefaultOfAJobWith()` for the job's CPUs and memory: the count only when there is more than one build slot and the count is below `Domain/GatesByDefault::$count`, so the script sets `INTAKT_GATE_SLOTS` to it.
 
@@ -121,7 +127,9 @@ It exits with 4 before step 6 when it cannot collect [the remainder](#the-remain
 
 Once `git rev-parse --show-toplevel` has found the checkout, every later git command of the check runs with `GIT_NO_REPLACE_OBJECTS=1`: a replace ref in the clone makes git read another object's content under an ID, while the bundle packs the objects themselves, so a valid object with a replace ref passes.
 
-Each finding is one fixed line and the script exits with 1; with none it prints `precheck clean` and exits with 0. Without both variables, or outside a git checkout, it prints a fixed line saying nothing was checked and exits with 2. It prints nothing read from the clone, because its output goes back to the model. `PrecheckScriptTest` pins each line to the enum case it repeats, since the script is shell and holds them as literals. The check is advice: `build.sh` never runs it, nothing reads its result, and the [hand-back check](hand-back.md) still decides on the bundle. It does not cover the secret scan, the credential scan or the pull request text's checks (the job image need not carry gitleaks, and the script never reads the job's login), nor a commit whose format git would not write (for example a commit with no author), which the builder's own git does not write.
+Each finding is one fixed line and the script exits with 1; with none it prints `precheck clean` and exits with 0. Without both variables, or outside a git checkout, it prints a fixed line saying nothing was checked and exits with 2. It prints nothing read from the clone, because its output goes back to the model. `PrecheckScriptTest` pins each line to the enum case it repeats, since the script is shell and holds them as literals.
+
+The check is advice: `build.sh` never runs it, nothing reads its result, and the [hand-back check](hand-back.md) still decides on the bundle. It does not cover the secret scan, the credential scan or the pull request text's checks (the job image need not carry gitleaks, and the script never reads the job's login), nor a commit whose format git would not write (for example a commit with no author), which the builder's own git does not write.
 
 ## The builder's size measure
 
@@ -226,7 +234,8 @@ It also checks what is handed over (4 and 6 for 3 and 2 slots on 12 processors w
 
 `RunBuildJobTest` covers:
 
-- The build clone, the prompt and the builder's own check as the job's only inputs; a check script that is missing or a folder refused with no prompt file and without the runner being called.
+- The build clone, the prompt and the builder's own check as the only inputs of a job without a login; with one, the login file as one more input and the command's last argument, its value nowhere in the command.
+- A check script that is missing or a folder refused with no prompt file and without the runner being called.
 - Each stop cause carried, no stop carrying none, a cause read once, a failed job's cause forgotten; a job-end failure (`JobEventNotRecorded` or `DockerEngineFailed`) rethrown as `BuildJobEndFailed` with the cause, also when removing the prompt fails.
 - A gate's `DockerEngineFailed` before the runner passing on unwrapped with the cause left, the original message and the original as previous, or with no cause without a stop, and the branch's next build after it carrying none.
 - A refused job leaving the running build's cause; a job whose build script cannot be read leaving that cause and no prompt file without the runner being called.
@@ -235,6 +244,8 @@ It also checks what is handed over (4 and 6 for 3 and 2 slots on 12 processors w
 - An `OUTPUT_NOT_CLEARED` exit appending its own line to a readable `build.log` that lacks a line end, adding no second line end to one that ends in one, and giving that line alone when there is none.
 - An empty argument with 1 slot on 12 processors, and with 2 or 3 slots on 12 processors and 3 slots on 2 processors, because the job's limits give a default of 1.
 - The configured tool time limit as the last argument, with 1, 1800 and 2999 passed, 0, -1, 3000 and 3001 refused, and values that are not whole numbers, `true`, `'1500'` and `1500.0`, refused as given.
+
+`BuildLoginFileTest` covers the login file: its mode and removal, a failed job or write, and a file a killed worker left. `UseCase/BuildTask/BuildLoginOnSqliteTest` runs `intakt:build:task` on the container with the real `build.sh` and a scripted `claude`: the login reaches the CLI, and it is caught in what comes back ([Build task](build-task.md#the-steps), step 5).
 
 `ToolTimeLimitConfigTest` reads the parameter from the install through a test kernel that sets it to 1800. `RunBuildJobTest` and `RunBuildJobCommandTest` run the use case and the command with a stubbed `JobRunner` and `TierResolver`, because the build sandbox has no Docker daemon. No build job has run against a live engine yet.
 

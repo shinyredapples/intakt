@@ -1267,16 +1267,16 @@ final class RunBuildJobTest extends TestCase
         return new BuildJob('demo', $this->folder.'/clone', 'task', new BuildBrief('PLANT-task', new Decisions(), null), $tier, 'intakt-job-demo:1', $this->earlier);
     }
 
+    private function login(): AccountLogin
+    {
+        return new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login');
+    }
+
     private function jobHolding(AccountLogin $login): BuildJob
     {
         $job = $this->job();
 
         return new BuildJob($job->project, $job->clone, $job->branch, $job->brief, $job->tier, $job->image, $job->earlier, $login);
-    }
-
-    private function login(): AccountLogin
-    {
-        return new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login');
     }
 
     private function useCase(JobRunner $runner, ResolvedModel $model, ?Filesystem $filesystem = null): RunBuildJob

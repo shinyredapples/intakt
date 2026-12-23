@@ -358,13 +358,13 @@ final class PrePushCheckTest extends TestCase
         return new PrePushCheck($jobs, new HandBackFile($checkout, new Filesystem(), $this->folder.'/hand-backs'), $regressionTests, $logger);
     }
 
-    private function built(?AccountLogin $login = null): BuildJobOutcome
-    {
-        return new BuildJobOutcome(BuildVerdict::Built, 'BUNDLE', 'feat: x', login: $login);
-    }
-
     private function request(): BuildTaskRequest
     {
         return new BuildTaskRequest('alpha', 7, $this->folder.'/remote', 'main', $this->folder.'/clone', 'intakt-job-alpha:1');
+    }
+
+    private function built(?AccountLogin $login = null): BuildJobOutcome
+    {
+        return new BuildJobOutcome(BuildVerdict::Built, 'BUNDLE', 'feat: x', login: $login);
     }
 }

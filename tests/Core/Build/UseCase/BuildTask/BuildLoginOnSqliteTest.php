@@ -172,7 +172,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'build-login');
     }
 
-    // Commits what the session left in its clone and writes PR.md, as a Developer does, after keeping what the CLI was started with.
+    // Keeps what the CLI was started with before the session's own steps, because the job's work folder and its inputs are gone once the build ends.
     private function scriptTheCli(string ...$session): void
     {
         $cli = $this->folder.'/cli';
@@ -218,13 +218,34 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
      */
     private function receivedFiles(): array
     {
-        return array_values(array_map(basename(...), array_keys(iterator_to_array(new Finder()->files()->in($this->folder.'/cli/received')->sortByName()))));
+        return array_map(basename(...), array_keys(iterator_to_array(new Finder()->files()->in($this->folder.'/cli/received')->sortByName())));
+    }
+
+    private function onTheRemote(string ...$arguments): string
+    {
+        return trim(new Process(['git', ...array_values($arguments)], $this->remote->path)->mustRun()->getOutput());
     }
 
     // The console wraps an error block, so its words are read with every run of spaces, line ends and block margins made one space.
     private function oneLine(string $display): string
     {
         return (string) preg_replace('/[\s\[\]!]+(?:ERROR)?\s*/', ' ', $display);
+    }
+
+    private function ledger(): Ledger
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+
+        return $ledger;
+    }
+
+    private function filedParts(): FiledParts
+    {
+        $parts = self::getContainer()->get(FiledParts::class);
+        self::assertInstanceOf(FiledParts::class, $parts);
+
+        return $parts;
     }
 
     /**
@@ -241,26 +262,5 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     private function recordedPayloads(): array
     {
         return array_map(static fn (RecordedEvent $row): string => $row->event->payload, [...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]);
-    }
-
-    private function filedParts(): FiledParts
-    {
-        $parts = self::getContainer()->get(FiledParts::class);
-        self::assertInstanceOf(FiledParts::class, $parts);
-
-        return $parts;
-    }
-
-    private function onTheRemote(string ...$arguments): string
-    {
-        return trim(new Process(['git', ...array_values($arguments)], $this->remote->path)->mustRun()->getOutput());
-    }
-
-    private function ledger(): Ledger
-    {
-        $ledger = self::getContainer()->get(Ledger::class);
-        self::assertInstanceOf(Ledger::class, $ledger);
-
-        return $ledger;
     }
 }

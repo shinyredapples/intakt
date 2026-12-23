@@ -44,7 +44,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
 
     private function keep(JobSpec $spec, Filesystem $files): void
     {
-        // Without the script's text, which is the project's own file and hides the arguments that matter.
+        // Without the script's text, because it is the project's own file and would hide the arguments that matter.
         $given = ['arguments' => array_slice([...$spec->command], 3), 'inputs' => array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs)];
         $files->dumpFile($this->cli.'/job.json', json_encode($given, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");
 

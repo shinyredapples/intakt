@@ -29,10 +29,10 @@ final class BuildLoginFileTest extends TestCase
 
     public function testTheLoginIsMountedFromAFileOnlyItsOwnerReadsAndIsGoneAfterTheJob(): void
     {
-        $seen = $this->logins()->whileMounted($this->login(), static fn (JobInput $login): array => [$login->hostPath, $login->containerPath, file_get_contents($login->hostPath), fileperms($login->hostPath) & 0o777]);
+        $seen = $this->logins()->whileMounted($this->login(), static fn (JobInput ...$inputs): array => array_map(static fn (JobInput $login): array => [$login->containerPath, file_get_contents($login->hostPath), fileperms($login->hostPath) & 0o777], array_values($inputs)));
 
-        self::assertSame([RunBuildJob::LOGIN, OneLogin::TOKEN, 0o600], array_slice($seen, 1));
-        self::assertFileDoesNotExist($seen[0]);
+        self::assertSame([[RunBuildJob::LOGIN, OneLogin::TOKEN, 0o600]], $seen);
+        self::assertSame([], $this->files());
     }
 
     public function testAJobWithoutALoginGetsNoInputAndLeavesNoFolder(): void
@@ -46,7 +46,7 @@ final class BuildLoginFileTest extends TestCase
     public function testTheLoginFileIsRemovedWhenTheJobFails(): void
     {
         try {
-            $this->logins()->whileMounted($this->login(), static fn (JobInput $login): never => throw new RuntimeException('the job failed'));
+            $this->logins()->whileMounted($this->login(), static fn (): never => throw new RuntimeException('the job failed'));
         } catch (RuntimeException $failure) {
             self::assertSame('the job failed', $failure->getMessage());
         }
@@ -60,7 +60,7 @@ final class BuildLoginFileTest extends TestCase
         $old = $this->leftBehind('old', $limit + 1);
         $young = $this->leftBehind('young', $limit - 1);
 
-        $this->logins()->whileMounted($this->login(), static fn (JobInput $login): null => null);
+        $this->logins()->whileMounted($this->login(), static fn (): null => null);
 
         self::assertFileDoesNotExist($old);
         self::assertFileExists($young);
@@ -73,7 +73,7 @@ final class BuildLoginFileTest extends TestCase
         self::assertIsResource($handle);
         self::assertTrue(flock($handle, LOCK_EX | LOCK_NB));
 
-        $this->logins()->whileMounted($this->login(), static fn (JobInput $login): null => null);
+        $this->logins()->whileMounted($this->login(), static fn (): null => null);
 
         self::assertFileExists($held);
         fclose($handle);
@@ -89,12 +89,11 @@ final class BuildLoginFileTest extends TestCase
         };
 
         try {
-            $this->logins($files)->whileMounted($this->login(), static fn (JobInput $login): never => self::fail('a job without its login must not run'));
-            self::fail('a login that cannot be written must stop the build');
+            $this->logins($files)->whileMounted($this->login(), static fn (): never => self::fail('a job without its login must not run'));
         } catch (IOException $failure) {
-            self::assertSame(['the disk is full', null], [$failure->getMessage(), $failure->getPrevious()]);
         }
 
+        self::assertSame(['the disk is full', null], [$failure->getMessage(), $failure->getPrevious()]);
         self::assertSame([], $this->files());
     }
 
@@ -110,10 +109,10 @@ final class BuildLoginFileTest extends TestCase
             }
         };
 
-        self::assertSame('built', $this->logins($files)->whileMounted($this->login(), static fn (JobInput $login): string => 'built'));
+        self::assertSame('built', $this->logins($files)->whileMounted($this->login(), static fn (): string => 'built'));
         $this->expectExceptionObject(new RuntimeException('the job failed'));
 
-        $this->logins($files)->whileMounted($this->login(), static fn (JobInput $login): never => throw new RuntimeException('the job failed'));
+        $this->logins($files)->whileMounted($this->login(), static fn (): never => throw new RuntimeException('the job failed'));
     }
 
     protected function setUp(): void
@@ -151,6 +150,8 @@ final class BuildLoginFileTest extends TestCase
      */
     private function files(): array
     {
-        return array_values(glob($this->folder.'/*') ?: []);
+        $files = glob($this->folder.'/*');
+
+        return false === $files ? [] : $files;
     }
 }

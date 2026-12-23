@@ -221,6 +221,11 @@ final class HandBackCheckTest extends TestCase
         return new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), self::PRECHECK));
     }
 
+    private function request(): BuildTaskRequest
+    {
+        return new BuildTaskRequest('acme', 7, 'remote', 'task-7', '/clone', 'image');
+    }
+
     private function built(?BuildRemainder $remainder = null): BuildJobOutcome
     {
         return new BuildJobOutcome(BuildVerdict::Built, 'BUNDLE', "feat: x\n\nThe body.", remainder: $remainder);
@@ -255,10 +260,5 @@ final class HandBackCheckTest extends TestCase
         $checks->method('check')->willReturn(new AcceptedHandBack(null, $head, 0));
 
         return new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), self::PRECHECK));
-    }
-
-    private function request(): BuildTaskRequest
-    {
-        return new BuildTaskRequest('acme', 7, 'remote', 'task-7', '/clone', 'image');
     }
 }
