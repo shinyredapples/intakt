@@ -35,6 +35,18 @@ final class TaskRunMarkerTest extends TestCase
         self::assertFalse($runs->isRunning('alpha', 7));
     }
 
+    public function testAProbeThatNeverGivesTheLockBackLeavesTheRunUnmarkedAndDoesNotHoldItUp(): void
+    {
+        $locks = new LockFactory(new InMemoryStore());
+        $probe = $locks->createLock(BuildRun::runLockKeyOf('alpha', 7), ttl: null);
+        self::assertTrue($probe->acquire());
+
+        TaskRunMarker::placedFor(new BuildRun('alpha', 7, 'a'), $locks)->lift();
+
+        $probe->release();
+        self::assertFalse(new LockedTaskRuns($locks)->isRunning('alpha', 7));
+    }
+
     #[DoesNotPerformAssertions]
     public function testALockStoreThatFailsToTakeTheMarkerStopsNoRun(): void
     {

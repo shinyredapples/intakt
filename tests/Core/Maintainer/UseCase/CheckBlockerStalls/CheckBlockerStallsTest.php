@@ -24,6 +24,8 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\HoldingFindings;
+use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -185,6 +187,44 @@ final class CheckBlockerStallsTest extends KernelTestCase
         self::assertSame([[self::FIX, 'P2: Fix the guard.', '2026-10-30T12:30:00+00:00', '2026-10-30T13:00:00+00:00']], $this->standing());
     }
 
+    // The older head's confirmation read the forge so slowly that its mark came after the one of the head that replaced it.
+    public function testALateMarkOfAReplacedHeadHidesNoStallOfTheListedHead(): void
+    {
+        $this->greenBlocker();
+        $this->publishedWithOneFinding();
+        $this->marked(self::FIX, SampleIdentity::NEW_HEAD);
+        $this->minutesPass(30);
+
+        $this->check();
+
+        self::assertSame([self::FIX], array_column($this->standing(), 0));
+    }
+
+    public function testAnotherFindingWithTheSameWordsIsItsOwnStallWithItsOwnNotice(): void
+    {
+        $this->greenBlocker();
+        $this->minutesPass(30);
+        $this->check(findings: $this->naming(['F1']));
+        $this->check(findings: $this->naming(['F2']));
+
+        self::assertCount(1, $this->standing());
+        self::assertSame(2, $this->changes);
+        self::assertCount(2, array_unique(array_map(static fn (Notice $notice): string => $notice->key(), $this->notices)));
+        self::assertCount(1, array_unique(array_column($this->notices, 'message')));
+    }
+
+    public function testABlockerWhoseStoredRoundCannotBeReadLeavesTheNextOneChecked(): void
+    {
+        $this->greenBlocker();
+        $this->greenBlocker(self::OTHER, 4869);
+        $this->minutesPass(30);
+
+        $this->check(findings: $this->naming([null, 'F1']));
+
+        self::assertSame([[self::OTHER], 1], [array_column($this->standing(), 0), $this->changes]);
+        self::assertCount(1, $this->log->cleanLogs());
+    }
+
     public function testASecondCheckOfTheSameStallKeepsTheOneOwnerAction(): void
     {
         $this->greenBlocker();
@@ -293,7 +333,21 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $this->fixture->clock->sleep($minutes * 60);
     }
 
-    private function check(?LockFactory $buildLocks = null, ?Redactor $redactor = null): void
+    // One answer per read, in order: a finding with this id and always the same words, or a stored round that cannot be read.
+    /**
+     * @param list<?string> $ids
+     */
+    private function naming(array $ids): HoldingFindings
+    {
+        $findings = self::createStub(HoldingFindings::class);
+        $findings->method('mostSevereAt')->willReturnCallback(static function () use (&$ids): Finding {
+            return new Finding(array_shift($ids) ?? throw new RecordedIdentityMalformed('The stored identity is no JSON.'), Severity::P2, 'src/A.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null);
+        });
+
+        return $findings;
+    }
+
+    private function check(?LockFactory $buildLocks = null, ?Redactor $redactor = null, ?HoldingFindings $findings = null): void
     {
         $ledger = $this->fixture->ledger();
         $notices = self::createStub(Notices::class);
@@ -306,7 +360,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $events->addListener(StalledBlockersChanged::class, function (): void {
             ++$this->changes;
         });
-        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), new WatchedHeads($ledger), $redactor ?? self::getContainer()->get(Redactor::class));
+        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $findings ?? $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), new WatchedHeads($ledger), $redactor ?? self::getContainer()->get(Redactor::class));
 
         new CheckBlockerStallsHandler(new LedgerMarkedBlockers($ledger, $this->log), $reading, new LedgerStalledBlockers($ledger, $this->log), $notices, $this->locks, $this->fixture->clock, $this->log, $events)();
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeEscalations;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\EscalationStillPending;
@@ -44,13 +45,18 @@ final readonly class StoredHoldingFindings implements HoldingFindings
             return null;
         }
 
-        $round = $this->rounds->latestJudgedAt($project, $change, $head->hash);
+        // Of published rounds only, because a newer judged round that never reached the pull request replaces nothing there, as StoredChangeRequests::areAskedOn() decides.
+        $published = array_values(array_filter(
+            $this->rounds->ofEverySpelling($project, $change),
+            static fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $round->identity()->commits->head->hash === $head->hash,
+        ));
+        $round = array_first($published);
 
         if (!$round instanceof ReviewRound || $this->heads->isListedHeadRedSince(new ListedHead($project, $change, $head->hash), $round->id()->toRfc4122())) {
             return null;
         }
 
-        return $this->mostSevere($this->holding($project, $change, $round));
+        return $this->mostSevere([...$this->buildersOf($project, $change, $round), ...$this->ownersOf($project, $change, $head, $published)]);
     }
 
     // Until its verdict is on the pull request, and through the strong tier's second look at a P1. A round past its wait ceiling runs no more, whatever its row says, so it hides no finding for good.
@@ -83,20 +89,39 @@ final readonly class StoredHoldingFindings implements HoldingFindings
         return false;
     }
 
-    // The builder's entries only while the published verdict asks for changes, because an approval may name suggestions too; the owner's only until the owner's approval of the round, and never a P3.
+    // Only while the published verdict asks for changes, because an approval may name suggestions too.
     /**
      * @return list<Finding>
      */
-    private function holding(string $project, string $change, ReviewRound $round): array
+    private function buildersOf(string $project, string $change, ReviewRound $round): array
     {
-        $head = $round->identity()->commits->head;
-        $asksForChanges = $this->requests->areAskedOn($project, $change, $head);
-        $waitsOnTheOwner = null !== $this->heads->ownerFindingsOpenAt($project, $change, $head->hash);
+        if (!$this->requests->areAskedOn($project, $change, $round->identity()->commits->head)) {
+            return [];
+        }
 
-        return array_values(array_filter(
-            $this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122())),
-            static fn (Finding $finding): bool => FixableBy::Owner === $finding->fixable_by ? $waitsOnTheOwner && $finding->waitsOnTheOwner() : $asksForChanges,
-        ));
+        return array_values(array_filter($this->actListOf($round), static fn (Finding $finding): bool => FixableBy::Owner !== $finding->fixable_by));
+    }
+
+    // Of the round whose publication asked the owner, until the owner approves it, and never a P3.
+    /**
+     * @param list<ReviewRound> $published
+     *
+     * @return list<Finding>
+     */
+    private function ownersOf(string $project, string $change, CommitId $head, array $published): array
+    {
+        $asked = $this->heads->ownerFindingsOpenAt($project, $change, $head->hash);
+        $round = array_find($published, static fn (ReviewRound $round): bool => $round->id()->toRfc4122() === $asked);
+
+        return $round instanceof ReviewRound ? array_values(array_filter($this->actListOf($round), static fn (Finding $finding): bool => $finding->waitsOnTheOwner())) : [];
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    private function actListOf(ReviewRound $round): array
+    {
+        return $this->findings->actListOf($round, $this->ledger->judgeDoneOf($round->id()->toRfc4122()));
     }
 
     /**

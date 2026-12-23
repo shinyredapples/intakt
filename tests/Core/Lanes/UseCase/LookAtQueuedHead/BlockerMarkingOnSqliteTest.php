@@ -196,8 +196,28 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
 
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertInstanceOf(Ledger::class, $ledger);
-        $marked = new LedgerMarkedBlockers($ledger, new NullLogger())->newestOfEachChange();
+        $marked = new LedgerMarkedBlockers($ledger, new NullLogger())->headsOfEachChange()[0];
         self::assertSame([[4870, self::PULL_4871, self::FIX_HEAD, $looked->firstGreenAt?->getTimestamp()]], array_map(static fn (MarkedBlocker $blocker): array => [$blocker->issue, $blocker->change, $blocker->head, $blocker->greenAt->getTimestamp()], $marked));
+    }
+
+    public function testALedgerThatRefusesTheMarkChangesNeitherTheLabelsNorTheReviewPriority(): void
+    {
+        $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
+        $look = $this->look();
+        $entityManager = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entityManager);
+        $entityManager->getConnection()->executeStatement("CREATE TEMP TRIGGER refuse_mark BEFORE INSERT ON ledger_event WHEN NEW.kind = 'blocker_marked' BEGIN SELECT RAISE(ABORT, 'refused'); END");
+
+        $looked = $look->lookedAt($this->queuedFix());
+
+        self::assertSame(HeadLook::Finished, $looked->look);
+        self::assertNotNull($looked->firstGreenAt);
+        self::assertSame(self::WRITES, $this->writes);
+        self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
+        self::assertLoggedError('error', 'Could not record a marked blocker, so its stall check does not see this head.');
+        $admission = self::getContainer()->get(AdmitToReviewLane::class);
+        self::assertInstanceOf(AdmitToReviewLane::class, $admission);
+        self::assertSame([self::PULL_4871], array_map(static fn (AdmittedHead $admitted): string => $admitted->change()->value, $admission(3)));
     }
 
     public function testASecondGreenLookOfAMarkedHeadStillGoesFirstByTheRecordedMark(): void

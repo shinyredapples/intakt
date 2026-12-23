@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Maintainer\UseCase\CheckBlockerStalls;
 
-use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Contract\MarkedBlockers;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
@@ -16,9 +15,9 @@ use Intakt\Plugin\Notifier\Contract\NoticeKind;
 use Intakt\Plugin\Notifier\Contract\Notices;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
+use Throwable;
 
 // In the Maintainer module, because the Maintainer owns the stall check of every blocker, whoever owns the blocker (docs/design/05-architecture/09-maintainer-agent.md).
 #[AsCommandHandler(handles: CheckBlockerStalls::class)]
@@ -63,29 +62,33 @@ final readonly class CheckBlockerStallsHandler
         $standing = $this->stalls->standingOldestFirst();
         $changed = false;
 
-        foreach ($this->marked->newestOfEachChange() as $blocker) {
-            $shown = array_find($standing, static fn (StalledBlocker $stalled): bool => $stalled->isOf($blocker->project, $blocker->change));
-            $changed = $this->check($blocker, $shown) || $changed;
+        foreach ($this->marked->headsOfEachChange() as $marks) {
+            $shown = array_find($standing, static fn (StalledBlocker $stalled): bool => $stalled->isOf($marks[0]->project, $marks[0]->change));
+            $changed = $this->check($marks, $shown) || $changed;
         }
 
         return $changed;
     }
 
-    // One blocker's failed read must not hide the stall of another; the next check, a minute later, reads it again.
-    private function check(MarkedBlocker $blocker, ?StalledBlocker $shown): bool
+    // One blocker's failed read must not hide the stall of another; the next check, a minute later, reads it again. Any failure, because a stored round that cannot be read throws no database error.
+    /**
+     * @param non-empty-list<MarkedBlocker> $marks
+     */
+    private function check(array $marks, ?StalledBlocker $shown): bool
     {
         try {
-            $stalled = $this->reading->of($blocker, $this->clock->now());
+            $blocker = $this->reading->listedOf($marks);
+            $stalled = $blocker instanceof MarkedBlocker ? $this->reading->of($blocker, $this->clock->now()) : null;
 
             return $stalled instanceof StalledBlocker ? $this->raised($stalled, $shown) : $shown instanceof StalledBlocker && $this->stalls->end($shown);
-        } catch (Exception|ExceptionInterface $failure) {
-            $this->logger->error('Could not check a blocker for a stall.', ['project' => $blocker->project, 'change' => $blocker->change, 'head' => $blocker->head, 'exception' => $failure]);
+        } catch (Throwable $failure) {
+            $this->logger->error('Could not check a blocker for a stall.', ['project' => $marks[0]->project, 'change' => $marks[0]->change, 'exception' => $failure]);
 
             return false;
         }
     }
 
-    // The notice also goes out for a stall that already stands, because a check that died after it recorded the stall sent none; Notices pushes each head and finding once.
+    // The notice also goes out for a stall that already stands, because a check that died after it recorded the stall sent none; Notices pushes each head and finding once, the finding by its id because two can read alike.
     private function raised(StalledBlocker $stalled, ?StalledBlocker $shown): bool
     {
         $stands = $shown instanceof StalledBlocker && $shown->isTheSameStallAs($stalled);
@@ -95,7 +98,7 @@ final readonly class CheckBlockerStallsHandler
         }
 
         $message = sprintf('Blocker %s of %s is held by an open finding, %s %s', $stalled->name(), $stalled->project, $stalled->finding, $stalled->change);
-        $this->notices->send(new Notice(NoticeKind::Owner, $stalled->project, $stalled->name(), $stalled->head.' '.$stalled->finding, $message));
+        $this->notices->send(new Notice(NoticeKind::Owner, $stalled->project, $stalled->name(), $stalled->head.' '.$stalled->findingId, $message));
 
         return !$stands;
     }

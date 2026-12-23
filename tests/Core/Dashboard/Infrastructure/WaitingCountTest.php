@@ -116,7 +116,7 @@ final class WaitingCountTest extends TestCase
     {
         $moment = new DateTimeImmutable('2026-12-11T10:10:00+00:00');
         $stalls = self::createStub(StalledBlockers::class);
-        $stalls->method('standingOldestFirst')->willReturn([new StalledBlocker('alpha', 'https://github.com/acme/widget/pull/4871', 'a', 'P2: Fix the guard.', $moment, $moment)]);
+        $stalls->method('standingOldestFirst')->willReturn([new StalledBlocker('alpha', 'https://github.com/acme/widget/pull/4871', 'a', 'P2: Fix the guard.', 'F1', $moment, $moment)]);
 
         self::assertSame(1, new WaitingCount(self::createStub(OwnerNotices::class), new NullLogger(), $this->handOvers(new DashboardLedger()), $stalls)->now());
     }

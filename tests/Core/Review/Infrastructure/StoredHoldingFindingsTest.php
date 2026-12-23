@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\TaskHandedOverOnRecurringP1;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
@@ -74,6 +75,42 @@ final class StoredHoldingFindingsTest extends KernelTestCase
         $this->stalls->stall($running);
 
         self::assertSame('Fix the guard.', $this->holding());
+    }
+
+    public function testAJudgedRoundThatNeverPublishedLeavesTheOwnerFindingThePullRequestShows(): void
+    {
+        $evidence = new Finding('A', Severity::P2, 'PR.md', 1, null, 'E2 is not proved.', FixableBy::Developer, false, Finding::NEEDS_THE_OWNER.' E2', null);
+        $this->published(new Verdict(Decision::Changes, [$evidence], [], []), HeadStatus::Success, OwnerFindings::Open);
+        $unpublished = $this->judged(new Verdict(Decision::Changes, [$this->finding('B', Severity::P1, 'Close the hole.')], [], []), SampleIdentity::HEAD);
+        self::assertNull($this->holding(), 'Its publication is still due.');
+
+        $this->stalls->stall($unpublished);
+
+        self::assertSame('E2 is not proved.', $this->holding());
+    }
+
+    public function testAnEscalationHidesTheFindingUntilTheStrongTierIsDone(): void
+    {
+        $round = $this->published(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1, 'Close the hole.')], [], []), HeadStatus::Failure);
+        $this->escalation(LedgerEventKind::RecurringP1Found, ['round' => $round, 'finding' => 'F1', 'key' => 'k', 'first_round' => $round]);
+        self::assertNull($this->holding());
+
+        $this->escalation(LedgerEventKind::EscalationFailed, ['round' => $round, 'finding' => 'F1', 'key' => 'k', 'reason' => 'The strong tier gave no verdict.']);
+
+        self::assertSame('Close the hole.', $this->holding());
+    }
+
+    public function testAnEscalationHandedOverKeepsTheFindingVisible(): void
+    {
+        $round = $this->published(new Verdict(Decision::Changes, [$this->finding('A', Severity::P1, 'Close the hole.')], [], []), HeadStatus::Failure);
+        $this->escalation(LedgerEventKind::RecurringP1Found, ['round' => $round, 'finding' => 'F1', 'key' => 'k', 'first_round' => $round]);
+        $this->escalation(LedgerEventKind::RecurringP1HandedOver, ['round' => $round, 'finding' => 'F1', 'key' => 'k', 'earlier_rounds' => []]);
+        try {
+            $outcome = $this->fixture->escalationsOfChange()->outcomeAtLatestHead('alpha', self::FIX);
+            self::fail('The task was not handed over: '.($outcome->value ?? 'no outcome'));
+        } catch (TaskHandedOverOnRecurringP1) {
+            self::assertSame('Close the hole.', $this->holding());
+        }
     }
 
     public function testRedCiAfterTheReviewComesBeforeItsFindings(): void
@@ -141,6 +178,14 @@ final class StoredHoldingFindingsTest extends KernelTestCase
     {
         $payload = json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => SampleIdentity::HEAD, ...$fields], JSON_THROW_ON_ERROR);
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, $payload))->succeeded());
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    private function escalation(LedgerEventKind $kind, array $payload): void
+    {
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     private function holding(string $head = SampleIdentity::HEAD): ?string

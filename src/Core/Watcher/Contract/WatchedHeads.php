@@ -19,6 +19,9 @@ final readonly class WatchedHeads
     // Only these, because they alone tell what CI said (still running, red, or green enough to queue a round), while a failed read or a hand-over says nothing of CI.
     private const array CI_LINES = [LedgerEventKind::HeadPending, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued];
 
+    // One watch tick and the read itself, twice over, because a tick that starts just before the read-again time reads only a tick later, and a check in between must not take the running CI for ended.
+    private const string READ_GRACE = '2 minutes';
+
     public function __construct(
         private Ledger $ledger,
     ) {
@@ -37,7 +40,7 @@ final readonly class WatchedHeads
             && (LedgerEventKind::ReviewStarted === $line->event->kind || $listed->head === PayloadFields::of($line)->text('head')));
     }
 
-    // True while the head's newest CI line says its CI had not finished and the next read is still to come. The read-again time decides, because no line says that CI turned green, so a pending line whose time has passed no longer speaks for the head.
+    // True while the head's newest CI line says its CI had not finished and the next read is still to come or only just due. The read-again time decides, because no line says that CI turned green, so a pending line whose time passed longer ago than a late read takes no longer speaks for the head.
     public function isCiRunningOn(ListedHead $listed, DateTimeImmutable $now): bool
     {
         $newest = null;
@@ -55,7 +58,7 @@ final readonly class WatchedHeads
         $fields = PayloadFields::of($newest);
         $readAgainAt = DateTimeImmutable::createFromFormat(DATE_ATOM, $fields->text('read_again_at') ?? '', $now->getTimezone());
 
-        return $readAgainAt instanceof DateTimeImmutable && $readAgainAt > $now && HeadPendingCause::HeadNotFetched->value !== $fields->text('cause');
+        return $readAgainAt instanceof DateTimeImmutable && $readAgainAt->modify('+'.self::READ_GRACE) > $now && HeadPendingCause::HeadNotFetched->value !== $fields->text('cause');
     }
 
     // The round whose open owner findings still wait on the owner at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before; an approval settles it only when it names that round and comes after its publication line in append order, so an approval of an earlier publication, even in the same second, settles nothing.

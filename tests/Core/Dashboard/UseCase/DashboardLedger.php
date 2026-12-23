@@ -493,7 +493,7 @@ final class DashboardLedger implements Ledger
     // With markup in the finding, because a model writes it and a page must show it as text.
     public function stallBlocker(string $since): void
     {
-        $this->add(LedgerEventKind::BlockerStalled, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871', 'head' => 'a', 'finding' => 'P2: The guard <b>lets</b> all in', 'green_at' => '2026-10-28T11:00:00+00:00', 'since' => $since]);
+        $this->add(LedgerEventKind::BlockerStalled, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871', 'head' => 'a', 'finding' => 'P2: The guard <b>lets</b> all in', 'finding_id' => 'F1', 'green_at' => '2026-10-28T11:00:00+00:00', 'since' => $since]);
     }
 
     public function endBlockerStall(): void

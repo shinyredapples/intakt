@@ -17,6 +17,8 @@ final readonly class StalledBlocker
         public string $change,
         public string $head,
         public string $finding,
+        // The finding's id in its review, because two findings can read alike on a card, above all once they are redacted and cut.
+        public string $findingId,
         public DateTimeImmutable $greenAt,
         public DateTimeImmutable $since,
     ) {
@@ -35,9 +37,9 @@ final readonly class StalledBlocker
         return $this->project === $project && ChangeAddress::sameChange($this->change, $change);
     }
 
-    // Without the moments, because a later check of the same stall reads a later time and must not raise it again.
+    // By the finding's id and without the moments, because another finding can carry the same words, and a later check of the same stall reads a later time and must not raise it again.
     public function isTheSameStallAs(self $other): bool
     {
-        return $this->isOf($other->project, $other->change) && $this->head === $other->head && $this->finding === $other->finding;
+        return $this->isOf($other->project, $other->change) && $this->head === $other->head && $this->findingId === $other->findingId;
     }
 }

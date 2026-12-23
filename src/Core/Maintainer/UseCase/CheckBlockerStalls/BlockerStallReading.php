@@ -34,21 +34,27 @@ final readonly class BlockerStallReading
     ) {
     }
 
-    // Null for a blocker that is merged, closed, replaced by a new head, green for less than the limit or worked on, because the owner has nothing to do there.
+    // The mark of the head the forge lists now, whatever order the marks were recorded in; null when that head was never marked or the pull request is no longer listed.
+    /**
+     * @param non-empty-list<MarkedBlocker> $marks
+     */
+    public function listedOf(array $marks): ?MarkedBlocker
+    {
+        $listed = $this->listed->headOf($marks[0]->project, $marks[0]->change);
+
+        return array_find($marks, static fn (MarkedBlocker $mark): bool => $listed === $mark->head);
+    }
+
+    // Null for a blocker that is green for less than the limit or worked on, because the owner has nothing to do there.
     public function of(MarkedBlocker $blocker, DateTimeImmutable $now): ?StalledBlocker
     {
-        if ($blocker->greenAt > $now->modify('-'.self::LIMIT) || !$this->isStillOpenAtItsHead($blocker) || $this->isWorkedOn($blocker, $now)) {
+        if ($blocker->greenAt > $now->modify('-'.self::LIMIT) || $this->isWorkedOn($blocker, $now)) {
             return null;
         }
 
         $finding = $this->findings->mostSevereAt($blocker->project, $blocker->change, new CommitId($blocker->head));
 
-        return $finding instanceof Finding ? new StalledBlocker($blocker->project, $blocker->change, $blocker->head, $this->named($finding), $blocker->greenAt, $now) : null;
-    }
-
-    private function isStillOpenAtItsHead(MarkedBlocker $blocker): bool
-    {
-        return $this->listed->headOf($blocker->project, $blocker->change) === $blocker->head;
+        return $finding instanceof Finding ? new StalledBlocker($blocker->project, $blocker->change, $blocker->head, $this->named($finding), $finding->id, $blocker->greenAt, $now) : null;
     }
 
     // A running review is not asked here, because HoldingFindings names no finding while one runs.

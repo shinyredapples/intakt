@@ -43,19 +43,19 @@ final readonly class LedgerMarkedBlockers implements MarkedBlockers
     }
 
     #[Override]
-    public function newestOfEachChange(): array
+    public function headsOfEachChange(): array
     {
-        $newest = [];
+        $marked = [];
 
         foreach ($this->ledger->readOfKind(LedgerEventKind::BlockerMarked) as $recorded) {
             $blocker = $this->blockerIn(PayloadFields::of($recorded));
 
             if ($blocker instanceof MarkedBlocker) {
-                $newest[json_encode([$blocker->project, ChangeAddress::canonical($blocker->change)], JSON_THROW_ON_ERROR)] = $blocker;
+                $marked[json_encode([$blocker->project, ChangeAddress::canonical($blocker->change)], JSON_THROW_ON_ERROR)][$blocker->head] = $blocker;
             }
         }
 
-        return array_values($newest);
+        return array_map(array_values(...), array_values($marked));
     }
 
     private function blockerIn(PayloadFields $fields): ?MarkedBlocker

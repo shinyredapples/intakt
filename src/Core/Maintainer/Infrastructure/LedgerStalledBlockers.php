@@ -51,6 +51,7 @@ final readonly class LedgerStalledBlockers implements StalledBlockers
         return $this->append(LedgerEventKind::BlockerStalled, $stalled, [
             'head' => $stalled->head,
             'finding' => $stalled->finding,
+            'finding_id' => $stalled->findingId,
             'green_at' => $this->text($stalled->greenAt),
             'since' => $this->text($stalled->since),
         ]);
@@ -64,14 +65,14 @@ final readonly class LedgerStalledBlockers implements StalledBlockers
 
     private function stalledIn(PayloadFields $fields): ?StalledBlocker
     {
-        [$project, $change, $head, $finding] = [$fields->text('project'), $fields->text('change'), $fields->text('head'), $fields->text('finding')];
+        [$project, $change, $head, $finding, $findingId] = [$fields->text('project'), $fields->text('change'), $fields->text('head'), $fields->text('finding'), $fields->text('finding_id')];
         [$greenAt, $since] = [$this->moment($fields->text('green_at')), $this->moment($fields->text('since'))];
 
-        if (!isset($project, $change, $head, $finding, $greenAt, $since)) {
+        if (!isset($project, $change, $head, $finding, $findingId, $greenAt, $since)) {
             return null;
         }
 
-        return new StalledBlocker($project, $change, $head, $finding, $greenAt, $since);
+        return new StalledBlocker($project, $change, $head, $finding, $findingId, $greenAt, $since);
     }
 
     private function moment(?string $text): ?DateTimeImmutable

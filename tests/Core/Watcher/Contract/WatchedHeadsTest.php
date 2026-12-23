@@ -45,7 +45,9 @@ final class WatchedHeadsTest extends TestCase
 
         yield 'no line' => [[], false];
         yield 'a pending line read again later' => [[$pending], true];
-        yield 'a pending line whose next read is due' => [[[LedgerEventKind::HeadPending, ['read_again_at' => '2026-12-11T10:10:00+00:00']]], false];
+        yield 'a pending line whose next read is due' => [[[LedgerEventKind::HeadPending, ['read_again_at' => '2026-12-11T10:10:00+00:00']]], true];
+        yield 'a due read that waits for the next tick' => [[[LedgerEventKind::HeadPending, ['read_again_at' => '2026-12-11T10:08:01+00:00']]], true];
+        yield 'a pending line nobody read again for two minutes' => [[[LedgerEventKind::HeadPending, ['read_again_at' => '2026-12-11T10:08:00+00:00']]], false];
         yield 'a pending line without a readable time' => [[[LedgerEventKind::HeadPending, ['read_again_at' => 'soon']]], false];
         yield 'a wait for the head itself' => [[[LedgerEventKind::HeadPending, ['read_again_at' => self::LATER, 'cause' => 'head_not_fetched']]], false];
         yield 'a pending line of another head' => [[[LedgerEventKind::HeadPending, ['read_again_at' => self::LATER, 'head' => 'b']]], false];

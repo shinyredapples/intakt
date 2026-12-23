@@ -106,7 +106,8 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **What you see:** reviews stall, or Projects shows a red broken count beside **Health**.
 - **Why:** a part of Intakt is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**.  2. Read the red rows first. Each gives the cause, since when it fails, and any known fix. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
+  1. Open **Projects**, then **Health**.
+  2. Read the red rows first. Each gives the cause, since when it fails, and any known fix. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
   3. Fix it as the row says; the row turns back once the part answers. With a project watched, the page refreshes about once a minute; without, Health is fresh on each load.
   4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red until Intakt may try again.
 

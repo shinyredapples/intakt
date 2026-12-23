@@ -25,14 +25,14 @@ final class LedgerMarkedBlockersTest extends TestCase
 {
     private const string FIX = 'https://github.com/acme/widget/pull/4871';
 
-    public function testTheNewestMarkOfEachPullRequestIsReadWithItsGreenTime(): void
+    public function testEachMarkedHeadOfAPullRequestIsReadWithItsGreenTimeWhateverItsOrder(): void
     {
         $marks = new LedgerMarkedBlockers(new DashboardLedger(), new NullLogger());
         $marks->record($this->mark(self::FIX, 'a'));
         $marks->record($this->mark('https://github.com/acme/widget/pull/4872', 'c'));
         $marks->record($this->mark('https://github.com/Acme/Widget/pull/4871', 'b'));
 
-        self::assertEquals([$this->mark('https://github.com/Acme/Widget/pull/4871', 'b'), $this->mark('https://github.com/acme/widget/pull/4872', 'c')], $marks->newestOfEachChange());
+        self::assertEquals([[$this->mark(self::FIX, 'a'), $this->mark('https://github.com/Acme/Widget/pull/4871', 'b')], [$this->mark('https://github.com/acme/widget/pull/4872', 'c')]], $marks->headsOfEachChange());
     }
 
     public function testARowWithoutAReadableGreenTimeNamesNoBlocker(): void
@@ -40,7 +40,7 @@ final class LedgerMarkedBlockersTest extends TestCase
         $ledger = new DashboardLedger();
         self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BlockerMarked, json_encode(['project' => 'widget', 'issue' => 4870, 'change' => self::FIX, 'head' => 'a', 'green_at' => 'soon'], JSON_THROW_ON_ERROR)))->succeeded());
 
-        self::assertSame([], new LedgerMarkedBlockers($ledger, new NullLogger())->newestOfEachChange());
+        self::assertSame([], new LedgerMarkedBlockers($ledger, new NullLogger())->headsOfEachChange());
     }
 
     public function testARefusedAppendIsLoggedAndNeverThrown(): void

@@ -51,7 +51,7 @@ final class LedgerStalledBlockersTest extends TestCase
     public function testARowWithoutAReadableMomentShowsNoStall(): void
     {
         $ledger = new DashboardLedger();
-        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BlockerStalled, json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => 'a', 'finding' => 'P2: Fix the guard.', 'green_at' => 'soon', 'since' => '2026-12-11T10:10:00+00:00'], JSON_THROW_ON_ERROR)))->succeeded());
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BlockerStalled, json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => 'a', 'finding' => 'P2: Fix the guard.', 'finding_id' => 'F1', 'green_at' => 'soon', 'since' => '2026-12-11T10:10:00+00:00'], JSON_THROW_ON_ERROR)))->succeeded());
 
         self::assertSame([], new LedgerStalledBlockers($ledger, new NullLogger())->standingOldestFirst());
     }
@@ -72,6 +72,6 @@ final class LedgerStalledBlockersTest extends TestCase
 
     private function stalled(string $change, string $finding): StalledBlocker
     {
-        return new StalledBlocker('alpha', $change, 'a', $finding, new DateTimeImmutable('2026-12-11T09:40:00+00:00'), new DateTimeImmutable('2026-12-11T10:10:00+00:00'));
+        return new StalledBlocker('alpha', $change, 'a', $finding, 'F1', new DateTimeImmutable('2026-12-11T09:40:00+00:00'), new DateTimeImmutable('2026-12-11T10:10:00+00:00'));
     }
 }
