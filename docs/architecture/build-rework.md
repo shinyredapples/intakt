@@ -137,7 +137,7 @@ CI checks the head merged with main. A head whose own check passed before the pu
 - **Cause:** `ReworkDecision::mergeMainCause()` gives `Rework::$mergeMain` its `Contract\MergeMainCause`: `red_ci_behind_main`, or `head_held` for a released hold and a merge after a blocker. A released head that is also red behind main still spends its release and gets `red_ci_behind_main`.
 - **Prompt:** `DeveloperPrompt::MERGE_MAIN_FOR_RED_CI` says that CI checks the head merged with main, and asks for `git merge main` first and never a rebase. The lead of the fenced check names says that these checks failed on the head merged with main.
 - **Hand-back:** either cause sets `BuildTaskRequest::$mergeMain`, so both hand-back checks accept that one merge of main.
-- **Any other red head** (it holds current main, or the ledger shows no passed check of it) gets an ordinary rework, whose hand-back refuses a merge commit.
+- **Any other red head** (it holds current main, or the ledger shows no passed check of it) gets an ordinary rework unless it spends a hold release. The hand-back of an ordinary rework refuses a merge commit.
 
 ## Counting
 
