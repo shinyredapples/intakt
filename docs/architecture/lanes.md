@@ -6,7 +6,7 @@ Each task in the build lane is a `lane_task` row moved by the Workflow state mac
 
 A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit.
 
-Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). When that build ends, its task moves on and its slot takes the next task ([The slot after the build](#the-slot-after-the-build)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
@@ -41,7 +41,9 @@ The `urgent` exception to the review cap is built (issue #4547, part 1 of #4498)
 | `fail` | `building` | `failed` |
 | `send_back` | `pushed` | `waiting` |
 
-A new task is `waiting`. A pushed task that is sent back for a rework takes `send_back` and waits for a slot again, keeping its one row; `failed` is the only end place. Any other pair is refused: `can()` answers false and `apply()` throws `NotEnabledTransitionException`, leaving the place as it was. `bin/console workflow:dump lane_task` draws the machine. A task parked by a [release](#release-and-recovery) keeps why it waits in the nullable `waits_because` column (migration `Version20261129100000`, `LaneTask::recordWhyItWaits()` and `whyItWaits()`); nothing applies `resume` yet.
+A new task is `waiting`. A pushed task that is sent back for a rework takes `send_back` and waits for a slot again, keeping its one row; `failed` is the only end place. Any other pair is refused: `can()` answers false and `apply()` throws `NotEnabledTransitionException`, leaving the place as it was. `bin/console workflow:dump lane_task` draws the machine.
+
+The fill applies `start`; a [release](#release-and-recovery) applies `push`, `fail` or `park`, by how the build ended ([The slot after the build](#the-slot-after-the-build)). A parked task keeps why it waits in the nullable `waits_because` column (migration `Version20261129100000`, `LaneTask::recordWhyItWaits()` and `whyItWaits()`); nothing applies `resume` or `send_back` yet.
 
 ## Build slots
 
@@ -51,7 +53,7 @@ The rows appear on a slot's first use, so a changed count needs no migration: a 
 
 `intakt:lanes:fill <project>` (`UseCase\FillBuildSlot\FillBuildSlotsCommand`) only queues fills: for each configured slot it dispatches one `UseCase\FillBuildSlot\FillBuildSlot` (a project and the slot number) per project with a weekly share above 0 (`Domain\ProjectsWithAShare`).
 
-It refuses a project that is not configured (`intakt.watcher.projects`) without dispatching anything; the project is only checked. The message is routed to the `async` transport, so queue workers give out the slots in parallel. It is started by hand, not on a schedule, because a slot is not freed yet once its task is built (no part of #1568 builds that).
+It refuses a project that is not configured (`intakt.watcher.projects`) without dispatching anything; the project is only checked. The message is routed to the `async` transport, so queue workers give out the slots in parallel. It is started by hand, not on a schedule, because a claimed rework builds nothing yet and keeps its slot (#4688).
 
 **One fill per project.** The handler does not read the message's project, but the release before this one does: it fills the slot from that project only. One fill per project keeps every queued fill usable if the install is rolled back inside the rollback window (`docs/design/02-principles.md`, Add, don't move).
 
@@ -349,13 +351,13 @@ A lost claim (the task or its branch already held, the task not `waiting`), an o
 
 A send that throws after the commit dispatches `ReleaseBuildSlot` with the reason `FillBuildSlotHandler::NOT_QUEUED` ("the build could not be queued") and rethrows, so the release parks the task and queues the slot's fills. A parked task only resumes, so the next fill claims the next waiting task. When the transport refuses the release too, the slot stays held as after a stopped worker.
 
-`Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs the task through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). Releasing the slot when the build ends is not built yet.
+`Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs the task through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). When the build ends, the slot is released ([below](#the-slot-after-the-build)).
 
 Before it builds, the handler asks `Lanes\Contract\HeldClaims::standingOf()` about its claim. A slot that no longer holds the claim taken at `claimedAt` (released, for example by `intakt:lanes:release`, or the task claimed again since) builds nothing and logs why.
 
-The check also asks `WorkSource::stillLists()`, the pick's own rule: listed ready or held, steered (`SteeringCheck`), no open pull request, not failed for good. A task no longer eligible builds nothing and its slot stays held, as after a build, until #4689 gives it back.
+The check also asks `WorkSource::stillLists()`, the pick's own rule: listed ready or held, steered (`SteeringCheck`), no open pull request, not failed for good. A task no longer eligible builds nothing and its slot stays held until #4689 gives it back.
 
-A short listing or a read that could not answer throws the recoverable `ClaimedTaskListingShort`. `SlotHeldClaims` reads the slot again after that forge read, so a release during it builds nothing; a release during the build itself is part 2 (#4502).
+A short listing or a read that could not answer throws the recoverable `ClaimedTaskListingShort`. `SlotHeldClaims` reads the slot again after that forge read, so a release during it builds nothing. A release during the build itself (`intakt:lanes:release`) does not stop the build: the task stays parked, and the release at the build's end finds the slot no longer holding the task and changes nothing.
 
 **Redelivery.** The transport hands a message out again once its latest delivery time is older than its `redeliver_timeout`, which a long build passes.
 
@@ -367,15 +369,44 @@ The claim check runs again under the lock, right before the build, so a release 
 
 A check that finds the claim held answers with the update time of the issue revision it vouched for, and the build's `BuildTaskRequest::$revision` carries it to `TaskAdmission`, which throws the recoverable `IssueRevisionChanged` for an issue read with another update time: no step, no mark, and the retry's check reads the new revision. The forge gives update times to the second, so an edit within the same second as the vouched one is not caught.
 
-The handler reads the ledger before its check under the lock, so a release after that check, while admission reads, counts as one during the build (#4502).
+The handler reads the ledger before its check under the lock, so a release after that check, while admission reads, counts as one during the build.
 
 A run that ends, passed or stopped, is marked, before its clone is removed, in the `build_finished_claim` table (`FinishedClaims`, keyed by a digest of project, issue, slot and claim time) before its lock is freed, so a copy handed out after it builds nothing, also after a deploy or a cleared cache. A worker that died marks nothing and frees its lock, so the copy that comes back builds the task once.
 
 A failure before the build recorded its first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and goes back to the queue, which retries it. A failure after a step, or with an unreadable ledger, is marked and fails for good.
 
-A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran can still build the task once more, which takes a failed database write as well.
+A mark that cannot be written fails for good (`ClaimedTaskNotBuilt`), so the queue does not hand the message out again; only a copy handed out while that build ran, and handled before the slot's release, can still build the task once more, which takes a failed database write as well.
 
 Tests: `FillBuildSlotHandlerTest` (the queuing, the failed send, and the claim check on SQLite) and `BuildClaimedTaskHandlerTest` (the redelivery orders, the claim and eligibility checks, the retries, and the claim's running marker during the run) force each case above.
+
+### The slot after the build
+
+Issue #5497 (part 1 of #4502). The Build module names the claim and how its build ended to `Lanes\Contract\EndedBuilds::release(SlotClaim, BuildEnd)`. `UseCase\ReleaseBuildSlot\QueuedSlotRelease` queues the `ReleaseBuildSlot` message `intakt:lanes:release` uses too, so a slot has one way to be freed ([Release and recovery](#release-and-recovery)).
+
+| How the build ended | `BuildEnd` | The task moves to |
+|---|---|---|
+| it opened its pull request | `Pushed` | `pushed` |
+| it stopped at a failed step, or crashed after a step (or with an unreadable ledger) | `Failed` | `failed` |
+| it handed the task over with a stored question | `Asked` | `parked` |
+| it recorded no step: no repository or job image, a refused push remote, or its retries ran out | `NotStarted` | `parked` |
+
+**A run that ended.** For a run that returned, crashed after a step or met a refused push remote, `BuildClaimedTaskHandler` queues the release before it writes the finished mark, so a worker killed between the two leaves the release queued. A release that cannot be queued still gets the mark and fails the message for good, with the end kept in `ClaimedTaskNotBuilt::$unreleased`.
+
+**A message that failed for good.** `Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild` listens to the worker's `WorkerMessageFailedEvent`, after the retry decision and before the message is parked in the `failed` transport. It releases the slot with the end the failure kept, or as `NotStarted` for any other failure, because the handler wraps whatever a started build threw.
+
+It takes the per-task lock every delivery builds under, checks that the claim has no finished mark, and writes the mark and the queued release in one transaction (`FinishedClaims::markFinishedWith()`). A delivery that comes in before a worker handled the release therefore finds the mark and builds nothing. For a claim marked already it only queues an end whose release the queue refused; a missing setting (`ClaimedProjectNotConfigured`) kept none, so it releases nothing there.
+
+It does nothing while the message will be retried, when the release was queued already, or while another delivery holds the lock: that one releases the slot by its own end or failure. When the release or its mark cannot be written, neither is kept, the failure is logged as an error and the slot stays held; `intakt:lanes:release` frees it.
+
+**One claim only.** The release of a build carries the claim's `claimedAt`, and `BuildSlots::releaseClaim()` frees the slot only while it holds that claim. So a late or repeated release leaves the same task in place when the slot claimed it again since.
+
+**No retry.** `failed` is an end place and nothing resumes a parked task yet, so the lane picks neither again. A project without a repository or an image therefore parks its waiting tasks one after the other, each with the reason `the build could not start`.
+
+**Slots that stay held.** A claimed rework (#4688), a task no longer eligible (#4689), a claim whose worker was killed before it queued a build, and a marked build whose release the queue refused, when its worker was killed before the listener tried again (part 2 of #4502).
+
+**Rolling back.** The release before this one cannot decode a `ReleaseBuildSlot` written by this one, because its class has no `end` and no `claimedAt`: the message fails there and the slot stays held, as that release leaves every built slot. Read the other way, a message without them parks its task, whichever claim holds it.
+
+Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a missing setting's failure handled after another delivery built the task, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
 
 ## Weekly shares and the build-start ledger
 
@@ -399,15 +430,17 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 ## Release and recovery
 
-**A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason) to the `async` transport. Nothing else calls it yet, because no job starter exists in the lane.
+**A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason, no end and no claim time) to the `async` transport.
 
-`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+Two other places queue the same message: a fill whose build could not be queued ([The build of a taken claim](#the-build-of-a-taken-claim)), and every build that ends, with its `BuildEnd` ([The slot after the build](#the-slot-after-the-build)). Both name the claim they release by its `claimedAt`.
 
-Then the task's row is read again under the row lock, and when `park` is enabled it is applied, the reason recorded and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
+`ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` (`releaseClaim()` for a message with a claim time) empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
+
+Then the task's row is read again under the row lock, and the transition of the message's end (`push`, `fail` or `park`; `park` without an end) is applied when it is enabled, a park with its reason recorded, and the entity manager flushed. The handler then reads the stored place back (`LaneTasks::storedPlaceOf()`), because a flush that matched no row raises nothing.
 
 Last, still inside the transaction, it dispatches one `FillBuildSlot` for that slot per project with a weekly share above 0 ([one fill per project](#build-slots)): the `async` Doctrine transport (`doctrine://default`) writes the messages on the same connection, so the free slot and its fills commit together.
 
-Anything else (the slot holds another task, the task is not `building`, the park is not stored) rolls the transaction back, changes no row and queues no fill. The parked task is not `waiting`, so `notWaiting()` passes it over and the slot takes the next task of the order.
+Anything else (the slot holds another task, the task is not `building`, the move is not stored) rolls the transaction back, changes no row and queues no fill. The moved task is not `waiting`, so `notWaiting()` passes it over and the slot takes the next task of the order.
 
 **A killed consumer resumes from the database.** Each handler keeps no state of its own: every write of a slot and its task happens in one transaction, and Messenger acknowledges a message only after its handler returns, so a consumer killed at any point leaves either nothing written or a complete step.
 
@@ -415,7 +448,7 @@ Once `redeliver_timeout` (5400 seconds) has passed since it was handed out, the 
 
 A fill killed inside its claim leaves the slot free and the task `waiting`, and the fill handed out again takes it. A fill killed after its commit finds its slot busy and asks the work source for no pick.
 
-A release killed inside its transaction, also after it sent the fill and before the commit, leaves the task `building` in its slot and no fill queued, and the release handed out again parks it and queues the fill. A release killed after its commit has already queued its fill, and handed out again it finds the slot no longer holding the task and changes nothing.
+A release killed inside its transaction, also after it sent the fill and before the commit, leaves the task `building` in its slot and no fill queued, and the release handed out again moves it on and queues the fill. A release killed after its commit has already queued its fill, and handed out again it finds the slot no longer holding the task and changes nothing.
 
 The message names both the slot and the task, so a release handed out again after the slot took its next task leaves that task in place. A consumer touches only its own slot's row, so another slot's task and branch stay as they were.
 
@@ -505,7 +538,9 @@ A claim whose write fails after the append (the task transition's flush, the slo
 
 `tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotHandlerTest.php` (two slots in the given order; forced orders where slot 2 picks, records and claims a task between slot 1's pick and its claim, where slot 2 records the task just before slot 1 inserts it, and where a stale pick meets the unique index; two tasks on one pull request's branch; a task the work source does not pick; every slot busy; a slot beyond the count; on SQLite).
 
-`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotsCommandTest.php` covers one fill per slot for each project with a share. `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotHandlerTest.php` covers the park with its reason, the next task taken, one fill per project with a share queued inside the release's transaction, a release handed out again, another slot untouched, a task not building and a park not stored, on SQLite.
+`tests/Core/Lanes/UseCase/FillBuildSlot/FillBuildSlotsCommandTest.php` covers one fill per slot for each project with a share. `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotHandlerTest.php` covers the park with its reason, the next task taken, one fill per project with a share queued inside the release's transaction, a release handed out again, another slot untouched, a task not building and a move not stored, on SQLite.
+
+It also covers each `BuildEnd` with the place its task moves to, a second release after the slot took its next task, a release of an earlier claim of the same task, and a message queued before it named an end. `QueuedSlotReleaseTest` covers the message each end queues.
 
 `tests/Core/Lanes/UseCase/ReleaseBuildSlot/ReleaseBuildSlotCommandTest.php`, and `tests/Core/Lanes/UseCase/KilledLaneConsumerTest.php` (a forked consumer killed with SIGKILL inside a claim, after a commit, inside a release and while the release queues its fill, also on a Doctrine transport on the consumer's own connection, then the message handled again; on a SQLite file).
 
