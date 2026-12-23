@@ -25,6 +25,8 @@ final readonly class BinaryFiles
 
     private const string REPLACEMENT = "\u{FFFD}";
 
+    private const string ESCAPE_START = self::REPLACEMENT.'{';
+
     private const string MODE = '/^(?:index [0-9a-f]+\.\.[0-9a-f]+ |(?:new file|deleted file|old|new) mode )([0-7]+)$/m';
 
     // A plain file only, because an executable file or a link is run or followed by its mode alone.
@@ -79,9 +81,15 @@ final readonly class BinaryFiles
             self::CHARACTER_OR_BYTE,
             static fn (array $match): string => '' !== ($match['character'] ?? '') && self::REPLACEMENT !== $match['character']
                 ? $match['character']
-                : sprintf('%s{%s}', self::REPLACEMENT, strtoupper(bin2hex($match[0]))),
+                : self::ESCAPE_START.strtoupper(bin2hex($match[0])).'}',
             $line,
         );
+    }
+
+    // Here beside what writes the escapes, because a reader with its own copy of their form would miss them once it changes.
+    public function holdsAnEscape(string $text): bool
+    {
+        return str_contains($text, self::ESCAPE_START);
     }
 
     /**

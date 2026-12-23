@@ -233,9 +233,9 @@ final class PushedHeadSizeTest extends TestCase
 
     public function testALineMainAddedCountsOnBothSidesWhereverItStandsInMainsPatch(): void
     {
-        $move = self::fileDiff('docs/a.md', ['Moved text.', '++ carried'], []).self::fileDiff('docs/b.md', [], ['Moved text.', '++ carried']);
+        $move = self::fileDiff('docs/a.md', ['Moved text.', '++ carried', '2026'], []).self::fileDiff('docs/b.md', [], ['Moved text.', '++ carried', '2026']);
 
-        self::assertSame(2 * strlen('++carried'), PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', ['Moved text.'], ['Another line.', '++ carried']))->characters);
+        self::assertSame(2 * strlen('++carried2026'), PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', ['Moved text.'], ['Another line.', '++ carried', '2026']))->characters);
         self::assertSame(2 * strlen('++carried'), PushedHeadSize::ofPatch($move, "@@ -0,0 +1,1 @@\n+++ carried")->characters);
     }
 
@@ -246,6 +246,25 @@ final class PushedHeadSizeTest extends TestCase
 
         self::assertSame(0, PushedHeadSize::ofPatch($move)->characters);
         self::assertSame(2 * mb_strlen(str_replace(' ', '', $line)), PushedHeadSize::ofPatch($move, self::fileDiff('docs/a.md', [], ["caf\xE9 opens"]))->characters);
+    }
+
+    public function testAHugeLineMainAddedIsNeverCopiedForASmallChangeThatShowsAnEscape(): void
+    {
+        $move = self::fileDiff('docs/a.md', ["caf\u{FFFD}{E9}"], []).self::fileDiff('docs/b.md', [], ["caf\u{FFFD}{E9}"]);
+        $mains = self::fileDiff('docs/c.md', [], [str_repeat("\xE9", 4_000_000), "caf\xE9"]);
+        memory_reset_peak_usage();
+        $before = memory_get_peak_usage();
+
+        self::assertSame(2 * 8, PushedHeadSize::ofPatch($move, $mains)->characters);
+        self::assertLessThan(3_000_000, memory_get_peak_usage() - $before);
+    }
+
+    public function testALineMainAddedWithALongerLinkTargetThanTheWholeMovedLineCounts(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['[a](b.md)'], []).self::fileDiff('docs/b.md', [], ['[a](c.md)']);
+        $mains = static fn (int $bytes): string => self::fileDiff('docs/c.md', [], ['[a]('.str_repeat('d', $bytes - strlen('[a]()')).')']);
+
+        self::assertSame([18, 0], [PushedHeadSize::ofPatch($move, $mains(10_000))->characters, PushedHeadSize::ofPatch($move, $mains(10_001))->characters]);
     }
 
     // A line that is text itself, one a page that is not text shows escaped and a plain one beside an escape, because main's line matches none of them in one form alone.

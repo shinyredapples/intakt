@@ -9,13 +9,11 @@ use Intakt\Plugin\Forge\Contract\BinaryFiles;
 // The lines main added under docs/ after the branch left it, because a merge puts such a line on the old page and the branch carries it to the new one, where the pair would hide an edit as a move (docs/design/05-architecture/08-merge.md).
 final readonly class CarriedLines
 {
-    // The start of every escape BinaryFiles::escaped() writes, because the change shows a page that is not UTF-8 with them.
-    private const string ESCAPE = "\u{FFFD}{";
-
+    // By the line's own text, because the search for links is slow and each pass of the matching asks for every line again.
     /**
-     * @param array<string, true> $keys
+     * @param array<string, string> $lines
      */
-    private function __construct(private array $keys)
+    private function __construct(private array $lines)
     {
     }
 
@@ -25,23 +23,24 @@ final readonly class CarriedLines
      */
     public static function heldBy(array $files, string $mainsPatch): self
     {
-        if ('' === $mainsPatch) {
+        $changed = '' === $mainsPatch ? [] : self::changedIn($files);
+        if ([] === $changed) {
             return new self([]);
         }
 
-        $held = self::keysOf($files);
+        $added = self::linesAddedBy($mainsPatch, self::longestWithAPartnerIn($changed));
         // Only for a change that shows an escape, because escaping megabytes of images on main takes longer than the rest of the measure.
-        $escapes = array_any(array_keys($held), static fn (string $key): bool => str_contains($key, self::ESCAPE));
-        $keys = [];
-        $added = self::linesAddedBy($mainsPatch);
-        foreach ($escapes ? self::alsoEscaped($added) : $added as $line) {
-            $key = self::keyOf($line);
+        $added = array_any($changed, new BinaryFiles()->holdsAnEscape(...)) ? self::alsoEscaped($added) : $added;
+        $held = array_fill_keys($changed, true);
+        $carried = [];
+        foreach ($added as $line) {
+            $key = MovedLineMatch::RewrittenLink->keyOf($line);
             if (isset($held[$key])) {
-                $keys[$key] = true;
+                $carried[$key] = true;
             }
         }
 
-        return new self($keys);
+        return new self(array_filter($changed, static fn (string $key): bool => isset($carried[$key])));
     }
 
     /**
@@ -51,21 +50,22 @@ final readonly class CarriedLines
      */
     public function leftOutOf(array $lines): array
     {
-        return [] === $this->keys ? $lines : array_values(array_filter($lines, fn (string $line): bool => !isset($this->keys[self::keyOf($line)])));
+        return [] === $this->lines ? $lines : array_values(array_filter($lines, fn (string $line): bool => !isset($this->lines[MovedLineMatch::Identical->keyOf($line)])));
     }
 
+    // Each line's text with its key without link targets, because the move may have rewritten one in a line it carried.
     /**
      * @param list<PatchedFile> $files
      *
-     * @return array<string, true>
+     * @return array<string, string>
      */
-    private static function keysOf(array $files): array
+    private static function changedIn(array $files): array
     {
         $keys = [];
         foreach (array_filter($files, static fn (PatchedFile $file): bool => $file->canHoldMovedText()) as $file) {
             foreach ($file->blocks as $block) {
                 foreach ([...$block->removed, ...$block->added] as $line) {
-                    $keys[self::keyOf($line)] = true;
+                    $keys[MovedLineMatch::Identical->keyOf($line)] ??= MovedLineMatch::RewrittenLink->keyOf($line);
                 }
             }
         }
@@ -73,11 +73,20 @@ final readonly class CarriedLines
         return $keys;
     }
 
-    // One at a time and no list of all, because the patch can have millions. Only inside a hunk, where "+++ b" is an added line; outside it names a file.
+    // In bytes, because a line too long to be searched for links matches only as it is, and an escape makes it no shorter.
+    /**
+     * @param non-empty-array<string, string> $changed
+     */
+    private static function longestWithAPartnerIn(array $changed): int
+    {
+        return max(MovedLineMatch::LONGEST_LINE_WITH_LINKS, max(array_map(strlen(...), $changed)));
+    }
+
+    // One at a time and no list of all, because the patch can have millions, and none over the longest, because a copy of one with its escapes could take the worker's memory. Only inside a hunk, where "+++ b" is an added line; outside it names a file.
     /**
      * @return iterable<string>
      */
-    private static function linesAddedBy(string $patch): iterable
+    private static function linesAddedBy(string $patch, int $longest): iterable
     {
         $inHunk = false;
         for ($start = 0, $length = strlen($patch); $start < $length; $start = $end + 1) {
@@ -89,8 +98,9 @@ final readonly class CarriedLines
                 'd' => false,
                 default => $inHunk,
             };
-            if ($inHunk && '+' === $patch[$start] && $end > $start + 1) {
-                yield substr($patch, $start + 1, $end - $start - 1);
+            $bytes = $end - $start - 1;
+            if ($inHunk && '+' === $patch[$start] && $bytes > 0 && $bytes <= $longest) {
+                yield substr($patch, $start + 1, $bytes);
             }
         }
     }
@@ -108,11 +118,5 @@ final readonly class CarriedLines
             yield $line;
             yield $binaries->escapedInAFileThatIsNotText($line);
         }
-    }
-
-    // Without its link targets, because the move may have rewritten one in a line it carried.
-    private static function keyOf(string $line): string
-    {
-        return MovedLineMatch::RewrittenLink->keyOf($line);
     }
 }

@@ -14,7 +14,7 @@ enum MovedLineMatch: string
     private const string LINK_TARGET = '/(?<!`)(`++).*?(?<!`)\1(?!`)(*SKIP)(*FAIL)|(?<![\w\])\\\\])(\[(?:[^\[\]`]++|`[^`]*+`)*+\])\([^()\s]*+(?=\)|\s+["\'])/';
 
     // In bytes, because each backtick run without a partner scans the rest of its line: two lines of a megabyte on each page took over a minute.
-    private const int LONGEST_LINE_WITH_LINKS = 10_000;
+    public const int LONGEST_LINE_WITH_LINKS = 10_000;
 
     // Under a prefix, because PHP turns a numeric string key into an integer.
     public function keyOf(string $line): string

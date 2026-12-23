@@ -1180,7 +1180,7 @@ A line carried from main never counts as moved. A line is carried when main adde
 
 A removed or added line with the text of a carried one, also with only its link target rewritten, is never matched, so both sides count. A real move can therefore count too large, for example when main added the line before the branch moved it. That is accepted, because the head then goes to the Maintainer instead of past the limit unseen.
 
-Those lines are read with the change (`WholeChange`). If they cannot be read, the whole read fails like any other.
+Those lines are read with the change (`WholeChange`). If they cannot be read, the whole read fails like any other. One that is longer than 10,000 bytes and than every changed line equals none of them, so it is passed over without a copy.
 
 The read itself is bounded, so no pull request can use up the watcher's memory. `LocalGitForge` counts every byte git prints for one change (`ReadAllowance`): the patch, both blobs of each changed file, the list of changed files, the head's own commits and what main changed under `docs/`. Past 32 MB it stops git and throws `ForgeReadFailed` with the cause `ChangeTooLargeToRead`.
 
