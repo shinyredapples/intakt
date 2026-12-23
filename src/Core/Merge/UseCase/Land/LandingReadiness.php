@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Merge\Domain\LandingRefusal;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchTip;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -17,6 +18,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 
 // The re-reads right before a merge (docs/design/05-architecture/08-merge.md, steps 1 and 2): a head that fails one is no longer ready, and an answer that cannot be read fails it too.
@@ -29,6 +31,7 @@ final readonly class LandingReadiness
         private LandingReads $forge,
         private IssueOfChange $issues,
         private HeadChecks $checks,
+        private LandingSlots $slots,
     ) {
     }
 
@@ -45,6 +48,20 @@ final readonly class LandingReadiness
                 ?? $this->taskRefusal($land, $readyAt)
                 ?? $this->pullRequestMerge($land, $readyAt, $main);
         } catch (ChangeNotFound|ForgeReadFailed) {
+            return LandingRefusal::Unreadable;
+        }
+    }
+
+    // For a head whose clean merge of main is recorded: the pull request shows the approved head before the push and the merged one after it, so both are the head's own, and any other commit replaced it. A failed read reaches the caller, because it says nothing about a merge that may already be published.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     */
+    public function branchOfTheMerge(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
+    {
+        try {
+            return $this->taskRefusal($land, $readyAt) ?? $this->mergedBranch($land, $readyAt, $merged);
+        } catch (ChangeNotFound) {
             return LandingRefusal::Unreadable;
         }
     }
@@ -79,16 +96,25 @@ final readonly class LandingReadiness
     private function pullRequestMerge(Land $land, DateTimeImmutable $readyAt, BranchTip $main): BranchMerge|LandingRefusal
     {
         $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
+        $refusal = $this->pullRequestRefusal($pull, $main->name, $land->head);
         $branch = $pull->branch;
 
         return match (true) {
-            BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
-            $pull->labels->contains(self::HANDS_OFF) => LandingRefusal::PullRequestHandsOff,
-            $pull->head->hash !== $land->head => LandingRefusal::HeadMoved,
-            $pull->base !== $main->name => LandingRefusal::BaseNotMain,
+            $refusal instanceof LandingRefusal => $refusal,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
+        };
+    }
+
+    private function pullRequestRefusal(LandingPullRequest $pull, string $mainBranch, string ...$heads): ?LandingRefusal
+    {
+        return match (true) {
+            BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
+            $pull->labels->contains(self::HANDS_OFF) => LandingRefusal::PullRequestHandsOff,
+            !in_array($pull->head->hash, $heads, true) => LandingRefusal::HeadMoved,
+            $pull->base !== $mainBranch => LandingRefusal::BaseNotMain,
+            default => null,
         };
     }
 
@@ -97,5 +123,59 @@ final readonly class LandingReadiness
         $after = $this->forge->mainOf($land->project);
 
         return $after->name === $before->name && $after->head->hash === $before->head->hash ? null : LandingRefusal::MainMoved;
+    }
+
+    private function mergedBranch(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
+    {
+        $main = $this->forge->mainOf($land->project);
+        $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
+        $refusal = $this->pullRequestRefusal($pull, $main->name, $land->head, $merged);
+        $branch = $pull->branch;
+
+        return match (true) {
+            $refusal instanceof LandingRefusal => $refusal,
+            $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
+            null === $branch => LandingRefusal::BranchUnavailable,
+            $pull->ofAnotherBot => LandingRefusal::BranchLeftToItsBot,
+            default => new BranchTip($branch, $pull->head),
+        };
+    }
+
+    // The push of the merge updates the pull request too, so once the merge was shown, only a time later than the first one shown with it counts, whatever that first one is, because the forge's clock can run behind the one that stamped the hand-off. Either time can miss an edit, so the content must also still be the one first read before the push.
+    private function isEdited(Land $land, DateTimeImmutable $readyAt, LandingPullRequest $pull): bool
+    {
+        $holder = $this->slots->holderOf($land->project);
+        if ($holder?->turn !== $land->turn) {
+            return $pull->updatedAt > $readyAt;
+        }
+
+        $showsTheMerge = $pull->head->hash === $holder->mergeOfThisTurn();
+        if ($pull->content !== $holder->contentBeforePush && ($showsTheMerge || null !== $holder->contentBeforePush)) {
+            return true;
+        }
+
+        if ($holder->mergeShownAt instanceof DateTimeImmutable) {
+            return $pull->updatedAt > $holder->mergeShownAt;
+        }
+
+        if ($showsTheMerge) {
+            $this->slots->keepMergeShownAt($land->project, $land->turn, $pull->updatedAt);
+
+            return false;
+        }
+
+        return $this->isEditedBeforeThePush($land, $readyAt, $pull);
+    }
+
+    // Stored before the push, because the worker can die right after it and the next delivery then has nothing else to compare with.
+    private function isEditedBeforeThePush(Land $land, DateTimeImmutable $readyAt, LandingPullRequest $pull): bool
+    {
+        if ($pull->updatedAt > $readyAt) {
+            return true;
+        }
+
+        $this->slots->keepContentBeforePush($land->project, $land->turn, $pull->content);
+
+        return false;
     }
 }

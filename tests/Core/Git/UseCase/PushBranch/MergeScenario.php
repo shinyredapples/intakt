@@ -49,6 +49,7 @@ final readonly class MergeScenario
         $this->work = new TemporaryRepository();
         $this->work->commitFile('a.txt', "one\n");
         $this->run(['init', '--quiet', '--bare', '--initial-branch=main', $this->remote], $this->folder);
+        $this->run(['config', 'core.logAllRefUpdates', 'always'], $this->remote);
         $this->publish('main');
         $this->run(['clone', '--quiet', '--mirror', '--', $this->remote, $this->folder.'/mirrors/'.self::PROJECT.'.git'], $this->folder);
     }
@@ -134,6 +135,12 @@ final readonly class MergeScenario
     public function tipOf(string $branch): string
     {
         return trim($this->run(['rev-parse', '--verify', 'refs/heads/'.$branch], $this->remote));
+    }
+
+    // From the remote's own log, because its tip alone cannot tell one push of a commit from two.
+    public function updatesOf(string $branch): int
+    {
+        return count(explode("\n", trim($this->run(['reflog', 'show', '--format=%H', 'refs/heads/'.$branch], $this->remote))));
     }
 
     /**

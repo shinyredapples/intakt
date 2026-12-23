@@ -624,7 +624,7 @@ A head handed back for a failed boot carries no read-again time and is removed, 
 
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 
-After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
+After the listing's transaction commits, still under the listing's lock, `ChangedHeads` puts every seen head that differs from its `queued_head` in the review lane's queue through Lanes' `Contract\ReviewLaneQueue` ([The review lane's queue](lanes.md#the-review-lanes-queue)): a head that moved, a pull request not seen before, a landing turn's unlanded merge, and a head an earlier tick left unqueued after a failed queue write or a refused acknowledgement, also when the listing answers `unchanged` (304). A tick whose transaction fails queues nothing.
 
 Between the commit and the queue, `ChangedHeads` dispatches `Watcher\Contract\ListedHeadsChanged` when the listing moved a pull request to another commit than the one listed before, or listed one for the first time; a new timestamp or title at the same commit dispatches nothing. A rolled-back listing dispatches nothing either. The board pushes on it ([Dashboard](dashboard.md)).
 
@@ -722,7 +722,9 @@ The step first tries a lock keyed by the project and the change id in lower case
 
 It then reads `Core\Review\Contract\LatestRoundStatus` (null for a change no round reviewed), maps it with `RoundStatusLabel::of()` and hands it to `StatusLabels::match()`.
 
-The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)). A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`.
+The mapping gives `status:waiting-on-you` only for `ReviewStatus::WaitingOnYou`: an owner ask on the pull request's listed protected head that the owner has not approved yet, owner findings open on the pull request's listed head ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)), or a parked question to the owner on that head, also before a round is judged ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
+
+A listing that moves the pull request to another head ends that wait, so the next pass writes `status:in-review`; the landing turn's own merge of main is no such head ([Merge](merge.md#the-landing-step)).
 
 Without such an owner action, a round in review, a published request for changes waiting on the builder, a judged round with red CI on its pull request's head (issue #4933) and a published approval waiting for CI or the merge all get `status:in-review` (issue #4932).
 
