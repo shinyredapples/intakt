@@ -23,7 +23,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Throwable;
 
-// The check durations of each open pull request's head, recorded so the status shows them from the database alone; a failed read leaves the rest of the tick as it was, because the durations only inform the owner.
+// The check durations of each open pull request's head, recorded so the status shows them from the database alone, and slow ones on two consecutive heads reported in an issue; a failed read leaves the rest of the tick as it was, because the durations only inform the owner.
 final readonly class PullRequestChecks
 {
     // Ten ticks, because a check runs for up to twenty minutes and an attempt measured ten minutes late still shows long before the next one; each listing costs a request of the installation's hour that the heads also need.
@@ -42,10 +42,11 @@ final readonly class PullRequestChecks
         private CacheItemPoolInterface $listings,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        private SlowPullRequestChecks $slowChecks,
     ) {
     }
 
-    // Over the pull requests the last listing recorded as open, so this costs no listing of its own; held through the check and the append, so two overlapping ticks of a project write one line per attempt of each pull request.
+    // Over the pull requests the last listing recorded as open, so this costs no listing of its own; held through the check, the append and the report, so two overlapping ticks of a project write one line per attempt of each pull request and report a slow pair once.
     public function recordNewOf(WatchedProject $project): void
     {
         $lock = $this->locks->createLock('watcher-pull-request-checks-'.hash('sha256', $project->name));
@@ -55,15 +56,12 @@ final readonly class PullRequestChecks
         }
 
         try {
-            foreach ($this->find->openOf($project->name) as $change) {
-                // Renewed before each head's listing slot is taken, because listings without new runs renew nothing else and the traversal can outlast the lock's lifetime; a lock another tick took in the meantime ends this tick before both list the same head.
-                $lock->refresh();
-
-                if ($this->isDue($project, $change)) {
-                    $this->recordUnrecorded($lock, $project, $change);
-                }
-            }
-        } catch (ForgeRateLimited|WatcherEventNotRecorded|LockConflictedException|LockExpiredException|LockAcquiringException $failure) {
+            $this->recordOrLeave($lock, $project);
+            // Renewed once more, because the reads can outlast the lock's lifetime and another tick that took it reports the same slow heads.
+            $lock->refresh();
+            // Also after failed reads, because the report needs only what the ledger holds.
+            $this->slowChecks->reportNewest($project);
+        } catch (LockConflictedException|LockExpiredException|LockAcquiringException $failure) {
             $this->leftToTheNextTick($project, $failure);
         } finally {
             $this->released($lock, $project);
@@ -79,6 +77,27 @@ final readonly class PullRequestChecks
             $this->leftToTheNextTick($project, $failure);
 
             return false;
+        }
+    }
+
+    /**
+     * @throws LockConflictedException
+     * @throws LockExpiredException
+     * @throws LockAcquiringException
+     */
+    private function recordOrLeave(LockInterface $lock, WatchedProject $project): void
+    {
+        try {
+            foreach ($this->find->openOf($project->name) as $change) {
+                // Renewed before each head's listing slot is taken, because listings without new runs renew nothing else and the traversal can outlast the lock's lifetime; a lock another tick took in the meantime ends this tick before both list the same head.
+                $lock->refresh();
+
+                if ($this->isDue($project, $change)) {
+                    $this->recordUnrecorded($lock, $project, $change);
+                }
+            }
+        } catch (ForgeRateLimited|WatcherEventNotRecorded $failure) {
+            $this->leftToTheNextTick($project, $failure);
         }
     }
 
@@ -161,6 +180,8 @@ final readonly class PullRequestChecks
         $lock->refresh();
 
         if (!$this->ledger->pullRequestCheckRecorded($attempt)) {
+            // Before the measured line, which ends the reads of this attempt, so a stop between the two does not lose a slow head.
+            $this->slowChecks->measured($attempt, $check);
             $this->ledger->pullRequestCheckMeasured($attempt, $check);
         }
     }

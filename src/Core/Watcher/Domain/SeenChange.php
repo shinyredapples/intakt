@@ -33,6 +33,14 @@ final class SeenChange
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $leftToLandingHead = null;
 
+    // The first moment the watcher read this head's CI green, written by HeadCiObservations' guarded statements; null while unknown, so a listing from before the column has no time until its next CI read.
+    #[ORM\Column(length: 26, nullable: true)]
+    public private(set) ?string $greenSince = null;
+
+    // The head greenSince was measured on, because the release before replaces a head without clearing the moment, and a rollback keeps the database.
+    #[ORM\Column(length: 64, nullable: true)]
+    public private(set) ?string $greenHead = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -56,6 +64,7 @@ final class SeenChange
         // A new head drops the acknowledgement, because the lane may hold a head between the acknowledged one and this one, and a push back to the acknowledged head must still replace it.
         if ($this->head !== $open->head->hash) {
             $this->queuedHead = null;
+            $this->greenSince = null;
         }
 
         // Kept only by a listing that shows nothing new, because any other one makes the head pending unless it leaves it to its landing turn once more.

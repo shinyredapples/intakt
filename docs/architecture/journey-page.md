@@ -32,8 +32,7 @@ Every count runs to the end of the clock's UTC day: `JourneyPage` leaves out a m
 
 | Region and file | Chart | Days | Series | Kind |
 |---|---|---|---|---|
-| `tokens-by-lane` | stacked bars (`StackedBarSvg`) | each day from the first to the last day in the usage file | measured tokens (the `tokens` field, never `reserved`) of each vendor and lane that has usage (`Claude, building`, `Claude, reviewing`, `GPT, building`, `GPT, reviewing`, in that order) | measured |
-| `tokens-by-account` | stacked bars | the same | measured tokens of each account that has usage, in `UsageAccount` order | measured |
+| `tokens-by-account` | stacked bars (`StackedBarSvg`) | each day from the first to the last day in the usage file | measured tokens (the `tokens` field, never `reserved`) of each account that has usage, in `UsageAccount` order | measured |
 | `tokens-per-merge` | line (`LineSvg`) | the same | the day's measured tokens divided by the pull requests merged that day (UTC) as counted for this usage file, none on a day without a merge | measured (tokens over counted merges) |
 | `issues-per-day` | grouped bars (`GroupedBarSvg`) | each day from the first issue created to the last issue created or closed | issues created and issues closed (done or dropped) that day | counted |
 | `open-issues` | line | the same | issues created minus issues closed up to the end of the day | counted |

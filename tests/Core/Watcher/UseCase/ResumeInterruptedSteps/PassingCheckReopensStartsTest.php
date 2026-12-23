@@ -17,6 +17,7 @@ use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Outage\Infrastructure\ProbedOutageStatus;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -44,6 +45,7 @@ use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -71,7 +73,10 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StatusMirrors;
@@ -208,7 +213,7 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $installWide = new DoctrineInstallWideFailures($entities, $doctrine, new DoctrineHolds($entities, $clock), $clock, $logger);
         $slots = new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission());
         $backOff = new HeadBackOff(new FailedHeads($pending, $ledger, $clock, $redactor, $entities->getConnection(), $installWide, $logger, $doctrine, $slots), $pending, $doctrine, $logger, $connectivity);
-        $decisions = new HeadDecisions(new AdmitHeads($this->checks, $this->listing, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($this->checks, $this->listing, new AdmissionDecision(), $clock, $logger), new AdmissionDecision(), $backOff, new HeadCiObservations($entities, $clock));
         $labels = self::createStub(ChangeLabels::class);
         $labels->method('steeringOf')->willReturn(new Labels());
         $lane = new ReviewLaneOverRecordedCi(new LaneReadsOfRecordedChecks($this->checks), $entities, $clock, $logger, self::getContainer()->get(PublicationHolds::class), new LockFactory(new InMemoryStore()), self::createStub(CiStartNudges::class), self::createStub(ChangeRequests::class), $this->listing);
@@ -226,7 +231,10 @@ final class PassingCheckReopensStartsTest extends KernelTestCase
         $latest->method('of')->willReturn(ReviewStatus::InReview);
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, new LockFactory(new InMemoryStore()), $logger, new RecordedStatusLabels()), new OwnerApprovedHeads(new WatchedHeads(new InMemoryLedger()), self::createStub(OwnerApprovals::class), self::createStub(PublicationHolds::class), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
-        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $connectivity, new MainChecks(self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks(self::createStub(MainCheckDurations::class), $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $clock, $logger), self::createStub(ReworkHolds::class));
+        $slowChecks = new SlowCheckLedger($ledgerStore);
+        $slowCheckIssue = new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $slowChecks, new LockFactory(new InMemoryStore()), $logger);
+
+        return new WatchPullRequestsHandler(new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], new RecordedTitle(), new TrustedAuthors()), new ChangedHeads($find, $pending, $ledger, $entities->getConnection(), $recognition, $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $connectivity, new MainChecks(self::createStub(MainCheckDurations::class), $ledger, new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks($slowCheckIssue, $slowChecks, $logger)), new PullRequestChecks(self::createStub(MainCheckDurations::class), $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowChecks, $logger)), self::createStub(ReworkHolds::class), self::createStub(MainAudits::class));
     }
 
     private function tick(): void

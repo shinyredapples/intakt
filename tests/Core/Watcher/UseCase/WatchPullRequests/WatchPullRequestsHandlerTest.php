@@ -62,6 +62,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Ledger\Domain\EventRecord;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Ledger\Infrastructure\UtcDateTimeImmutableType;
+use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
@@ -113,6 +114,7 @@ use Intakt\Core\Watcher\Domain\HeadFailure;
 use Intakt\Core\Watcher\Domain\PendingHead;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\Domain\WatchedTaskText;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\AdmitHeads\AdmitHeads;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
@@ -141,7 +143,10 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\RoundStarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SettleHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowPullRequestChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleReviewAdmission;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
@@ -267,6 +272,7 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(FindChangedPullRequests::class)]
 #[UsesClass(SeenListings::class)]
 #[UsesClass(AdmitHeads::class)]
+#[UsesClass(HeadCiObservations::class)]
 #[UsesClass(AdmissionDecision::class)]
 #[UsesClass(HeadDecision::class)]
 #[UsesClass(BootGate::class)]
@@ -380,6 +386,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?LockFactory $mainCheckLocks = null;
 
     private ?ReworkHolds $reworkHolds = null;
+
+    private ?MainAudits $mainAudits = null;
 
     // The commit main's branch reads at, so a test moves main between ticks.
     private string $mainCommit = self::MAIN;
@@ -579,6 +587,29 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
 
         $this->tick();
+        $this->tick();
+    }
+
+    public function testEveryTickAsksForTheAuditOfItsProjectsMainAlsoWhenTheListingIsUnchanged(): void
+    {
+        $audits = $this->createMock(MainAudits::class);
+        $audits->expects($this->exactly(2))->method('auditWhereItsCiFails')->with('alpha');
+        $this->mainAudits = $audits;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
+    }
+
+    public function testAnOfflineTickAsksForNoAuditOfMain(): void
+    {
+        $audits = $this->createMock(MainAudits::class);
+        $audits->expects($this->never())->method('auditWhereItsCiFails');
+        $this->mainAudits = $audits;
+        $this->handler = $this->handler();
+        $this->connectivity->answer = Reachability::Offline;
+
         $this->tick();
     }
 
@@ -864,6 +895,29 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         self::assertCount(1, $this->commands->started);
         self::assertSame(0, $this->entities->getRepository(PendingHead::class)->count([]));
+    }
+
+    public function testAGreenHeadKeepsTheMomentItsCiWasFirstReadGreenAfterItsRoundStarted(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T10:00:00Z'));
+
+        $this->tick();
+
+        self::assertCount(1, $this->commands->started);
+        self::assertSame('2026-11-02 10:00:00.000000', $this->greenSince('1'));
+    }
+
+    public function testAPendingHeadHasNoGreenMomentUntilItsCiTurnsGreen(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        self::assertSame('', $this->greenSince('1'));
+
+        $this->clock->modify('+5 minutes');
+        $this->listing->opens('alpha', RecordedForge::change('1', self::GREEN, '2026-11-02T10:05:30Z'));
+        $this->tick();
+
+        self::assertSame('2026-11-02 10:05:00.000000', $this->greenSince('1'));
     }
 
     public function testAPendingHeadWhoseRowWentMissingIsReadAgainOnAnUnchangedListingAndStartsOneRoundOnceItsCiIsGreen(): void
@@ -4166,6 +4220,14 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->handler = $this->handler();
     }
 
+    private function greenSince(string $change): string
+    {
+        /** @var string|false $moment */
+        $moment = $this->entities->getConnection()->fetchOne('SELECT green_since FROM watcher_seen_change WHERE project = ? AND change_ref = ?', ['alpha', $change]);
+
+        return (string) $moment;
+    }
+
     // A pending head whose scheduled row is gone while the listing stays unchanged and its read-again time has passed; each line has its own moment so the order is forced.
     private function stuckPendingHead(): void
     {
@@ -4459,7 +4521,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $installWide ??= new DoctrineInstallWideFailures($this->entities, $doctrine, new DoctrineHolds($this->entities, $this->clock), $this->clock, $logger);
         $slots = $this->reviewSlots();
         $backOff = new HeadBackOff(new FailedHeads($backOffs ?? $pending, $ledger, $this->clock, $redactor, $this->entities->getConnection(), $installWide, $logger, $doctrine, $slots), $waits ?? $pending, $doctrine, $logger, $this->connectivity);
-        $decisions = new HeadDecisions(new AdmitHeads($this->watcherChecks ?? $this->checks, $this->listing, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff);
+        $decisions = new HeadDecisions(new AdmitHeads($this->watcherChecks ?? $this->checks, $this->listing, new AdmissionDecision(), $this->clock, $logger), new AdmissionDecision(), $backOff, new HeadCiObservations($this->entities, $this->clock));
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $admission = $this->admission ?? $this->reviewLaneAdmission();
@@ -4478,7 +4540,10 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $this->roundRecovery, $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots, $rounds, $this->clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks(self::createStub(MainCheckAlerts::class), $ledger, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger), $this->reworkHolds ?? self::createStub(ReworkHolds::class));
+        $slowChecks = new SlowCheckLedger($this->ledger);
+        $slowCheckIssue = new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $slowChecks, new LockFactory(new InMemoryStore()), $logger);
+
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), $recognition, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), $this->closedHeads ?? new ForgetClosedHeads(new ClosedChangeHeads($this->entities), $logger), $slots, $rounds, $this->clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $this->connectivity, new MainChecks($this->mainCheckDurations, $ledger, $this->mainCheckLocks ?? new LockFactory(new InMemoryStore()), $logger, new SlowMainChecks($slowCheckIssue, $slowChecks, $logger)), new PullRequestChecks($this->mainCheckDurations, $find, $ledger, new LockFactory(new InMemoryStore()), new ArrayAdapter(), $this->clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowChecks, $logger)), $this->reworkHolds ?? self::createStub(ReworkHolds::class), $this->mainAudits ?? self::createStub(MainAudits::class));
     }
 
     private function pushedHeads(LandingQueue $landing = new NothingLands()): QueuePushedHead

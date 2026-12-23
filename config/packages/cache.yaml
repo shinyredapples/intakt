@@ -45,6 +45,9 @@ framework:
             # On this host's filesystem, so every worker's tick knows when an open pull request's head was last listed for its check durations; a cleared cache only lists each head once more.
             !php/const Intakt\Core\Watcher\Contract\WatcherServices::PULL_REQUEST_CHECK_LISTINGS:
                 adapter: cache.app
+            # On this host's filesystem, so every worker's tick knows when a project's main was last checked for a failed audit; a cleared cache only checks each main once more.
+            !php/const Intakt\Core\Maintainer\Contract\MaintainerServices::MAIN_AUDIT_LOOKS:
+                adapter: cache.app
 
 when@test:
     framework:
@@ -76,4 +79,7 @@ when@test:
                     adapter: cache.adapter.array
                 # In memory, so no listed head outlives the test that listed it.
                 !php/const Intakt\Core\Watcher\Contract\WatcherServices::PULL_REQUEST_CHECK_LISTINGS:
+                    adapter: cache.adapter.array
+                # In memory, so no look at main silences the next test's.
+                !php/const Intakt\Core\Maintainer\Contract\MaintainerServices::MAIN_AUDIT_LOOKS:
                     adapter: cache.adapter.array
