@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -95,9 +96,36 @@ final class StoredReviewRetriesTest extends KernelTestCase
     public function testAPublicationWithoutAKeptStatusIsNotReadAsUnpublished(): void
     {
         $this->published(self::HEAD_A, HeadStatus::Error);
-        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL, published_status_at = NULL');
+        $this->connection()->executeStatement('UPDATE review_round SET published_status = NULL, published_status_at = NULL');
 
         self::assertSame([true, false], [$this->verdictAt(self::HEAD_A)->published, $this->verdictAt(self::HEAD_A)->allowsRetry()]);
+    }
+
+    public function testARoundWithAMalformedIdentityMatchesNoHeadAndHidesNoOlderPublication(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Success);
+        $this->published(self::HEAD_A, HeadStatus::Error);
+        $this->connection()->executeStatement("UPDATE review_round SET verdict_identity = 'no identity' WHERE round_number = 2");
+
+        self::assertSame(HeadStatus::Success, $this->verdictAt(self::HEAD_A)->status);
+    }
+
+    public function testAPublicationUnderAnotherSpellingOfTheAddressDecidesTheHead(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Failure);
+        $this->connection()->executeStatement("UPDATE review_round SET change_ref = 'https://github.com/Acme/Widgets/pull/7/'");
+
+        self::assertSame(HeadStatus::Failure, $this->verdictAt(self::HEAD_A)->status);
+    }
+
+    public function testAPublicationAnotherWorkerRecordedSinceTheLastReadIsSeen(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Success);
+        self::assertSame(HeadStatus::Success, $this->verdictAt(self::HEAD_A)->status);
+
+        $this->connection()->executeStatement("UPDATE review_round SET published_status = 'error'");
+
+        self::assertSame(HeadStatus::Error, $this->verdictAt(self::HEAD_A)->status);
     }
 
     protected function setUp(): void
@@ -109,6 +137,11 @@ final class StoredReviewRetriesTest extends KernelTestCase
     {
         $rounds = $this->fixture->transactions();
         $rounds->recordPublication($rounds->stored($this->fixture->startAtHead(self::PULL, $head)), $status, OwnerFindings::None);
+    }
+
+    private function connection(): Connection
+    {
+        return self::getContainer()->get(EntityManagerInterface::class)->getConnection();
     }
 
     private function verdictAt(string $head): HeadVerdict

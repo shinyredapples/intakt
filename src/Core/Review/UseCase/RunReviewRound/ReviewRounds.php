@@ -27,6 +27,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -199,6 +200,19 @@ final readonly class ReviewRounds
         $leftOpen = array_any($ofChange, fn (array $row): bool => OwnerFindings::Open === $this->keptPublicationOf($row)->ownerFindings());
 
         return ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $kept->status(), 'ownerFindings' => $kept->ownerFindings(), 'ownerFindingsLeftOpen' => $leftOpen];
+    }
+
+    // The newest published round of exactly this head, as columns, because every push and load of the project cards asks it for each head green for long and must not load each round's diff; read from the database, so it sees what other workers committed.
+    public function publicationAt(string $project, string $change, CommitId $head): ?KeptPublication
+    {
+        /** @var list<array{change: string, identity: string, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.change.change AS change, r.identity AS identity, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.publication.ownerFindings AS ownerFindings, r.publication.ownerFindingsAt AS ownerFindingsAt', $project, $change)->getArrayResult();
+        $published = array_find(
+            $this->newestFirst($rows, static fn (array $row): string => $row['change'], $change),
+            fn (array $row): bool => ReviewRound::headHashIn($row['identity']) === $head->hash && $this->keptPublicationOf($row)->at() instanceof DateTimeImmutable,
+        );
+
+        return null === $published ? null : $this->keptPublicationOf($published);
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
