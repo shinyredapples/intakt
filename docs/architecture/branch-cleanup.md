@@ -2,7 +2,7 @@
 
 Branch cleanup ([design](../design/05-architecture/08-merge.md#branch-cleanup), plan task T30, #24) deletes the branches Intakt no longer needs. So far the forge side exists (the `ForgeBranches` contract, its local implementation and its GitHub implementation), the cleanup rules (a pure rule chain that decides on facts it is given), the archive of deleted branch heads, and the restore of a branch by pushing its archived commit back to the forge, with the command `intakt:branches:restore <project> <branch>`.
 
-The restore command is the only caller of the forge and the archive so far; no job or rule calls them yet, and the weekly run that archives, deletes and applies the verdicts comes in a later part of #24.
+Two callers use the forge and the archive: the restore command, and a [landing](merge.md#after-main-moved), which archives and deletes the branch of a pull request Intakt merged. No job applies the rules yet: the weekly run that archives, deletes and applies the verdicts comes in a later part of #24.
 
 ### In short
 

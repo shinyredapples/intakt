@@ -2200,7 +2200,11 @@ Planned: marking for other gates, merging a blocker first (#5147), and the Secur
 
 ### Project mode
 
-A project can carry `mode: live`, the same as leaving the key out, or `mode: reviewer-for-loop` (see [above](#reviewer-for-loop-mode)). Any other value stops Intakt from starting and names the key; that includes `mode: shadow`, which is no longer a mode, so set such a project to `live` or `reviewer-for-loop`. Every reviewer's verdict is recorded in the ledger with the project's mode at that moment (`"mode":"reviewer-for-loop"` or `"mode":"live"`); a verdict recorded earlier with `"mode":"shadow"` stays in the ledger as it was written. The mark is a record only: it never stops a verdict from counting, and a round reviewed before a switch to `reviewer-for-loop` is published like any other. Intakt can post a review to GitHub, but in a live project only a pull request [handed to Intakt](#pull-requests-handed-to-intakt) gets its verdict published; the loop's own pull requests get nothing, and nothing merges yet.
+A project can carry `mode: live`, the same as leaving the key out, or `mode: reviewer-for-loop` (see [above](#reviewer-for-loop-mode)). Any other value stops Intakt from starting and names the key; that includes `mode: shadow`, which is no longer a mode, so set such a project to `live` or `reviewer-for-loop`.
+
+Every reviewer's verdict is recorded in the ledger with the project's mode at that moment (`"mode":"reviewer-for-loop"` or `"mode":"live"`); a verdict recorded earlier with `"mode":"shadow"` stays in the ledger as it was written. The mark is a record only: it never stops a verdict from counting, and a round reviewed before a switch to `reviewer-for-loop` is published like any other.
+
+Intakt can post a review to GitHub, but in a live project only a pull request [handed to Intakt](#pull-requests-handed-to-intakt) gets its verdict published; the loop's own pull requests get nothing. Intakt merges only heads you [hand to its landing queue](#landing-approved-heads).
 
 `budget.shadow_ceilings` is no longer a setting either; a configuration that still has it stops Intakt from starting and names the key, so remove it.
 
@@ -2651,7 +2655,9 @@ Besides the ceilings, Intakt can hold work back in these ways (the tables are cr
 - **Cooldown of one account:** when the AI company answers that an account's usage limit is reached, that account gets no new call until the reset time the answer gave, even if that is days away. Other accounts, of the same company or another, keep working. An answer whose reset time has already passed, or lies more than a week ahead, cools nothing down.
 - **Budget back-off:** no new call starts on any account, but pull requests that are already approved still merge, since merging calls no model.
 - **Pause:** the same as a budget back-off: nothing new starts, approved pull requests still merge. A free build slot takes no task ([Running a build](#running-a-build)), and unlike a back-off it also keeps new review rounds and queued reviewers waiting. You place it with `intakt:pause` and lift it with `intakt:resume` ([Pausing and resuming](#pausing-and-resuming)).
-- **Failure back-off:** no new call starts on any account and nothing merges (once holds are checked, see below). Intakt starts it by itself for 15 minutes, and only for a fault no single item causes. Today these come from the pull requests Intakt watches: GitHub refuses Intakt's credentials (an answer of 401; a rate limit does not count), the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or handing a pull request over to the Maintainer itself fails. The log gets an error naming the reason.
+- **Failure back-off:** nothing merges, and no new call starts on any account (once calls ask for holds, see below). Intakt starts it by itself for 15 minutes, and only for a fault no single item causes.
+
+  Today these come from the pull requests Intakt watches: GitHub refuses Intakt's credentials (an answer of 401; a rate limit does not count), the disk is full, the lock store fails while a pull request is being locked or unlocked, two different pull requests fail with the same error within an hour, or handing a pull request over to the Maintainer itself fails. The log gets an error naming the reason.
 - **Drain:** nothing new starts and nothing merges, so work in progress can finish before an update. A free build slot takes no task, while a running build finishes and the review lane goes on queuing pushed work. You place it with `intakt:drain` and lift it with `intakt:undrain` ([Draining and undraining](#draining-and-undraining)). A drain in effect for more than two hours shows on the Waiting on you page ([The dashboard](#the-dashboard)).
 - **Watchdog halt:** while any card of the watchdog stands, the decision answers `halted` for every start and every merge, of every project ([Halting the project](#halting-the-project-and-clearing-your-card)). It does not end by itself: only you clear it.
 
@@ -2724,7 +2730,11 @@ php bin/console intakt:drain 2026-12-09T08:00
 
 The end follows the same rules as a pause's end: an end Intakt cannot read, one that is not ahead of now, one in another zone, or one after 9999-12-31 23:59:59 UTC is refused and nothing is drained. Draining again sets the new end, also when it is sooner.
 
-While the drain holds, a free build slot takes no task, a slot holding one keeps it until its build ends, then stays free too, and the review lane goes on. The start decision (above) answers `draining` for every account and for every merge, but nothing else asks it before a call or a merge yet, so those are not held back. The drain ends by itself at its end, or when you lift it:
+While the drain holds, a free build slot takes no task, a slot holding one keeps it until its build ends, then stays free too, and the review lane goes on. The start decision (above) answers `draining` for every account too, but nothing asks it before a call yet, so calls are not held back.
+
+No approved head merges either. The head in the [landing slot](#landing-approved-heads) waits, gives the slot up after 20 minutes as usual, and has to be handed over again after that.
+
+The drain ends by itself at its end, or when you lift it:
 
 ```bash
 php bin/console intakt:undrain
@@ -3799,19 +3809,35 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 ## Landing approved heads
 
-Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). 
+Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). When everything below passes, Intakt moves main to exactly that head.
 
-Before the landing step hands a head off, it reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not `hands-off`, not edited since the hand-off and still targets main at that head, and main did not move.
+Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not `hands-off`, not edited since you handed it over and still targets main at that head, and main did not move.
 
-When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
+When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped.
 
-A head that passes has main merged into its branch. A head that already holds main is handed off. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
+A head that passes has main merged into its branch; one that already holds main needs no merge. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
-A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. So is a pull request of another bot, such as Dependabot, whose branch is behind main (`branch_left_to_its_bot`): the bot brings its own branch up to date. Intakt's own App and the maintainer's App (`GITHUB_MAINTAINER_APP_SLUG`) do not count as another bot.
+These heads are refused, and nothing is pushed:
 
-After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
+- `main_conflicts`: the branch conflicts with main.
+- `merge_not_prepared`: the branch or main moved since the reads, or the merge fails its checks.
+- `branch_unavailable`: the pull request comes from another repository.
+- `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself; Intakt will merge such pull requests later.
+- `protected_paths`: the head changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.
 
-When the head is not handed off after the push, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it. When the task or pull request changed before the push, the merge never reaches the branch.
+After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
+
+**Moving main.** With green CI, Intakt records `landing_attempted` and pushes the head to main. Every new commit must carry Intakt's signature, and the push is never forced: it succeeds only while main is still at the commit CI tested. Then it reads main back and records `head_landed`.
+
+A push to main in the meantime refuses the head (`main_moved`). `main_push_refused` means GitHub said no, usually because branch protection does not let Intakt's App push to main: allow the App there. `head_moved`, `not_fast_forward` and `unsigned_commits` name a head that no longer fits.
+
+When the answer of the push is lost, Intakt keeps the slot and asks main again every minute. A push that did arrive counts, and is never made twice.
+
+**After the landing.** Intakt closes the task with one comment that names the landed commit; a task you reopen after that stays open. Once GitHub reports the pull request merged, Intakt archives the branch's head and deletes the branch. You can bring it back with [`intakt:branches:restore`](../architecture/branch-cleanup.md#restore).
+
+If GitHub has not reported the merge after 5 minutes, the branch stays and the pull request gets one comment naming the head that landed.
+
+When the head does not land after the push to its branch, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it. When the task or pull request changed before the push, the merge never reaches the branch.
 
 `merge_not_published` means Intakt could not confirm the push: the branch refused it, or its answer was lost. The merge is then usually not on the branch. If it did arrive, it is reviewed like any new head.
 
@@ -3819,11 +3845,11 @@ A refused head records `landing_refused` with the cause and gives the slot back 
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.
-- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`. While Intakt pushes the merge, the command fails and changes nothing; run it again a moment later.
+- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`. While Intakt pushes to the branch or to main, the command fails and changes nothing; run it again a moment later.
 
 Intakt also gives the slot back by itself: a push of a different commit or a closed pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`, after a push that is still running), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`).
 
-On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step itself.
+On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step and what follows it.
 
 ## Checking what a build hands back
 
@@ -3920,7 +3946,15 @@ Intakt has the rules its watchdog will use to judge each new commit on main, and
 
 ### Halting the project and clearing your card
 
-`php bin/console intakt:watchdog:guard <project> <repository> <last-seen-head> [--recorded-merge=<base>..<head> ...] [--owner-key=<key> ...] [--peer-key=<key> ...]` checks main exactly like `intakt:watchdog:check`. Each violation then halts the project `<project>` (the name your card shows, such as `acme/shop`) with a card for you, kept in Intakt's ledger. The card names the commit and the reason (`unsigned`, `unknown_key` or `history_rewritten`). While any card stands, the decision that a step or a merge would ask answers `halted`, for every project: a start does not name its project yet, so one card halts every project until it does. No step or merge asks that decision yet (only `intakt:budget:replay` does, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), so today a card blocks no live work on its own. The command prints each card of the project that still stands, also older ones, as `card <id> halts <project>: commit <commit> <reason>, raised <moment>`, and exits with 1. Without one it prints `<project> is not halted: no owner card stands` and exits with 0. A violation that already has a card gets no second one, also after you cleared it, since you already checked that commit. A rewrite is told apart by what replaced main too: a second force push over the same commit, to another commit, gets a new card, and so does a new commit on the rewritten main while you still give the old last seen head. When main moves while the command reads it, the command reads it again at the new head, so the card names what main holds now; when main moves during each of 3 reads, or main cannot be read, or the card cannot be recorded, the command prints the reason and exits with 1, never "not halted". An empty project name, a project name that is not valid UTF-8, and everything the check refuses, exit with 2, before anything is recorded.
+`php bin/console intakt:watchdog:guard <project> <repository> <last-seen-head> [--recorded-merge=<base>..<head> ...] [--owner-key=<key> ...] [--peer-key=<key> ...]` checks main exactly like `intakt:watchdog:check`. Each violation then halts the project `<project>` (the name your card shows, such as `acme/shop`) with a card for you, kept in Intakt's ledger. The card names the commit and the reason (`unsigned`, `unknown_key` or `history_rewritten`).
+
+While any card stands, Intakt merges nothing, in any project: a start does not name its project yet, so one card halts every project until it does. No other step asks about cards yet (only `intakt:budget:replay` does, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), so other work goes on.
+
+The command prints each card of the project that still stands, also older ones, as `card <id> halts <project>: commit <commit> <reason>, raised <moment>`, and exits with 1. Without one it prints `<project> is not halted: no owner card stands` and exits with 0.
+
+A violation that already has a card gets no second one, also after you cleared it, since you already checked that commit. A rewrite is told apart by what replaced main too: a second force push over the same commit, to another commit, gets a new card, and so does a new commit on the rewritten main while you still give the old last seen head.
+
+When main moves while the command reads it, the command reads it again at the new head, so the card names what main holds now; when main moves during each of 3 reads, or main cannot be read, or the card cannot be recorded, the command prints the reason and exits with 1, never "not halted". An empty project name, a project name that is not valid UTF-8, and everything the check refuses, exit with 2, before anything is recorded.
 
 A commit you signed yourself with a registered key, that is not a recorded head and that no merge Intakt recorded brought to main, is your own push: it is no violation and halts nothing, but `intakt:watchdog:guard` tells you about it once, before its other lines, as `notice <project>: commit <commit> owner_signed, pushed without the gate`. The notice is kept in the ledger by project and commit, so running the guard again, or from another clone of the same project, does not repeat it, also when two clones run it at the same time; another project with the same commit gets its own notice. A notice does not change the exit code. When the notice cannot be recorded, or the ledger cannot be read, the command prints the reason and exits with 1; the notices it printed before that are recorded, and the rest come on the next run. `intakt:watchdog:check` gives no notice.
 

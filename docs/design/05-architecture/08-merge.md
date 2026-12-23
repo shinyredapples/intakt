@@ -3,7 +3,13 @@
 Only the orchestrator merges. Right before merging it:
 1. re-reads the task and the pull request, and stops if either is blocked, closed or changed since the verdicts; it re-reads the pull request's base right before the call and merges only when it is main, and where the forge's merge call can pin the base, Intakt pins it (a head merged into another branch is reported on the task, and the issue stays open);
 2. requires green CI on exactly the head it is about to merge, and waits when CI has not registered that head yet (a head it pushed a moment ago);
-3. records the merge attempt (the pull request, that head, main's commit it lands on, and which of Intakt's identities makes the call: its App or the Maintainer's) before the call, then lands only that head: a forge merge call names the head and fails if the pull request's head moved; the update of main's ref that [T62](../../plan.md#t62-merge-signed-fast-forward-of-the-exact-head) plans names main's expected commit and the recorded head, so it fails if main moved at all, even forward to an ancestor of the head (a fast-forward check alone would let it land), and a push to the pull-request branch after step 1's read is never landed: only the recorded, approved head lands (the approval names the head), and the newer commits stay on the open pull request and need verdicts of their own as a new head. A pull request Intakt did not open always lands by the forge merge call, never by the ref update ([Merging others' pull requests](#merging-others-pull-requests)). A landing whose answer is lost, or that the forge reports late, is still Intakt's ([Watching main](#watching-main));
+3. records the merge attempt (the pull request, that head, main's commit it lands on, and which of Intakt's identities makes the call: its App or the Maintainer's) before the call, then lands only that head: a forge merge call names the head and fails if the pull request's head moved.
+
+   The update of main's ref ([T62](../../plan.md#t62-merge-signed-fast-forward-of-the-exact-head)) names main's expected commit and the recorded head, so it fails if main moved at all, even forward to an ancestor of the head (a fast-forward check alone would let it land).
+
+   A push to the pull-request branch after step 1's read is never landed: only the recorded, approved head lands (the approval names the head), and the newer commits stay on the open pull request and need verdicts of their own as a new head.
+
+   A pull request Intakt did not open always lands by the forge merge call, never by the ref update ([Merging others' pull requests](#merging-others-pull-requests)). A landing whose answer is lost, or that the forge reports late, is still Intakt's ([Watching main](#watching-main));
 4. reads the result back (the merge commit and its tree) and only then closes the issues and records the merge.
 
 Landing order:
