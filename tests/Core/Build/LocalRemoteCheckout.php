@@ -8,7 +8,7 @@ use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Override;
 
-// The real checkout, with a local repository where the build names the project's GitHub address.
+// A local repository where the build names the project's GitHub address, because a test must not reach GitHub.
 final readonly class LocalRemoteCheckout implements BuildCheckout
 {
     public function __construct(

@@ -40,7 +40,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\Event\WorkerMessageHandledEvent;
 use Symfony\Component\Process\Process;
 
-// The scripted run of a labelled share: the queue, a fill and a queue worker on the container and SQLite, with recorded issues, a scripted build job and a local repository in place of GitHub.
+// The scripted run of a labelled share: the queue, a fill and a queue worker on the container and SQLite, with recorded issues, a scripted build job and a local repository, because a test must reach neither GitHub nor a model.
 #[Group('persistence')]
 #[CoversClass(FillBuildSlotsCommand::class)]
 #[CoversClass(FillBuildSlotHandler::class)]
@@ -288,6 +288,14 @@ final class LabelledShareOnSqliteTest extends KernelTestCase
         return array_map(static fn (RecordedEvent $row): ?string => PayloadFields::of($row)->text($field), [...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]);
     }
 
+    private function ledger(): Ledger
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+
+        return $ledger;
+    }
+
     private function numberOfStarts(): int
     {
         $count = $this->connection()->fetchOne('SELECT COUNT(*) FROM build_start');
@@ -324,14 +332,6 @@ final class LabelledShareOnSqliteTest extends KernelTestCase
     private function onTheRemote(string ...$arguments): string
     {
         return trim(new Process(['git', ...array_values($arguments)], $this->remote->path)->mustRun()->getOutput());
-    }
-
-    private function ledger(): Ledger
-    {
-        $ledger = self::getContainer()->get(Ledger::class);
-        self::assertInstanceOf(Ledger::class, $ledger);
-
-        return $ledger;
     }
 
     private function connection(): Connection

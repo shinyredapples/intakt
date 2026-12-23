@@ -13,7 +13,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use NoDiscard;
 use Override;
 
-// The real push, with a local repository where the build names the project's GitHub address.
+// The real push goes to a local repository where the build names the project's GitHub address, because a test must not reach GitHub.
 final readonly class LocalRemotePush implements BranchPush
 {
     public function __construct(
