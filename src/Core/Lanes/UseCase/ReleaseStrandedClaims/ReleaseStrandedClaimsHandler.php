@@ -86,10 +86,10 @@ final readonly class ReleaseStrandedClaimsHandler
         }
     }
 
-    // Loosely equal, because each listing builds its own objects.
+    // By value, because each listing builds its own objects.
     private function isStillHeld(SlotClaim $claim): bool
     {
-        return array_any($this->claims->held(), static fn (SlotClaim $held): bool => $held == $claim);
+        return array_any($this->claims->held(), static fn (SlotClaim $held): bool => [$held->project, $held->task, $held->slot, $held->claimedAt->format('Uu')] === [$claim->project, $claim->task, $claim->slot, $claim->claimedAt->format('Uu')]);
     }
 
     private function release(SlotClaim $claim, string $reason): void
