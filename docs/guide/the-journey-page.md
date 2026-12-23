@@ -4,7 +4,7 @@ The [journey page](../journey.md) tells how Intakt is being built, as a story in
 
 ## Two kinds of text on one page
 
-The story comes first and the numbers follow. The story is written by hand, and so are the lessons and the timeline of key days. Each chapter tells one moment worth remembering, such as a first, a mistake or a decision, and names the member of [the team](https://shinyredapples.github.io/intakt/team.html) it belongs to.
+The story comes first and the numbers follow. The story is written by hand, and so are the timeline of key days, the lessons and the notes about the numbers. Each chapter tells one moment worth remembering, such as a first, a mistake or a decision, and names the member of [the team](https://shinyredapples.github.io/intakt/team.html) it belongs to.
 
 Each chapter opens with one picture, chosen by hand: a member of the team, the octopus, or a screenshot of the dashboard from that time. Every picture comes in a light and a dark version, and your browser shows the one that fits your settings.
 
@@ -34,6 +34,18 @@ flowchart LR
   hand[Hand-written text<br/>and the timeline] -. left as it is .-> page[The journey page]
   parts --> page
 ```
+
+## About these numbers
+
+The page ends with a part called "About these numbers". It is folded, so it does not stand in the way of the story: click its line to open it. It says in plain words:
+
+- what counted, measured and estimated numbers are;
+- how tokens are counted, and which AI account they belong to;
+- which issues are left out, and why one milestone is so large;
+- which numbers were written by hand, and on which day they were true;
+- how the page is made.
+
+Between the charts and tables stand only a few short sentences. The list "What we learned" comes just before the folded part.
 
 ## The charts
 
