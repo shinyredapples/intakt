@@ -291,7 +291,7 @@ final class ReleaseImageTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('calls', '');
-        // The n-th push fails with the n-th line of push-errors and succeeds when there is none.
+        // The n-th push fails with the n-th line of push-errors, so a test can force which attempt fails and how.
         $sandbox->write('bin/docker', self::FAKE_DOCKER."\nif [[ \$1 == push && -f push-errors ]]; then error=\$(sed -n \"\$(grep -c '^push ' \"\$CALLS\")p\" push-errors); [[ -z \$error ]] || { echo \"\$error\" >&2; exit 1; }; fi\n");
         $sandbox->write('docker/smoke-test.sh', "#!/usr/bin/env bash\necho \"smoke \$*\" >> \"\$CALLS\"\n");
         $sandbox->write('release/README.md', "release\n");
