@@ -89,7 +89,7 @@ final class GitStreamTest extends TestCase
         self::assertLessThan(10, intdiv(hrtime(true) - $started, 1_000_000_000));
     }
 
-    // Forced by the command, not by time: it signals only once this process sleeps in its wait for output, and prints only after the handler ran.
+    // Forced by the command, not by time, because a signal before the wait would prove nothing: it signals only once this process sleeps there, and prints only after the handler ran.
     public function testASignalWhileTheCommandIsStillQuietDoesNotEndTheRead(): void
     {
         $handled = sys_get_temp_dir().'/intakt-git-stream-'.bin2hex(random_bytes(6));

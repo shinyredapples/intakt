@@ -487,22 +487,53 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
      */
     private function readWithin(ReadAllowance $allowance, string $what, array $arguments): string
     {
-        $filesystem = new Filesystem();
-
-        try {
+        return $this->running($arguments, function (GitCall $call) use ($allowance, $what, $arguments): string {
+            $filesystem = new Filesystem();
             $errors = $filesystem->tempnam(sys_get_temp_dir(), self::ERRORS_PREFIX);
-        } catch (IOException $failure) {
-            throw new ForgeReadFailed(sprintf('git %s did not run, because the file for its errors could not be made: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
-        }
 
+            try {
+                $text = new GitStream(self::TIMEOUT_SECONDS, $errors)->read($call, '', $allowance->textOf(...));
+                $said = trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES));
+
+                return $text ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds on %s of the change from %s: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, $what, implode(' to ', $this->range($allowance->commits)), $said));
+            } finally {
+                $filesystem->remove($errors);
+            }
+        });
+    }
+
+    // The hardened call is made in here too, because it asks git a question of its own first, which can fail to run like the call itself.
+    /**
+     * @template T
+     *
+     * @param list<string>       $arguments
+     * @param Closure(GitCall): T $run
+     *
+     * @return T
+     */
+    private function running(array $arguments, Closure $run): mixed
+    {
         try {
-            $text = new GitStream(self::TIMEOUT_SECONDS, $errors)->read($this->callOf($arguments), '', $allowance->textOf(...));
-            $said = trim((string) file_get_contents($errors, length: self::MOST_ERROR_BYTES));
-
-            return $text ?? throw new ForgeReadFailed(sprintf('git %s failed or took more than %d seconds on %s of the change from %s: %s', $this->commandOf($arguments), self::TIMEOUT_SECONDS, $what, implode(' to ', $this->range($allowance->commits)), $said));
-        } finally {
-            $filesystem->remove($errors);
+            return $run($this->hardened->call($this->repository->path, ...$arguments));
+        } catch (RepositoryAttributesRefused $refused) {
+            throw new ForgeReadFailed($refused->getMessage(), $refused->getCode(), previous: $refused);
+        } catch (ExceptionInterface|IOException $failure) {
+            throw new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
         }
+    }
+
+    /**
+     * @param list<string> $arguments
+     */
+    // The -c settings in front are skipped, so a failure names the git command rather than "-c".
+    private function commandOf(array $arguments): string
+    {
+        $position = 0;
+        while ('-c' === ($arguments[$position] ?? null)) {
+            $position += 2;
+        }
+
+        return $arguments[$position] ?? '';
     }
 
     /**
@@ -529,53 +560,12 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             throw new ForgeReadFailed(sprintf('git %s was given an argument with a NUL byte.', $this->commandOf($arguments)));
         }
 
-        $call = $this->callOf($arguments);
-
-        try {
+        return $this->running($arguments, static function (GitCall $call): Process {
             $process = new Process([...$call->command], $call->directory, [...$call->environment], timeout: self::TIMEOUT_SECONDS);
             $process->run();
-        } catch (ExceptionInterface $failure) {
-            throw $this->didNotRun($arguments, $failure);
-        }
 
-        return $process;
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
-    private function callOf(array $arguments): GitCall
-    {
-        try {
-            return $this->hardened->call($this->repository->path, ...$arguments);
-        } catch (RepositoryAttributesRefused $refused) {
-            throw new ForgeReadFailed($refused->getMessage(), $refused->getCode(), previous: $refused);
-            // The hardened call asks git a question of its own first, which can fail to run like the call itself.
-        } catch (ExceptionInterface $failure) {
-            throw $this->didNotRun($arguments, $failure);
-        }
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
-    private function didNotRun(array $arguments, ExceptionInterface $failure): ForgeReadFailed
-    {
-        return new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
-    // The -c settings in front are skipped, so a failure names the git command rather than "-c".
-    private function commandOf(array $arguments): string
-    {
-        $position = 0;
-        while ('-c' === ($arguments[$position] ?? null)) {
-            $position += 2;
-        }
-
-        return $arguments[$position] ?? '';
+            return $process;
+        });
     }
 
     // The archive in a folder of its own with the export's mode, so no other user can read it or plant a link at its name before git writes it.

@@ -120,7 +120,7 @@ final class LargeChangeReadTest extends TestCase
         self::assertNotSame($messages[0], $messages[1]);
     }
 
-    // Killed at the question the hardened call asks first: at the first call of the read, or only at the diff, which goes through the bounded read.
+    // Killed at the question the hardened call asks first, because that question can fail to run too: at the first call of the read, or only at the diff, which goes through the bounded read.
     #[TestWith([true, '/^git (?!diff)[a-z-]+ did not run: /'])]
     #[TestWith([false, '/^git diff did not run: /'])]
     public function testAGitThatIsKilledBeforeTheCallItselfIsAFailedRead(bool $fromTheStart, string $message): void
@@ -151,7 +151,7 @@ final class LargeChangeReadTest extends TestCase
 
         $process->run();
 
-        self::assertStringStartsWith('git diff did not run, because the file for its errors could not be made: ', $process->getOutput(), $process->getErrorOutput());
+        self::assertStringStartsWith('git diff did not run: A temporary file could not be created: ', $process->getOutput(), $process->getErrorOutput());
     }
 
     protected function setUp(): void
