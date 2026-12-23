@@ -200,7 +200,7 @@ flowchart TD
 
 | Situation | What Intakt does |
 |---|---|
-| The checks fail | the Developer gets the failure and tries again. A failure with no result from the code (a lost runner, a registry or GitHub out of reach) runs once more while the version waits; a second failure, or one naming a project step or test, goes back to the Developer. One retry for a test recorded as flaky is planned |
+| The checks fail | the Developer gets the failure and tries again. If main moved on after the version passed Intakt's own check, the Developer merges main in first: GitHub checks the two combined. A failure outside the code (a lost runner, a registry or GitHub out of reach) reruns once; a second goes back to the Developer. One retry for flaky tests is planned |
 | A reviewer's account is over its limit | the same company's next account takes over; when none can serve the model now (over its limit, or its router provider paused), the same model at another free router provider does, else a substitute on another model (with no pause saved, the usual one waits), and a catch-up review by the usual one is noted as owed (running it is planned) |
 | GitHub misses an update | planned: Intakt notices that CI never started, nudges GitHub once, then hands it to the Maintainer (recorded in the ledger; listed by `intakt:lanes:handed-over`). It will first check for a clash with main (conflicts row below) |
 | A version, even reviewed, will not start | the Maintainer gets it with the reason (`intakt:lanes:handed-over`) |
