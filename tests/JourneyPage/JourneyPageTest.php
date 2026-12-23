@@ -225,7 +225,7 @@ final class JourneyPageTest extends TestCase
 
             ![Issues closed and still open at the end of each week (counted)](journey/issues-closed-and-open.svg)
 
-            Counted: from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
+            Counted: from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
 
             <details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
 

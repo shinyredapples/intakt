@@ -30,9 +30,11 @@ final readonly class GitHubReader
      */
     public function issues(): array
     {
-        $issues = array_filter($this->items(JourneyResource::Issues), static fn (array $item): bool => !array_key_exists('pull_request', $item) && 'duplicate' !== ($item['state_reason'] ?? null));
+        $items = array_filter($this->items(JourneyResource::Issues), static fn (array $item): bool => !array_key_exists('pull_request', $item));
+        // Read before the duplicates go, because a malformed one must fail the run like any other issue.
+        $issues = array_map($this->issueFrom(...), $items);
 
-        return array_values(array_map($this->issueFrom(...), $issues));
+        return array_values(array_filter($issues, static fn (Issue $issue, int $key): bool => $issue->isOpen() || 'duplicate' !== ($items[$key]['state_reason'] ?? null), ARRAY_FILTER_USE_BOTH));
     }
 
     /**

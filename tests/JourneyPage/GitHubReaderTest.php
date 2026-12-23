@@ -38,6 +38,16 @@ final class GitHubReaderTest extends TestCase
         self::assertFalse($issues[0]->isDone());
     }
 
+    public function testADuplicateWithoutTheMomentItWasClosedIsRefused(): void
+    {
+        $api = self::createStub(GitHubApi::class);
+        $api->method('pages')->willReturn('[[{"state": "closed", "created_at": "2026-02-26T00:00:00Z", "closed_at": null, "state_reason": "duplicate", "milestone": null}]]');
+
+        $this->expectException(JourneyInputFailed::class);
+
+        new GitHubReader($api)->issues();
+    }
+
     public function testAnIssueKeepsTheMomentItWasCreated(): void
     {
         $issues = new GitHubReader(new RecordedApi(__DIR__.'/Fixtures/api'))->issues();
