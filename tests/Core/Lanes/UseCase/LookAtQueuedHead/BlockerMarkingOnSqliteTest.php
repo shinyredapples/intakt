@@ -317,7 +317,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->writes);
     }
 
-    // Filed by the maintainer's own write and closed by the text of a person's fix, on CI answers that mark the fix once a build step names it.
+    // Filed by the maintainer's own write and on CI answers that mark a built fix, so only the missing build step can keep this one unmarked.
     public function testAPersonsFixWhoseTextClosesTheFiledAdvisoryBlockerIsNotMarked(): void
     {
         $this->answers = [...$this->mainFailingTheAudit(), ...$this->fixPassingTheGates('success')];
@@ -948,9 +948,9 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
             // The recordings hold no check suite of another app, so every head's suites are only those of its workflow runs.
             1 === preg_match('#^/repos/acme/widget/commits/[0-9a-f]{40}/check-suites$#', $path) => new MockResponse('{"total_count":0,"check_suites":[]}'),
             1 === preg_match('#^/repos/acme/widget/actions/jobs/(\d+)/logs$#', $path, $job) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOGS.$job[1]]]),
-            // The filing's own search, which finds no issue yet, and its create.
+            // Before the open blockers' arm, because the filing's search and create share its path.
             'GET /repos/acme/widget/issues' === $method.' '.$path && str_starts_with((string) $address->getQuery(), 'state=all') => new MockResponse('[]'),
-            'POST /repos/acme/widget/issues' === $method.' '.$path => $this->issueFiled($this->bodyOf($options)),
+            'POST /repos/acme/widget/issues' === $method.' '.$path => $this->issueFiled($options),
             '/repos/acme/widget/issues' === $path => $this->openBlockers((string) $address->getQuery()),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/events$#', $path, $marked) => $this->blockerEvents((int) $marked[1]),
             1 === preg_match('#^/repos/acme/widget/issues/(\d+)/comments$#', $path, $commented) => $this->commentsOf($method.' '.$path, (int) $commented[1], $this->bodyOf($options)),
@@ -980,6 +980,15 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         return $this->answered('compare/'.$range);
     }
 
+    // Numbered 4870, because the CI answers are about that blocker.
+    /**
+     * @param array<mixed> $options
+     */
+    private function issueFiled(array $options): MockResponse
+    {
+        return new MockResponse(json_encode(['number' => 4870, 'state' => 'open', 'performed_via_github_app' => ['id' => 12345], ...(array) json_decode($this->bodyOf($options), true, flags: JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR), ['http_code' => 201]);
+    }
+
     // Answered only to the query the read must send, so a listing without the label filter fails the test.
     private function openBlockers(string $query): MockResponse
     {
@@ -998,12 +1007,6 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         );
 
         return new MockResponse(json_encode($listed, JSON_THROW_ON_ERROR));
-    }
-
-    // Numbered as the blocker the CI answers are about.
-    private function issueFiled(string $body): MockResponse
-    {
-        return new MockResponse(json_encode(['number' => 4870, 'state' => 'open', 'performed_via_github_app' => ['id' => 12345], ...(array) json_decode($body, true, flags: JSON_THROW_ON_ERROR)], JSON_THROW_ON_ERROR), ['http_code' => 201]);
     }
 
     // Intakt's own App applied every mark unless a test names a pull request a person marked by hand; -1 alone makes the history unreadable.

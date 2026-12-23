@@ -227,7 +227,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $container->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
     }
 
-    // One open pull request against a limit of one, and the filed issue offered as the next new task.
+    // The filed issue is offered as the next new task, so only the limit of one open pull request can hold it.
     /**
      * @return array{QueuedBuilds, BufferingLogger}
      */
