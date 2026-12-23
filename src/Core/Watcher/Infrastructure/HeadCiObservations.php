@@ -48,8 +48,7 @@ final readonly class HeadCiObservations
      */
     private function green(string $project, HeadDecision $decision): void
     {
-        // Kept from the first green read of this very head, because the wait is counted from then, and the release before replaces a head without clearing the moment.
-        // The moment is set before its head, because MySQL evaluates the assignments left to right and must still compare the stored head.
+        // Kept from the first green read of this very head, because the wait is counted from then and the release before replaces a head without clearing the moment; the moment is assigned first, because MySQL assigns left to right and must still compare the stored green head.
         $this->write('UPDATE watcher_seen_change SET green_since = COALESCE(CASE WHEN green_head = head THEN green_since END, ?), green_head = head WHERE project = ? AND change_ref = ? AND head = ?', [self::textOf($this->clock->now()), ...$this->keyOf($project, $decision)]);
         $this->detached($project, $decision);
     }
