@@ -126,7 +126,7 @@ final class LandingPublicationTest extends KernelTestCase
         ], $this->rig->lines());
     }
 
-    // The queue may hand a job out twice, and by then the slot belongs to the other head.
+    // Green CI at the second delivery, because a job that still acted for its ended turn would then hand its head off.
     public function testAJobDeliveredAgainAfterItsMergedHeadFailedLeavesTheNextHolderAndBothBranchesAlone(): void
     {
         $this->handTwoHeadsBehindMain();
