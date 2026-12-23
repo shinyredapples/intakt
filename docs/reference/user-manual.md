@@ -721,7 +721,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a stalled blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker or a filed advisory blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -2204,7 +2204,9 @@ If that audit cannot run, for example because the package repository does not an
 
 When it finds advisories, Intakt files one issue, labelled `blocker` and named for the packages to update. The same advisories found again file nothing more while that issue is open; a different set gets its own issue. This also works in an install that only reviews. It needs the App's `issues:write`; without it, Intakt logs a warning and tries again.
 
-Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked. No alert is raised yet.
+Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked.
+
+With Home Assistant set up, the filed issue also pushes one notice to your phone with its link, so a person can start the repair without a free build slot. This also works at the limit of open pull requests and in an install that only reviews. The Waiting on you page does not list the issue yet.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
 
@@ -2691,7 +2693,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs and stalled blockers are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers and filed advisory blockers are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 

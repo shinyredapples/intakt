@@ -1,0 +1,147 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
+
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
+use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AdvisoryAlertsOfMain;
+use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\Notifier\Contract\Notice;
+use Intakt\Plugin\Notifier\Contract\NoticeKind;
+use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
+use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
+use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\Lock\Exception\LockConflictedException;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Lock\Store\InMemoryStore;
+
+#[CoversClass(AdvisoryAlertsOfMain::class)]
+#[UsesClass(AdvisoryAlert::class)]
+#[UsesClass(LedgerAdvisoryAlerts::class)]
+#[UsesClass(LedgerNotices::class)]
+#[UsesClass(Notice::class)]
+#[UsesClass(WatchedRepositories::class)]
+final class AdvisoryAlertsOfMainTest extends TestCase
+{
+    private DashboardLedger $ledger;
+    private ScriptedNotifier $phone;
+    private BufferingLogger $log;
+
+    /** @var array<int, bool|ForgeReadFailed> */
+    private array $closed = [];
+
+    public function testAFiledBlockerPushesOneOwnerNoticeWithItsLink(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+
+        $this->alerts()->raise('alpha', 5);
+        $this->alerts()->raise('alpha', 5);
+
+        self::assertEquals([new Notice(NoticeKind::Owner, 'alpha', '#5', 'advisory_blocker', 'Main of alpha has security advisories, and no build starts by itself. Blocker #5 waits for a repair: https://github.com/acme/widget/issues/5')], $this->phone->pushed);
+    }
+
+    // The state a tick leaves that died between the record and the push.
+    public function testANoticeLostAfterTheFilingWasRecordedIsPushedAtTheNextLook(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->closed = [5 => false];
+
+        $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
+
+        self::assertSame(['#5'], array_column($this->phone->pushed, 'item'));
+    }
+
+    public function testAClosedIssueEndsItsAlertWithoutANotice(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->closed = [5 => true];
+
+        $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
+
+        self::assertSame([[], []], [$this->standing()->standingOldestFirst(), $this->phone->pushed]);
+    }
+
+    public function testAnEndedAlertPushesNothingMore(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->closeAdvisoryBlocker('alpha', 5);
+
+        $this->alerts()->raise('alpha', 5);
+
+        self::assertSame([], $this->phone->pushed);
+    }
+
+    public function testAFailedReadKeepsItsAlertPushesNothingAndLeavesTheOthersChecked(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 6, '2026-10-28T11:10:00+00:00');
+        $this->closed = [5 => new ForgeReadFailed('GitHub answered 502 to a read.'), 6 => true];
+
+        $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
+
+        self::assertSame([5], array_column($this->standing()->standingOldestFirst(), 'issue'));
+        self::assertSame([], $this->phone->pushed);
+        self::assertSame(['The blocker issue #{issue} of {project} could not be read, so its alert stays until a later look.'], array_column($this->log->cleanLogs(), 1));
+    }
+
+    public function testALookAtOneProjectLeavesTheAlertsOfAnotherAlone(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('beta', 5, '2026-10-28T11:00:00+00:00');
+        $this->closed = [5 => true];
+
+        $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
+
+        self::assertCount(1, $this->standing()->standingOldestFirst());
+    }
+
+    // Forced at the renewal, because another tick that took the lock may have found the issue open again.
+    public function testALostLockEndsNoAlert(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, '2026-10-28T11:00:00+00:00');
+        $this->closed = [5 => true];
+        $lost = self::createStub(LockInterface::class);
+        $lost->method('refresh')->willThrowException(new LockConflictedException());
+
+        try {
+            $this->alerts()->bringUpToDate('alpha', $lost);
+            self::fail('A lost lock must stop the look.');
+        } catch (LockConflictedException) {
+        }
+
+        self::assertNull($this->ledger->newestOfKind(LedgerEventKind::AdvisoryBlockerClosed));
+    }
+
+    protected function setUp(): void
+    {
+        $this->ledger = new DashboardLedger();
+        $this->phone = new ScriptedNotifier();
+        $this->log = new BufferingLogger();
+    }
+
+    private function alerts(): AdvisoryAlertsOfMain
+    {
+        $forge = self::createStub(AdvisoryBlockers::class);
+        $forge->method('isClosed')->willReturnCallback(function (string $project, int $issue): bool {
+            $answer = $this->closed[$issue];
+
+            return $answer instanceof ForgeReadFailed ? throw $answer : $answer;
+        });
+
+        return new AdvisoryAlertsOfMain($this->standing(), $forge, new LedgerNotices($this->ledger, $this->phone, new LockFactory(new InMemoryStore()), $this->log), $this->log);
+    }
+
+    private function standing(): LedgerAdvisoryAlerts
+    {
+        return new LedgerAdvisoryAlerts($this->ledger, new WatchedRepositories(['alpha' => ['github' => 'acme/widget'], 'beta' => ['github' => 'acme/gadget']]), $this->log);
+    }
+}

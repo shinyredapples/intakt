@@ -6,6 +6,7 @@ Part 3 of #349 (plan task T67). Owner notices go through the `Plugin/Notifier` c
 flowchart LR
   ho[HandOverTask] --> n[Notices::send]
   s[CheckBlockerStallsHandler] --> n
+  a[AdvisoryAlertsOfMain] --> n
   t[intakt:notifier:test] --> n
   n -- not owner --> x[nothing pushed]
   n -- earlier attempt for the key --> x
@@ -62,6 +63,7 @@ A failed delivery, never an exception, comes from:
 - `CheckBlockerStallsHandler` sends one `owner` notice per stalled head and hold, item `#<pull request>`, with the message `Blocker #<pull request> of <project> is held by <hold> <address>`. The hold reads `an open finding, <severity>: <title>`, `a missing approval` or `a red check`. The state is the head and the finding's id, or `missing_approval` or `red_check` and the head.
 
   It calls `send()` on every check while the stall stands, so a check that died after it recorded the stall loses no notice; the key keeps it to one push. See [The Maintainer](maintainer.md#the-blocker-stall-check).
+- `AdvisoryAlertsOfMain` sends one `owner` notice per filed advisory blocker, item `#<issue>`, state `advisory_blocker`, with the message `Main of <project> has security advisories, and no build starts by itself. Blocker #<issue> waits for a repair: <address>`. See [The alert](maintainer.md#the-alert).
 - `intakt:notifier:test` sends a test `owner` notice (project `intakt`, item `test notice`, a random UUID as state, so every run is new, also two runs within the same second) and prints `delivered through <notifier>` (exit 0), `not delivered through <notifier>: <reason>` (exit 1), or, when nothing was pushed, `not sent: another test notice is being sent right now, or the ledger did not record the attempt (see the log)` (exit 1).
 
 Outage notices (`Core/Budget`) and the watchdog's notices are not sent through it yet.

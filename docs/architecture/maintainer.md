@@ -121,7 +121,17 @@ Built in issue #5486 (part 2 of #5417). At the end of each look, `FileAdvisoryBl
 - **The record:** `FiledAdvisoryBlockers` appends one `advisory_blocker_filed` line per finding ([Ledger](ledger.md)). A finding with a line asks the forge nothing more; a later audit failure, on main or on two open heads, does, so an issue closed too early is filed again then.
 - **A failure:** a refused filing is logged, and the next look tries again from the record, without a second audit. When only the ledger refused, the next look finds the issue on the forge. The lock is renewed before the forge is asked, and a lost lock files nothing.
 
-Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)). The alert is a later part of #5417.
+Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)).
+
+### The alert
+
+Built in issue #5488 (part 4 of #5417). The `advisory_blocker_filed` line is the raised alert: it stands while its issue is open, once per issue, since the first filing. `LedgerAdvisoryAlerts` reads the standing ones and skips a project that is watched no more.
+
+- **Raised:** right after the record, `AdvisoryAlertsOfMain` sends one owner notice with the issue's link ([Notifier](notifier.md#callers)). It starts no build, so it is the same at the open pull-request limit and in an install that only reviews.
+- **Kept:** each later look first asks the forge whether the issue is closed (`AdvisoryBlockers::isClosed()`). An open one sends the notice again, for a tick that died after the record; the notice's key keeps it to one push. A failed read is logged, changes nothing and does not stop the filing.
+- **Ended:** a closed issue, or one no longer in the repository, appends `advisory_blocker_closed`. This happens before main's CI is asked, because the merged fix also turns main green. An issue reopened and found again stands again without a second push.
+
+The dashboard does not show the alert yet. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`.
 
 Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, a slow tick below the forge's reserve, and a project at its open pull-request limit).
 

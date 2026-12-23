@@ -360,7 +360,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. Most of the diagram is planned; today a hand-over or a stalled blocker also notifies your phone, and other alerts stay on the dashboard.
+Every event that might need attention is sorted by one question: who can act on it. Most of the diagram is planned; today a hand-over or a stalled blocker also notifies your phone. So does an issue Intakt files for a security advisory on main, which is not on the dashboard yet. Other alerts stay on the dashboard.
 
 ```mermaid
 flowchart TD
