@@ -164,10 +164,9 @@ final class GitHubIssueCommentsTest extends TestCase
     public function testACommentThatCannotBeReadForReferencesIsNotPosted(): void
     {
         $issue = new ScriptedIssue();
-        $runs = implode(' ', array_map(static fn (int $length): string => str_repeat('`', $length), range(1, 80)));
 
         try {
-            $issue->comments()->post(ScriptedIssue::task(), 'See <a href="https://github.com/symfony/ai/pull/12" title="'.$runs.'">x</a>');
+            $issue->comments()->post(ScriptedIssue::task(), UnrepairableReference::text());
             self::fail('A text that cannot be repaired must not be posted.');
         } catch (ForgeWriteFailed $failed) {
             self::assertStringStartsWith('The text could not be read for references to other projects, so it is not posted', $failed->getMessage());

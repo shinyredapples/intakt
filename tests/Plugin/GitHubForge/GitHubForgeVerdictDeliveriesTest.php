@@ -358,13 +358,9 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         return $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse('[]') : new MockResponse('{}', ['http_code' => 201]));
     }
 
-    // With a backtick run of every length GitHub reads as code, because then no run is left to enclose the reference.
     private function unrepairableHandOver(): PublishedVerdict
     {
-        $runs = array_map(static fn (int $length): string => str_repeat('`', $length), range(1, 80));
-        $comment = 'See <a href="https://github.com/symfony/ai/pull/12" title="'.implode(' ', $runs).'">x</a>';
-
-        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Error, 'The description.', $comment, new ReviewToken(self::TOKEN))->withoutRepeatingItsStatus();
+        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Error, 'The description.', UnrepairableReference::text(),new ReviewToken(self::TOKEN))->withoutRepeatingItsStatus();
     }
 
     private function currentHeadVerdict(): PublishedVerdict
