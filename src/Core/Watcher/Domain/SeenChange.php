@@ -33,6 +33,10 @@ final class SeenChange
     #[ORM\Column(length: 26, nullable: true)]
     public private(set) ?string $greenSince = null;
 
+    // The head greenSince was measured on, because the release before replaces a head without clearing the moment, and a rollback keeps the database.
+    #[ORM\Column(length: 64, nullable: true)]
+    public private(set) ?string $greenHead = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]

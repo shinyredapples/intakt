@@ -94,11 +94,30 @@ final class HeadCiObservationsTest extends KernelTestCase
     public function testAnObservationTheListingNeverReadIsNotKeptOnTheNewHead(): void
     {
         $this->seen('1', self::HEAD);
-        $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET green_since = ?', ['2026-11-02 10:00:00.000000']);
+        $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET green_since = ?, green_head = head', ['2026-11-02 10:00:00.000000']);
 
         new SeenListings($this->entities, new LockFactory(new InMemoryStore()))->record('alpha', [$this->open('1', self::NEXT_HEAD)], null);
 
         self::assertNull($this->greenSince('1'));
+    }
+
+    public function testAHeadTheReleaseBeforeReplacedIsNotListedWithTheMomentOfTheOldOne(): void
+    {
+        $this->greenHeadReplacedByTheReleaseBefore();
+
+        self::assertSame([], new StoredGreenHeads($this->entities)->since($this->clock->now()));
+    }
+
+    public function testTheFirstGreenReadOfAHeadTheReleaseBeforeReplacedStartsItsOwnMomentAndTheNextKeepsIt(): void
+    {
+        $this->greenHeadReplacedByTheReleaseBefore();
+
+        $this->observations->observe('alpha', $this->decision('1', self::NEXT_HEAD, HeadAdmission::Green));
+        $this->clock->modify('+5 minutes');
+        $this->observations->observe('alpha', $this->decision('1', self::NEXT_HEAD, HeadAdmission::Green));
+
+        self::assertSame('2026-11-02 10:30:00.000000', $this->greenSince('1'));
+        self::assertSame([], new StoredGreenHeads($this->entities)->since($this->clock->now()->modify('-20 minutes')));
     }
 
     public function testAListingOfTheSameHeadKeepsItsGreenMoment(): void
@@ -157,6 +176,16 @@ final class HeadCiObservationsTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-11-02T10:00:00+00:00');
         $this->observations = new HeadCiObservations($entities, $this->clock);
+    }
+
+    // Written as the release before writes it, because a rollback swaps the image and keeps the database, and that watcher replaces a head without knowing the green columns.
+    private function greenHeadReplacedByTheReleaseBefore(): void
+    {
+        $this->seen('1', self::HEAD);
+        $this->observations->observe('alpha', $this->decision('1', self::HEAD, HeadAdmission::Green));
+        $this->clock->modify('+30 minutes');
+        $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET head = ?, updated_at = ?, queued_head = NULL', [self::NEXT_HEAD, HeadCiObservations::textOf($this->clock->now())]);
+        $this->entities->clear();
     }
 
     private function seen(string $change, string $head): void

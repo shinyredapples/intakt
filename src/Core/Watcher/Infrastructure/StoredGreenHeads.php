@@ -23,7 +23,7 @@ final readonly class StoredGreenHeads implements GreenHeads
     public function since(DateTimeImmutable $moment): array
     {
         $query = sprintf(
-            'SELECT s.project AS project, s.change AS change, s.head AS head, s.greenSince AS greenSince, r.roundId AS roundId FROM %s s LEFT JOIN %s r WITH r.project = s.project AND r.change = s.change AND r.head = s.head AND r.stale = false WHERE s.greenSince IS NOT NULL AND s.greenSince <= :moment ORDER BY s.project ASC, s.change ASC',
+            'SELECT s.project AS project, s.change AS change, s.head AS head, s.greenSince AS greenSince, r.roundId AS roundId FROM %s s LEFT JOIN %s r WITH r.project = s.project AND r.change = s.change AND r.head = s.head AND r.stale = false WHERE s.greenHead = s.head AND s.greenSince <= :moment ORDER BY s.project ASC, s.change ASC',
             SeenChange::class,
             StartedRound::class,
         );

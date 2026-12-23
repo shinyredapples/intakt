@@ -26,7 +26,7 @@ final class SeenChangeGreenSinceMigrationTest extends TestCase
 
         $this->migrate($connection, 'up');
 
-        self::assertSame([['change_ref' => '7', 'head' => 'abc123', 'green_since' => null]], $connection->fetchAllAssociative('SELECT change_ref, head, green_since FROM watcher_seen_change'));
+        self::assertSame([['change_ref' => '7', 'head' => 'abc123', 'green_since' => null, 'green_head' => null]], $connection->fetchAllAssociative('SELECT change_ref, head, green_since, green_head FROM watcher_seen_change'));
     }
 
     // A rollback swaps the image and keeps the database, so the release before must still store its listing on the new schema.
@@ -37,7 +37,7 @@ final class SeenChangeGreenSinceMigrationTest extends TestCase
 
         $this->list($connection, '8');
 
-        self::assertSame([['change_ref' => '8', 'green_since' => null]], $connection->fetchAllAssociative('SELECT change_ref, green_since FROM watcher_seen_change'));
+        self::assertSame([['change_ref' => '8', 'green_since' => null, 'green_head' => null]], $connection->fetchAllAssociative('SELECT change_ref, green_since, green_head FROM watcher_seen_change'));
     }
 
     public function testTheWayBackDropsTheGreenMomentAndKeepsTheListedHead(): void
@@ -45,7 +45,7 @@ final class SeenChangeGreenSinceMigrationTest extends TestCase
         $connection = $this->listingOnSqlite();
         $this->migrate($connection, 'up');
         $this->list($connection, '7');
-        $connection->executeStatement("UPDATE watcher_seen_change SET green_since = '2026-11-02 10:00:00.000000'");
+        $connection->executeStatement("UPDATE watcher_seen_change SET green_since = '2026-11-02 10:00:00.000000', green_head = head");
 
         $this->migrate($connection, 'down');
 
