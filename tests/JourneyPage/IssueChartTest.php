@@ -21,10 +21,10 @@ final class IssueChartTest extends TestCase
     public function testClosedAndOpenIssuesAreCountedAtTheEndOfEachWeek(): void
     {
         $chart = new IssueChart()->chart([
-            $this->issue('2026-10-27T00:00:00Z', '2026-10-28T10:00:00Z'),
-            $this->issue('2026-10-31T09:00:00Z', '2026-11-03T10:00:00Z'),
-            $this->issue('2026-11-04T09:00:00Z'),
-            $this->issue('2026-11-10T09:00:00Z'),
+            $this->issue(new DateTimeImmutable('2026-10-27T00:00:00Z'), new DateTimeImmutable('2026-10-28T10:00:00Z')),
+            $this->issue(new DateTimeImmutable('2026-10-31T09:00:00Z'), new DateTimeImmutable('2026-11-03T10:00:00Z')),
+            $this->issue(new DateTimeImmutable('2026-11-04T09:00:00Z')),
+            $this->issue(new DateTimeImmutable('2026-11-10T09:00:00Z')),
         ]);
 
         self::assertSame(['11-01', '11-08', '11-10'], $this->days($chart));
@@ -34,7 +34,7 @@ final class IssueChartTest extends TestCase
     public function testADroppedIssueCountsAsClosedAndNoLongerAsOpen(): void
     {
         $chart = new IssueChart()->chart([
-            $this->issue('2026-10-27T09:00:00Z'),
+            $this->issue(new DateTimeImmutable('2026-10-27T09:00:00Z')),
             new Issue(null, new DateTimeImmutable('2026-10-27T09:00:00Z'), new DateTimeImmutable('2026-10-29T10:00:00Z'), true),
         ]);
 
@@ -44,8 +44,8 @@ final class IssueChartTest extends TestCase
     public function testAnIssueClosedLateOnSundayCountsInThatWeekAndOneClosedOnMondayInTheNext(): void
     {
         $chart = new IssueChart()->chart([
-            $this->issue('2026-10-27T09:00:00Z', '2026-11-01T23:59:59Z'),
-            $this->issue('2026-10-27T09:00:00Z', '2026-11-02T00:00:00Z'),
+            $this->issue(new DateTimeImmutable('2026-10-27T09:00:00Z'), new DateTimeImmutable('2026-11-01T23:59:59Z')),
+            $this->issue(new DateTimeImmutable('2026-10-27T09:00:00Z'), new DateTimeImmutable('2026-11-02T00:00:00Z')),
         ]);
 
         self::assertSame(['11-01', '11-02'], $this->days($chart));
@@ -55,7 +55,7 @@ final class IssueChartTest extends TestCase
     public function testALastEventOnASundayGivesThatSundayOnce(): void
     {
         $chart = new IssueChart()->chart([
-            $this->issue('2026-10-27T09:00:00Z', '2026-11-08T12:00:00Z'),
+            $this->issue(new DateTimeImmutable('2026-10-27T09:00:00Z'), new DateTimeImmutable('2026-11-08T12:00:00Z')),
         ]);
 
         self::assertSame(['11-01', '11-08'], $this->days($chart));
@@ -65,8 +65,8 @@ final class IssueChartTest extends TestCase
     public function testAWeekWithoutAnEventKeepsTheCountsOfTheWeekBefore(): void
     {
         $chart = new IssueChart()->chart([
-            $this->issue('2026-10-27T09:00:00Z'),
-            $this->issue('2026-11-10T09:00:00Z'),
+            $this->issue(new DateTimeImmutable('2026-10-27T09:00:00Z')),
+            $this->issue(new DateTimeImmutable('2026-11-10T09:00:00Z')),
         ]);
 
         self::assertSame(['11-01', '11-08', '11-10'], $this->days($chart));
@@ -81,9 +81,9 @@ final class IssueChartTest extends TestCase
         self::assertSame([[], []], $this->values($chart));
     }
 
-    private function issue(string $created, ?string $closed = null): Issue
+    private function issue(DateTimeImmutable $created, ?DateTimeImmutable $closed = null): Issue
     {
-        return new Issue(null, new DateTimeImmutable($created), null === $closed ? null : new DateTimeImmutable($closed), false);
+        return new Issue(null, $created, $closed, false);
     }
 
     /**

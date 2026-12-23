@@ -31,7 +31,7 @@ final class ChartRegionTest extends TestCase
 {
     public function testTheRegionShowsTheDrawingAndTheSameNumbersAsATable(): void
     {
-        $chart = new DailyChart('two-series', 'Two series',ChartForm::GroupedBars, [new DateTimeImmutable('2026-10-27'), new DateTimeImmutable('2027-01-02')], [new ChartSeries('Created', [1200, 0]), new ChartSeries('Closed', [3, null])], new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists'));
+        $chart = new DailyChart('two-series', 'Two series', ChartForm::GroupedBars, [new DateTimeImmutable('2026-10-27'), new DateTimeImmutable('2027-01-02')], [new ChartSeries('Created', [1200, 0]), new ChartSeries('Closed', [3, null])], new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists'));
 
         $region = new ChartRegion()->region($chart);
 
