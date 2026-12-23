@@ -735,7 +735,7 @@ Each notice is sent at most once per item and state: a hand-over run again, or a
 
 Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
-The Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task. With the variables empty, nothing is sent and each notice is recorded as not delivered.
+For a hand-over or a stalled blocker, the Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task or pull request. A filed advisory blocker has no item there yet: after a failed push, find its issue on GitHub. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
 ## Running the container image
 

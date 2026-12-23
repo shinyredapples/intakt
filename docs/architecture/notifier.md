@@ -68,4 +68,4 @@ A failed delivery, never an exception, comes from:
 
 Outage notices (`Core/Budget`) and the watchdog's notices are not sent through it yet.
 
-Tests: `LedgerNoticesTest`, `HomeAssistantNotifierTest`, `TestNoticeCommandTest`, `HandOverTaskTest`, `CheckBlockerStallsTest`.
+Tests: `LedgerNoticesTest`, `HomeAssistantNotifierTest`, `TestNoticeCommandTest`, `HandOverTaskTest`, `CheckBlockerStallsTest`, `AdvisoryAlertsOfMainTest`.

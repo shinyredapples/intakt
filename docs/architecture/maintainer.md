@@ -108,7 +108,7 @@ Built in issue #5487 (part 3 of #5417). A push to main can reuse a pull request'
 
 It answers the latest `audit` failure once at least two distinct heads show one, where each head and the base its run tested hold the audit's inputs as main's pinned head does. One such head alone, or a head or base that changes an input, starts nothing. `FindUntouchedGateFailures` implements it, so this rule is the one that marks a fix ([Review lane](lanes.md), "From other heads").
 
-The heads only start the audit. Its result alone decides what is recorded and filed, whatever their logs name. A failed read of one head ends the look with a warning. While main's CI shows no audit failure, a look costs one listing and up to three reads for each open pull request whose CI did not fail; a failed one adds its jobs and logs.
+The heads only start the audit. Its result alone decides what is recorded and filed, whatever their logs name. A failed read of one head ends the look with a warning. While main's CI shows no audit failure, a look costs one listing and up to three reads for each open pull request whose CI did not fail; a failed one adds its jobs and logs. Every look also reads each standing advisory blocker issue once ([The alert](#the-alert)).
 
 The look lists the pull requests through `OpenChangesAboveReserve` ([Forge contract](forge-contract.md#open-pull-request-listing)). Below the forge's reserve that listing is refused before any request, however long the tick's head step took, and takes no slot, so the heads keep the tick's one listing. No head is read, a warning is logged, and a later look tries again. The reserve is asked once, before the listing, so a look that started above it finishes.
 
@@ -118,7 +118,7 @@ Built in issue #5486 (part 2 of #5417). At the end of each look, `FileAdvisoryBl
 
 - **The issue:** `AdvisoryBlockerText` names the packages in the title (as many as fit in 200 characters, then "and N more") and lists at most 100 advisories in the body. `AdvisoryBlockers::fileOnce()` finds or files it ([Forge contract](forge-contract.md#filing-an-advisory-blocker)).
 - **One per set:** the set is a hash of the sorted, unique advisory ids, so another commit of main or another order is the same set. A changed set is another issue, and the older one stays open.
-- **The record:** `FiledAdvisoryBlockers` appends one `advisory_blocker_filed` line per finding ([Ledger](ledger.md)). A finding with a line asks the forge nothing more; a later audit failure, on main or on two open heads, does, so an issue closed too early is filed again then.
+- **The record:** `FiledAdvisoryBlockers` appends one `advisory_blocker_filed` line per finding ([Ledger](ledger.md)). For filing, a finding with a line asks the forge nothing more (each later look still [reads its standing issue](#the-alert)); a later audit failure, on main or on two open heads, does ask, so an issue closed too early is filed again then.
 - **A failure:** a refused filing is logged, and the next look tries again from the record, without a second audit. When only the ledger refused, the next look finds the issue on the forge. The lock is renewed before the forge is asked, and a lost lock files nothing.
 
 Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)).

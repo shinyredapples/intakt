@@ -11,6 +11,7 @@ use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
 use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AdvisoryAlertsOfMain;
 use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Plugin\Notifier\Contract\Notice;
@@ -19,8 +20,10 @@ use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use RuntimeException;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\LockFactory;
@@ -39,7 +42,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
     private ScriptedNotifier $phone;
     private BufferingLogger $log;
 
-    /** @var array<int, bool|ForgeReadFailed> */
+    /** @var array<int, bool|RuntimeException> */
     private array $closed = [];
     private ?Closure $duringTheRead = null;
 
@@ -84,17 +87,27 @@ final class AdvisoryAlertsOfMainTest extends TestCase
         self::assertSame([], $this->phone->pushed);
     }
 
-    public function testAFailedReadKeepsItsAlertPushesNothingAndLeavesTheOthersChecked(): void
+    #[DataProvider('failedReads')]
+    public function testAFailedReadKeepsItsAlertPushesNothingAndLeavesTheOthersChecked(RuntimeException $failure): void
     {
         $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->ledger->fileAdvisoryBlocker('alpha', 6, new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
-        $this->closed = [5 => new ForgeReadFailed('GitHub answered 502 to a read.'), 6 => true];
+        $this->closed = [5 => $failure, 6 => true];
 
         $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
 
         self::assertSame([5], array_column($this->standing()->standingOldestFirst(), 'issue'));
         self::assertSame([], $this->phone->pushed);
         self::assertSame(['The blocker issue #{issue} of {project} could not be read, so its alert stays until a later look.'], array_column($this->log->cleanLogs(), 1));
+    }
+
+    /**
+     * @return iterable<string, array{RuntimeException}>
+     */
+    public static function failedReads(): iterable
+    {
+        yield 'a read that failed' => [new ForgeReadFailed('GitHub answered 502 to a read.')];
+        yield 'a read refused by the rate limit' => [new ForgeRateLimited(new DateTimeImmutable('2026-10-28T12:00:00+00:00'))];
     }
 
     public function testALookAtOneProjectLeavesTheAlertsOfAnotherAlone(): void
@@ -171,7 +184,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
             $answer = $this->closed[$issue];
             $this->duringTheRead?->__invoke();
 
-            return $answer instanceof ForgeReadFailed ? throw $answer : $answer;
+            return $answer instanceof RuntimeException ? throw $answer : $answer;
         });
 
         return new AdvisoryAlertsOfMain($this->standing(), $forge, new LedgerNotices($this->ledger, $this->phone, new LockFactory(new InMemoryStore()), $this->log), $this->log);
