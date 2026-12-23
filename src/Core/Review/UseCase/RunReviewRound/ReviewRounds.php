@@ -19,6 +19,7 @@ use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundNotNext;
+use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Domain\ChangeRound;
 use Intakt\Core\Review\Domain\KeptPublication;
 use Intakt\Core\Review\Domain\OwnerFindings;
@@ -27,6 +28,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Domain\TrackedFinding;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -39,6 +41,8 @@ final readonly class ReviewRounds
 {
     // Three, because each retry follows a commit of another round of the change, and more rounds than that rarely start at once.
     private const int ATTEMPTS = 3;
+    // The columns keptPublicationOf() reads, under the names it reads them by.
+    private const string PUBLICATION_COLUMNS = 'r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.publication.ownerFindings AS ownerFindings, r.publication.ownerFindingsAt AS ownerFindingsAt';
 
     public function __construct(
         private EntityManagerInterface $entities,
@@ -186,7 +190,7 @@ final readonly class ReviewRounds
     public function latestPublicationOf(string $project, string $change): ?array
     {
         /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
-        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.publication.ownerFindings AS ownerFindings, r.publication.ownerFindingsAt AS ownerFindingsAt', $project, $change)->getArrayResult();
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
         $ofChange = $this->newestFirst($rows, static fn (array $row): string => $row['change'], $change);
         $latest = array_first($ofChange);
 
@@ -199,6 +203,16 @@ final readonly class ReviewRounds
         $leftOpen = array_any($ofChange, fn (array $row): bool => OwnerFindings::Open === $this->keptPublicationOf($row)->ownerFindings());
 
         return ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $kept->status(), 'ownerFindings' => $kept->ownerFindings(), 'ownerFindingsLeftOpen' => $leftOpen];
+    }
+
+    // The newest published round of the head in ofEverySpelling()'s order, as columns, because the status asks for every overdue green head and must not load each round's diff; read from the database, so it sees what other workers committed.
+    public function publicationAt(string $project, string $change, CommitId $head): ?KeptPublication
+    {
+        /** @var list<array{change: string, identity: string, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.change.change AS change, r.identity AS identity, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
+        $ofHead = array_filter($this->newestFirst($rows, static fn (array $row): string => $row['change'], $change), static fn (array $row): bool => VerdictIdentity::headHashOfRecorded($row['identity']) === $head->hash);
+
+        return array_find(array_map($this->keptPublicationOf(...), $ofHead), static fn (KeptPublication $kept): bool => $kept->at() instanceof DateTimeImmutable);
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.

@@ -12,11 +12,13 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\DiffRead;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 
 #[Group('persistence')]
 #[CoversClass(StoredReviewRetries::class)]
@@ -25,6 +27,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 final class StoredReviewRetriesTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
+    private const string OLD_SPELLING = 'https://github.com/Acme/widgets/pull/7';
     private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
@@ -98,6 +101,61 @@ final class StoredReviewRetriesTest extends KernelTestCase
         self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement('UPDATE review_round SET published_status = NULL, published_status_at = NULL');
 
         self::assertSame([true, false], [$this->verdictAt(self::HEAD_A)->published, $this->verdictAt(self::HEAD_A)->allowsRetry()]);
+    }
+
+    public function testTheVerdictReadSelectsNoDiffOfAStoredRound(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Success);
+        $this->published(self::HEAD_B, HeadStatus::Failure);
+        $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        $queries->reset();
+
+        $this->verdictAt(self::HEAD_A);
+
+        $reads = array_map(static fn (array $query): string => is_string($query['sql']) ? $query['sql'] : '', array_merge(...array_values($queries->getData())));
+        self::assertCount(1, array_filter($reads, static fn (string $sql): bool => str_contains($sql, 'FROM review_round')));
+        self::assertSame([], array_values(array_filter($reads, DiffRead::isMadeBy(...))));
+    }
+
+    public function testAPublishedRoundWithAMalformedIdentityMatchesNoHead(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Success);
+        self::getContainer()->get(EntityManagerInterface::class)->getConnection()->executeStatement("UPDATE review_round SET verdict_identity = ''");
+
+        self::assertFalse($this->verdictAt(self::HEAD_A)->published);
+    }
+
+    public function testAVerdictPublishedUnderAnOldSpellingStillCountsForTheHead(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Success);
+        $this->fixture->moveToOldSpelling(self::PULL, self::OLD_SPELLING);
+
+        self::assertSame(HeadStatus::Success, $this->verdictAt(self::HEAD_A)->status);
+    }
+
+    public function testACanonicalRoundsVerdictDecidesOverOneLeftUnderAnOldSpelling(): void
+    {
+        // Two rounds before the move, so the old spelling holds a higher number than the canonical round that follows.
+        $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $this->published(self::HEAD_A, HeadStatus::Success);
+        $this->fixture->moveToOldSpelling(self::PULL, self::OLD_SPELLING);
+        $this->published(self::HEAD_A, HeadStatus::Failure);
+
+        self::assertSame(HeadStatus::Failure, $this->verdictAt(self::HEAD_A)->status);
+    }
+
+    public function testAVerdictAnotherWorkerPublishedSinceIsSeenOnTheNextRead(): void
+    {
+        $round = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $retries = new StoredReviewRetries($this->fixture->transactions());
+        $before = $retries->verdictAt('alpha', self::PULL, new CommitId(self::HEAD_A));
+
+        $others = $this->fixture->anotherWorkersRounds();
+        $others->recordPublication($others->stored($round), HeadStatus::Success, OwnerFindings::None);
+
+        self::assertSame([false, HeadStatus::Success], [$before->published, $retries->verdictAt('alpha', self::PULL, new CommitId(self::HEAD_A))->status]);
     }
 
     protected function setUp(): void
