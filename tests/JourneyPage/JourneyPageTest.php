@@ -217,7 +217,7 @@ final class JourneyPageTest extends TestCase
     {
         $drawings = $this->regenerated()->drawings;
 
-        self::assertSame(['tokens-by-lane', 'tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'], array_keys($drawings));
+        self::assertSame(['tokens-by-account', 'tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'], array_keys($drawings));
         self::assertStringContainsString('Hackathon deadline 18:00 CET, repository public', $drawings['timeline']);
     }
 

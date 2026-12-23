@@ -4,16 +4,22 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManager;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Events;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\ListingValidator;
 use Intakt\Core\Watcher\Domain\SeenChange;
+use Intakt\Core\Watcher\Infrastructure\HeadCiObservations;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -28,6 +34,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -38,6 +45,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(SeenChange::class)]
 #[CoversClass(ListingValidator::class)]
 #[CoversClass(ListingInProgress::class)]
+#[UsesClass(HeadCiObservations::class)]
+#[UsesClass(HeadDecision::class)]
 #[UsesClass(QueuePushedHead::class)]
 #[UsesClass(ReviewLaneHeads::class)]
 #[UsesClass(PushedHead::class)]
@@ -270,6 +279,50 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertNull($connection->fetchOne("SELECT queued_head FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'"));
     }
 
+    // The order is forced: the old head's green read lands after the listing loaded the row, and the other worker looks between the flush of the new head and the clearing of its moment, where a second statement of its own would let that worker's green read be erased.
+    public function testAnotherWorkerNeverSeesANewHeadWithTheOldMomentAndItsFirstGreenReadIsKept(): void
+    {
+        $seen = new SeenListings($this->entities, $this->locks);
+        $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
+        $b = RecordedForge::change('7', 'b', '2026-11-01T10:05:00Z');
+        $this->recordWith($seen, $a);
+        $clock = new MockClock('2026-11-01 10:01:00');
+        $worker = new EntityManager(DriverManager::getConnection($this->entities->getConnection()->getParams()), $this->entities->getConfiguration());
+        new HeadCiObservations($worker, $clock)->observe('alpha', new HeadDecision($a, HeadAdmission::Green));
+        $seenBetween = [];
+
+        $this->betweenFlushAndClearing(function () use ($worker, &$seenBetween): void {
+            $seenBetween[] = $this->headAndMoment($worker);
+        }, static fn (): array => $seen->record('alpha', [$b], null));
+        $seenAfter = $this->headAndMoment($worker);
+        $clock->modify('+5 minutes');
+        new HeadCiObservations($worker, $clock)->observe('alpha', new HeadDecision($b, HeadAdmission::Green));
+
+        self::assertSame([[$a->head->hash, '2026-11-01 10:01:00.000000']], $seenBetween);
+        self::assertSame([$b->head->hash, null], $seenAfter);
+        self::assertSame([$b->head->hash, '2026-11-01 10:06:00.000000'], $this->headAndMoment($this->entities));
+        $worker->getConnection()->close();
+    }
+
+    public function testAFailureBeforeTheMomentIsClearedKeepsTheOldHead(): void
+    {
+        $seen = new SeenListings($this->entities, $this->locks);
+        $a = RecordedForge::change('7', 'a', '2026-11-01T10:00:00Z');
+        $this->recordWith($seen, $a);
+        $worker = new EntityManager(DriverManager::getConnection($this->entities->getConnection()->getParams()), $this->entities->getConfiguration());
+        new HeadCiObservations($worker, new MockClock('2026-11-01 10:01:00'))->observe('alpha', new HeadDecision($a, HeadAdmission::Green));
+
+        try {
+            $this->betweenFlushAndClearing(static fn () => throw new RuntimeException('The worker was stopped.'), static fn (): array => $seen->record('alpha', [RecordedForge::change('7', 'b', '2026-11-01T10:05:00Z')], null));
+            self::fail('The failure must reach the caller.');
+        } catch (RuntimeException $failure) {
+            self::assertSame('The worker was stopped.', $failure->getMessage());
+        }
+
+        self::assertSame([$a->head->hash, '2026-11-01 10:01:00.000000'], $this->headAndMoment($worker));
+        $worker->getConnection()->close();
+    }
+
     protected function setUp(): void
     {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -287,6 +340,43 @@ final class FindChangedPullRequestsTest extends KernelTestCase
         self::assertInstanceOf(DateTimeImmutable::class, $moment);
 
         return new OpenChange(new ChangeId($id), new CommitId(str_repeat('a', 40)), $moment);
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function headAndMoment(EntityManagerInterface $entities): array
+    {
+        return $entities->getConnection()->fetchAllNumeric("SELECT head, green_since FROM watcher_seen_change WHERE project = 'alpha' AND change_ref = '7'")[0] ?? [];
+    }
+
+    /**
+     * @param Closure(): void             $step
+     * @param Closure(): list<OpenChange> $listing
+     */
+    private function betweenFlushAndClearing(Closure $step, Closure $listing): void
+    {
+        $between = new readonly class($step) {
+            /**
+             * @param Closure(): void $step
+             */
+            public function __construct(private Closure $step)
+            {
+            }
+
+            public function postFlush(): void
+            {
+                ($this->step)();
+            }
+        };
+        $events = $this->entities->getEventManager();
+        $events->addEventListener([Events::postFlush], $between);
+
+        try {
+            $listing();
+        } finally {
+            $events->removeEventListener([Events::postFlush], $between);
+        }
     }
 
     private function recordWith(SeenListings $seen, OpenChange $change): void

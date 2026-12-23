@@ -86,4 +86,4 @@ The look, the audit and the write run under a per-project lock tried without wai
 
 Nothing reads the record yet: filing an issue, starting from two unchanged heads and an alert are later parts of #5417.
 
-Tests: `AuditMainTest` (a stubbed forge and a script named `composer`), `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick).
+Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger, with GitHub scripted and a CI log that names another advisory), `AuditMainTest` (a stubbed forge and a script named `composer`), `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick).

@@ -71,11 +71,18 @@ Docker's health check uses them too: it reports unhealthy when the hub fails, no
 
 ## What is Intakt doing right now?
 
-Run `php bin/console intakt:status --format=json`. It prints one line of JSON: for each project, the reviews in progress, the tasks `intakt:build:task` worked on with the last step each reached in its latest run (and why it failed; a task parked on a question shows `asked`, with the question, its choices and the recommended one), the pull requests the watcher holds back and why, the ones handed over to you, the last results and how long main's last `check` jobs took.
+Run `php bin/console intakt:status --format=json`. It prints one line of JSON. For each project it shows:
 
-It also shows any pause or drain in effect and how many messages wait in each background queue. It reads only Intakt's database, so it answers when no background worker runs; a growing count in the `async` queue then tells you the workers are stopped. It never shows a secret.
+- reviews in progress and last results;
+- tasks `intakt:build:task` worked on, with the latest run's last step and why it failed (a parked task shows `asked`, its question, choices and recommendation);
+- pull requests the watcher holds back, and why;
+- ones handed to you;
+- green pull requests still owed Intakt's verdict after 20 minutes (`overdue_green_heads`), and why;
+- how long main's last `check` jobs took.
 
-The dashboard gives the same JSON at `http://localhost:7780/status`, for a script on the same computer. The fields are described in the [user documentation](../reference/user-manual.md#the-status-document).
+It also shows pauses, drains and waiting background messages. It reads only Intakt's database, so it answers without workers; a growing `async` count means they stopped. It shows no secrets.
+
+The dashboard serves the same JSON at `http://localhost:7780/status` to scripts on this computer. See [the fields](../reference/user-manual.md#the-status-document).
 
 ## Reading Intakt's log
 

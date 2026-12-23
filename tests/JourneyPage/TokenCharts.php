@@ -27,28 +27,9 @@ final readonly class TokenCharts
         $perMerge = new FigureSource(FigureKind::Measured, "the day's tokens from ".self::USAGE.', divided by the pull requests merged that day, counted from the GitHub API');
 
         return [
-            new DailyChart('tokens-by-lane', 'Tokens per day by lane', ChartForm::StackedBars, $days, $this->byLane($usage, $days), $measured),
             new DailyChart('tokens-by-account', 'Tokens per day by account', ChartForm::StackedBars, $days, $this->byAccount($usage, $days), $measured),
             new DailyChart(self::PER_MERGE, 'Tokens per merged pull request', ChartForm::Line, $days, [$this->perMerge($usage, $mergesPerDay, $days)], $perMerge),
         ];
-    }
-
-    /**
-     * @param list<DateTimeImmutable> $days
-     *
-     * @return list<ChartSeries>
-     */
-    private function byLane(Usage $usage, array $days): array
-    {
-        $series = [];
-
-        foreach (UsageVendor::cases() as $vendor) {
-            foreach (UsageLane::cases() as $lane) {
-                $series[] = $this->series($vendor->label().', '.$lane->label(), array_filter($usage->rows, static fn (TokenUsage $row): bool => $row->vendor === $vendor && $row->lane === $lane), $days);
-            }
-        }
-
-        return array_values(array_filter($series));
     }
 
     /**
