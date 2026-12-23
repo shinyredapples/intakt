@@ -61,11 +61,11 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now**. Its status line sums it up, like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files or updates one issue. It names the slowest test files and says whether the gates' own tests ran, if known.
+Open **Now**. Its status line reads like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files or updates one issue. It names the slowest test files and says whether the gates' own tests ran, if known.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-Above a wide board, click a column's name to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
+Above a wide board, click a map piece to jump to its column. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
 
 Working now shows a build until its newest try fails, finishes or asks you a question. An ended build's project stays in the filter.
 
