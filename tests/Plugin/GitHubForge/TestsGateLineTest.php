@@ -194,7 +194,7 @@ final class TestsGateLineTest extends TestCase
         return sprintf('{"gate":"tests","ok":true,"findings":[],"omitted":0,"slowest":[{"file":%s,"seconds":%s}]}', json_encode($file, JSON_THROW_ON_ERROR), $seconds);
     }
 
-    // Stamped as GitHub stamps every line of a job's log.
+    // Stamped, because GitHub puts a moment before every line of a job's log.
     /**
      * @param list<string> $lines
      */
