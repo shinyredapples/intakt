@@ -105,6 +105,9 @@ enum LedgerEventKind: string
     case LandingMergePrepared = 'landing_merge_prepared';
     case SlowMainCheckReported = 'slow_main_check_reported';
     case SlowMainCheckMeasured = 'slow_main_check_measured';
+    case BlockerMarked = 'blocker_marked';
+    case BlockerStalled = 'blocker_stalled';
+    case BlockerStallEnded = 'blocker_stall_ended';
     case SlowPullRequestCheckMeasured = 'slow_pull_request_check_measured';
     case SlowPullRequestCheckReported = 'slow_pull_request_check_reported';
     case MainAudited = 'main_audited';

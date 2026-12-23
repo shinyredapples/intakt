@@ -11,6 +11,7 @@ use Intakt\Core\Dashboard\Contract\LiveEvent;
 use Intakt\Core\Dashboard\Contract\LiveUpdates;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
+use Intakt\Core\Maintainer\Contract\StalledBlockersChanged;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -54,8 +55,9 @@ final readonly class LiveWaitingPage
     ) {
     }
 
-    // Heard only after the Budget module committed the change, so the page read here already holds it.
+    // Heard only after the Budget or the Maintainer module committed the change, so the page read here already holds it.
     #[AsEventListener(event: OwnerNoticesChanged::class)]
+    #[AsEventListener(event: StalledBlockersChanged::class)]
     public function publishTheWaitingPage(): void
     {
         try {

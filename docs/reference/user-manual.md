@@ -119,7 +119,7 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage or a long drain), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage, a long drain or a stalled blocker), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
 
 The card also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
@@ -147,7 +147,7 @@ Each round keeps its own mark: a round started before its project was marked as 
 
 Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you.
 
-Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices and a long drain are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices, a long drain and stalled blockers are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -211,7 +211,12 @@ Above the status line, the board shows one red banner for each pull request whos
 
 The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
-**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request)) and usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)), and a drain older than two hours.
+**Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are:
+
+- tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request));
+- usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices));
+- a drain older than two hours;
+- stalled blockers: a pull request that fixes a gate failing on main and that an open finding holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
 
 All of them count on the board's Needs you card and in the You badge.
 
@@ -249,6 +254,17 @@ A hand-over item is a card with the Developer (a beaver, with its name "Develope
 With Home Assistant set up, a hand-over also pushes one notice to your phone, "Task #7 of alpha needs you: review_cycles." (see [Notices on your phone](#notices-on-your-phone)).
 
 A hand-over item shows as soon as Intakt records the hand-over, also when writing the label or comment fails. It leaves the page when the task is built again. A task gets one item per hand-over: a commit a person pushes at the run limit, or a second pull request of the same issue, adds no second item, and only a new build of the task can lead to a new one.
+
+A stalled blocker is a card with the Maintainer and these parts:
+
+- A first line naming the pull request, its project and the most severe finding that holds it ("Blocker #7 of alpha is held by an open finding: P2: Vulnerable release still locked").
+- A line with the project's name and how long it has waited, counted from the check that raised it.
+- When its CI turned green (UTC), and that no review, build or CI run is working on it.
+- One button, "Open the pull request".
+
+The card leaves at the next check, at most a minute later, once the pull request merges, closes or gets a new commit, or once a review, a build or a CI run works on it. It is never listed under You handled today. If the work ends and the finding still holds the pull request, the card comes back.
+
+With Home Assistant set up, a stalled blocker also pushes one notice to your phone with the finding and the link, once per commit and finding.
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -614,12 +630,15 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
     - A run whose `check` job was skipped (main reusing a pull request's pass) is left out, never shown as 0. The list is empty before the first recorded run, and for a project without a `github` repository.
     - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
+    - The issue also lists the run's slowest test files with their seconds (at most ten) and says whether the gates test pass ran or was skipped. That pass runs the tests of `bin/check`'s own gates; `bin/check` skips it when a change leaves the gates unchanged.
+    - Both come from the log of the `check` job. When that log cannot be read or holds no result of the tests, for example because CI stopped the job first, the issue says that they are not known and stays that way until a newer slow run updates it.
     - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
     - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
     - When the checks of two consecutive measured heads of one pull request take over 17 minutes, the watcher files the same issue main's slow check uses, or updates it while it is open. It is then titled "CI: the check on a pull request runs over 17 minutes" and names the pull request and both heads with their run, attempt, duration and end time.
+    - The slowest test files and the gates test pass in that issue are those of the newer head's run.
     - Several attempts of one head count as one head, by the newest. A shorter check in between starts the count again; a head without a `check` job is passed over.
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
   - `overdue_green_heads`: open pull request heads whose CI the watcher read green at least 20 minutes ago and whose exact commit has no published verdict.
@@ -702,7 +721,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you. Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a blocker an open finding holds ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -712,7 +731,9 @@ Run `php bin/console intakt:notifier:test` to send a test notice. It prints `del
 
 The reason never shows the token or the address: it names a malformed setting, not its value. An address with a user name or password (`user@` or `user:password@`) is refused as malformed; Home Assistant takes only the token.
 
-Each notice is sent at most once per item and state: a hand-over run again sends none once one was tried, delivered or not. Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
+Each notice is sent at most once per item and state: a hand-over run again, or a blocker still held by the same finding at the same commit, sends none once one was tried, delivered or not.
+
+Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
 The Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
@@ -1064,7 +1085,7 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 - the milestone table;
 - the charts.
 
-It draws four charts as SVG files in `docs/journey/`: tokens per day by account, tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+It draws three charts as SVG files in `docs/journey/`: tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
 
 Every figure it writes is followed by its kind, like the review report:
 
@@ -1076,13 +1097,13 @@ Each chart names its kind in its title, in the picture's description and in the 
 
 Tokens per merged pull request counts only the merges on the days `usage.jsonl` covers and names those days. It shows the measured tokens and the counted merges beside it, each with its own kind, and the estimated reserved tokens apart from them when there are any.
 
-The charts and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. Accounts appear only as Claude account 1, Claude account 2, Claude API key and GPT subscription.
+The token chart and every token total hold only measured tokens: a reservation is never added to them. The page shows no cost. The generated parts name only one account, the Claude API key; the other token figures are per vendor, or for all accounts together.
 
 It reads the milestones, issues and pull requests of the repository named by `GITHUB_REPOSITORY` (`<owner>/<name>`) through `gh`, and the token counts in `docs/journey/usage.jsonl`, where every line holds both `tokens` and `reserved`. Set the token in `GH_TOKEN` or `GITHUB_TOKEN`: without one the command stops before calling `gh`. `bin/journey --recorded=<folder>` reads `milestones.json`, `issues.json` and `pulls.json` from that folder instead, with no network and no token.
 
 It prints `<file> regenerated` for each file it changed, or `docs/journey.md and its drawings are current` when nothing changed, and exits 0.
 
-The token charts change only when `usage.jsonl` does. The merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
+The token chart changes only when `usage.jsonl` does. The merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
 
 It exits 1 with a message and writes nothing on:
 
@@ -2159,7 +2180,15 @@ When it finds advisories, Intakt files one issue, labelled `blocker` and named f
 
 Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked. No alert is raised yet.
 
-Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
+Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
+
+The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green, no review, build or CI run works on it and an open finding holds it, the [Waiting on you page](#the-dashboard) shows a card naming the finding, with the pull request's link. A blocker that merges before that raises nothing.
+
+A CI run that Intakt read as still running counts until Intakt reads another result, so a failed read, a GitHub rate limit or a network outage raises no card for it.
+
+The check reads Intakt's own record of the mark, so a `blocker` label added by hand is never checked, and neither is a blocker marked before this check was installed. On an install from a clone, keep `php bin/console messenger:consume scheduler_blocker_stalls` running; the container image does it for you.
+
+Planned: marking for other gates, merging a blocker first (#5147), a card for a blocker held by a missing approval or a red check, and the Security engineer's work on it.
 
 ### Project mode
 
@@ -2624,7 +2653,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs and stalled blockers are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 

@@ -59,7 +59,7 @@ final readonly class LookAtQueuedHead
         $looked = null !== $number ? $this->record($queued, $ci, $number) : new LookedHead($queued, $this->lookOf($ci), null, $queued->blocker);
 
         // After the first-green write and outside its lock, because the forge reads are slow and only the one look that recorded the first green asks, so a later green look of the same head marks nothing again and goes first by the recorded mark.
-        $confirmed = $looked->firstGreenAt instanceof DateTimeImmutable && $this->confirmedBlocker($queued);
+        $confirmed = $looked->firstGreenAt instanceof DateTimeImmutable && $this->confirmedBlocker($queued, $looked->firstGreenAt);
 
         return $confirmed ? new LookedHead($looked->head, $looked->look, $looked->firstGreenAt, true) : $looked;
     }
@@ -144,9 +144,9 @@ final readonly class LookAtQueuedHead
     }
 
     // Recorded only after the marks are written, so a head goes first only while people can see why.
-    private function confirmedBlocker(ReviewLaneHead $queued): bool
+    private function confirmedBlocker(ReviewLaneHead $queued, DateTimeImmutable $greenAt): bool
     {
-        if (!($this->blockers)($queued)) {
+        if (!($this->blockers)($queued, $greenAt)) {
             return false;
         }
 

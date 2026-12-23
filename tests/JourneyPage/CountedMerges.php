@@ -6,7 +6,7 @@ namespace Intakt\Tests\JourneyPage;
 
 use DateTimeImmutable;
 
-// The merges are counted once for each version of the usage file and kept on the page, so a later merge on a usage day changes the token charts only together with the usage file.
+// The merges are counted once for each version of the usage file and kept on the page, so a later merge on a usage day changes the token chart only together with the usage file.
 final readonly class CountedMerges
 {
     // A kept count is positive and fits an integer, because the tokens of its day are divided by it: a line edited to zero or to a huge count is counted again.

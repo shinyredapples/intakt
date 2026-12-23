@@ -14,7 +14,7 @@ final readonly class AccountDays
     public function region(Usage $usage): PageRegion
     {
         $sentences = array_filter([
-            $this->sentence('The '.UsageAccount::ClaudeApiKey->label().' spent %s tokens', $usage->of(account: UsageAccount::ClaudeApiKey)),
+            $this->sentence('The Claude API key spent %s tokens', $usage->of(account: UsageAccount::ClaudeApiKey)),
             $this->sentence(UsageVendor::Gpt->label().' spent %s tokens on '.UsageLane::Build->label(), $usage->of(UsageVendor::Gpt, UsageLane::Build)),
         ], static fn (string $sentence): bool => '' !== $sentence);
 
