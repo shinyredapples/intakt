@@ -87,5 +87,7 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
         $console = new ApplicationTester($application);
         $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
         $console->assertCommandIsSuccessful($console->getDisplay());
+        // MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open; the landing would then ask for a savepoint that no longer exists.
+        $this->rig->connection()->close();
     }
 }
