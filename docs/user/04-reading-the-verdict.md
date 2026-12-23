@@ -32,6 +32,10 @@ So does a finding not every reviewer raised. When the reviewers give the same de
 
 A pull request merged or closed before its verdict is posted gets no comment or status; the log says why. An empty diff is a failed input, not a finding ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
+## No stray links to other projects
+
+When Intakt's comment names another project's issue, it shows as code, not as a link, so nothing appears on that issue's page ([details](../reference/user-manual.md#references-to-other-projects-in-what-intakt-posts)).
+
 ## When posting fails
 
 Intakt reposts a refused verdict after 5, 15 and 45 minutes, then hourly, until posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).

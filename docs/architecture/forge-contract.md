@@ -60,7 +60,9 @@ It sends the body-only `PATCH` only when the text changes. The section is recogn
 
 Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`; only the review cycle hand-over ([Lanes](lanes.md#the-published-hand-over)), a further caller of `publishVerdict()`, uses it. For such a verdict, `GitHubForge` asks `PublishedStatuses` under the verdict lock, after the comment markers and before the pull request's state, and skips the status `POST` when the head already shows it.
 
-Other verdicts' comments are found by their marker only. For an `UnlessPublished` verdict, `PostedComments::notYetShown()` also compares the text: only an own comment under the marker whose body, trailing whitespace aside, is the comment, a blank line and the marker counts (`VerdictComments::states()`). `VerdictComments::markedBody()` builds that text for both the post and this comparison. The hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
+Other verdicts' comments are found by their marker only. For an `UnlessPublished` verdict, `PostedComments::notYetShown()` also compares the text: only an own comment under the marker whose body, trailing whitespace aside, is the comment, a blank line and the marker counts (`VerdictComments::states()`). `VerdictComments::markedBody()` builds that text for both the post and this comparison.
+
+The comment counts with [other projects' references](#references-to-other-projects) in code, as it is posted now, or plain, as an earlier release posted it. The hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
 
 Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`; the default `Any` keeps every other verdict as it was). `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
 
@@ -88,9 +90,23 @@ On that second read, when a push moved the head meanwhile, Intakt leaves the bod
 
 ### References to other projects
 
-`Plugin/GitHubForge/Domain/OtherProjectLinks` puts references to another project's issue, pull request or commit in backticks, because GitHub links a plain one and adds a lasting entry to that project's timeline. Not wired yet: no forge write calls it, so posted text is unchanged until #5507 does that.
+`Plugin/GitHubForge/Domain/OtherProjectLinks` puts references to another project's issue, pull request or commit in backticks, because GitHub links a plain one and adds a lasting entry to that project's timeline. Every description, review, comment and issue body Intakt writes to GitHub goes through it before the write:
 
-`new OtherProjectLinks('owner/name')->unlinked($text)` takes the repository the text is written to; references to that one stay, in any letter case. It follows the rules of the [`commits` gate](quality-gates.md), which the image does not hold; `OtherProjectLinksTest` runs that gate over the repaired texts.
+| Text | Written by |
+|---|---|
+| a pull request's description, opened or updated | `GitHubChangeOpener` |
+| a review | `GitHubForge::postReview()` |
+| a verdict comment and each part of an owner ask | `PostedComments::bodiesNotYetPosted()` |
+| the open findings section of a pull request's text | `PullRequestOpenFindings` |
+| a comment on an issue or a pull request | `GitHubIssueComments::post()` |
+| the body of a split part, a slow-check alert or an advisory blocker | `GitHubTaskParts`, `GitHubMainCheckAlerts`, `GitHubAdvisoryBlockers` |
+
+- **Order:** where the forge scans a text for secrets, it scans it before the repair. The forge's own markers are appended to the repaired text; the key marker of `GitHubTaskComments` is an HTML comment, which the repair leaves alone.
+- **Compared with GitHub's copy:** `GitHubIssueComments`, `GitHubMainCheckAlerts` and `PullRequestOpenFindings` check the stored text against the repaired one, so a repair never looks like a failed write.
+- **Push requests:** a [push request](workflow-risk-scan.md#holding-the-push) is posted as built, because its diff and scan lines are fenced, so a later run still finds it by its exact text.
+- **Not repaired:** titles, commit status descriptions, a person's text around the open findings section, and the stored body of a split part that only gets its marker back. Text already on GitHub is not swept, because a later edit does not remove the other project's entry.
+
+`RepositoryAddress` and `PullRequestAddress` build the rules with `otherProjectLinks()`: `new OtherProjectLinks('owner/name')->unlinked($text)` takes the repository the text is written to; references to that one stay, in any letter case. It follows the rules of the [`commits` gate](quality-gates.md), which the image does not hold; `OtherProjectLinksTest` runs that gate over the repaired texts.
 
 - **Stays as it is:** a code span, a fenced block, an HTML comment, and a line with `<!-- upstream-link: <reason> -->`. In a table the opt-in counts for its whole row. It needs a reason and must close on its line. In a link's address or title, or in a link definition, it does not count, because GitHub reads it as text there.
 - **Taken apart:** a Markdown link, an autolink or a link definition to such a reference, so its address shows as code.
@@ -98,7 +114,9 @@ On that second read, when a push moved the head meanwhile, Intakt leaves the bod
 - **Around a repair:** a backtick without a partner in the same block gets a backslash, so it cannot pair with the new ones. A comment in a link's address or title gets `&lt;` for its `<`, so it stays text when the link is taken apart.
 - **In doubt:** a line counts as prose, so a reference in an indented code block gets backticks too.
 
-Repairing a repaired text changes nothing. A text PCRE cannot read, or a reference that itself holds backtick runs of every length from 1 to 80 (GitHub reads no longer ones as code), is a `ForgeWriteFailed`, never returned unrepaired.
+Repairing a repaired text changes nothing. A text PCRE cannot read, or a reference that itself holds backtick runs of every length from 1 to 80 (GitHub reads no longer ones as code), is a `ForgeWriteFailed`, never returned unrepaired, so nothing is posted.
+
+Tests: `OtherProjectLinksTest` for the rules; `OutgoingReferencesOnSqliteTest` for the description, comment, review and issue payloads the container's writers send on a SQLite install, over recorded GitHub answers; and the test of each writer in the table, in `tests/Plugin/GitHubForge/`.
 
 ### Filing split parts
 
