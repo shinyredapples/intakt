@@ -97,7 +97,7 @@ final class ScriptedIssueTracker
         $this->issues[] = $pullRequest ? [...$issue, 'pull_request' => ['url' => 'https://api.github.com/x']] : $issue;
     }
 
-    // Another issue of this App, such as a part of a split, which the search by author lists too.
+    // Such as a part of a split, because the search by author lists every issue of this App.
     public function byThisApp(string $body): void
     {
         $this->byPerson($body);

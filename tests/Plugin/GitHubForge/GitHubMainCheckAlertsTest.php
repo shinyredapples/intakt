@@ -56,7 +56,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertContains('PATCH https://api.github.com/repos/acme/widget/issues/1', $this->tracker->requests);
     }
 
-    // As the reviewer installation without `issues:write` answered on 2026-12-23, when each tick filed another issue (#5813).
+    // Without the label, because an installation without `issues:write` got such an answer, and each tick filed another issue (#5813).
     public function testAnAlertGitHubFiledWithoutTheLabelIsReportedAndTheNextSlowRunUpdatesIt(): void
     {
         $this->tracker->storedOtherwise = ['labels' => []];

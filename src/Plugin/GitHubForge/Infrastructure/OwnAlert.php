@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-// What tells one project's standing slow-check alert from every other issue.
+// One rule for the recorded alert and the search, because an alert only one of them recognizes would be filed a second time.
 final readonly class OwnAlert
 {
     public function __construct(

@@ -160,7 +160,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
 
         $author = $issue['user'];
 
-        // GitHub answers no author for a deleted account, and this App's is not deleted while it asks.
+        // No author is accepted, because GitHub answers none for a deleted account, which is never this App's.
         return (null === $issue['body'] || is_string($issue['body'])) && (null === $author || (is_array($author) && is_string($author['login'] ?? null)));
     }
 

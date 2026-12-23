@@ -299,7 +299,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(2, preg_match_all('/ slow_main_check_reported /', $this->recordedEvents()));
     }
 
-    // Evidence of #5813 over the same recordings: GitHub answers the create as it does for an App's issue, naming no App and here no label, and further ticks after the one slow run file nothing more.
+    // Evidence of #5813 over the same recordings, because a build has no forge access: GitHub names no App and no label in its answer to the create, and further ticks after the one slow run file nothing more.
     public function testTicksAfterOneSlowMainCheckFileNoSecondIssueWhenGitHubLeavesTheLabelOut(): void
     {
         $tracker = new ScriptedIssueTracker();
