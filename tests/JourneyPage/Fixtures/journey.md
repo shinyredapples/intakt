@@ -27,11 +27,8 @@ Story between.
 <!-- journey:begin issue-totals -->
 <!-- journey:end issue-totals -->
 
-<!-- journey:begin issues-per-day -->
-<!-- journey:end issues-per-day -->
-
-<!-- journey:begin open-issues -->
-<!-- journey:end open-issues -->
+<!-- journey:begin issues-closed-and-open -->
+<!-- journey:end issues-closed-and-open -->
 
 ```mermaid
 timeline
