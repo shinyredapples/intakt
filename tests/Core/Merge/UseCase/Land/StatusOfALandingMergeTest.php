@@ -165,7 +165,7 @@ final class StatusOfALandingMergeTest extends KernelTestCase
         return new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-19T09:00:00+00:00'));
     }
 
-    // Writes only a label that differs, as the GitHub plugin does, and each write moves the pull request's update time as GitHub's does.
+    // Writes only a label that differs, because the GitHub plugin does too, and each write moves the pull request's update time as GitHub's does.
     private function forgeLabels(): StatusLabels
     {
         return new readonly class($this->writeLabel(...)) implements StatusLabels {
