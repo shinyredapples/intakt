@@ -222,13 +222,13 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
         return new LaneTasks($this->manager());
     }
 
-    private function connection(): Connection
-    {
-        return $this->manager()->getConnection();
-    }
-
     private function manager(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function connection(): Connection
+    {
+        return $this->manager()->getConnection();
     }
 }
