@@ -66,7 +66,7 @@ final readonly class ReleaseSlotOfFailedBuild
         $claim = new SlotClaim($claimed->project, $claimed->issue, $claimed->slot, $claimed->claimedAt);
 
         if (!$this->builds->hasEnded($claim)) {
-            $this->builds->endUnlessBuilding($claim, fn () => $this->ended->release($claim, $kept ?? BuildEnd::NotStarted));
+            $this->builds->unlessBuilding($claim, fn () => $this->builds->endWith($claim, fn () => $this->ended->release($claim, $kept ?? BuildEnd::NotStarted)));
 
             return;
         }

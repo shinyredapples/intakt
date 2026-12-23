@@ -27,13 +27,12 @@ final readonly class EndedClaims implements ClaimedBuilds
         return $this->finished->finished($this->buildOf($claim));
     }
 
-    // Under the lock every delivery builds under, so none can start between this check and the mark. Not while another delivery holds it, because that delivery's own end or failure releases the slot.
+    // Not waited for, because a delivery that holds the lock releases the slot by its own end or failure, and another step decides the same.
     #[Override]
-    public function endUnlessBuilding(SlotClaim $claim, Closure $release): void
+    public function unlessBuilding(SlotClaim $claim, Closure $step): void
     {
-        $build = $this->buildOf($claim);
         $lock = $this->locks->createLock(
-            BuildClaimedTaskHandler::runLockKeyOf($build),
+            BuildClaimedTaskHandler::runLockKeyOf($this->buildOf($claim)),
             ttl: null,
             autoRelease: true,
         );
@@ -43,12 +42,20 @@ final readonly class EndedClaims implements ClaimedBuilds
         }
 
         try {
-            // Asked under the lock, because the delivery that held it until now may have ended the claim.
-            if (!$this->finished->finished($build)) {
-                $this->finished->markFinishedWith($build, $release);
-            }
+            $step();
         } finally {
             $lock->release();
+        }
+    }
+
+    // Asked again here, because the delivery that held the lock until now may have ended the claim.
+    #[Override]
+    public function endWith(SlotClaim $claim, Closure $release): void
+    {
+        $build = $this->buildOf($claim);
+
+        if (!$this->finished->finished($build)) {
+            $this->finished->markFinishedWith($build, $release);
         }
     }
 

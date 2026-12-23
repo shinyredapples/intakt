@@ -159,7 +159,7 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
 
     private function checkForStrandedClaims(): void
     {
-        new ReleaseStrandedClaimsHandler(new SlotCurrentBuildClaims($this->connection()), new ClaimRunLock($this->locks), new ClaimMessagesInQueue($this->queuedMessages()), new EndedClaims($this->finished(), $this->locks), $this->standings(), $this->bus(), $this->clock, new NullLogger())();
+        new ReleaseStrandedClaimsHandler(new SlotCurrentBuildClaims($this->connection()), new ClaimMessagesInQueue($this->queuedMessages()), new EndedClaims($this->finished(), $this->locks), $this->standings(), $this->bus(), $this->clock, new NullLogger())();
     }
 
     /**

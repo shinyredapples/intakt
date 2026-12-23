@@ -12,9 +12,15 @@ interface ClaimedBuilds
     // True once the claim's build ran to its end or was given up, so no delivery builds the claim again.
     public function hasEnded(SlotClaim $claim): bool;
 
-    // Ends the claim and runs the release in one transaction, so a build message that arrives later builds nothing. Does neither while a build of the claim's task runs, or once the claim ended.
+    // Runs the step under the lock every build of the claim's task runs under, so meanwhile no build starts or ends and no other step decides about the claim. Does not run it while that lock is held.
+    /**
+     * @param Closure(): void $step
+     */
+    public function unlessBuilding(SlotClaim $claim, Closure $step): void;
+
+    // Ends the claim and runs the release in one transaction, so a build message that arrives later builds nothing. Does neither once the claim ended. Call it only within unlessBuilding().
     /**
      * @param Closure(): void $release
      */
-    public function endUnlessBuilding(SlotClaim $claim, Closure $release): void;
+    public function endWith(SlotClaim $claim, Closure $release): void;
 }

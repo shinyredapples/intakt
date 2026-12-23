@@ -6,7 +6,6 @@ namespace Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\ClaimedBuilds;
-use Intakt\Core\Build\Contract\RunningBuildClaims;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\HeldClaims;
@@ -31,7 +30,6 @@ final readonly class ReleaseStrandedClaimsHandler
 
     public function __construct(
         private CurrentBuildClaims $claims,
-        private RunningBuildClaims $running,
         private ClaimMessagesInQueue $messages,
         private ClaimedBuilds $builds,
         private HeldClaims $standings,
@@ -63,10 +61,16 @@ final readonly class ReleaseStrandedClaimsHandler
         }
     }
 
-    // The marker before the queue, because a message leaves the queue only after its build ended, so a build that starts or ends between the two reads is still seen.
+    // Decided under the build's lock, so no build starts or ends and no second check decides between what is read here and the release.
     private function releaseIfStranded(SlotClaim $claim): void
     {
-        if ($this->running->isRunning($claim) || $this->messages->holdOneOf($claim)) {
+        $this->builds->unlessBuilding($claim, fn () => $this->releaseIfNothingElseWill($claim));
+    }
+
+    // The queue before the slot, because a release leaves the queue only after it freed the slot.
+    private function releaseIfNothingElseWill(SlotClaim $claim): void
+    {
+        if ($this->messages->holdOneOf($claim) || !$this->isStillHeld($claim)) {
             return;
         }
 
@@ -78,8 +82,14 @@ final readonly class ReleaseStrandedClaimsHandler
 
         // Only a task the work source still lists as new work, because a claimed rework (#4688) and a task no longer eligible (#4689) keep their slot for now; a short listing is asked again at the next check.
         if ($this->standings->standingOf($claim) instanceof DateTimeImmutable) {
-            $this->builds->endUnlessBuilding($claim, fn () => $this->release($claim, self::NOT_BUILT));
+            $this->builds->endWith($claim, fn () => $this->release($claim, self::NOT_BUILT));
         }
+    }
+
+    // Loosely equal, because each listing builds its own objects.
+    private function isStillHeld(SlotClaim $claim): bool
+    {
+        return array_any($this->claims->held(), static fn (SlotClaim $held): bool => $held == $claim);
     }
 
     private function release(SlotClaim $claim, string $reason): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\UseCase\ReleaseStrandedClaims;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\ORM\EntityManagerInterface;
@@ -11,11 +12,11 @@ use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Build\Contract\BuildClaimedTask;
 use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
-use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
 use Intakt\Core\Build\UseCase\BuildTask\EndedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Lanes\Contract\BuildEnd;
 use Intakt\Core\Lanes\Contract\ClaimStanding;
+use Intakt\Core\Lanes\Contract\CurrentBuildClaims;
 use Intakt\Core\Lanes\Contract\HeldClaims;
 use Intakt\Core\Lanes\Contract\SlotClaim;
 use Intakt\Core\Lanes\Domain\Branch;
@@ -27,6 +28,7 @@ use Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims\ClaimMessagesInQueue;
 use Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims\ReleaseStrandedClaims;
 use Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims\ReleaseStrandedClaimsHandler;
 use Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims\StrandedClaimsSchedule;
+use Intakt\Core\Platform\Contract\QueuedMessages;
 use Intakt\Core\Platform\Infrastructure\AsyncQueuedMessages;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Platform\DoctrineAsyncQueue;
@@ -40,6 +42,7 @@ use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\SharedLockInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -56,7 +59,6 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[UsesClass(AsyncQueuedMessages::class)]
 #[UsesClass(BuildClaimedTask::class)]
 #[UsesClass(BuildClaimedTaskHandler::class)]
-#[UsesClass(ClaimRunLock::class)]
 #[UsesClass(FinishedClaims::class)]
 #[UsesClass(FinishedBuildClaim::class)]
 #[UsesClass(SlotClaim::class)]
@@ -119,11 +121,14 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
 
     public function testAClaimWhoseBuildRunsKeepsItsSlot(): void
     {
-        $this->stranded(7, 1);
+        $claim = $this->stranded(7, 1);
+        $building = $this->buildLockOf($claim);
+        self::assertTrue($building->acquire(blocking: false));
 
-        new ClaimRunLock($this->locks)->whileRunning(new SlotClaim('alpha', 7, 1, self::claimedAt()), $this->check(...));
+        $this->check();
 
         self::assertSame([], $this->queuedReleases());
+        self::assertFalse($this->builds()->hasEnded($claim));
     }
 
     #[DataProvider('messagesThatStillSettleTheClaim')]
@@ -192,17 +197,48 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
         self::assertFalse($this->builds()->hasEnded($claim));
     }
 
-    // Forced order: the task's lock alone is held, because a build sent late takes it after the check read the marker and the queue.
-    public function testAClaimWhoseBuildStartsDuringTheCheckKeepsItsSlot(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function whatRunsBesideACheck(): iterable
+    {
+        yield 'another check' => ['checkAgain'];
+        yield 'a build sent late that runs to its end' => ['buildToItsEnd'];
+    }
+
+    // Forced order: the other one runs between this check's read of the queue and its release.
+    #[DataProvider('whatRunsBesideACheck')]
+    public function testAClaimIsReleasedOnceWhateverRunsBesideTheCheck(string $beside): void
     {
         $claim = $this->stranded(7, 1);
-        $building = $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf(new BuildClaimedTask('alpha', 7, 1, self::claimedAt())));
-        self::assertTrue($building->acquire(blocking: false));
 
-        $this->check();
+        $this->checkWith($this->queueReadFollowedBy(fn () => $this->{$beside}($claim)), $this->claims());
+
+        self::assertCount(1, $this->queuedReleases());
+    }
+
+    // Forced order: the slot is given back and its release settled after the check listed the claim.
+    public function testAClaimReleasedSinceTheCheckListedItGetsNoSecondRelease(): void
+    {
+        $claim = $this->stranded(7, 1);
+
+        $this->checkWith($this->queuedMessages(), $this->claimsReleasedAfterTheirFirstListing($claim));
 
         self::assertSame([], $this->queuedReleases());
-        self::assertFalse($this->builds()->hasEnded($claim));
+    }
+
+    public function testAClaimThatEndedIsNotEndedWithASecondRelease(): void
+    {
+        $claim = $this->claimed(7, 1);
+        $released = 0;
+        $release = static function () use (&$released): void {
+            ++$released;
+        };
+
+        $this->builds()->endWith($claim, $release);
+        $this->builds()->endWith($claim, $release);
+
+        self::assertSame(1, $released);
     }
 
     public function testAClaimThatCannotBeCheckedIsLoggedAndTheNextOneIsStillReleased(): void
@@ -262,6 +298,11 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
 
     private function check(): void
     {
+        $this->checkWith($this->queuedMessages(), $this->claims());
+    }
+
+    private function checkWith(QueuedMessages $queue, CurrentBuildClaims $claims): void
+    {
         $standings = self::createStub(HeldClaims::class);
         $standings->method('standingOf')->willReturnCallback(function (SlotClaim $claim): ClaimStanding|DateTimeImmutable {
             $standing = $this->standings[$claim->task] ?? new DateTimeImmutable('2026-11-10T10:00:00Z');
@@ -269,7 +310,68 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
             return $standing instanceof RuntimeException ? throw $standing : $standing;
         });
 
-        new ReleaseStrandedClaimsHandler(new SlotCurrentBuildClaims($this->connection()), new ClaimRunLock($this->locks), new ClaimMessagesInQueue($this->queuedMessages()), $this->builds(), $standings, self::getContainer()->get(MessageBusInterface::class), $this->clock, $this->log)();
+        new ReleaseStrandedClaimsHandler($claims, new ClaimMessagesInQueue($queue), $this->builds(), $standings, $this->bus(), $this->clock, $this->log)();
+    }
+
+    private function claims(): SlotCurrentBuildClaims
+    {
+        return new SlotCurrentBuildClaims($this->connection());
+    }
+
+    private function bus(): MessageBusInterface
+    {
+        return self::getContainer()->get(MessageBusInterface::class);
+    }
+
+    private function queueReadFollowedBy(Closure $next): QueuedMessages
+    {
+        $queue = self::createStub(QueuedMessages::class);
+        $queue->method('holdOneMentioning')->willReturnCallback(function (string $text, Closure $names) use (&$next): bool {
+            $held = $this->queuedMessages()->holdOneMentioning($text, $names);
+            [$once, $next] = [$next, null];
+            $once?->__invoke();
+
+            return $held;
+        });
+
+        return $queue;
+    }
+
+    private function checkAgain(): void
+    {
+        $this->check();
+    }
+
+    // A build that finds its task's lock held comes back later, as the handler's own does.
+    private function buildToItsEnd(SlotClaim $claim): void
+    {
+        $lock = $this->buildLockOf($claim);
+        if (!$lock->acquire(blocking: false)) {
+            return;
+        }
+
+        $this->bus()->dispatch(new ReleaseBuildSlot($claim->project, $claim->slot, $claim->task, 'the build pushed', BuildEnd::Pushed, $claim->claimedAt));
+        $this->finished()->markFinished(new BuildClaimedTask($claim->project, $claim->task, $claim->slot, $claim->claimedAt));
+        $lock->release();
+    }
+
+    private function buildLockOf(SlotClaim $claim): SharedLockInterface
+    {
+        return $this->locks->createLock(BuildClaimedTaskHandler::runLockKeyOf(new BuildClaimedTask($claim->project, $claim->task, $claim->slot, $claim->claimedAt)));
+    }
+
+    private function claimsReleasedAfterTheirFirstListing(SlotClaim $released): CurrentBuildClaims
+    {
+        $claims = self::createStub(CurrentBuildClaims::class);
+        $claims->method('held')->willReturnCallback(function () use ($released): array {
+            $held = $this->claims()->held();
+            new BuildSlots($this->connection())->releaseClaim($released);
+            $this->finished()->markFinished(new BuildClaimedTask($released->project, $released->task, $released->slot, $released->claimedAt));
+
+            return $held;
+        });
+
+        return $claims;
     }
 
     /**
