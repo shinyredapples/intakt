@@ -104,7 +104,7 @@ final class PushedHeadSizeOnSqliteTest extends KernelTestCase
         $this->assertHandedOverWithoutReview($reworked);
     }
 
-    // The other screening that starts nothing, forced by a push that lands while the head is measured.
+    // A push lands while the head is measured, because that forces the other screening that starts nothing.
     #[TestWith(['success'])]
     #[TestWith(['failure'])]
     public function testAHeadReplacedWhileItIsMeasuredGetsNoCiReadSendBackOrReview(string $conclusion): void
@@ -126,7 +126,7 @@ final class PushedHeadSizeOnSqliteTest extends KernelTestCase
         $this->assertNothingButTheFirstRound();
     }
 
-    // As a landing turn leaves it: a listing records the merge it pushed, leaves it out of review and marks it queued.
+    // Left to its landing turn and marked queued first, because that is how a listing during that turn leaves the merge.
     #[TestWith(['success'])]
     #[TestWith(['failure'])]
     public function testAnUnlandedMergePastTheSplitTierReachesTheMaintainerWithoutACiReadReviewOrSendBack(string $conclusion): void
@@ -258,6 +258,21 @@ final class PushedHeadSizeOnSqliteTest extends KernelTestCase
         $this->service(WatchPullRequestsHandler::class)(new WatchPullRequests(self::PROJECT));
     }
 
+    /**
+     * @template T of object
+     *
+     * @param class-string<T> $id
+     *
+     * @return T
+     */
+    private function service(string $id): object
+    {
+        $service = self::getContainer()->get($id);
+        self::assertInstanceOf($id, $service);
+
+        return $service;
+    }
+
     private function assertHandedOverWithoutReview(string $head): void
     {
         self::assertSame(1, substr_count($this->handedOverHeads(), $head));
@@ -271,24 +286,6 @@ final class PushedHeadSizeOnSqliteTest extends KernelTestCase
         self::assertContains($this->firstHead, $this->ciReads->getArrayCopy(), 'CI reads are counted.');
         self::assertNotContains($head, $this->ciReads->getArrayCopy());
         $this->assertNothingButTheFirstRound();
-    }
-
-    private function assertNothingButTheFirstRound(): void
-    {
-        self::assertSame([$this->firstHead], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
-        self::assertCount(1, $this->connection()->fetchFirstColumn('SELECT id FROM review_round'));
-        $kinds = [LedgerEventKind::HeadRed, LedgerEventKind::RedCiSentBack, LedgerEventKind::ReworkAccepted, LedgerEventKind::ReworkHeld, LedgerEventKind::BuildStepEnded, LedgerEventKind::HeadFailed, LedgerEventKind::HeadHandedOver];
-        self::assertSame(array_fill(0, count($kinds), []), array_map($this->payloadsOf(...), $kinds));
-    }
-
-    private function handedOverHeads(): string
-    {
-        $kernel = self::$kernel;
-        self::assertInstanceOf(KernelInterface::class, $kernel);
-        $tester = new CommandTester(new Application($kernel)->find('intakt:lanes:handed-over'));
-        self::assertSame(Command::SUCCESS, $tester->execute([]));
-
-        return $tester->getDisplay();
     }
 
     /**
@@ -315,23 +312,26 @@ final class PushedHeadSizeOnSqliteTest extends KernelTestCase
         return $payloads;
     }
 
+    private function handedOverHeads(): string
+    {
+        $kernel = self::$kernel;
+        self::assertInstanceOf(KernelInterface::class, $kernel);
+        $tester = new CommandTester(new Application($kernel)->find('intakt:lanes:handed-over'));
+        self::assertSame(Command::SUCCESS, $tester->execute([]));
+
+        return $tester->getDisplay();
+    }
+
+    private function assertNothingButTheFirstRound(): void
+    {
+        self::assertSame([$this->firstHead], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+        self::assertCount(1, $this->connection()->fetchFirstColumn('SELECT id FROM review_round'));
+        $kinds = [LedgerEventKind::HeadRed, LedgerEventKind::RedCiSentBack, LedgerEventKind::ReworkAccepted, LedgerEventKind::ReworkHeld, LedgerEventKind::BuildStepEnded, LedgerEventKind::HeadFailed, LedgerEventKind::HeadHandedOver];
+        self::assertSame(array_fill(0, count($kinds), []), array_map($this->payloadsOf(...), $kinds));
+    }
+
     private function connection(): Connection
     {
         return $this->service(EntityManagerInterface::class)->getConnection();
-    }
-
-    /**
-     * @template T of object
-     *
-     * @param class-string<T> $id
-     *
-     * @return T
-     */
-    private function service(string $id): object
-    {
-        $service = self::getContainer()->get($id);
-        self::assertInstanceOf($id, $service);
-
-        return $service;
     }
 }
