@@ -9,9 +9,11 @@ use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
+use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
+use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -29,6 +31,8 @@ use RuntimeException;
 #[CoversClass(MergedHead::class)]
 #[UsesClass(LandingReadiness::class)]
 #[UsesClass(LandingSlots::class)]
+#[UsesClass(LandingHeld::class)]
+#[UsesClass(MergeLeftUnlanded::class)]
 #[UsesClass(MergeMainIntoBranch::class)]
 #[UsesClass(BranchMerge::class)]
 #[UsesClass(PreparedMerge::class)]
@@ -93,6 +97,65 @@ final class LandingPublicationTest extends KernelTestCase
         ], $this->rig->lines());
     }
 
+    // Main stays after the failure, so the second head has to merge the very commit the first one merged.
+    public function testFailedCiOnTheFirstMergedHeadLandsTheSecondHeadWithItsOwnMergeOfMain(): void
+    {
+        [$first, $second, $main] = $this->handTwoHeadsBehindMain();
+        $landFirst = $this->lastQueuedJob();
+        self::assertNotNull($this->deliverWithCi($landFirst, CiRunState::Unfinished));
+        $firstMerged = $this->scenario->tipOf('other');
+
+        self::assertNull($this->deliverWithCi($landFirst, CiRunState::Failed));
+        self::assertSame(['7', [], $second, $main], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha'), $this->scenario->tipOf('task'), $this->scenario->tipOf('main')]);
+
+        $landSecond = $this->lastQueuedJob();
+        self::assertNotNull($this->deliverWithCi($landSecond, CiRunState::Unfinished));
+        self::assertNull($this->deliverWithCi($landSecond, CiRunState::Succeeded));
+
+        self::assertSame([[$first, $main], [$second, $main]], [$this->scenario->parentsOf($firstMerged), $this->scenario->parentsOf($this->scenario->tipOf('task'))]);
+        self::assertSame([2, 2, $firstMerged, $main], [count($this->rig->world->prepared), $this->rig->world->publications, $this->scenario->tipOf('other'), $this->scenario->tipOf('main')]);
+        self::assertEquals([new MergeLeftUnlanded('alpha', '8', $firstMerged)], $this->rig->unlanded);
+        self::assertSame([
+            'landing_slot_taken alpha 8',
+            'landing_merge_prepared alpha 8',
+            'landing_slot_released alpha 8 merged_head_ci_failed',
+            'landing_slot_taken alpha 7',
+            'landing_merge_prepared alpha 7',
+            'landing_handed_off alpha 7',
+            'landing_slot_released alpha 7 merged',
+        ], $this->rig->lines());
+    }
+
+    // The queue may hand a job out twice, and by then the slot belongs to the other head.
+    public function testAJobDeliveredAgainAfterItsMergedHeadFailedLeavesTheNextHolderAndBothBranchesAlone(): void
+    {
+        $this->handTwoHeadsBehindMain();
+        $failed = $this->lastQueuedJob();
+        $this->deliverWithCi($failed, CiRunState::Failed);
+        $before = $this->stateOfBothHeads();
+
+        self::assertNull($this->deliverWithCi($failed, CiRunState::Succeeded));
+
+        self::assertSame($before, $this->stateOfBothHeads());
+        self::assertSame('7', $this->rig->holderOf('alpha'));
+    }
+
+    public function testAJobDeliveredAgainThroughPendingAndGreenCiMovesTheBranchOnce(): void
+    {
+        $job = $this->handAHeadBehindMain();
+        self::assertNotNull($this->rig->deliver($job));
+        [$merged, $updates] = [$this->scenario->tipOf('task'), $this->scenario->updatesOf('task')];
+
+        self::assertNotNull($this->deliverWithCi($job, CiRunState::Queued));
+        self::assertNotNull($this->deliverWithCi($job, CiRunState::Unfinished));
+        self::assertNull($this->deliverWithCi($job, CiRunState::Succeeded));
+        self::assertNull($this->deliverWithCi($job, CiRunState::Succeeded));
+
+        self::assertSame([$merged, $updates], [$this->scenario->tipOf('task'), $this->scenario->updatesOf('task')]);
+        self::assertSame([1, 1], [count($this->rig->world->prepared), $this->rig->world->publications]);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+    }
+
     // Moved forward onto a commit that still holds the approved head, because a check for lost commits alone would let the push through (test_fixpass_git.py).
     public function testABranchThatMovedForwardAfterTheMergeWasPreparedIsNotOverwrittenAndLosesTheSlot(): void
     {
@@ -149,6 +212,43 @@ final class LandingPublicationTest extends KernelTestCase
     {
         $this->scenario->remove();
         parent::tearDown();
+    }
+
+    // The higher number first, because the slot goes by the hand-off and not by the pull request's number.
+    /**
+     * @return array{string, string, string}
+     */
+    private function handTwoHeadsBehindMain(): array
+    {
+        $first = $this->scenario->branch('other', 'd.txt', "four\n");
+        $second = $this->scenario->branch('task', 'b.txt', "two\n");
+        $main = $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $this->rig->world->pullBranches['8'] = 'other';
+        $this->rig->hand('alpha', '8', $first);
+        $this->rig->hand('alpha', '7', $second);
+
+        return [$first, $second, $main];
+    }
+
+    // Taken from the queue instead of built by the test, because only that shows the hand-off queued the next head's job itself.
+    private function lastQueuedJob(): Land
+    {
+        return array_last($this->rig->queued) ?? self::fail('No landing job is queued.');
+    }
+
+    private function deliverWithCi(Land $job, CiRunState $state): ?LandingHeld
+    {
+        $this->rig->world->mergedCi = [$state];
+
+        return $this->rig->deliver($job);
+    }
+
+    /**
+     * @return array{string, string, int, int, list<string>}
+     */
+    private function stateOfBothHeads(): array
+    {
+        return [$this->scenario->tipOf('other'), $this->scenario->tipOf('task'), count($this->rig->world->prepared), $this->rig->world->publications, $this->rig->lines()];
     }
 
     private function handAHeadBehindMain(): Land
