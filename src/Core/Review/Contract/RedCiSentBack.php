@@ -23,6 +23,8 @@ final readonly class RedCiSentBack
         // Null unless the forge's workflow scan cleared the head (docs/design/05-architecture/14-threat-model.md#ci-log-excerpts), and left out of the row then, so a count-only row keeps the shape rows had before #4788.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?RedactedCiExcerpt $excerpt = null,
+        // Whether the head contained main when its CI ran, recorded then, because main moves on and a later answer would change old counts; true by default, because rows written before #5862 do not say and keep counting.
+        public bool $containedMain = true,
     ) {
     }
 

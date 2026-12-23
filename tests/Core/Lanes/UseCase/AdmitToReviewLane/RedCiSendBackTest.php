@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\Lanes\Contract\HeldBaseWhen;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\CiRerun;
 use Intakt\Core\Lanes\Domain\HeadLook;
@@ -25,6 +26,7 @@ use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MainAtCiRun;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\RetryTransientCi;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
@@ -46,15 +48,19 @@ use Intakt\Plugin\Forge\Contract\FailedCiRun;
 use Intakt\Plugin\Forge\Contract\FailedJobReruns;
 use Intakt\Plugin\Forge\Contract\FailedJobs;
 use Intakt\Plugin\Forge\Contract\FailedJobsResult;
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiRuns;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -69,6 +75,10 @@ use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
 #[Group('persistence')]
@@ -99,6 +109,8 @@ use Throwable;
 #[UsesClass(ChangePublications::class)]
 #[UsesClass(StoredChangeRequests::class)]
 #[UsesClass(CycleTally::class)]
+#[UsesClass(MainAtCiRun::class)]
+#[UsesClass(HeldBaseWhen::class)]
 final class RedCiSendBackTest extends KernelTestCase
 {
     private const string RED = 'runs_failed.json';
@@ -123,6 +135,11 @@ final class RedCiSendBackTest extends KernelTestCase
     private ?Closure $duringRerun = null;
     private bool $blockerOpen = false;
     private bool $ownsReruns = true;
+    // Null for a clone that cannot be read.
+    private ?bool $heldMain = true;
+    private ?Closure $duringMainRead = null;
+    private string $mainHead = 'ffffffffffffffffffffffffffffffffffffffff';
+    private ?TemporaryRepository $clone = null;
 
     /**
      * @return iterable<string, array{string}>
@@ -483,7 +500,7 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->push('1');
 
         self::assertSame([[], null], [$this->admit(self::RED, 1), $this->queued()]);
-        self::assertSame([[['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'cause' => 'ci_failed']], ['ci']], [$this->sendBacks(), $this->reads]);
+        self::assertSame([[['project' => 'widgets', 'change' => self::CHANGE, 'head' => $this->head('1'), 'failed_jobs' => self::FAILED_JOBS, 'requests_before' => 0, 'cause' => 'ci_failed', 'contained_main' => true]], ['ci']], [$this->sendBacks(), $this->reads]);
     }
 
     public function testAHeadTheWorkflowScanClearedIsSentBackWithTheRedactedExcerptBesideItsFailedJobCount(): void
@@ -553,6 +570,70 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertSame([], $this->admit(self::GREEN, 1));
         self::assertSame([$this->head('5'), '10:00:00'], [$this->queued()?->head, $this->queued()?->handedOverAt?->format('H:i:s')]);
         self::assertSame([3, 1], [count($this->sendBacks()), $this->changeRequests()->completedCycles('widgets', self::CHANGE)]);
+    }
+
+    // Over a real clone and the install's query bus: the recorded run started at 09:00, and main got one commit before it and one after it.
+    public function testRedHeadsBehindTheMainOfTheirRunUseNoCycleHoweverManyAndThreeThatHeldItUseOne(): void
+    {
+        $clone = $this->cloneWithMain();
+        $clone->checkoutNewBranch('behind');
+        $behind = array_map(fn (int $minute): string => $clone->commitFileAt($this->at('08:1'.$minute), 'behind.php', "$minute\n"), [1, 2, 3, 4]);
+        $clone->checkout('main');
+        $clone->commitFileAt($this->at('08:30'), 'main.php', "before the run\n");
+        $clone->checkoutNewBranch('current');
+        $current = array_map(fn (int $minute): string => $clone->commitFileAt($this->at('08:4'.$minute), 'current.php', "$minute\n"), [1, 2, 3]);
+        $clone->checkout('main');
+        $this->mainHead = $clone->commitFileAt($this->at('09:30'), 'main.php', "after the run\n");
+        $this->clone = $clone;
+
+        array_map($this->sentBackRed(...), $behind);
+        self::assertSame([[false, false, false, false], 0], [$this->containedMain(), $this->changeRequests()->completedCycles('widgets', self::CHANGE)]);
+
+        array_map($this->sentBackRed(...), $current);
+        self::assertSame([[false, false, false, false, true, true, true], 1], [$this->containedMain(), $this->changeRequests()->completedCycles('widgets', self::CHANGE)]);
+    }
+
+    public function testAThirdRedHeadBehindMainLeavesTheLastReviewCycleUnused(): void
+    {
+        $this->heldMain = false;
+        foreach (['1', '2', '3'] as $head) {
+            $this->push($head);
+            self::assertSame([], $this->admit(self::RED, 1));
+        }
+        $this->push('4');
+
+        self::assertCount(1, $this->admit(self::GREEN, 1));
+        self::assertSame([[false, false, false], 0], [$this->containedMain(), $this->changeRequests()->completedCycles('widgets', self::CHANGE)]);
+    }
+
+    public function testARedHeadWhoseMainCouldNotBeReadStaysQueuedAndDueAndTheNextTurnSendsItBackOnce(): void
+    {
+        $this->push('1');
+        $this->heldMain = null;
+        $this->admit(self::RED, 1);
+        self::assertSame([[$this->head('1')], []], [array_map(static fn (ReviewLaneHead $head): string => $head->head, $this->heads()->due($this->clock->now())), $this->sendBacks()]);
+
+        $this->heldMain = false;
+        $this->clock->sleep(60);
+        $this->admit(self::RED, 1);
+
+        self::assertSame([null, [false]], [$this->queued(), $this->containedMain()]);
+    }
+
+    // The question may fetch for a minute, so a verdict of the change must be publishable meanwhile.
+    public function testAVerdictOfTheChangeCanBePublishedWhileMainIsRead(): void
+    {
+        $this->push('1');
+        $publishable = null;
+        $this->duringMainRead = function () use (&$publishable): void {
+            $lock = $this->publications()->tryToHold('widgets', self::CHANGE);
+            $publishable = $lock instanceof LockInterface;
+            $lock?->release();
+        };
+
+        $this->admit(self::RED, 1);
+
+        self::assertSame([true, 1], [$publishable, count($this->sendBacks())]);
     }
 
     public function testANewerLookThatFoundTheHeadGreenDuringTheFailedJobReadKeepsItQueuedAndUncharged(): void
@@ -669,9 +750,75 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->jobs = $jobs;
     }
 
+    protected function tearDown(): void
+    {
+        $this->clone?->remove();
+        parent::tearDown();
+    }
+
     private function push(string $digit): void
     {
-        $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::CHANGE), new CommitId($this->head($digit))), $this->clock->now());
+        $this->pushCommit($this->head($digit));
+    }
+
+    private function pushCommit(string $hash): void
+    {
+        $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::CHANGE), new CommitId($hash)), $this->clock->now());
+    }
+
+    private function sentBackRed(string $hash): void
+    {
+        $this->pushCommit($hash);
+        self::assertSame([], $this->admit(self::RED, 1));
+        self::assertNull($this->queued());
+    }
+
+    private function cloneWithMain(): TemporaryRepository
+    {
+        $this->clone = new TemporaryRepository();
+        $this->clone->commitFileAt($this->at('08:00'), 'README.md', "base\n");
+
+        return $this->clone;
+    }
+
+    private function at(string $time): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-11-02T'.$time.':00Z');
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function containedMain(): array
+    {
+        return array_column($this->sendBacks(), 'contained_main');
+    }
+
+    // The install's own bus once a test made a clone, otherwise the switch, because most cases need no git.
+    private function mainAtCiRun(): MainAtCiRun
+    {
+        $branches = self::createStub(ForgeBranches::class);
+        $branches->method('branches')->willReturn([new ForgeBranch('main', new CommitId($this->mainHead), true, true, false)]);
+        $forge = self::createStub(ProjectForgeBranches::class);
+        $forge->method('of')->willReturn($branches);
+
+        return new MainAtCiRun([$forge], $this->clone instanceof TemporaryRepository ? self::getContainer()->get('query.bus') : $this->switchedAnswers(), ['widgets' => ['repository' => $this->clone->path ?? '/clones/widgets', 'base' => 'main']]);
+    }
+
+    private function switchedAnswers(): MessageBusInterface
+    {
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(function (HeldBaseWhen $query): Envelope {
+            if ($this->duringMainRead instanceof Closure) {
+                ($this->duringMainRead)();
+            }
+
+            return null === $this->heldMain
+                ? throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The base could not be brought current.')])
+                : new Envelope($query, [new HandledStamp($this->heldMain, 'handler')]);
+        });
+
+        return $bus;
     }
 
     // Recorded excerpts of a failed step in the shape the forge hands them over, because the lane sees a log only after the workflow scan cleared it.
@@ -697,7 +844,7 @@ final class RedCiSendBackTest extends KernelTestCase
 
     private function looking(string $runs): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger(), $this->retry()), $this->listing(), NoBlockerDetection::create(), $this->holds(), NoMainConflicts::create($this->heads()));
+        return new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger(), $this->retry(), $this->mainAtCiRun()), $this->listing(), NoBlockerDetection::create(), $this->holds(), NoMainConflicts::create($this->heads()));
     }
 
     private function lookAtTheQueuedHead(string $runs): LookedHead

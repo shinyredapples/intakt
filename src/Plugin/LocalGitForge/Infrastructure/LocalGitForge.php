@@ -5,12 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Lanes\Contract\HeldBaseWhen;
 use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\BinaryFiles;
@@ -127,6 +129,19 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $tip = new CommitId($this->currentBaseTip($id, $head));
 
         return array_all([$tip, $named], fn (CommitId $commit): bool => $this->holds($head, $commit));
+    }
+
+    // Both commits again, as in holdsBaseAt(). A named commit the clone lacks fails the read, because the clone then cannot tell what the base held at that moment.
+    public function heldBaseWhen(HeldBaseWhen $asked): bool
+    {
+        $this->fetchIfMissing($asked->change, $asked->head);
+        $tip = new CommitId($this->currentBaseTip($asked->change, $asked->head));
+
+        if (!$this->exists($asked->named)) {
+            throw new ForgeReadFailed(sprintf('The base commit %s the forge names is not in the local repository yet.', $asked->named->hash));
+        }
+
+        return array_all([$tip, $asked->named], fn (CommitId $commit): bool => $this->heldWhatWasThere($asked->head, $commit, $asked->at));
     }
 
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
@@ -363,6 +378,14 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     private function holds(CommitId $head, CommitId $commit): bool
     {
         return $this->exists($commit) && $this->isAncestor($commit->hash, $head->hash);
+    }
+
+    // First parents only, because a commit of a merged branch can be older than the merge that brought it into the base. True when the base had no commit yet, because the head then lacked nothing.
+    private function heldWhatWasThere(CommitId $head, CommitId $tip, DateTimeImmutable $at): bool
+    {
+        $newest = $this->read(['rev-list', '--first-parent', '--max-count=1', '--min-age='.$at->getTimestamp(), $tip->hash, '--']);
+
+        return '' === $newest || $this->holds($head, $this->commitFrom($newest));
     }
 
     private function mergeBase(CommitId $head, string $base): CommitId

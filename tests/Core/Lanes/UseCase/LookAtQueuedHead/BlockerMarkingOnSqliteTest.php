@@ -23,6 +23,7 @@ use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\GateFailureOnMain;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\HoldForOpenBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MainAtCiRun;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MarkConfirmedBlocker;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\MergeMainAfterBlocker;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
@@ -993,6 +994,8 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $container = self::getContainer();
         // The fix's own CI recorded green, so the look reaches its first green; the evidence reads go to the scripted GitHub.
         $container->set(PushedHeadSizing::class, new WithinTheSizeLimit());
+        // Because the scripted project has no clone to compare a red head with.
+        $container->set(MainAtCiRun::class, NoMainToHold::create());
         new Filesystem()->copy(__DIR__.'/recorded/'.$this->recording, $this->liveRecording, true);
         $container->set(RecordedPullRequests::class, new RecordedPullRequests($this->liveRecording));
         EmptyDatabase::rowsIn($container);

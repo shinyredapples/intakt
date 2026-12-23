@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git;
 
+use DateTimeImmutable;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -96,6 +97,14 @@ final readonly class TemporaryRepository
         $this->git(...self::IDENTITY, ...['-c', 'gpg.format=ssh', '-c', 'user.signingkey='.$keyFile, 'commit', '--quiet', '--allow-empty', '-S', '-m', $subject]);
 
         return $this->git('rev-parse', 'HEAD');
+    }
+
+    // Rewritten as an object, because git takes a committer date from the environment only, which every other call here leaves out.
+    public function commitFileAt(DateTimeImmutable $at, string $path, string $content): string
+    {
+        $hash = $this->commitFile($path, $content);
+
+        return $this->commitObject((string) preg_replace('/^(committer .*>) \d+ [+-]\d{4}$/m', '$1 '.$at->getTimestamp().' +0000', $this->rawCommit($hash), 1));
     }
 
     // Untrimmed, because a signature covers every byte of the object, its final newline too.
