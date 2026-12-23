@@ -1701,7 +1701,7 @@ A caller that already runs `bin/probe` without network access and in its own pro
 
 ## Configuring providers and API keys
 
-Intakt knows five providers: `anthropic`, `openai`, `openai_compatible` (any endpoint that speaks the OpenAI API), `claude_code` (a reviewer or the Code reviewers' verdict step on a Claude subscription, see below) and `codex` (a Codex subscription, which uses a login file instead of a variable, see [A Codex subscription login](#a-codex-subscription-login); the image does not ship `codex`, and a tier on it with a caller in Intakt's own process stops the start, see [Capability tiers per project](#capability-tiers-per-project)).
+Intakt knows five providers: `anthropic`, `openai`, `openai_compatible` (any endpoint that speaks the OpenAI API), `claude_code` (a reviewer, the Code reviewers' verdict step or a build on a Claude subscription, see below) and `codex` (a Codex subscription, which uses a login file instead of a variable, see [A Codex subscription login](#a-codex-subscription-login); the image does not ship `codex`, and a tier on it with a caller in Intakt's own process stops the start, see [Capability tiers per project](#capability-tiers-per-project)).
 
 Each of the first four reads its key from Symfony secrets (`php bin/console secrets:set ANTHROPIC_API_KEY`) or from the environment (`.env.local` or the real environment), never from a plain committed file; a non-empty environment value wins over the secret:
 
