@@ -9,7 +9,7 @@ final readonly class LineSvg
 {
     private const float BASELINE = 260;
     private const float HEIGHT = 300;
-    private const float RIGHT = 790;
+    private const float RIGHT = 768;
 
     public function __construct(private ChartCanvas $canvas = new ChartCanvas())
     {

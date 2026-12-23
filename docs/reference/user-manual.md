@@ -1078,14 +1078,19 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 
 - the "Where we are this week" line;
 - the "At a glance" table;
-- the merges per week;
 - the token totals with their dates;
 - the tokens of the Claude API key and of GPT building, each with its first and last day;
 - the issues opened so far, split into done, dropped and open;
 - the milestone table;
 - the charts.
 
-It draws two charts as SVG files in `docs/journey/`: tokens per merged pull request, and the issues closed so far (done or dropped) beside those still open at the end of each week. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+It draws three charts as SVG files in `docs/journey/`, each with one point or bar group per week (Monday to Sunday, UTC):
+
+- the pull requests merged;
+- the tokens per merged pull request;
+- the issues closed so far (done or dropped) beside those still open at the end of the week.
+
+Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
 
 Every figure it writes is followed by its kind, like the review report:
 
@@ -1103,7 +1108,7 @@ It reads the milestones, issues and pull requests of the repository named by `GI
 
 It prints `<file> regenerated` for each file it changed, or `docs/journey.md and its drawings are current` when nothing changed, and exits 0.
 
-The token chart changes only when `usage.jsonl` does. The merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
+The token chart changes only when `usage.jsonl` does; the chart of merged pull requests runs to the day of the run. The merges on the days of `usage.jsonl` are counted when the file changes and kept on the page in a hidden comment below the tokens per merged pull request table, until the file changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
 
 It exits 1 with a message and writes nothing on:
 

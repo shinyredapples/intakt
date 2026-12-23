@@ -26,7 +26,6 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(UsageVendor::class)]
 #[UsesClass(UsageAccount::class)]
 #[UsesClass(UsageLane::class)]
-#[UsesClass(DayRange::class)]
 final class ChartRegionTest extends TestCase
 {
     public function testTheRegionShowsTheDrawingAndTheSameNumbersAsATable(): void
@@ -43,7 +42,7 @@ final class ChartRegionTest extends TestCase
 
             <details markdown="1"><summary>Two series (counted), as a table</summary>
 
-            | Day | Created (counted) | Closed (counted) |
+            | Week to | Created (counted) | Closed (counted) |
             |---|---|---|
             | 10-27 | 1,200 | 3 |
             | 2027-01-02 | 0 | none |
@@ -58,9 +57,9 @@ final class ChartRegionTest extends TestCase
 
         $region = new ChartRegion()->region($chart);
 
-        self::assertStringContainsString('![Tokens per merged pull request (measured)]', $region->text);
-        self::assertStringContainsString("Measured: the day's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged that day, counted from the GitHub API.", $region->text);
-        self::assertStringContainsString('| Day | Tokens per merge (measured) |', $region->text);
+        self::assertStringContainsString('![Tokens per merged pull request, per week (measured)]', $region->text);
+        self::assertStringContainsString("Measured: the week's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers.", $region->text);
+        self::assertStringContainsString('| Week to | Tokens per merge (measured) |', $region->text);
     }
 
     public function testAnIssueChartNamesItsSeriesAsCountedAndSaysTheyComeFromTheForgesApi(): void
@@ -70,6 +69,6 @@ final class ChartRegionTest extends TestCase
         $region = new ChartRegion()->region($chart);
 
         self::assertStringContainsString('Counted: from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.', $region->text);
-        self::assertStringContainsString('| Day | Closed so far, done or dropped (counted) | Still open (counted) |', $region->text);
+        self::assertStringContainsString('| Week to | Closed so far, done or dropped (counted) | Still open (counted) |', $region->text);
     }
 }

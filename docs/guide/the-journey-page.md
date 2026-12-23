@@ -7,10 +7,10 @@ The [journey page](../journey.md) tells how Intakt was built: from an empty repo
 Most of the page is written by hand: what was planned, what happened, what was learned, and the timeline of key days. These parts are not typed by hand:
 
 - the line "Where we are this week" at the top;
-- the figures at a glance and the merges per week;
+- the figures at a glance;
 - the token totals, and the sentences that say when the paid API key and GPT's building were first and last used;
 - how many issues were opened so far, and how many of them are done, dropped or still open;
-- the milestone table and the picture charts.
+- the milestone table and the three picture charts.
 
 The dates in those parts are worked out too, so the words and the numbers cannot disagree. The tokens per merged pull request use the merges of the same days as the tokens. A small program, `bin/journey`, works all of this out again from two sources:
 
@@ -33,7 +33,13 @@ flowchart LR
 
 ## The charts
 
-The first of the two picture charts shows tokens per merged pull request. The second shows, at the end of each week, how many issues were closed so far (done or dropped) and how many were still open.
+The page has three picture charts, each with one step per week:
+
+- how many pull requests were merged in the week;
+- how many tokens the week took per merged pull request;
+- how many issues were closed by the end of the week (done or dropped), and how many were still open.
+
+A week runs from Monday to Sunday and is named by its last day. The newest week may not be over yet; then it is named by the last day it counts.
 
 Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
 
@@ -41,9 +47,9 @@ Each figure carries a word saying how it came to be: **counted** (Intakt counted
 
 ## The kept merge count
 
-Tokens per merged pull request divides each day's tokens by the pull requests merged that day. Merges keep coming in after a day is over, so counting them again every time would change old figures.
+The chart of tokens per merged pull request divides each week's tokens by the pull requests merged in it, up to the last day in the usage file. More pull requests can be merged on that day after the file was written, so counting them again every time would change old figures.
 
-So the first time the program counts the merges for a given usage file, it writes the counts into a hidden line at the end of that chart's part. While the usage file stays the same, later runs reuse those counts, and the chart stays exactly as it was. Once the usage file changes, the merges are counted again and the line is written anew.
+So the first time the program counts the merges for a given usage file, it writes the count of each day into a hidden line at the end of that chart's part. While the usage file stays the same, later runs reuse those counts, and the chart stays exactly as it was. Once the usage file changes, the merges are counted again and the line is written anew.
 
 ## A journey page for every project (planned)
 
