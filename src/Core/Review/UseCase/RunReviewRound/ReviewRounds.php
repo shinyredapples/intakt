@@ -41,7 +41,7 @@ final readonly class ReviewRounds
 {
     // Three, because each retry follows a commit of another round of the change, and more rounds than that rarely start at once.
     private const int ATTEMPTS = 3;
-    // The columns keptPublicationOf() reads, under the names it reads them by.
+    // Named as keptPublicationOf() reads them, so every column read of a publication selects all it needs.
     private const string PUBLICATION_COLUMNS = 'r.publication.status AS published, r.publication.statusAt AS publishedStatusAt, r.publication.at AS publishedAt, r.publication.ownerFindings AS ownerFindings, r.publication.ownerFindingsAt AS ownerFindingsAt';
 
     public function __construct(
