@@ -414,6 +414,14 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         };
     }
 
+    /**
+     * @param array<mixed> $answer
+     */
+    private function json(array $answer): MockResponse
+    {
+        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
+    }
+
     private function listed(): MockResponse
     {
         if (1 === ++$this->listings) {
@@ -423,14 +431,6 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $recording = json_decode((string) file_get_contents($this->folder.'/recording.json'), true, flags: JSON_THROW_ON_ERROR);
 
         return $this->json(is_array($recording) && is_array($recording['pulls'] ?? null) ? $recording['pulls'] : throw new LogicException('The recording lists no pull requests.'));
-    }
-
-    /**
-     * @param array<mixed> $answer
-     */
-    private function json(array $answer): MockResponse
-    {
-        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
     }
 
     /**

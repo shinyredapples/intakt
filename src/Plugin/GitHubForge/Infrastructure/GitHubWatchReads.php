@@ -117,20 +117,6 @@ final readonly class GitHubWatchReads implements OpenChanges, OpenChangesAboveRe
     }
 
     /**
-     * @return array<mixed>
-     */
-    private function decode(string $body): array
-    {
-        try {
-            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
-        }
-
-        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
-    }
-
-    /**
      * @param array<string, int|string> $query
      *
      * @return array{status: int, body: string, etag: ?string}
@@ -160,6 +146,20 @@ final readonly class GitHubWatchReads implements OpenChanges, OpenChangesAboveRe
         }
 
         return ['status' => $status, 'body' => $body, 'etag' => $etag];
+    }
+
+    /**
+     * @return array<mixed>
+     */
+    private function decode(string $body): array
+    {
+        try {
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
+        }
+
+        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
     }
 
     /**
