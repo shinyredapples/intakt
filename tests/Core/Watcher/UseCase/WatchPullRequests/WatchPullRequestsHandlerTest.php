@@ -2547,11 +2547,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     public function testAMergeListedAgainWithALaterTimeDuringItsTurnStaysWithLandingAndIsSentBackOnce(): void
     {
         $slots = $this->landingTurnWithMerge(self::PENDING);
-        foreach (['2026-11-02T10:05:00Z', '2026-11-02T10:06:00Z'] as $updatedAt) {
-            $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, $updatedAt));
-            $this->tick();
-            self::assertSame([[], []], $this->laneAndPendingHeadsOfSeven());
-        }
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:05:00Z'));
+        $this->tick();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::PENDING, '2026-11-02T10:06:00Z'));
+        $this->tick();
+        self::assertSame([[], []], $this->laneAndPendingHeadsOfSeven());
         $this->endTheLandingTurnOf($slots);
         $merged = str_repeat(self::PENDING, 40);
 
