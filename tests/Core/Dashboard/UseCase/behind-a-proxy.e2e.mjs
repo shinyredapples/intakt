@@ -1,10 +1,4 @@
-// End to end: the image behind a second web server on another host name over plain http (#4489). The board open in a browser
-// changes without a reload when the demo review is removed, with no connection words and no Offline badge.
-// Usage: node --test tests/Core/Dashboard/UseCase/behind-a-proxy.e2e.mjs (not *.browser.mjs, because it needs Docker)
-// Builds and starts both containers with Docker Compose (behind-a-proxy/compose.yaml), and removes them with their volume.
-// For an install that already runs on an empty database, INTAKT_DASHBOARD_URL names the address to open and INTAKT_CONSOLE
-// its bin/console command (words split at spaces); the test then starts and stops nothing.
-// Needs Node.js 22 and Playwright (NODE_PATH names where it is installed); CHROME_PATH names a system Chrome or Chromium.
+// Not a *.browser.mjs test, because it needs Docker; how to run it: docs/architecture/live-updates.md, "Behind a reverse proxy".
 import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createRequire } from 'node:module';

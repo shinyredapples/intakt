@@ -198,3 +198,13 @@ Tests:
 - `ShellLiveUpdatesTest`: the cookie on `localhost` with no setting.
 - `LiveUpdatesOnAProxyWithTheDefaultHubTest`: a page on `intakt.lan` (and `intakt.lan:8080`) with the default hub has no stream and shows the mismatch words with the address to set; a page on `localhost:7781` shows none.
 - `LiveUpdatesOnASiblingHubHostTest`: a page on `board.example.test` subscribes at a hub on `hub.example.test`, also written in capitals; a page on `board.xn--bcher-kva.test` with a hub on `hub.bücher.test` shows the mismatch words; without a signing key it shows no mismatch words, neither for that hub nor for one on `localhost`.
+
+To run `behind-a-proxy.e2e.mjs`, from the repository root:
+
+```bash
+node --test tests/Core/Dashboard/UseCase/behind-a-proxy.e2e.mjs
+```
+
+- It needs Docker Compose 2.18 or later, Node.js 22 and Playwright (`NODE_PATH` names where it is installed). `CHROME_PATH` names a system Chrome or Chromium.
+- It builds and starts both containers, then removes them and their volume.
+- To test an install that already runs on an empty database, set `INTAKT_DASHBOARD_URL` to the address to open and `INTAKT_CONSOLE` to its `bin/console` command (words split at spaces). The test then starts and stops nothing.
