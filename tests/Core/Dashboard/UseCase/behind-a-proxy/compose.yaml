@@ -1,0 +1,20 @@
+# The demo behind a second web server on another host name, added to compose.yaml by behind-a-proxy.browser.mjs.
+services:
+    intakt:
+        image: intakt-behind-a-proxy
+        environment:
+            DASHBOARD_HOSTS: intakt.test:8080
+            MERCURE_PUBLIC_URL: http://intakt.test:8080/.well-known/mercure
+        # Unpublished, so the browser can only come through the proxy and a running demo keeps its port.
+        ports: !reset []
+    proxy:
+        # The image's own web server as a plain reverse proxy, which keeps the Host it received, so no other image is pulled.
+        image: intakt-behind-a-proxy
+        pull_policy: never
+        entrypoint: [frankenphp]
+        command: [reverse-proxy, --from, ':8080', --to, 'intakt:7781']
+        # The image's health check asks Intakt, which this container does not run.
+        healthcheck:
+            disable: true
+        ports:
+            - 127.0.0.1:8080:8080
