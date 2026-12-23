@@ -39,7 +39,7 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(PageRegion::class)]
 #[UsesClass(TokenCharts::class)]
 #[UsesClass(CountedMerges::class)]
-#[UsesClass(IssueCharts::class)]
+#[UsesClass(IssueChart::class)]
 #[UsesClass(DayRange::class)]
 #[UsesClass(DailyChart::class)]
 #[UsesClass(ChartSeries::class)]
@@ -68,6 +68,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin glance -->
+
             | | |
             |---|---|
             | First merged pull request | 2026-10-26 |
@@ -109,6 +110,7 @@ final class JourneyPageTest extends TestCase
             # Journey
 
             <!-- journey:begin this-week -->
+
             **Where we are this week** (from Monday 2026-11-09 to 2026-11-13): pull requests merged: 0 counted (in the whole week before: 0 counted); issues opened: 0 counted; issues closed, done or dropped: 2 counted; issues open now: 2 counted. The first milestone by due date with an open issue is M5 Demo: 1 counted done, 1 counted open.
 
             Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
@@ -121,8 +123,8 @@ final class JourneyPageTest extends TestCase
         $page = $this->regenerated(now: new MockClock('2026-11-16 00:30:00', 'Europe/Warsaw'))->page;
 
         self::assertStringContainsString('(from Monday 2026-11-09 to 2026-11-15)', $page);
-        self::assertStringContainsString('| 11-09 to 11-15 | 0 (so far, to 11-15) |', $page);
-        self::assertStringNotContainsString('| 11-16 to ', $page);
+        self::assertStringContainsString("| Week to | Pull requests merged (counted) |\n|---|---|\n| 11-01 | 3 |\n| 11-08 | 0 |\n| 11-15 | 0 |\n\n", $page);
+        self::assertStringNotContainsString('| 11-16 |', $page);
     }
 
     public function testARecordedEventAfterTheClocksDayIsCountedNowhereOnThePage(): void
@@ -133,26 +135,25 @@ final class JourneyPageTest extends TestCase
         )->page;
 
         self::assertStringContainsString('(from Monday 2026-11-09 to 2026-11-09): pull requests merged: 0 counted (in the whole week before: 0 counted); issues opened: 0 counted; issues closed, done or dropped: 1 counted; issues open now: 3 counted.', $page);
-        self::assertStringContainsString("| 10-26 to 11-01 | 4 |\n| 11-02 to 11-08 | 0 |\n| 11-09 to 11-15 | 0 (so far, to 11-09) |\n", $page);
+        self::assertStringContainsString("| 11-01 | 4 |\n| 11-08 | 0 |\n| 11-09 | 0 |\n", $page);
         self::assertStringContainsString('| Pull requests merged | 4 counted (to 2026-11-09) |', $page);
         self::assertStringContainsString('| Issues closed | 4 counted (3 done, 1 dropped) |', $page);
         self::assertStringNotContainsString('| 11-12 |', $page);
     }
 
-    public function testTheWeeklyMergesAndTheTokenTotalsAreGenerated(): void
+    public function testTheTokenTotalsAreGenerated(): void
     {
         $page = $this->regenerated()->page;
 
-        self::assertStringContainsString("| 10-26 to 11-01 | 3 |\n| 11-02 to 11-08 | 0 |\n| 11-09 to 11-15 | 0 (so far, to 11-13) |\n", $page);
-        self::assertStringContainsString("<!-- journey:begin token-totals -->\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
+        self::assertStringContainsString("<!-- journey:begin token-totals -->\n\nFrom 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens", $page);
     }
 
     public function testTheDatedSentencesOnTheAccountsAndTheIssuesAreGenerated(): void
     {
         $page = $this->regenerated()->page;
 
-        self::assertStringContainsString("<!-- journey:begin account-days -->\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
-        self::assertStringContainsString("<!-- journey:begin issue-totals -->\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
+        self::assertStringContainsString("<!-- journey:begin account-days -->\n\nThe Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.\n", $page);
+        self::assertStringContainsString("<!-- journey:begin issue-totals -->\n\nFrom 2026-10-27 to 2026-11-13, the number of issues opened is 7 counted. By their state today, done: 4 counted, dropped: 1 counted, open: 2 counted.\n", $page);
     }
 
     public function testTokensReservedForKilledStepsStandBesideTheMeasuredTokensNeverInThem(): void
@@ -177,6 +178,7 @@ final class JourneyPageTest extends TestCase
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin milestones -->
+
             | Milestone | Goal | Due | Last issue closed | Done / open (counted) |
             |---|---|---|---|---|
             | M0 Unblock | fixes the build loop needed first | 10-27 | 11-05 | 2 / 0 |
@@ -188,23 +190,22 @@ final class JourneyPageTest extends TestCase
             MD, $page);
     }
 
-    public function testEachChartRegionShowsItsDrawingAndItsTable(): void
+    public function testTheTokenChartRegionShowsItsDrawingItsWeeklyTableAndTheKeptMergeCounts(): void
     {
         $page = $this->regenerated()->page;
 
         self::assertStringContainsString(<<<'MD'
             <!-- journey:begin tokens-per-merge -->
-            ![Tokens per merged pull request (measured)](journey/tokens-per-merge.svg)
 
-            Measured: the day's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged that day, counted from the GitHub API.
+            ![Tokens per merged pull request, per week (measured)](journey/tokens-per-merge.svg)
 
-            <details markdown="1"><summary>Tokens per merged pull request (measured), as a table</summary>
+            Measured: the week's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers.
 
-            | Day | Tokens per merge (measured) |
+            <details markdown="1"><summary>Tokens per merged pull request, per week (measured), as a table</summary>
+
+            | Week to | Tokens per merge (measured) |
             |---|---|
-            | 10-26 | 2,000,000 |
-            | 10-27 | 7,000,000 |
-            | 10-28 | none |
+            | 10-28 | 4,000,000 |
 
             </details>
             <!-- merges counted for usage sha256:4c57f6d07fef244adbbf6703f2b1369f256c7082783c26ff3682154ab813fecc: 2026-10-26=2 2026-10-27=1 -->
@@ -212,11 +213,60 @@ final class JourneyPageTest extends TestCase
             MD, $page);
     }
 
-    public function testTheChartsAndTheTimelineAreDrawnByName(): void
+    public function testTheMergesPerWeekRegionShowsItsDrawingAndItsWeeklyTable(): void
+    {
+        $output = $this->regenerated();
+
+        self::assertStringContainsString(<<<'MD'
+            <!-- journey:begin merges-per-week -->
+
+            ![Pull requests merged per week (counted)](journey/merges-per-week.svg)
+
+            Counted: from the pull requests the GitHub API lists, by the UTC day of their merge, in weeks from Monday to Sunday, each named by its last day; the last one runs to the day the page was generated.
+
+            <details markdown="1"><summary>Pull requests merged per week (counted), as a table</summary>
+
+            | Week to | Pull requests merged (counted) |
+            |---|---|
+            | 11-01 | 3 |
+            | 11-08 | 0 |
+            | 11-13 | 0 |
+
+            </details>
+            <!-- journey:end merges-per-week -->
+            MD, $output->page);
+        self::assertStringContainsString('<title>Pull requests merged per week (counted)</title>', $output->drawings['merges-per-week']);
+    }
+
+    public function testTheIssueChartRegionShowsClosedAndOpenIssuesAtTheEndOfEachWeek(): void
+    {
+        $page = $this->regenerated()->page;
+
+        self::assertStringContainsString(<<<'MD'
+            <!-- journey:begin issues-closed-and-open -->
+
+            ![Issues closed and still open at the end of each week (counted)](journey/issues-closed-and-open.svg)
+
+            Counted: from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
+
+            <details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
+
+            | Week to | Closed so far, done or dropped (counted) | Still open (counted) |
+            |---|---|---|
+            | 11-01 | 0 | 6 |
+            | 11-08 | 3 | 4 |
+            | 11-12 | 5 | 2 |
+
+            </details>
+            <!-- journey:end issues-closed-and-open -->
+            MD, $page);
+    }
+
+    public function testThePageDrawsItsThreeChartsAndTheTimelineByName(): void
     {
         $drawings = $this->regenerated()->drawings;
 
-        self::assertSame(['tokens-per-merge', 'issues-per-day', 'open-issues', 'timeline'], array_keys($drawings));
+        self::assertSame(['merges-per-week', 'tokens-per-merge', 'issues-closed-and-open', 'timeline'], array_keys($drawings));
         self::assertStringContainsString('Hackathon deadline 18:00 CET, repository public', $drawings['timeline']);
     }
 
@@ -243,7 +293,7 @@ final class JourneyPageTest extends TestCase
         $regenerated = $this->regenerated($page)->page;
 
         self::assertStringContainsString('<!-- merges counted for usage sha256:'.$digest.': 2026-10-26=2 2026-10-27=1 -->', $regenerated);
-        self::assertStringContainsString('| 10-26 | 2,000,000 |', $regenerated);
+        self::assertStringContainsString('| 10-28 | 4,000,000 |', $regenerated);
     }
 
     public function testATokenTotalOfAMillionOrMoreIsWrittenInMillions(): void

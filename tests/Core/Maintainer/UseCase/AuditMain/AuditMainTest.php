@@ -88,6 +88,9 @@ final class AuditMainTest extends TestCase
 
     private bool $forgeRefusesFiles = false;
 
+    // As long as the shipped limit, because it runs in real time and a busy machine can take over a second to start the stand-in.
+    private float $auditSeconds = 60.0;
+
     // None by default, and every filing is then refused, because most tests count the lines of the audit alone.
     private ?ScriptedIssueTracker $tracker = null;
 
@@ -222,7 +225,6 @@ final class AuditMainTest extends TestCase
         yield 'Composer cannot reach its repository' => ['echo "curl error 7" >&2; exit 100', 'no_valid_report'];
         yield 'a report that names an unreachable repository' => ['echo \'{"advisories":[],"unreachable-repositories":["curl error 7"]}\'', 'repository_unreachable'];
         yield 'Composer cannot be executed' => ['exit 126', 'composer_not_run'];
-        yield 'Composer does not end in time' => ['exec sleep 5', 'timed_out'];
         yield 'an advisory without an id' => ['echo \'{"advisories":{"twig/twig":[{"advisoryId":""}]}}\'', 'no_valid_report'];
         yield 'an id with a line break' => ['echo \'{"advisories":{"twig/twig":[{"advisoryId":"a\\\\nb"}]}}\'', 'no_valid_report'];
     }
@@ -235,6 +237,17 @@ final class AuditMainTest extends TestCase
         $this->look();
 
         self::assertSame([['unknown'], [$cause], [[]]], [$this->recorded('state'), $this->recorded('cause'), $this->recorded('advisories')]);
+        self::assertStringContainsString('so its state is unknown', $this->logger->logged[0][0]);
+    }
+
+    public function testAnAuditThatDoesNotEndInTimeIsRecordedAsUnknownWithNoAdvisory(): void
+    {
+        $this->auditSeconds = 0.1;
+        $this->composer('exec sleep 5');
+
+        $this->look();
+
+        self::assertSame([['unknown'], ['timed_out'], [[]]], [$this->recorded('state'), $this->recorded('cause'), $this->recorded('advisories')]);
         self::assertStringContainsString('so its state is unknown', $this->logger->logged[0][0]);
     }
 
@@ -480,13 +493,13 @@ final class AuditMainTest extends TestCase
         $records = new MainAuditRecords($this->ledger);
         $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $this->blockers(), $this->logger);
 
-        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, 1.0)), $records, $blocker, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, $this->auditSeconds)), $records, $blocker, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
     }
 
     private function blockers(): AdvisoryBlockers
     {
         if ($this->tracker instanceof ScriptedIssueTracker) {
-            return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID), new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+            return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), $this->logger), new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
         }
 
         $refusing = self::createStub(AdvisoryBlockers::class);

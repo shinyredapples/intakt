@@ -14,7 +14,6 @@ use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use JsonException;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 #[AsAlias(TaskParts::class)]
 final readonly class GitHubTaskParts implements TaskParts
@@ -29,8 +28,7 @@ final readonly class GitHubTaskParts implements TaskParts
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
         private CreatedParts $created,
-        #[Autowire(env: 'GITHUB_APP_ID')]
-        private string $appId,
+        private OwnIssues $own,
     ) {
     }
 
@@ -80,7 +78,7 @@ final readonly class GitHubTaskParts implements TaskParts
         $kept = $this->created->numberOf($place, $part);
 
         if (null !== $kept) {
-            return $this->reconciled($path.'/'.$kept, $kept, $part);
+            return $this->reconciled($place, $kept, $part);
         }
 
         // The earlier of both moments, because a retry may bring a later one, and a part an earlier create stored would then lie before the search.
@@ -102,20 +100,21 @@ final readonly class GitHubTaskParts implements TaskParts
         return $this->filed($path, $place, $part);
     }
 
-    // Without this App's mark, because the number is the answer to this App's own create, and the mark may be what that answer lacked; written only when the marker is missing, because the create may have stored it and only the answer lost it.
+    // Whoever its author, because the number is the answer to this App's own create; written only when the marker is missing, because the create may have stored it and only the answer lost it.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
      */
-    private function reconciled(string $url, int $kept, PartIssue $part): int
+    private function reconciled(PartPlace $place, int $kept, PartIssue $part): int
     {
+        $url = $place->repository.'/issues/'.$kept;
         $stored = $this->storedBodyOf($url, $kept);
 
         if (str_contains($stored, $part->marker)) {
             return $kept;
         }
 
-        $answer = $this->calls->written('PATCH', $url, ['body' => ('' === trim($stored) ? $part->body : $stored)."\n\n".$part->marker]);
+        $answer = $this->calls->written('PATCH', $url, ['body' => ('' === trim($stored) ? $this->unlinkedBodyOf($place, $part) : $stored)."\n\n".$part->marker]);
         $written = $answer['body'] ?? null;
 
         return is_string($written) && str_contains($written, $part->marker) ? $kept : throw new ForgeWriteFailed(sprintf('GitHub did not keep the marker written into part #%d.', $kept));
@@ -153,7 +152,16 @@ final readonly class GitHubTaskParts implements TaskParts
         return is_int($number) && $number > 0 ? $number : null;
     }
 
-    // By this App's mark and the marker, never by the title, because anyone can write the marker into an issue of their own, and two parts may share a title.
+    // Only for a body about to be written, because a part already filed must be found also when its body cannot be repaired.
+    /**
+     * @throws ForgeWriteFailed
+     */
+    private function unlinkedBodyOf(PartPlace $place, PartIssue $part): string
+    {
+        return $this->repositories->addressOf($place->project)->otherProjectLinks()->unlinked($part->body);
+    }
+
+    // By its author and the marker, never by the title, because anyone can write the marker into an issue of their own, and two parts may share a title.
     /**
      * @throws ForgeReadFailed
      */
@@ -161,10 +169,12 @@ final readonly class GitHubTaskParts implements TaskParts
     {
         $since = $moment->modify(self::CLOCK_MARGIN)->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
 
+        $author = $this->own->author();
+
         for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
             $answer = $this->calls->read($path, ['state' => 'all', 'since' => $since, 'sort' => 'created', 'direction' => 'asc', 'per_page' => self::PAGE_SIZE, 'page' => $page]);
             $listed = $this->listIn($answer->body);
-            $found = array_find($listed, fn (array $issue): bool => $this->isThisAppsPart($issue, $marker));
+            $found = array_find($listed, fn (array $issue): bool => OwnIssues::isBy($author, $issue) && $this->carries($issue, $marker));
 
             if (null !== $found) {
                 return $this->numberOf($found) ?? throw new ForgeReadFailed('GitHub listed a part without its number.');
@@ -200,23 +210,15 @@ final readonly class GitHubTaskParts implements TaskParts
         return array_map(static fn (mixed $issue): array => is_array($issue) ? $issue : throw new ForgeReadFailed('GitHub listed an issue that is not an object.'), $issues);
     }
 
+    // At the end, where only this code writes it, because a part's text comes from a model and may quote another marker.
     /**
      * @param array<mixed> $issue
      */
-    private function isThisAppsPart(array $issue, string $marker): bool
+    private function carries(array $issue, string $marker): bool
     {
         $body = $issue['body'] ?? null;
 
-        return !array_key_exists('pull_request', $issue) && $this->byThisApp($issue) && is_string($body) && str_contains($body, $marker);
-    }
-
-    // Created through this App, which GitHub alone sets, because anyone can write the marker into an issue of their own.
-    /**
-     * @param array<mixed> $issue
-     */
-    private function byThisApp(array $issue): bool
-    {
-        return ThisApp::made($issue, $this->appId);
+        return !array_key_exists('pull_request', $issue) && is_string($body) && str_ends_with(rtrim($body), $marker);
     }
 
     // Kept before the answer is checked for the marker, because GitHub may have stored a part whose answer lacks it, and the next run must check that issue instead of filing the part again.
@@ -226,10 +228,12 @@ final readonly class GitHubTaskParts implements TaskParts
      */
     private function filed(string $path, PartPlace $place, PartIssue $part): int
     {
+        // Before the intent, because an intent without a create would stop every later run.
+        $body = $this->unlinkedBodyOf($place, $part)."\n\n".$part->marker;
         $this->created->intend($place, $part);
 
         try {
-            $issue = $this->calls->created($path, ['title' => $part->title, 'body' => $part->body."\n\n".$part->marker, 'labels' => [...$part->labels]]);
+            $issue = $this->calls->created($path, ['title' => $part->title, 'body' => $body, 'labels' => [...$part->labels]]);
         } catch (WriteRefused $refused) {
             // Recorded, because the intent alone would stop every later run, and GitHub stored nothing a later create could double.
             $this->created->refuse($place, $part, $refused->getMessage());
@@ -240,6 +244,6 @@ final readonly class GitHubTaskParts implements TaskParts
         $number = $this->numberOf($issue) ?? throw new ForgeWriteFailed('GitHub answered the create without the number of the issue.');
         $this->created->keep($place, $part, $number);
 
-        return $this->isThisAppsPart($issue, $part->marker) ? $number : throw new ForgeWriteFailed(sprintf('GitHub answered the create of part #%d without this App\'s mark or its marker, so the next run checks that issue.', $number));
+        return $this->carries($issue, $part->marker) ? $number : throw new ForgeWriteFailed(sprintf('GitHub answered the create of part #%d without its marker, so the next run checks that issue.', $number));
     }
 }

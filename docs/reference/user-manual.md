@@ -216,7 +216,7 @@ The project filter hides the banners of other projects. The board does not updat
 - tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request));
 - usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices));
 - a drain older than two hours;
-- stalled blockers: a pull request that fixes a gate failing on main and that an open finding holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
+- stalled blockers: a pull request that fixes a gate failing on main and that a red check, an open finding or a missing approval holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
 
 All of them count on the board's Needs you card and in the You badge.
 
@@ -257,14 +257,14 @@ A hand-over item shows as soon as Intakt records the hand-over, also when writin
 
 A stalled blocker is a card with the Maintainer and these parts:
 
-- A first line naming the pull request, its project and the most severe finding that holds it ("Blocker #7 of alpha is held by an open finding: P2: Vulnerable release still locked").
+- A first line naming the pull request, its project and the one thing that holds it: "Blocker #7 of alpha is held by a red check", "... by an open finding: P2: Vulnerable release still locked" (the most severe one) or "... by a missing approval".
 - A line with the project's name and how long it has waited, counted from the check that raised it.
-- When its CI turned green (UTC), and that no review, build or CI run is working on it.
+- When its CI turned green (UTC), what holds it now, and that no review, build or CI run is working on it.
 - One button, "Open the pull request".
 
-The card leaves at the next check, at most a minute later, once the pull request merges, closes or gets a new commit, or once a review, a build or a CI run works on it. It is never listed under You handled today. If the work ends and the finding still holds the pull request, the card comes back.
+The card leaves at the next check, at most a minute later, once the pull request merges, closes or gets a new commit, once a review, a build or a CI run works on it, or once nothing named above holds it any more. It is never listed under You handled today. If the work ends and something still holds the pull request, the card comes back.
 
-With Home Assistant set up, a stalled blocker also pushes one notice to your phone with the finding and the link, once per commit and finding.
+With Home Assistant set up, a stalled blocker also pushes one notice to your phone with what holds it and the link, once per commit and hold (two findings are two holds).
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -632,8 +632,8 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - When the watcher records a check over 17 minutes (17m 01s or more) from a run newer than the last such one, it files one issue in the project's repository titled "CI: the check on <branch> runs over 17 minutes", naming the run, attempt, duration and end time.
     - The issue also lists the run's slowest test files with their seconds (at most ten) and says whether the gates test pass ran or was skipped. That pass runs the tests of `bin/check`'s own gates; `bin/check` skips it when a change leaves the gates unchanged.
     - Both come from the log of the `check` job. When that log cannot be read or holds no result of the tests, for example because CI stopped the job first, the issue says that they are not known and stays that way until a newer slow run updates it.
-    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, also without its label `intakt:slow-main-check`. Keep the label anyway: if the number was never recorded (a lost answer), only the label finds the issue.
-    - Filing and updating that issue needs the GitHub App installation's `issues:write` permission; without it no issue is filed and the watcher logs a warning on each tick while a slow check waits to be reported.
+    - A later slow run updates that same issue while it is open; once you close it, the next slow run files a new one. Close it while Intakt is updating it, and the next tick files a new one. It is found by its recorded number, or else among the open issues of your GitHub App, also without its label `intakt:slow-main-check`.
+    - Give the GitHub App installation the `issues:write` permission for that issue. Without it GitHub may file the issue without its label, which the log then says once, or refuse it; a refused issue is tried again on each tick with a warning in the log.
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
@@ -721,7 +721,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a blocker an open finding holds ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a stalled blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -731,7 +731,7 @@ Run `php bin/console intakt:notifier:test` to send a test notice. It prints `del
 
 The reason never shows the token or the address: it names a malformed setting, not its value. An address with a user name or password (`user@` or `user:password@`) is refused as malformed; Home Assistant takes only the token.
 
-Each notice is sent at most once per item and state: a hand-over run again, or a blocker still held by the same finding at the same commit, sends none once one was tried, delivered or not.
+Each notice is sent at most once per item and state: a hand-over run again, or a blocker still held by the same thing at the same commit, sends none once one was tried, delivered or not.
 
 Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
@@ -1078,14 +1078,19 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 
 - the "Where we are this week" line;
 - the "At a glance" table;
-- the merges per week;
 - the token totals with their dates;
 - the tokens of the Claude API key and of GPT building, each with its first and last day;
 - the issues opened so far, split into done, dropped and open;
 - the milestone table;
 - the charts.
 
-It draws three charts as SVG files in `docs/journey/`: tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+It draws three charts as SVG files in `docs/journey/`, each with one point or bar group per week (Monday to Sunday, UTC):
+
+- the pull requests merged;
+- the tokens per merged pull request;
+- the issues closed so far (done or dropped) beside those still open at the end of the week.
+
+Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
 
 Every figure it writes is followed by its kind, like the review report:
 
@@ -1103,7 +1108,9 @@ It reads the milestones, issues and pull requests of the repository named by `GI
 
 It prints `<file> regenerated` for each file it changed, or `docs/journey.md and its drawings are current` when nothing changed, and exits 0.
 
-The token chart changes only when `usage.jsonl` does. The merges on its days are counted when it changes and kept on the page in a hidden comment below the tokens per merged pull request table, until it changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
+The chart of merged pull requests runs to the day of the run, while the token chart changes only when `usage.jsonl` does.
+
+The merges on the days of `usage.jsonl` are counted when the file changes and kept on the page in a hidden comment below the tokens per merged pull request table, until the file changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
 
 It exits 1 with a message and writes nothing on:
 
@@ -1674,6 +1681,16 @@ The workflow `.github/workflows/pull-request-text.yml` applies the same rule to 
 
 Fix it as for a commit: put the reference in backticks, or add `<!-- upstream-link: <reason> -->` on its line where a real link absolutely makes sense. An entry GitHub already put on the other project's timeline stays. Pull requests from forks and from Dependabot are not checked.
 
+### References to other projects in what Intakt posts
+
+Intakt repairs its own text instead of refusing it. In every pull request description, review, comment and issue body it writes to GitHub, a plain reference to another repository's issue, pull request or commit is put in backticks before posting (inside an HTML block, in a `<code>` tag), so GitHub does not link it and the other project gets no entry on its timeline. A Markdown link to one becomes its text followed by the address in backticks.
+
+- **To keep a real link:** put `<!-- upstream-link: <reason> -->` on the same line. That line is posted as it is.
+- **Left as it is:** references to the repository the text is written to, such as `#12`, titles, and text people wrote on GitHub, also around the open findings Intakt adds to a description.
+- **Not undone:** Intakt does not go back over text posted before; an entry already on the other project's timeline stays even when the reference is edited.
+
+A text Intakt cannot read for references is not posted: the write fails with `The text could not be read for references to other projects, so it is not posted`.
+
 ## Running a probe against an install
 
 `php bin/probe tests/Probe/NAME.php` boots the same scratch instance and runs one small PHPUnit test (a name ending in `Test.php`) or PHP script against it, with the network cut, so anything that reaches for the network fails. The script or test finds the instance's address in the environment variable `INTAKT_INSTANCE_URL`. Its output is printed, followed by a line `exit code: N`, and the command exits with that code. A probe still running after 60 seconds is stopped with exit code 124. The instance, its files and anything the probe started are removed afterwards. It needs Linux with `unshare` and `ip`, which cut the network for the run.
@@ -2184,13 +2201,19 @@ Filing starts no build: add the project's eligibility label to make the issue a 
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
 
-The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green, no review, build or CI run works on it and an open finding holds it, the [Waiting on you page](#the-dashboard) shows a card naming the finding, with the pull request's link. A blocker that merges before that raises nothing.
+The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green and no review, build or CI run works on it, the [Waiting on you page](#the-dashboard) shows a card naming what holds it, with the pull request's link. A blocker that merges before that raises nothing. The card names the first of these that applies:
+
+- a red check: CI on its current commit has failed since, or was cancelled and not run again;
+- an open finding, the most severe one;
+- a missing approval: no published review has approved its current commit, or the commit touches protected paths and waits for your approval.
+
+An approved blocker with green CI raises no card, also when it is not merged yet.
 
 A CI run that Intakt read as still running counts until Intakt reads another result, so a failed read, a GitHub rate limit or a network outage raises no card for it.
 
 The check reads Intakt's own record of the mark, so a `blocker` label added by hand is never checked, and neither is a blocker marked before this check was installed. On an install from a clone, keep `php bin/console messenger:consume scheduler_blocker_stalls` running; the container image does it for you.
 
-Planned: marking for other gates, merging a blocker first (#5147), a card for a blocker held by a missing approval or a red check, and the Security engineer's work on it.
+Planned: marking for other gates, merging a blocker first (#5147), and the Security engineer's work on it.
 
 ### Project mode
 
@@ -2506,7 +2529,13 @@ A skipped file, a refused or failed read, a read on another server, a changed te
 
 ### The review size limit
 
-The size check does not use this setting yet, so changing it does not change what a review accepts today; a later part of the work makes the check use it. Each project can already set how large a change a review will take, as the number of characters of diff, in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
+The largest change the review lane takes, as a number of characters. A pushed head whose whole change measures more is neither reviewed nor sent back: it goes to the Maintainer for a split ([how it is measured](../architecture/lanes.md#size-screening-of-a-pushed-head)).
+
+Every new head is measured again, always as the whole change against the base branch. So a rework can take a pull request past the limit, and a later push that makes it smaller gets its review. A merge of main that [landing](#landing-approved-heads) pushed is measured only when it does not land.
+
+`php bin/console intakt:lanes:handed-over` lists such a head, and the ledger records `head_split_requested` with its size and the limit. No build or review starts for it and it is not held. Split the pull request, or raise the limit and put the head back with `php bin/console intakt:lanes:handed-over <project> <change>`.
+
+Each project can set its own limit in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
 
 ```yaml
 projects:
@@ -2514,7 +2543,7 @@ projects:
         review_size_limit: 350000
 ```
 
-A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` The setting is read and checked at start, and other parts of Intakt can read it per project. A project named with digits only, such as `2024`, keeps its own limit like any other.
+A project without `review_size_limit` has the limit of 200000 characters. The value must be a positive whole number: `0`, a negative number, a fraction or text such as `abc` stops Intakt from starting, with `The review size limit of this project (review_size_limit) must be a positive whole number of characters of diff, for example 200000.` A project named with digits only, such as `2024`, keeps its own limit like any other.
 
 ### The weekly share
 
@@ -3579,7 +3608,11 @@ The review lane's red-CI send-backs of the change count too: two in a row are fr
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 
-It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
+It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `past_split_tier`, `nothing_to_rework`, `review_budget_reached`, `held` or `run_limit_reached`, and exits with 1 for a refusal.
+
+`past_split_tier` means the whole change is longer than the project's `review_size_limit`: it is too long for one review, and the Developer cannot split a pull request that is already pushed. The refusal counts no run and hands the task over like a refusal at the limit (below).
+
+Split the pull request, or [raise the limit](#the-review-size-limit), put the head back with `php bin/console intakt:lanes:handed-over <project> <change>` and ask again. A head that is not put back stays handed over, so the request is refused again also under the higher limit.
 
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
@@ -3617,7 +3650,7 @@ The run limit is checked only after the other checks pass. Only accepted decisio
 
 Before `nothing_to_rework` and the run limit, a head the [round budget](#reviewing-a-branch) handed over is refused with `review_budget_reached`, which counts no run, also when a later round approved that head and its CI is green. When the latest round's head or its recorded verdict step cannot be read, or new rounds keep opening on that head while it is checked, the command prints `rework not decided: ...` instead and counts no run, since that round may be the hand-over.
 
-Each refusal at the limit or the round budget then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
+Each refusal at the limit, the round budget or the split tier then hands the task over: it labels the task's issue `intakt:needs-you`, posts one comment there and lists the task on Waiting on you, on the board's Needs you card and in `needs_you` of `intakt:status`.
 
 It prints `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over:` and the reason, for example when no build of this install names the task of the pull request.
 
@@ -3625,7 +3658,11 @@ The next request for the pull request finishes a hand-over that stopped half-way
 
 If it stops again, the command prints `not handed over:` and the reason and exits with 1 before it checks anything else; it also stops so, writing nothing to GitHub, when the project now names another repository than the pull request's. The item leaves once a build step of the task is recorded again.
 
-When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records no decision. See [Rework](../architecture/build-rework.md).
+When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running, the size of the whole change cannot be measured or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records no decision. See [Rework](../architecture/build-rework.md).
+
+For a size that cannot be measured, the message starts with `The size of the head of pull request <n>` and ends with the cause when one is known. The request counts no run, builds nothing and does not hand the task over, because the head may still fit the limit.
+
+Fix the cause the message names, then run the command again: it reads the change anew. When it names none, a push usually replaced the head meanwhile, so run it again after the watcher's next look at the project.
 
 ## Sizing a new task
 
@@ -3805,9 +3842,9 @@ A conflict (`main_conflicts`), a branch or main that moved since the reads, or a
 
 After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
 
-When the head is not handed off after the push, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it. When the task or pull request changed before the push, the merge never reaches the branch.
+When the head is not handed off after the push, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it; past the [review size limit](#the-review-size-limit), it goes to the Maintainer instead. When the task or pull request changed before the push, the merge never reaches the branch.
 
-`merge_not_published` means Intakt could not confirm the push: the branch refused it, or its answer was lost. The merge is then usually not on the branch. If it did arrive, it is reviewed like any new head.
+`merge_not_published` means Intakt could not confirm the push: the branch refused it, or its answer was lost. The merge is then usually not on the branch. If it did arrive, it is reviewed like any new head, or goes to the Maintainer when it is past the review size limit.
 
 A refused head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 

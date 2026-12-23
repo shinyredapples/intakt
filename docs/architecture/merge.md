@@ -77,7 +77,7 @@ The watcher's own label pass must not count as such an edit. So while the merge 
 
 It then reads CI on exactly the merged commit. Green reads the task and pull request once more and hands off; failed releases as `merged_head_ci_failed`; cancelled is `ci_not_green`.
 
-Queued, running or no CI, or a read that fails, clears `job_started_at` and raises `LandingHeld`, so the job comes back in a minute while the slot stays held, at most until the wait ceiling. A turn that ended during those reads is not retried. A main that moved during that wait is not detected yet.
+Queued, running or no CI, or a read that fails, clears `job_started_at` and raises `LandingHeld`, so the job comes back in a minute while the slot stays held, at most until the wait ceiling. A turn that ended during those reads is not retried. A main that moved during that wait is not detected yet: the update of main in part 4 of #344 has to refuse it.
 
 ### While the merge is pushed
 
@@ -91,7 +91,7 @@ Every release asks for that lock under the slot's row lock and lets go of it at 
 
 A listing during the turn records the merge as seen, leaves it out of review and notes that in `watcher_seen_change.left_to_landing_head` (migration `Version20261223100000`), all in one transaction. So when a turn that recorded a merge ends for any reason but `merged`, `LandingTurns::handOnFreed()` queues `Contract\MergeLeftUnlanded` in the transaction of the release.
 
-The watcher's `ReviewUnlandedMergeHandler` takes the listing's lock (a running listing brings the message back in five seconds) and, only if that commit is still the head last listed and still left to its turn, clears its queued mark and makes it a pending head. The next tick queues it in the review lane and reads its CI, as for any pushed head.
+The watcher's `ReviewUnlandedMergeHandler` takes the listing's lock (a running listing brings the message back in five seconds) and, only if that commit is still the head last listed and still left to its turn, clears its queued mark and makes it a pending head. As for any pushed head, the next tick queues it in the review lane and [measures it](lanes.md#size-screening-of-a-pushed-head) before it reads its CI; one past the limit goes to the Maintainer.
 
 `SeenChange::sendBackToReview()` clears `left_to_landing_head` in the same transaction. `SeenChange::see()` clears it when a later listing shows a new head or update time, and the merge's queued mark (`queued_head`) with it. Once the turn ended, that listing makes the merge a pending head and the same tick queues it in the review lane. While the turn holds the slot, the listing leaves it to landing again.
 
@@ -138,7 +138,9 @@ Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
 
-`LandingPublicationTest` pushes for real, two heads in turn included, and `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it.
+`LandingPublicationTest` pushes for real. Two heads ready at once take their turns after green CI and after failed CI on the first merged head, with one merge of main each. The second runs the job its promotion queued. A job delivered again while CI is pending, after the hand-off or after failed CI changes no branch.
+
+`MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it.
 
 `MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells another bot from Intakt, the Maintainer's App and a person.
 

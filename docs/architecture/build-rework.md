@@ -15,8 +15,10 @@ For the same reason a `<remote>` that `PushRemoteCheck::failureOfRemote(<project
 It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints one decision line, which an accepted decision follows with the input lines of [The builder input](#the-builder-input) and the step lines of [The rework run](#the-rework-run):
 
 - `rework accepted: run <n> of 3`;
-- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before `nothing_to_rework` and the run count ([Counting](#counting)), when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows from the hand-over of the task: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
-- `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, or the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`) (`ReworkNotDecided`). Nothing is recorded then, because every decision is one row.
+- `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`), `past_split_tier` (`ReworkDecision::pastSplitTier()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before `nothing_to_rework` and the run count ([Counting](#counting)), when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
+- `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`), or the head's size cannot be measured (`PushedHeadSizing::screen()` throws or answers `Unread`) (`ReworkNotDecided`).
+
+  No decision is recorded then, because every decision is one row. The size screening may already have recorded a row of its own ([The ledger](#the-ledger)).
 
 ## The checks
 
@@ -40,6 +42,10 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
    - A pull request run without its pull request is left out: GitHub leaves out the pull request of a run from a fork, so a fork's pull request on the same commit cannot turn this one red.
    - Of the kept runs, the newest of each workflow and event counts (`CiRun::isNewerRunOf()`), and one `failed` run is red CI. Each kept run that names the pull request is compared under the listed address, so a passed rerun replaces a failed run the forge listed under another spelling of it.
 4. **Below the limit:** see Counting.
+
+Under the decision lock, before step 3, the Counting limits or a [merge of main after a blocker](#after-a-blocker) decides anything, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)).
+
+A head past it is refused with `past_split_tier`: no run is spent, no job starts and no hold is set, and the command hands the task over with the cause `split_tier`, because the Maintainer splits it. A head whose change the watched clone could not give whole is `rework not decided` with the reason, never accepted unmeasured.
 
 `Review/Infrastructure/StoredChangeRequests` answers `ChangeRequests`: of the change's rounds, newest first (`ReviewRounds::ofEverySpelling()`), the first decided round of exactly that head whose publication is recorded (`ReviewRound::publishedAt()`, set after a forge write that took), and the verdict the loop publishes for it (`VerdictForTheLoop::of()`): a `failure` with a comment asks for changes.
 
@@ -94,6 +100,8 @@ The command prints `<step> passed` for each step that passed, then:
 
 The decision and the input stay recorded whatever the run does, and a run that failed counts as a run.
 
+The watcher measures the pushed head again before it reads its CI. Past the review size limit the head is handed to the Maintainer, with no review, send-back, further rework or hold. The hand-back check before the push does not rule that out, because its size measure [counts differently](review-flow.md#the-screening-and-the-builders-size-measure).
+
 ## Holds
 
 A rework that changes nothing while a finding needs something outside the pull request holds its head instead of sending it to another review (issue #5320, [design](../design/05-architecture/09-maintainer-agent.md)).
@@ -138,6 +146,8 @@ Each decision is one row, and an assembled input adds one more, so a ledger that
 - `rework_held` (a row of the rework run, not of a decision): `project`, `number`, `change`, `head`, `main` (main's commit when it was held) and `reason` (`outside_change` or `red_ci`), never the Developer's text.
 - `rework_hold_released`: `project`, `change`, `head`, `hold` (the id of the `rework_held` row), `main` (the moved commit) and `route` (`merge_main`).
 
+The size screening a decision asks for (`SizePushedHead`) can append a row of its own before the decision's, with the project as its subject: `head_sized` for a head within the limit, or `head_split_requested` together with the hand-over of the head's review lane entry. A head already recorded within the limit at the same merge base, or already waiting for its split, gets no second row ([The ledger](ledger.md)).
+
 The rework run then appends the rows of a build run: one `build_step_ended` per step with a run id of its own, the push's `push_intended` and `branch_pushed` (or `push_refused`), and no `change_intended` or `change_opened`. Its passed `push` row holds `branch` and `head` and no `next` ([The ledger](build-task.md#the-ledger)).
 
 ## The test environment
@@ -156,6 +166,7 @@ Tests, the first two in the `persistence` group:
 - The same file: a hand-over stopped after its record (the label failed) is completed first by the next request once CI is green (`nothing_to_rework`) or the pull request is no longer open (`not_open`), a second failure ends the request before its options are checked or anything is decided, a hand-over completed first is reported once though the limit refuses again, a completed one is not completed again, and one of another pull request or project is left alone.
 - `ReworkPullRequestCommandTest.php` too: a failed pull request run that names no pull request (no red CI) beside a failed push run or unlinked suite (red CI), and a passed rerun of a failure listed under another spelling.
 - The same file: a head the round budget handed over refused with `review_budget_reached` and handed over once, also with green CI and no request for changes, and an unreadable budget leaving it undecided.
+- The same file: a head past the split tier refused with `past_split_tier` and handed over without a run, also when a merge of main after a blocker was due, and an unmeasured head left undecided.
 - The same file: a limit row the ledger refused leaving nothing; refusals not counted; other pull requests and projects apart; a project pointed at another repository; a head that moved or a pull request that closed while its CI was read; a forge or ledger failure and a held lock recording nothing.
 - The same file: the input's counts and ledger row, a head Intakt never reviewed, another reviewer's text reaching the rendered prompt only between its fence lines (also a forged closing marker), a refusal assembling nothing, a task the ledger cannot name and an input the ledger refuses.
 - The same file: a failed check named once (also a failed push and pull request run of one workflow) and a passed rerun not, the decision's failed check kept though a rerun passes before the input is assembled, and a preview that shows markup as text and escapes control bytes.
@@ -166,6 +177,7 @@ Tests, the first two in the `persistence` group:
 - `tests/Core/Build/UseCase/HandOverTask/NewestBuildStepTest.php`: the newest build step row of the project's task, none for a task without one.
 - `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`; a rework that asks storing its question with the decided pull request and head, and a later rework whose build job built clearing it.
 - The same file, holds: an unchanged rework that names an outside change held without a push, a held head refused without using a run, a move of main releasing the hold once into a rework whose prompt asks to merge main, a failed run after the release leaving the next run an ordinary rework, and an unchanged rework without the line, or whose main cannot be read, not held.
+- The same file, size: a first rework pushes a head past the review size limit, measured by the production `SizePushedHead` on the remote's commits, and the next request is refused with `past_split_tier`: the task is handed over, with no second accepted run, build step, push or hold.
 - `tests/Core/Build/UseCase/ReworkPullRequest/HeldHeadsTest.php` (`persistence`): one release per move of main, none while main stays, a new head not held, a release offered to one run and spent by its `rework_accepted` row, none offered once the head is held again, a busy lock leaving the hold, an unreadable main, another project, and a hold whose main or ledger write fails.
 - `WatchPullRequestsHandlerTest::testEveryTickReleasesTheReworkHoldsOfItsProjectAlsoWhenTheListingIsUnchanged`: the tick's release call.
 - The same file, with `HeldHeads` on the SQLite ledger wired into the tick: a reviewed head held for an outside change starting no further review while main stays, a move of main released once over two ticks with `route` `merge_main` and no review of the unchanged head, and a new head of the held pull request starting its own review while the old head stays held.

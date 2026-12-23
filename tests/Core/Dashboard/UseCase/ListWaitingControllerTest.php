@@ -24,6 +24,7 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Dashboard\UseCase\ListWaiting\ListWaitingController;
+use Intakt\Core\Maintainer\Contract\HeldBy;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -175,6 +176,29 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         self::assertStringContainsString('Its CI turned green at 2026-10-28 11:00 UTC, the finding is still open', $item->filter('.conseq')->text());
         self::assertSame(['Open the pull request', 'https://github.com/acme/widget/pull/4871'], [$item->filter('a.wait-act.primary b')->text(), $item->filter('a.wait-act.primary')->attr('href')]);
         self::assertSame('1', $page->filter('.rail a.nav[data-k="waiting"] .count')->text());
+    }
+
+    #[DataProvider('holdsWithoutAFinding')]
+    public function testAStalledBlockerHeldByNoFindingNamesItsHoldAndLinksToItsPullRequest(HeldBy $hold, string $lead, string $state): void
+    {
+        $this->noticesAre();
+        $this->ledger->stallBlockerHeldBy($hold);
+
+        $item = $this->browser->request('GET', '/waiting')->filter('.wait-item');
+
+        self::assertSame($lead, $item->filter('h2.wait-lead')->text());
+        self::assertStringContainsString($state, $item->filter('.conseq')->text());
+        self::assertStringNotContainsString('finding', $item->text());
+        self::assertSame(['Open the pull request', 'https://github.com/acme/widget/pull/4871'], [$item->filter('a.wait-act.primary b')->text(), $item->filter('a.wait-act.primary')->attr('href')]);
+    }
+
+    /**
+     * @return iterable<string, array{HeldBy, string, string}>
+     */
+    public static function holdsWithoutAFinding(): iterable
+    {
+        yield 'a missing approval' => [HeldBy::MissingApproval, 'Blocker #4871 of alpha is held by a missing approval', 'Its CI turned green at 2026-10-28 11:00 UTC, its current version has no approval yet'];
+        yield 'a red check' => [HeldBy::RedCheck, 'Blocker #4871 of alpha is held by a red check', 'Its CI turned green at 2026-10-28 11:00 UTC, a check has failed or was cancelled since'];
     }
 
     public function testAStalledBlockerLeavesThePageWhenItsStallEnds(): void

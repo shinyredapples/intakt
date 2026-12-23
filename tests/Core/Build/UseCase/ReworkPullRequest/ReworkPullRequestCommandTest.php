@@ -74,7 +74,6 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\GitStream;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
@@ -83,6 +82,7 @@ use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BranchPushRequest;
 use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\Git\Contract\RefusedPush;
@@ -95,6 +95,8 @@ use Intakt\Core\HandBack\Contract\MissingEvidenceItems;
 use Intakt\Core\HandBack\Contract\PullRequestTextOutcome;
 use Intakt\Core\HandBack\Contract\PullRequestTextRound;
 use Intakt\Core\HandBack\Contract\PullRequestTextVerdict;
+use Intakt\Core\Lanes\Contract\PushedHeadScreening;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -158,6 +160,7 @@ use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Build\UseCase\BuildTask\NoRegressionTests;
 use Intakt\Tests\Core\Build\UseCase\HandOverTask\PostedTaskLabels;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\PostedTaskComments;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -168,6 +171,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -329,6 +333,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     // The review lane's own lookup when a test judged real rounds, so the budget is read from them and not from a stub.
     private ?ChangeEscalations $realEscalations = null;
+    private PushedHeadSizing $sizing;
 
     public function testAHeadTheReviewBudgetHandedOverIsRefusedWithoutARunAndHandedOverToTheMaintainer(): void
     {
@@ -893,6 +898,73 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->opened(self::PULL, Opening::Created, 'beta');
 
         self::assertSame("rework refused (not_opened_by_intakt): this install did not open pull request 7\n", $this->rework()->getDisplay());
+    }
+
+    public function testAHeadPastTheSplitTierIsRefusedWithoutSpendingARunAndItsTaskIsHandedOver(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->sizing = $this->pastTheSplitTier();
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(
+            "rework refused (past_split_tier): the head of pull request 7 is past the review size limit, so no run starts and the Maintainer splits the task\n"
+            ."handed over: issue 42 is labelled intakt:needs-you and waits for you\n",
+            $tester->getDisplay(),
+        );
+        self::assertSame([[LedgerEventKind::ReworkRefused, 'past_split_tier']], $this->recorded());
+        self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
+        self::assertSame(['split_tier'], $this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'));
+        self::assertSame([null, []], [$this->clonedBranch, $this->pushedBranches]);
+    }
+
+    public function testAHeadPastTheSplitTierWhoseBlockerMergedStartsNoMergeOfMainAndKeepsItsHandOver(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->sizing = $this->pastTheSplitTier();
+
+        self::assertStringStartsWith('rework refused (past_split_tier)', $this->rework()->getDisplay());
+        self::assertSame([['split_tier'], [], []], [$this->fieldsOf(LedgerEventKind::TaskHandedOver, 'cause'), $this->fieldsOf(LedgerEventKind::ReworkAccepted, 'run'), $this->pushedBranches]);
+        self::assertTrue(new BlockerMergeRequests($this->runsLedger)->isOutstanding('acme', $this->change(self::PULL, self::HEAD)));
+    }
+
+    public function testAHeadWhoseSizeCannotBeMeasuredIsNotDecidedAndRecordsNothing(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->sizing = new class implements PushedHeadSizing {
+            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
+            {
+                return PushedHeadScreening::Unread;
+            }
+        };
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringStartsWith('rework not decided: The size of the head of pull request 7', $tester->getDisplay());
+        self::assertSame([], $this->recorded());
+    }
+
+    public function testAHeadWhoseSizingFailsIsNotDecidedWithTheReasonAndRecordsNothing(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0)];
+        $this->sizing = new class implements PushedHeadSizing {
+            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
+            {
+                throw new RuntimeException('git ran out of time');
+            }
+        };
+
+        $tester = $this->rework();
+
+        self::assertSame([Command::FAILURE, []], [$tester->getStatusCode(), $this->recorded()]);
+        self::assertStringStartsWith('rework not decided: The size of the head of pull request 7', $tester->getDisplay());
+        self::assertStringContainsString('git ran out of time', $tester->getDisplay());
     }
 
     public function testAHeadWithGreenCiAndNoReviewAskingForChangesIsRefusedWithItsReason(): void
@@ -1499,6 +1571,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        $this->sizing = new WithinTheSizeLimit();
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
@@ -1647,6 +1720,16 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         new InterruptedMergeOfMain(new BlockerMergeRequests($this->runsLedger), $this->locks, $this->ledger, $heads, new TaskOfChange($this->ledger, $this->issues()), $steps, new UnfinishedHandOvers($this->ledger, $current), $handOver, new NullLogger())->handOver('acme', new ChangeId(self::PULL), new CommitId(self::HEAD));
     }
 
+    private function pastTheSplitTier(): PushedHeadSizing
+    {
+        return new class implements PushedHeadSizing {
+            public function screen(string $project, ChangeId $change, CommitId $head): PushedHeadScreening
+            {
+                return PushedHeadScreening::PastSplitTier;
+            }
+        };
+    }
+
     // Shaped as the review lane's SendBackRedCi records it, because the rework input reads only those rows.
     private function sentBackForRedCi(string $head, int $failedJobs, RedCiCause $cause = RedCiCause::CiFailed): void
     {
@@ -1711,7 +1794,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $holds = new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger());
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), $this->sentBack(), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, new BlockerMergeRequests($this->runsLedger));
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), $this->sentBack(), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, $this->sizing, new BlockerMergeRequests($this->runsLedger));
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));

@@ -8,24 +8,24 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## First steps
 
-1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start.
+1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works without the dashboard.
 2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
 3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
-4. Open **You**. Anything only you can decide shows there, oldest first, also a finding stalling a fix for main. On **Nothing needs you**, see below.
+4. Open **You**. Anything only you can decide shows there, oldest first, also what stalls a fix for main (a finding, missing approval or red check). On **Nothing needs you**, see below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
 ## Why a task did not end in a merge
 
 - **What you see:** a task has no pull request, or an unmerged one.
-- **Why:** each one records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget`, `blocker_merge` or `protected_paths` (owner). A failed clone, a mirror failure or a refused push records none.
+- **Why:** each one records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget`, `split_tier`, `blocker_merge` or `protected_paths` (owner). A failed clone, mirror failure or refused push records none.
 - **What to do:** a task `intakt:build:rework` handed over gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_handed_over`, `task_needs_person`, `owner_asked` or `review_cycles_handed_over`.
 
 ## Intakt stops at start with "not a log level"
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
 - **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a stray key is not printed.
-- **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
+- **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then restart Intakt.
 
 ## The setup wizard says no provider has a key
 
@@ -37,7 +37,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** "The provider refused the key", or "The key has the form of no listed provider".
 - **Why:** the provider said no, or the text is not a whole key of a provider Intakt knows.
-- **What to do:** copy the whole key again from the provider's page; check it is still valid.
+- **What to do:** copy the whole key again from the provider's page; check it is valid.
 
 ## A reviewer reads Blocked
 

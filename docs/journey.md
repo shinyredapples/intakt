@@ -1,20 +1,106 @@
-# Journey: from an empty repository to a review panel that builds itself
+# Journey: how Intakt is taking over its own kitchen
+
+Intakt is a crew of AI agents for your code: its Code reviewers read a change, its Judge makes one list of what to fix,
+and plain code decides the verdict. An older crew, the build loop that developed Intakt, still cooks here: it builds and
+merges Intakt's own code. This page tells how Intakt takes over that kitchen station by station. Today it does the
+tasting, and it is learning the stove.
 
 <!-- journey:begin this-week -->
+
 **Where we are this week** (from Monday 2026-12-07 to 2026-12-13): pull requests merged: 166 counted (in the whole week before: 114 counted); issues opened: 295 counted; issues closed, done or dropped: 195 counted; issues open now: 299 counted. The first milestone by due date with an open issue is M7 Builder half: 754 counted done, 151 counted open.
 
 Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
 <!-- journey:end this-week -->
 
-Intakt was started on 2026-10-24 for the Symfony AI & MCP Hackathon (deadline 2026-11-22). Most of it was built by the
-build loop that developed Intakt, an AI runner Intakt is designed to replace: sessions wrote the design and the plan, the loop built the
-issues, and a panel of AI reviewers approved or sent back every pull request. This page follows that path milestone by
-milestone: what was planned, what happened, what changed, and what we learned. The Symfony and Symfony AI features
-behind it are on [Highlights](https://shinyredapples.github.io/intakt/highlights/).
+## The story so far
+
+### An empty kitchen
+
+On October 24, 2026, Intakt was a name and an empty first commit. Two days later it had a design. A day after that the
+design had become 31 plan tasks ([#5](https://github.com/shinyredapples/intakt/issues/5) to
+[#35](https://github.com/shinyredapples/intakt/issues/35)), each saying how to tell when it is done.
+
+Writing such a menu is work for a Tech lead, a seat [on the team](https://shinyredapples.github.io/intakt/team.html) that was
+still empty. AI sessions did it instead, and on October 27 the older loop started to cook its own replacement. The
+ingredients were PHP 8.5, Symfony and Symfony AI; what became of them is on
+[Highlights](https://shinyredapples.github.io/intakt/highlights/).
+
+### One missing program stops the line
+
+On November 2 one pull request held up everything behind it for hours. The CI image lacked a program, FrankenPHP, so
+CI could not turn green. Adding a package also needed the owner's yes, and the loop asked for that only once CI was
+green. Each side waited for the other.
+
+Getting stuck work moving is the job of the Maintainer, the tortoise
+[on the team page](https://shinyredapples.github.io/intakt/team.html), who had not joined yet. So the older loop learned
+it the hard way: since that day every stall gets a named cause and a way out, and the owner is asked on first sight
+([#595](https://github.com/shinyredapples/intakt/issues/595)).
+
+### Right answers on unreadable slips
+
+On November 9 Intakt's [Code reviewers](https://shinyredapples.github.io/intakt/team.html) got their first tasting, started
+by hand: three pull requests that the older loop judged too. The verdicts matched on all three. Then came the check of
+the records, and every single verdict failed it. The taste was right, and nobody could have used the slip it was written on.
+
+That was fixed before anything else ([#1253](https://github.com/shinyredapples/intakt/issues/1253)). The plan grew bolder
+the same day: no stage of only watching. Intakt would take one reviewer's seat, on real pull requests
+([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
+
+### The first guest finds four faults
+
+November 22 was the deadline of the hackathon Intakt was started for. Nine days before it, Intakt was set up the way a
+guest would do it: a clean machine, a clone, `docker compose up`. After 202 measured seconds it was running, and at 210 the
+octopus conductor, [Intakt itself](https://shinyredapples.github.io/intakt/team.html), printed the review command to try.
+
+Then the review with a Hugging Face token failed in two of three runs. That one visit found four faults no test had
+([#1801](https://github.com/shinyredapples/intakt/issues/1801) to [#1804](https://github.com/shinyredapples/intakt/issues/1804)).
+Four days later ten runs in a row reached a verdict
+([the timed run](https://github.com/shinyredapples/intakt/blob/main/docs/bench.md#timed-run)), and on December 6 v0.5.0
+was the first full release.
+
+### Every seat at the tasting table
+
+For a month the plan gave Intakt one seat, next to a reviewer of the older loop whose vote stayed required. On
+December 8 the owner decided otherwise: Intakt takes every seat, and its word counts from the first day
+([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+On December 9 it did. Since then the octopus conductor sends each new version of the loop's pull requests to all its
+[Code reviewers](https://shinyredapples.github.io/intakt/team.html), and the verdict counts for the merge. When it is late,
+the loop waits. The older loop reads a change itself only when Intakt hands it back or when the change repairs the
+review. So Intakt now judges the code it is made of.
+
+### One slow run, 281 alarms
+
+In the first hours of December 23 one CI run was slow. The
+[octopus conductor](https://shinyredapples.github.io/intakt/team.html) filed an issue about it, as it should. Then it
+filed the same issue again, and again, from 00:40 to 07:22 UTC: 281 counted alarms for one slow run.
+
+GitHub's answer did not name the app that had filed the issue, so Intakt took each success for a failure and tried once
+more. All but one were closed as duplicates. Now the issue number in the answer is proof enough
+([#5813](https://github.com/shinyredapples/intakt/issues/5813)).
+
+### Learning the stove
+
+This is the chapter being written now, milestone **M7 Builder half**. Three members join
+[the team](https://shinyredapples.github.io/intakt/team.html) with it: the Tech lead, the Developer and the Maintainer. As of
+December 23 one command takes an issue to a pushed pull request
+([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)), and a new task
+that gets a build slot is built without another command
+([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
+
+Three things are missing. Handing out the slots is still started by hand, the lane does not build work that was sent
+back, and Intakt does not move main yet ([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
+So the older loop still builds and merges Intakt's changes.
+
+M7 closes when Intakt takes tasks from the issue to the merge on one project in a test repository
+([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#m7-builder-half)). The next chapter here waits
+for that, or for the first change Intakt builds and merges on its own. After it comes M8 Switch, when the older crew
+hands over the keys.
 
 ## At a glance
 
 <!-- journey:begin glance -->
+
 | | |
 |---|---|
 | First merged pull request | 2026-10-26 |
@@ -31,22 +117,30 @@ The token figures and the merges they are divided by run from 2026-10-27 to 2026
 Merged pull requests per week:
 
 <!-- journey:begin merges-per-week -->
-| Week (Monday to Sunday) | Pull requests merged (counted) |
-|---|---|
-| 10-26 to 11-01 | 214 |
-| 11-02 to 11-08 | 228 |
-| 11-09 to 11-15 | 302 |
-| 11-16 to 11-22 | 523 |
-| 11-23 to 11-29 | 298 |
-| 11-30 to 12-06 | 114 |
-| 12-07 to 12-13 | 166 (so far, to 12-13) |
 
-Counted: from the pull requests the GitHub API lists, by the UTC day of their merge.
+![Pull requests merged per week (counted)](journey/merges-per-week.svg)
+
+Counted: from the pull requests the GitHub API lists, by the UTC day of their merge, in weeks from Monday to Sunday, each named by its last day; the last one runs to the day the page was generated.
+
+<details markdown="1"><summary>Pull requests merged per week (counted), as a table</summary>
+
+| Week to | Pull requests merged (counted) |
+|---|---|
+| 11-01 | 214 |
+| 11-08 | 228 |
+| 11-15 | 302 |
+| 11-22 | 523 |
+| 11-29 | 298 |
+| 12-06 | 114 |
+| 12-13 | 166 |
+
+</details>
 <!-- journey:end merges-per-week -->
 
 ## Token usage
 
 <!-- journey:begin token-totals -->
+
 From 2026-10-27 to 2026-12-12 the loop spent 4417M measured tokens on Intakt across every account: Claude 3683M measured (building 3090M measured, reviewing 592M measured) and GPT 735M measured (building 44.31M measured, reviewing 690M measured). Building took 71% measured, reviewing 29% measured.
 
 Up to 2026-11-21, the last full day before the hackathon deadline, with usage recorded from 2026-10-27 to 2026-11-21, the loop spent 2213M measured tokens on Intakt across every account: Claude 1929M measured (building 1612M measured, reviewing 317M measured) and GPT 285M measured (reviewing 285M measured). Building took 73% measured, reviewing 27% measured.
@@ -69,209 +163,70 @@ From 11-04 an API key takes over only when the subscriptions are spent. GPT revi
 subscription, which later also carries building.
 
 <!-- journey:begin account-days -->
+
 The Claude API key spent 118M measured tokens, first on 2026-11-06 and last on 2026-11-19. GPT spent 44.31M measured tokens on building, first on 2026-12-07 and last on 2026-12-12.
 
 Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.
 <!-- journey:end account-days -->
 
-Tokens per merged pull request, per day:
+Tokens per merged pull request, per week:
 
 <!-- journey:begin tokens-per-merge -->
-![Tokens per merged pull request (measured)](journey/tokens-per-merge.svg)
 
-Measured: the day's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged that day, counted from the GitHub API.
+![Tokens per merged pull request, per week (measured)](journey/tokens-per-merge.svg)
 
-<details markdown="1"><summary>Tokens per merged pull request (measured), as a table</summary>
+Measured: the week's tokens from the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`, divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers.
 
-| Day | Tokens per merge (measured) |
+<details markdown="1"><summary>Tokens per merged pull request, per week (measured), as a table</summary>
+
+| Week to | Tokens per merge (measured) |
 |---|---|
-| 10-27 | 697,395 |
-| 10-28 | 815,265 |
-| 10-29 | 465,553 |
-| 10-30 | 580,795 |
-| 10-31 | 614,820 |
-| 11-01 | 1,119,241 |
-| 11-02 | 1,125,351 |
-| 11-03 | 930,182 |
-| 11-04 | 1,101,219 |
-| 11-05 | 1,640,071 |
-| 11-06 | 1,602,748 |
-| 11-07 | 2,256,405 |
-| 11-08 | 2,473,839 |
-| 11-09 | 2,983,376 |
-| 11-10 | 1,891,810 |
-| 11-11 | 2,095,725 |
-| 11-12 | 1,115,264 |
-| 11-13 | 2,561,402 |
-| 11-14 | 1,799,343 |
-| 11-15 | 1,839,083 |
-| 11-16 | 2,174,016 |
-| 11-17 | 2,120,858 |
-| 11-18 | 3,309,910 |
-| 11-19 | 3,832,238 |
-| 11-20 | 2,633,797 |
-| 11-21 | 2,811,223 |
-| 11-22 | 2,184,375 |
-| 11-23 | 2,355,092 |
-| 11-24 | 2,962,107 |
-| 11-25 | 3,626,811 |
-| 11-26 | 1,624,855 |
-| 11-27 | 4,726,557 |
-| 11-28 | 4,829,598 |
-| 11-29 | 2,947,572 |
-| 11-30 | 3,635,341 |
-| 12-01 | 2,912,109 |
-| 12-02 | 6,017,378 |
-| 12-03 | none |
-| 12-04 | none |
-| 12-05 | 4,200,805 |
-| 12-06 | 5,852,799 |
-| 12-07 | 3,585,544 |
-| 12-08 | 4,836,531 |
-| 12-09 | 2,521,922 |
-| 12-10 | 2,437,674 |
-| 12-11 | 3,850,450 |
-| 12-12 | 5,647,456 |
+| 11-01 | 716,863 |
+| 11-08 | 1,472,302 |
+| 11-15 | 1,877,804 |
+| 11-22 | 2,670,622 |
+| 11-29 | 3,088,739 |
+| 12-06 | 4,504,955 |
+| 12-12 | 3,641,150 |
 
 </details>
 <!-- merges counted for usage sha256:7757231b5c3e78f8a4f8bbbb29b9100d621d0a408a0d336e0c1c14faefb48958: 2026-10-27=16 2026-10-28=23 2026-10-29=52 2026-10-30=22 2026-10-31=51 2026-11-01=48 2026-11-02=42 2026-11-03=49 2026-11-04=34 2026-11-05=18 2026-11-06=32 2026-11-07=30 2026-11-08=23 2026-11-09=17 2026-11-10=30 2026-11-11=34 2026-11-12=73 2026-11-13=51 2026-11-14=52 2026-11-15=45 2026-11-16=62 2026-11-17=64 2026-11-18=80 2026-11-19=51 2026-11-20=76 2026-11-21=81 2026-11-22=109 2026-11-23=78 2026-11-24=66 2026-11-25=45 2026-11-26=28 2026-11-27=3 2026-11-28=47 2026-11-29=31 2026-11-30=39 2026-12-01=13 2026-12-02=6 2026-12-05=21 2026-12-06=35 2026-12-07=32 2026-12-08=19 2026-12-09=28 2026-12-10=28 2026-12-11=19 2026-12-12=20 -->
 <!-- journey:end tokens-per-merge -->
 
 
-## Issues created and closed
+## Issues closed and still open
 
 <!-- journey:begin issue-totals -->
+
 From 2026-10-27 to 2026-12-13, the number of issues opened is 2782 counted. By their state today, done: 2338 counted, dropped: 145 counted, open: 299 counted.
 
-Counted: from the issues the GitHub API lists.
+Counted: from the issues the GitHub API lists, without those closed as a duplicate.
 <!-- journey:end issue-totals -->
 
-Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings. Closing kept pace in the first days; from 10-31, when the switch plan added M6 to M8, more were filed than closed almost
-every day, and 11-12 was the first day since 10-30 that closed more than it filed.
+Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings. After
+10-31, when the switch plan added M6 to M8, more issues stayed open each week until the deadline on 11-22. Then the
+number fell for two weeks, and in the week to 12-13 it rose again.
 
-<!-- journey:begin issues-per-day -->
-![Issues created and closed per day (counted)](journey/issues-per-day.svg)
+<!-- journey:begin issues-closed-and-open -->
 
-Counted: from the issues the GitHub API lists.
+![Issues closed and still open at the end of each week (counted)](journey/issues-closed-and-open.svg)
 
-<details markdown="1"><summary>Issues created and closed per day (counted), as a table</summary>
+Counted: from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.
 
-| Day | Created (counted) | Closed (counted) |
+<details markdown="1"><summary>Issues closed and still open at the end of each week (counted), as a table</summary>
+
+| Week to | Closed so far, done or dropped (counted) | Still open (counted) |
 |---|---|---|
-| 10-27 | 49 | 4 |
-| 10-28 | 27 | 27 |
-| 10-29 | 55 | 53 |
-| 10-30 | 25 | 26 |
-| 10-31 | 86 | 57 |
-| 11-01 | 89 | 58 |
-| 11-02 | 54 | 49 |
-| 11-03 | 81 | 57 |
-| 11-04 | 70 | 39 |
-| 11-05 | 42 | 23 |
-| 11-06 | 45 | 40 |
-| 11-07 | 56 | 42 |
-| 11-08 | 52 | 39 |
-| 11-09 | 50 | 31 |
-| 11-10 | 77 | 47 |
-| 11-11 | 56 | 44 |
-| 11-12 | 92 | 108 |
-| 11-13 | 182 | 158 |
-| 11-14 | 85 | 76 |
-| 11-15 | 76 | 62 |
-| 11-16 | 127 | 91 |
-| 11-17 | 46 | 91 |
-| 11-18 | 198 | 116 |
-| 11-19 | 74 | 71 |
-| 11-20 | 81 | 109 |
-| 11-21 | 88 | 99 |
-| 11-22 | 93 | 111 |
-| 11-23 | 56 | 97 |
-| 11-24 | 67 | 78 |
-| 11-25 | 55 | 87 |
-| 11-26 | 24 | 28 |
-| 11-27 | 10 | 13 |
-| 11-28 | 51 | 72 |
-| 11-29 | 29 | 43 |
-| 11-30 | 34 | 41 |
-| 12-01 | 15 | 14 |
-| 12-02 | 7 | 8 |
-| 12-03 | 0 | 0 |
-| 12-04 | 5 | 0 |
-| 12-05 | 20 | 33 |
-| 12-06 | 58 | 46 |
-| 12-07 | 25 | 44 |
-| 12-08 | 45 | 19 |
-| 12-09 | 66 | 30 |
-| 12-10 | 40 | 29 |
-| 12-11 | 49 | 24 |
-| 12-12 | 39 | 25 |
-| 12-13 | 31 | 24 |
+| 11-01 | 225 | 106 |
+| 11-08 | 514 | 217 |
+| 11-15 | 1,040 | 309 |
+| 11-22 | 1,728 | 328 |
+| 11-29 | 2,146 | 202 |
+| 12-06 | 2,288 | 199 |
+| 12-13 | 2,483 | 299 |
 
 </details>
-<!-- journey:end issues-per-day -->
-
-Open issues at the end of each day (a day that was not over when the page was generated: up to that moment):
-
-<!-- journey:begin open-issues -->
-![Open issues per day (counted)](journey/open-issues.svg)
-
-Counted: from the issues the GitHub API lists.
-
-<details markdown="1"><summary>Open issues per day (counted), as a table</summary>
-
-| Day | Open issues (counted) |
-|---|---|
-| 10-27 | 45 |
-| 10-28 | 45 |
-| 10-29 | 47 |
-| 10-30 | 46 |
-| 10-31 | 75 |
-| 11-01 | 106 |
-| 11-02 | 111 |
-| 11-03 | 135 |
-| 11-04 | 166 |
-| 11-05 | 185 |
-| 11-06 | 190 |
-| 11-07 | 204 |
-| 11-08 | 217 |
-| 11-09 | 236 |
-| 11-10 | 266 |
-| 11-11 | 278 |
-| 11-12 | 262 |
-| 11-13 | 286 |
-| 11-14 | 295 |
-| 11-15 | 309 |
-| 11-16 | 345 |
-| 11-17 | 300 |
-| 11-18 | 382 |
-| 11-19 | 385 |
-| 11-20 | 357 |
-| 11-21 | 346 |
-| 11-22 | 328 |
-| 11-23 | 287 |
-| 11-24 | 276 |
-| 11-25 | 244 |
-| 11-26 | 240 |
-| 11-27 | 237 |
-| 11-28 | 216 |
-| 11-29 | 202 |
-| 11-30 | 195 |
-| 12-01 | 196 |
-| 12-02 | 195 |
-| 12-03 | 195 |
-| 12-04 | 200 |
-| 12-05 | 187 |
-| 12-06 | 199 |
-| 12-07 | 180 |
-| 12-08 | 206 |
-| 12-09 | 242 |
-| 12-10 | 253 |
-| 12-11 | 278 |
-| 12-12 | 292 |
-| 12-13 | 299 |
-
-</details>
-<!-- journey:end open-issues -->
+<!-- journey:end issues-closed-and-open -->
 
 ## Timeline
 
@@ -309,6 +264,7 @@ timeline
 ## Milestones
 
 <!-- journey:begin milestones -->
+
 | Milestone | Goal | Due | Last issue closed | Done / open (counted) |
 |---|---|---|---|---|
 | M0 Unblock | Fixes the build loop needs before anything else | 10-27 | 11-05 | 7 / 0 |
@@ -325,123 +281,10 @@ timeline
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
 
-The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**
-([its chapter](#m6-intakt-becomes-the-whole-review-panel-12-09)).
-
-M3 and M4 finished eleven days early. M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
+The names are those GitHub had when the page was generated. The current milestone is M7:
+[its chapter](#learning-the-stove) says what closes it. M6 was planned as **Shadow** and became **Reviewer for the loop**
+([its chapter](#every-seat-at-the-tasting-table)). M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
 robustness issue a demo visitor could hit moved into it.
-
-### M0 to M2: the review core (10-24 to 11-12)
-
-**Planned:** one reviewer, then a panel with quorum and a judge.
-**Happened:** the design was written in two days and split into 31 plan tasks with acceptance criteria
-([#5](https://github.com/shinyredapples/intakt/issues/5) to [#35](https://github.com/shinyredapples/intakt/issues/35)). From there the loop built and reviewed each task.
-**Decided on the way (10-26):** PHP 8.5 and Symfony, MIT license, several projects per install, vendor accounts as
-a prioritized list, and Symfony AI 1.0 beta used to its limits, with bugs reported upstream.
-
-### M3 and M4: agents and a live dashboard (to 11-06)
-
-**Happened:** MCP server and client, the Store briefing, GitHub integration and the live dashboard landed ahead of
-schedule.
-**Learned:** a stall needs a named cause. On 11-02 one pull request blocked the whole critical path for hours: the CI
-image lacked FrankenPHP, and the owner's approval for a new package was only asked after CI went green, which it could
-not. Since then every stall gets a cause and a route, and owner decisions are asked on first sight ([#595](https://github.com/shinyredapples/intakt/issues/595)).
-
-### The plan changes (10-31 to 11-09)
-
-- **10-31, switch plan.** The hackathon release covers reviews. Three milestones were added after it: M6 Shadow,
-  M7 Builder half, M8 Switch, built from Intakt's design with the earlier loop as reference only ([#318](https://github.com/shinyredapples/intakt/issues/318)).
-- **11-03, take over as soon as possible.** The loop starts M7 before the deadline, protected by a strict pick order:
-  urgent first, then milestone by milestone ([#742](https://github.com/shinyredapples/intakt/issues/742)).
-- **11-09, no observe-only stage.** Intakt's review replaces one of the loop's reviewers on real pull requests at once
-  ([#1251](https://github.com/shinyredapples/intakt/issues/1251)). The first hand trial matched the loop's verdicts on three pull requests, but every recorded verdict failed
-  validation ([#1253](https://github.com/shinyredapples/intakt/issues/1253)): fixed before anything else.
-
-### M5: the demo (to 11-21)
-
-**Planned:** container image, `docker compose up`, a sample repository, the five-minute path.
-**Happened:** the five-minute path was timed in ten runs in a row on 11-17
-([the timed run](https://github.com/shinyredapples/intakt/blob/main/docs/bench.md#timed-run)).
-**Releases:** v0.1.0 on 11-11, then a release train twice a day (13:00 and 21:00); a test instance follows each tag.
-
-The week before the deadline:
-
-- **11-13, the backlog cut.** After an audit of every ticket, pull request and CI run, 70 issues were closed as not
-  planned and 84 were parked under the `parked` label. What is left open is what the deadline needs.
-- **11-13, the judged path on a clean machine.** The first run the way a juror will do it: clone,
-  `docker compose up`, then the review command the install prints. The install was running after 202 s and printed
-  the command at 210 s, but the Hugging Face path failed in 2 of 3 runs. The run produced four issues
-  ([#1801](https://github.com/shinyredapples/intakt/issues/1801), [#1802](https://github.com/shinyredapples/intakt/issues/1802),
-  [#1803](https://github.com/shinyredapples/intakt/issues/1803), [#1804](https://github.com/shinyredapples/intakt/issues/1804)).
-- **11-13, the subscription reviewers.** Trials of `claude_code` and Codex as reviewers that run on a subscription
-  instead of an API key showed where they differ from the API path
-  ([#1822](https://github.com/shinyredapples/intakt/issues/1822), [#1823](https://github.com/shinyredapples/intakt/issues/1823),
-  [#1824](https://github.com/shinyredapples/intakt/issues/1824), [#1835](https://github.com/shinyredapples/intakt/issues/1835),
-  [#1836](https://github.com/shinyredapples/intakt/issues/1836)): since 11-14 an approval from either counts only when
-  the reviewer has read the change through the review server.
-- **11-13, Symfony 8.2.0-BETA2.** The beta came out that day, and the owner allowed a one-time exception to the
-  3-day release cooldown for `symfony/*` at 8.2.0-BETA2 ([#1842](https://github.com/shinyredapples/intakt/issues/1842),
-  [#1900](https://github.com/shinyredapples/intakt/issues/1900)). The move itself was installed on 11-15, in
-  [#1960](https://github.com/shinyredapples/intakt/issues/1960).
-  [#4248](https://github.com/shinyredapples/intakt/issues/4248) later moved the lock file to 8.2.0-RC1,
-  and the update to 8.2.0 followed once that release was past the cooldown.
-
-  Three fixes Intakt sent upstream are in the beta, so Intakt has run them since 11-15
-  (Config: a NaN value skips validation, [symfony/symfony#67911](https://github.com/symfony/symfony/pull/67911);
-  Messenger: an early SIGTERM is ignored, [symfony/symfony#67912](https://github.com/symfony/symfony/pull/67912);
-  Serializer: a list of objects accepts any object, [symfony/symfony#67913](https://github.com/symfony/symfony/pull/67913)).
-  On 11-14 two more Symfony AI reports were filed ([symfony/ai#2944](https://github.com/symfony/ai/issues/2944),
-  [symfony/ai#2945](https://github.com/symfony/ai/issues/2945)) and a comment on
-  [symfony/ai#2617](https://github.com/symfony/ai/pull/2617); the full list is in "Found in the beta" on Highlights.
-- **11-14, measuring the reviews.** The review bench ([#1938](https://github.com/shinyredapples/intakt/issues/1938))
-  got its repository: eight changes with the findings a review should report; the command that runs it comes later.
-  The review report labels every figure as measured, counted or estimated
-  ([#1939](https://github.com/shinyredapples/intakt/issues/1939)); the dashboard follows.
-
-### After the deadline: the first full release (12-06)
-
-**Happened:** the submission the judges tested is
-[v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1). Work on main went on, and M5's last issue closed
-after the deadline (the day is in the [milestone table](#milestones)). On 12-06
-[v0.5.0](https://github.com/shinyredapples/intakt/releases/tag/v0.5.0) was cut, the first release after the hackathon.
-
-**Changed:** from v0.5.0 on, every release is a full release instead of a pre-release
-([how versions are chosen](https://github.com/shinyredapples/intakt/blob/main/docs/releasing.md#how-versions-are-chosen)).
-
-### M6: Intakt becomes the whole review panel (12-09)
-
-**The first arrangement:** Intakt takes the seat of the build loop's Claude reviewer only. The loop's own GPT reviewer
-stays as a required second vote ([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
-
-**Decided (12-08):** Intakt takes every seat, and its reviews count from the first day, without a shadow period
-([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
-
-**Happened (12-09):** since that day Intakt is the loop's whole review panel. It reviews each new head of the loop's
-pull requests with all its Code reviewers, and its verdict counts for the merge
-([reviewer-for-loop mode](https://github.com/shinyredapples/intakt/blob/main/docs/guide/accounts-and-costs.md)).
-
-**The rule for a late verdict:** the loop waits and records the delay; time alone never moves a review back to it. It
-reviews a head itself only when Intakt hands that head back, or when the pull request repairs the review itself (also in
-[the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
-
-### M7: Intakt learns to build (open)
-
-**Planned:** Intakt takes a task from its issue to the merge. M7 started before the deadline: 29 counted issues of it
-were done by 11-13.
-
-**So far (12-22):** one command takes an issue to a pushed pull request
-([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)). The build lane
-starts that build on its own for each new task that takes a build slot
-([#4501](https://github.com/shinyredapples/intakt/issues/4501)). A finished change can wait its turn in the project's
-landing slot ([#5313](https://github.com/shinyredapples/intakt/issues/5313)).
-
-**Still missing (12-22):** handing out the slots is started by hand, a slot is not freed when its build ends, and the
-lane starts no reworks ([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
-Landing pushes main merged into the branch and waits for its CI, but does not move main yet
-([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
-
-So the earlier loop still builds and merges Intakt's own changes. GPT now builds there too, beside Claude; the days are
-under [Token usage](#token-usage). M8, the switch to Intakt, comes after M7.
 
 ## Capacity: accounts, builders, reviewers and CI
 
@@ -507,10 +350,14 @@ team, history, settings, setup) follow after the hackathon.
   check slots. The limit is tokens per week, not builders.
 - **Cut the backlog on purpose.** More issues were opened than closed on almost every day; the cut of 11-13 (70
   closed as not planned, 84 parked) made the deadline's work visible again.
+- **A filed alert must know its own work.** On 12-23 one slow CI run was reported 281 times (counted), about once a minute
+  from 00:40 to 07:22 UTC. GitHub does not name the app on the issues it creates, so Intakt took each filing for failed and tried
+  again. All but one are closed as duplicates, which the issue counts on this page leave out
+  ([#5813](https://github.com/shinyredapples/intakt/issues/5813)).
 
 ## How this page is made
 
-[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the weekly merges, the token totals, the days of the API key and of GPT building, the issue totals, the milestone table and the charts with a table of their numbers.
+[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the token totals, the days of the API key and of GPT building, the issue totals, the milestone table and the three weekly charts with a table of their numbers.
 
 They come from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
 
@@ -520,7 +367,7 @@ limits; Claude and GPT are counted alike (input and output in full, cached input
 counts at its reservation.
 
 The file keeps these reservations in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
-glance table shows their total beside the measured one. The milestone stories and lessons are written by hand and link
+glance table shows their total beside the measured one. The chapters and lessons are written by hand and link
 to the issue or pull request behind a claim where there is one.
 
 Each figure is followed by its kind, as in Intakt's review report: `measured` for tokens the providers' usage answers

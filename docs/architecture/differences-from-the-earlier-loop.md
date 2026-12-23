@@ -60,8 +60,8 @@ Intakt is to replace that loop for the owner's own use ([plan](../plan.md#replac
 ## Prose measured by words for the size limit
 
 - **The loop:** learned on 2026-11-13 that counting changed lines made a change whose size is documentation look far larger than it reads: two pull requests of about 200k characters each.
-- **Intakt:** the size of a pushed head counts prose (Markdown and plain-text files anywhere in the repository) as a word diff with long unchanged lines trimmed and code by changed lines, and compares their sum with the split tier ([Reviews](../design/05-architecture/07-reviews.md), an oversized head). Planned in T48; nothing of it is built yet.
-- **Why:** measured this way, the two pull requests came to 101k and 186k, so documentation changes stay reviewable.
+- **Intakt:** the size of a pushed head counts prose (Markdown and plain-text files anywhere in the repository) by its removed and added words and code by its removed and added lines, and compares their sum with the project's `review_size_limit` ([Reviews](../design/05-architecture/07-reviews.md), an oversized head). Built: `PushedHeadSize` measures it before the watcher reads a head's CI, sends it back or starts its review, and before a rework run is accepted ([Lanes](lanes.md#size-screening-of-a-pushed-head)).
+- **Why:** as a word diff with long unchanged lines trimmed, the two pull requests came to 101k and 186k, so documentation changes stay reviewable. Intakt's screening leaves the unchanged words out as well.
 
 ## A start check and a reduced mode instead of failing halfway
 

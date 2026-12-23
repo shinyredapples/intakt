@@ -31,6 +31,7 @@ use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobLimits;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -46,6 +47,7 @@ use Intakt\Tests\Core\Build\RecordedChangeThread;
 use Intakt\Tests\Core\Build\RecordedCiRuns;
 use Intakt\Tests\Core\Build\RecordedIssues;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -197,6 +199,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
 
         self::bootKernel();
         EmptyDatabase::rowsIn(self::getContainer());
+        self::getContainer()->set(PushedHeadSizing::class, new WithinTheSizeLimit());
         // Held for the whole test, so an accepted rework ends at its task step instead of reaching for a remote.
         $locks = self::getContainer()->get(LockFactory::class);
         self::assertInstanceOf(LockFactory::class, $locks);

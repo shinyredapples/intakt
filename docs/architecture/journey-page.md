@@ -5,6 +5,7 @@
 ## Inputs
 
 - The GitHub API, read when the command runs: milestones, issues and pull requests of `GITHUB_REPOSITORY` (`<owner>/<name>`), each with `gh api repos/<owner>/<name>/<resource>?state=all&per_page=100 --paginate --slurp` (`GhCliApi`). `gh` takes its token from `GH_TOKEN` or `GITHUB_TOKEN`; without one the command exits 1 before any call. Pull requests are read from the pulls resource and skipped in the issues list. `GitHubReader` validates each answer (a list of pages of objects, a known state, a date that parses, an issue with a `created_at`, a closed issue with a `closed_at`) and refuses anything else with exit 1.
+- An issue closed as a duplicate is skipped, so no count, table or chart holds it.
 - `--recorded=<folder>` reads `milestones.json`, `issues.json` and `pulls.json` from a folder instead (`RecordedApi`): the same `--slurp` shape, no network and no credentials. The tests use `tests/JourneyPage/Fixtures/api/` and `tests/JourneyPage/Fixtures/api-later/`.
 - `docs/journey/usage.jsonl`: JSON lines `{"day","vendor","account","lane","tokens","reserved"}`: `tokens` is what the providers' usage answers reported, `reserved` the reservations of steps that were killed before they reported usage, kept apart because one is measured and the other estimated.
   - `UsageReader` refuses a line that does not hold exactly these six fields, in any order, so a limit, a reset time or a quota never passes through, and a line without `reserved` is never read as having none.
@@ -15,42 +16,51 @@
 
 ## Outputs
 
-Only the lines between `<!-- journey:begin NAME -->` and `<!-- journey:end NAME -->` change (`MarkedRegions`); everything else on the page stays byte for byte, the Mermaid timeline block included. A name with no marker or more than one, or an end marker before its begin, refuses the whole run and writes nothing.
+Only the lines between `<!-- journey:begin NAME -->` and `<!-- journey:end NAME -->` change (`MarkedRegions`), and each region starts with an empty line, because the published site's kramdown prints a table directly under a comment as plain text; everything else on the page stays byte for byte, the Mermaid timeline block included. A name with no marker or more than one, or an end marker before its begin, refuses the whole run and writes nothing.
 
-The chapters are hand-written text outside the markers, so no run adds or changes one. A chapter is added when a milestone closes or a first happens, through an issue like any other docs change. An event that also belongs in the timeline gets a line in the Mermaid block, and the next run draws `timeline.svg` from it.
+The story comes first and the numbers second: a hand-written opening, the `this-week` region, the chapters under "The story so far", then the other regions, the timeline and the reference sections. The opening and the chapters stand outside the markers, so no run adds or changes one.
+
+A chapter is a few short paragraphs around one moment. It names the team member that acted, or whose job it was, and links the [team page](https://shinyredapples.github.io/intakt/team.html). The last chapter is the current milestone's and says what closes it; the text under the milestone table links to it.
+
+A chapter is added when a milestone closes or a first happens, through an issue like any other docs change. An event that also belongs in the timeline gets a line in the Mermaid block, and the next run draws `timeline.svg` from it.
+
+`JourneyDailyClaimsTest` needs at least one hand-written daily token claim on the page, in the form `<MM-DD>: ... <n>M measured tokens` within one sentence, and checks each one against `usage.jsonl`. Today it stands under "What we learned".
 
 Every count runs to the end of the clock's UTC day: `JourneyPage` leaves out a merge or an issue recorded after it, and an issue closed after it counts as open (`Moments::before()`, `Issue::before()`).
 
-- `this-week` (`ThisWeek`), under the title: the counts since Monday 00:00 UTC, up to the clock's UTC day: pull requests merged (and those of the whole week before), issues opened, issues closed (done or dropped) and issues open. It ends with the first milestone by due date that has an open issue and that milestone's done and open counts, left out when no milestone has one. `ForgeText` writes the title as literal text, as in the milestone table.
-- `merges-per-week` (`WeeklyMerges`): one row per Monday-to-Sunday week, from the week of the first merge to the current one, with 0 for a week without a merge; the current week reads `(so far, to <day>)`.
+- `this-week` (`ThisWeek`), under the opening: the counts since Monday 00:00 UTC, up to the clock's UTC day: pull requests merged (and those of the whole week before), issues opened, issues closed (done or dropped) and issues open. It ends with the first milestone by due date that has an open issue and that milestone's done and open counts, left out when no milestone has one. `ForgeText` writes the title as literal text, as in the milestone table.
 - `token-totals` (`TokenTotals`): the measured total from the first to the last day in `usage.jsonl`, split by vendor and lane, then the same up to 2026-11-21, the last full day before the hackathon deadline, when the file holds days on both sides of that cutoff. The second sentence names the cutoff and, apart from it, the first and last day with recorded usage up to it. Reserved tokens follow as `estimated`.
 - `account-days` (`AccountDays`), above the tokens-per-merge chart: the measured tokens of the Claude API key and those GPT spent on building, each with the first and the last day that has measured tokens. A day that holds only reserved tokens moves neither day, and a sentence without measured tokens is left out. When both are left out, the region says no measured tokens of either are recorded yet.
-- `issue-totals` (`IssueTotals`), above the issue charts: the issues opened from the first one's day to the clock's UTC day, split into done, dropped and open. It counts the same issues as the glance table and the two issue charts, so the numbers agree.
-- `glance` (`GlanceTable`): first merged pull request, pull requests merged (to today's date from the clock), issues closed (done, and dropped for closed as not planned or as a duplicate), busiest day by merges (the earliest on a tie) and tokens per merged pull request. A first commit, a first release and first-pass approvals have no source among the inputs, so the table has no such rows.
+- `issue-totals` (`IssueTotals`), above the issue chart: the issues opened from the first one's day to the clock's UTC day, split into done, dropped and open. It counts the same issues as the glance table and the issue chart, so the numbers agree: done and dropped together are the closed issues of the chart's last row.
+- `glance` (`GlanceTable`): first merged pull request, pull requests merged (to today's date from the clock), issues closed (done, and dropped for closed as not planned), busiest day by merges (the earliest on a tie) and tokens per merged pull request. A first commit, a first release and first-pass approvals have no source among the inputs, so the table has no such rows.
   - Each figure is followed by its `FigureKind` marker through `Figures::marked()` (both in `Intakt\Core\Platform\Contract`): the merge and issue counts `counted`, the token figures `measured`.
   - Tokens per merged pull request is the measured total (`Usage::total()`) divided by the merges counted for the usage file (`CountedMerges`), so both cover the same days. It reads `<ratio> measured (<total> measured tokens over <merges> counted merges, both from <first day> to <last day>)`, so the ratio of a measured to a counted figure never stands alone.
   - When the usage file holds reserved tokens (`Usage::reserved()`), the parentheses end with `; not included: <reserved> estimated tokens reserved for killed steps`, so the estimated part stands beside the measured one and is never added to it.
   - One line under the table names each kind's source (`FigureSource`): `Counted: from the pull requests and issues the GitHub API lists. Measured: ` and `TokenCharts::USAGE`, then, with reserved tokens, `Estimated: ` and `TokenCharts::RESERVED`. A last sentence repeats the days of the token figures and says to which day the other counts run.
 - `milestones`: one row per milestone ordered by due date (none last): title, goal (its description), due date, the day of the last issue closed as done (`open` while an issue is open, `none` when no issue is open and none was closed as done), and done / open counts under the column `Done / open (counted)`. The table is followed by the line `Counted: from the issues the GitHub API lists, by each issue's milestone.` (`FigureSource`). Dates are `MM-DD`, with the year for any other than 2026. A title or goal is written as literal text, so text from the forge can open no comment, write no journey marker and add no Markdown: it is trimmed, each line break (`\r\n`, `\r` or `\n`) becomes one space, every ASCII punctuation character kramdown reads as Markdown (`` \ ` * _ { } [ ] ( ) # + - . ! : | " ' $ > ``) gets a backslash in one pass (the backslash itself included, so nothing is escaped twice), and then, in one more pass, `&` is written `&amp;` (so no entity in the text renders), `<` is written `&lt;` and `~` is written `&#126;` (so `~~` cannot strike text through).
-- One region per chart (`ChartRegion`): the image `![<title> (<kind>)](journey/<name>.svg)`, then a line `<Kind>: <source>.` from the chart's `FigureSource` (its `FigureKind` and where its series come from, never `FigureKind::source()`, which names Intakt's ledger), then a `<details markdown="1">` block with the same numbers as a table (one row per day, `none` for a day without a value) whose series columns read `<series> (<kind>)`, so the chart never depends on color or sight alone.
+- One region per chart (`ChartRegion`): the image `![<title> (<kind>)](journey/<name>.svg)`, then a line `<Kind>: <source>.` from the chart's `FigureSource` (its `FigureKind` and where its series come from, never `FigureKind::source()`, which names Intakt's ledger), then a `<details markdown="1">` block with the same numbers as a table (one row per week, named by its last day under `Week to`, `none` without a value) whose series columns read `<series> (<kind>)`, so the chart never depends on color or sight alone.
 
-| Region and file | Chart | Days | Series | Kind |
+All three charts are weekly: a week runs from Monday to Sunday (UTC), and `JourneyDates::weekEnds()` gives each Sunday and then the last day itself.
+
+| Region and file | Chart | Weeks | Series | Kind |
 |---|---|---|---|---|
-| `tokens-per-merge` | line (`LineSvg`) | each day from the first to the last day in the usage file | the day's measured tokens (the `tokens` field, never `reserved`) divided by the pull requests merged that day (UTC) as counted for this usage file, none on a day without a merge | measured (tokens over counted merges) |
-| `issues-per-day` | grouped bars (`GroupedBarSvg`) | each day from the first issue created to the last issue created or closed | issues created and issues closed (done or dropped) that day | counted |
-| `open-issues` | line | the same | issues created minus issues closed up to the end of the day | counted |
+| `merges-per-week` (`WeeklyMerges`) | grouped bars (`GroupedBarSvg`) | from the week of the first merge to the clock's UTC day | the pull requests merged in the week, 0 in a week without a merge | counted |
+| `tokens-per-merge` (`TokenCharts`) | line (`LineSvg`) | from the week of the first day in the usage file to the last day in it | the week's measured tokens (the `tokens` field, never `reserved`) divided by the pull requests merged in the week as counted per day for this usage file, none in a week without a merge | measured (tokens over counted merges) |
+| `issues-closed-and-open` (`IssueChart`) | grouped bars (`GroupedBarSvg`) | from the week of the first issue to the day of the last issue created or closed | issues closed so far (done or dropped), and issues still open: created minus closed up to the end of that day | counted |
 
 The merges per usage day are counted once for each version of the usage file (`CountedMerges`): the `tokens-per-merge` region ends with the line `<!-- merges counted for usage sha256:<SHA-256 of usage.jsonl>: <YYYY-MM-DD>=<merges> ... -->`, inside its markers, and while the SHA-256 of `usage.jsonl` matches that line, a rerun takes the counts from it instead of counting the merges again.
 
 A changed usage file, or a line that does not read as counts, counts them again from the API and writes the line anew. A count reads as one only as a whole number from 1 to 999,999,999 without a leading zero, so a line edited to a count of zero does not read as counts either.
 
-So with an unchanged `usage.jsonl` the token chart and its table stay byte for byte the same, even after another merge on one of its days; the issue charts end on the last event, not on today, so a rerun on a later day draws the same charts.
+So with an unchanged `usage.jsonl` the token chart and its table stay byte for byte the same, even after another merge on one of its days; the issue chart ends on the last event, not on today, so a rerun on a later day with the same issues draws the same chart.
+
+The merges chart ends on today, so a rerun on a later day names its last week by that day and adds a week once a new one began.
 
 The drawings follow the look of the charts first drawn by hand for the page (`ChartCanvas`):
 
-- a 920 pixel wide surface `#fcfcfb`, four gridlines up to a round top (1, 2, 4, 5 or 10 times a power of ten, `YScale`) and at most nine day labels;
-- bars with a 4 pixel rounded top and a 2 pixel surface gap between the bars of a day (at most a quarter of a bar's share of the day, so a long chart keeps a width for each bar);
-- a 2 pixel line whose last value is labelled and whose values without a neighboring value are drawn as dots;
+- a 920 pixel wide surface `#fcfcfb`, four gridlines up to a round top (1, 2, 4, 5 or 10 times a power of ten, `YScale`), labelled in `k` or `M` only above 1,000, and at most nine day labels;
+- bars with a 4 pixel rounded top and a 2 pixel surface gap between the bars of a week (at most a quarter of a bar's share of the week, so a long chart keeps a width for each bar);
+- a 2 pixel line whose last value is labelled in the space kept free at its right and whose values without a neighboring value are drawn as dots;
 - a legend for two or more series;
 - `role="img"` with an `aria-label` and a `<title>`, both the chart's title followed by its kind in parentheses (`DailyChart::caption()`), which the `<summary>` of its table uses too.
 

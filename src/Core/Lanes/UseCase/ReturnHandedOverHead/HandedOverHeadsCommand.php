@@ -19,8 +19,8 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// The Maintainer's way to pick up a head the lane handed over (its CI never started, or its review cycles ran out): see it, deal with it by hand, and put it back, because the lane no longer looks at a head it handed over. A head the watcher handed back after a failed boot is listed too, with its reason, because it stays parked until someone pushes a fix.
-#[AsCommand(name: 'intakt:lanes:handed-over', description: 'List the heads the review lane handed over because their CI never started or their review cycles ran out, and the heads handed back after a failed boot, or put the head of one change with review cycles left back in the queue')]
+// The Maintainer's way to pick up a head the lane handed over (its CI never started, its review cycles ran out, or its change is past the review size limit): see it, deal with it by hand, and put it back, because the lane no longer looks at a head it handed over. A head the watcher handed back after a failed boot is listed too, with its reason, because it stays parked until someone pushes a fix.
+#[AsCommand(name: 'intakt:lanes:handed-over', description: 'List the heads the review lane handed over because their CI never started, their review cycles ran out or their change is past the review size limit, and the heads handed back after a failed boot, or put the head of one change with review cycles left back in the queue')]
 final readonly class HandedOverHeadsCommand
 {
     private ReviewCycleLimit $limit;
