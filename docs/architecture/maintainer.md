@@ -1,6 +1,6 @@
-# The Maintainer's flow report and stall check
+# The Maintainer's flow report, stall check and audit of main
 
-In short: `Core/Maintainer` does two things in plain code. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns, and every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action for one held by an open finding. No model reads or counts anything here. The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+In short: `Core/Maintainer` does three things in plain code. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action for one held by an open finding. It also runs its own dependency audit of current main when main's CI fails the `audit` gate, and records the result ([below](#the-audit-of-current-main)). No model reads or counts anything here. The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -53,3 +53,35 @@ The command reads who a task waits on from stored state, never from a `status:` 
 - Priority mix: the share of each priority; `hasTooManyUrgent($threshold)` is true when the urgent share is strictly above the threshold. Plain code never relabels.
 
 The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface`, the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third, printed in the finding cut to four decimals by moving the point in the share's shortest digits that read back as the same number, found without reading a PHP setting, never by multiplying or a rounding format; negative zero prints as `0%`) and strips control characters from titles.
+
+## The audit of current main
+
+Built in issue #5485 (part 1 of #5417). The watcher's tick calls `Maintainer\Contract\MainAudits::auditWhereItsCiFails(project)` for its project, also in an install that only reviews. `UseCase/AuditMain/AuditMain` implements it. An offline tick does not ask.
+
+1. **When:** `MainLooks` lets one look per project through every 600 seconds, kept in the cache pool `intakt.maintainer.main_audit_looks`. The time is taken before the look, so a failed look is not repeated on every tick. A pool that does not save it skips the look with a warning.
+2. **The trigger:** `AuditFailureOnMain` pins main to the head the forge lists and asks `CiGateEvidence::failedGatesOnBranch()`. Only an `audit` failure at exactly that head, from a run that is not a pull request's, starts an audit.
+3. **The files:** `TrustedAudit` reads `composer.json` and `composer.lock` at that commit through `FilesAtCommit::fileAt()`, never from a clone that may stand on an older main.
+4. **The audit:** `Infrastructure/ComposerAudit` runs `composer audit --locked` on the two files ([the command](requirements.md#to-work-on-intakt)) for at most 60 seconds.
+5. **The record:** `MainAuditRecords` appends one `main_audited` line ([Ledger](ledger.md)).
+
+The advisories come from this audit alone. CI only says that the gate failed: `FailedCiGate` carries no log text, so an id printed in a log cannot reach the record.
+
+Composer runs in a scratch folder that is removed afterwards, with an empty home and no plugins, scripts or cache. Of this install's environment it gets only `PATH`, the locale, the time zone and the proxy variables, so no login reaches it. Abandoned packages are ignored, because they are no advisory. A folder that cannot be removed is logged and changes no result.
+
+The scratch `composer.json` is main's without `config.audit` and `config.policy`, because both can hide advisories (by id, package or severity) and main would then read as clean. The other settings stay as main has them.
+
+The record's state is `advisories`, `no_advisories` or `unknown`. Composer's exit code does not decide it, because Composer also fails when it finds advisories; a readable report does. An audit that could not run is `unknown` with a cause and no advisories:
+
+- `files_unreadable`: a file could not be read, main holds none, or its `composer.json` is no JSON object Intakt can write back;
+- `composer_not_run`: Composer could not start, or its scratch folder could not be written;
+- `timed_out`: Composer did not end within the limit;
+- `repository_unreachable`: the report names a package repository that did not answer, also when others listed advisories;
+- `no_valid_report`: Composer printed no report (as when it stops at a repository that does not answer), or one entry has no readable id or package.
+
+An audit that ran settles its commit for every failure up to the one it followed, so only a later failure of the same main is audited again. An `unknown` one is tried again at every look and written once per failure and cause; each try logs a warning with the end of Composer's error output.
+
+The look, the audit and the write run under a per-project lock tried without waiting and renewed before the write, so overlapping ticks write one line. A failed forge read, lock or ledger append is logged and leaves the rest of the tick as it was.
+
+Nothing reads the record yet: filing an issue, starting from two unchanged heads and an alert are later parts of #5417.
+
+Tests: `AuditMainTest` (a stubbed forge and a script named `composer`), `GitHubForgeTest` (the file read), `WatchPullRequestsHandlerTest` (the call from the tick).

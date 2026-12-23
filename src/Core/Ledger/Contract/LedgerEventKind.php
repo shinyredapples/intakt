@@ -108,4 +108,7 @@ enum LedgerEventKind: string
     case BlockerMarked = 'blocker_marked';
     case BlockerStalled = 'blocker_stalled';
     case BlockerStallEnded = 'blocker_stall_ended';
+    case SlowPullRequestCheckMeasured = 'slow_pull_request_check_measured';
+    case SlowPullRequestCheckReported = 'slow_pull_request_check_reported';
+    case MainAudited = 'main_audited';
 }

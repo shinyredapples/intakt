@@ -23,7 +23,7 @@ The failed envelope holds the same stamps with and without `--concurrency`, exce
 
 ## Effect in Intakt
 
-`RetryVerdictStore` puts a finished review on the failed envelope when its store met a database lock. Under `--concurrency` the answer was lost, so the redelivery found its reviewer held for an hour and its message stayed on the queue. `KeepPendingVerdictForRetry` takes the answer from the exception instead; it can go once a release fixes this. The image runs plain consumers, which are not affected.
+`RetryVerdictStore` puts a finished review on the failed envelope when its store met a database lock. Under `--concurrency` the answer was lost, so the redelivery found its reviewer held for an hour and its message stayed on the queue. `KeepPendingVerdictForRetry` takes the answer from the exception instead, and `KeepLockedBriefsForRetry` does the same for the count of locked briefs that `RetryLockedBrief` stamps (#5455); both can go once a release fixes this. The image runs plain consumers, which are not affected.
 
 ## Upstream status
 

@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Application;
 
+use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -12,6 +14,9 @@ use Symfony\Component\DependencyInjection\ContainerInterface;
 
 final class EmptyDatabase
 {
+    // Outside the mapping, so the schema tool neither creates nor drops them; every fingerprint of the schema leaves them out, because a reset drops them by name.
+    public const array UNMAPPED_TABLES = ['reviewer_conversation', 'messenger_messages'];
+
     // The mapped tables go through the schema tool; the conversation and queue tables are outside the mapping (the schema filter hides them), so they are dropped by name.
     public static function in(ContainerInterface $container): void
     {
@@ -21,11 +26,10 @@ final class EmptyDatabase
         new SchemaTool($manager)->dropDatabase();
 
         $connection = $container->get('doctrine.dbal.default_connection');
-        $connection->executeStatement('DROP TABLE IF EXISTS reviewer_conversation');
-        $connection->executeStatement('DROP TABLE IF EXISTS messenger_messages');
+        self::dropUnmappedTables($connection);
     }
 
-    // Recreating the schema per test costs a synced transaction per DDL statement on SQLite; the other engines keep the rebuild.
+    // Recreating the schema per test costs a synced transaction per DDL statement on SQLite and took half the time of a MySQL run; PostgreSQL keeps the rebuild.
     public static function rowsIn(ContainerInterface $container): void
     {
         $manager = $container->get('doctrine')->getManager();
@@ -34,6 +38,12 @@ final class EmptyDatabase
         $metadata = $manager->getMetadataFactory()->getAllMetadata();
         $connection = $container->get('doctrine.dbal.default_connection');
         $platform = $connection->getDatabasePlatform();
+        if ($platform instanceof AbstractMySQLPlatform) {
+            self::rowsInMysql($container, $manager);
+
+            return;
+        }
+
         $sqlite = $platform instanceof SQLitePlatform;
         $stored = $sqlite ? $connection->fetchOne('PRAGMA user_version') : null;
         $tool = new SchemaTool($manager);
@@ -52,7 +62,7 @@ final class EmptyDatabase
                 return;
             }
 
-            // Measured on the server engines, so that whether to keep their schema between tests is decided from data (#4948).
+            // Measured, because PostgreSQL, the only engine that reaches this line, still rebuilds for every test.
             SchemaRebuildTime::ofThisRun()->measure($rebuild);
 
             return;
@@ -64,8 +74,35 @@ final class EmptyDatabase
         }
 
         self::deleteRows($connection, array_map(static fn ($class): string => $class->getTableName(), $metadata));
-        $connection->executeStatement('DROP TABLE IF EXISTS reviewer_conversation');
-        $connection->executeStatement('DROP TABLE IF EXISTS messenger_messages');
+        self::dropUnmappedTables($connection);
+    }
+
+    private static function rowsInMysql(ContainerInterface $container, EntityManagerInterface $manager): void
+    {
+        $metadata = $manager->getMetadataFactory()->getAllMetadata();
+        $tool = new SchemaTool($manager);
+        $connection = $manager->getConnection();
+        $schema = new KeptMysqlSchema($connection, $tool->getCreateSchemaSql($metadata));
+        $definitions = $schema->definitions();
+        if ($schema->isTheOneLastBuilt($definitions)) {
+            $schema->emptyTables($definitions);
+            self::dropUnmappedTables($connection);
+
+            return;
+        }
+
+        SchemaRebuildTime::ofThisRun()->measure(static function () use ($container, $tool, $metadata): void {
+            self::in($container);
+            $tool->createSchema($metadata);
+        });
+        $schema->remember();
+    }
+
+    private static function dropUnmappedTables(Connection $connection): void
+    {
+        foreach (self::UNMAPPED_TABLES as $table) {
+            $connection->executeStatement(sprintf('DROP TABLE IF EXISTS %s', $table));
+        }
     }
 
     // user_version holds a signed 32-bit number and starts at 0, so the hash is cut to 31 bits and never 0.
@@ -75,7 +112,9 @@ final class EmptyDatabase
     private static function fingerprint(array $mapping, Connection $connection): int
     {
         $rows = $connection->fetchAllNumeric(
-            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name NOT IN ('sqlite_sequence', 'reviewer_conversation', 'messenger_messages') ORDER BY type, name",
+            "SELECT type, name, sql FROM sqlite_master WHERE type IN ('table', 'index') AND tbl_name NOT IN (?) ORDER BY type, name",
+            [['sqlite_sequence', ...self::UNMAPPED_TABLES]],
+            [ArrayParameterType::STRING],
         );
 
         return max(1, crc32(json_encode([$mapping, $rows], JSON_THROW_ON_ERROR)) & 0x7FFFFFFF);

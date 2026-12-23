@@ -7,6 +7,8 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use DateTimeImmutable;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckIssue;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowCheckLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\SlowMainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherEventNotRecorded;
@@ -32,6 +34,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(SlowMainChecks::class)]
 #[UsesClass(MainChecks::class)]
 #[UsesClass(WatcherLedger::class)]
+#[UsesClass(SlowCheckIssue::class)]
+#[UsesClass(SlowCheckLedger::class)]
 #[UsesClass(WatchedProject::class)]
 #[UsesClass(ChangeSource::class)]
 #[UsesClass(MainCiRun::class)]
@@ -276,9 +280,9 @@ final class SlowMainChecksTest extends TestCase
 
             return null === $seconds ? null : new MainCheckDuration(new DateTimeImmutable('2026-11-02T09:30:00+00:00'), $seconds);
         });
-        $ledger = new WatcherLedger($this->ledger);
+        $slowChecks = new SlowCheckLedger($this->ledger);
         $project = new WatchedProject('alpha', new ChangeSource('repo', $base), 'Review it.', self::createStub(ChangeTexts::class), self::createStub(AuthorTrust::class));
 
-        new MainChecks($durations, $ledger, $this->locks, $this->logger, new SlowMainChecks($this->alerts, $ledger, $this->logger))->recordNewOf($project);
+        new MainChecks($durations, new WatcherLedger($this->ledger), $this->locks, $this->logger, new SlowMainChecks(new SlowCheckIssue($this->alerts, $slowChecks, $this->locks, $this->logger), $slowChecks, $this->logger))->recordNewOf($project);
     }
 }

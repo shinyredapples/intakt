@@ -167,7 +167,7 @@ final class SeedSampleProjectCommandTest extends TestCase
         $this->seed(Provider::Anthropic, Provider::OpenAiCompatible);
 
         self::assertSame(['anthropic', 'openai_compatible'], $this->panelProviders());
-        self::assertSame(['claude-opus-5-5', 'moonshotai/Kimi-K3.1-Pro:deepinfra'], $this->reviewerModels());
+        self::assertSame(['claude-opus-5-6', 'moonshotai/Kimi-K3.1-Pro:deepinfra'], $this->reviewerModels());
     }
 
     public function testAnOpenAiCompatibleEndpointOtherThanTheHuggingFaceRouterSeedsNothing(): void

@@ -26,6 +26,8 @@ final readonly class BuildSlots
 {
     public const int ADMISSION_SLOT = 1;
 
+    private const string RELEASE = 'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL, claimed_at = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)';
+
     public function __construct(
         private Connection $connection,
     ) {
@@ -91,9 +93,21 @@ final readonly class BuildSlots
     public function release(int $number, string $project, int $task): bool
     {
         $changed = $this->connection->executeStatement(
-            'UPDATE build_slot SET task = NULL, project = NULL, branch = NULL, on_expiring_room = ?, past_review_cap_start = NULL, past_review_cap_older_starts = NULL, claimed_at = NULL WHERE number = ? AND task = (SELECT l.id FROM lane_task l WHERE l.project = ? AND l.task = ?)',
+            self::RELEASE,
             [false, $number, $project, $task],
             [Types::BOOLEAN, Types::BIGINT, Types::STRING, Types::INTEGER],
+        );
+
+        return 1 === $changed;
+    }
+
+    // Only the claim taken at that moment, so a late release of an ended build leaves the same task claimed again in its slot.
+    public function releaseClaim(SlotClaim $claim): bool
+    {
+        $changed = $this->connection->executeStatement(
+            self::RELEASE.' AND claimed_at = ?',
+            [false, $claim->slot, $claim->project, $claim->task, $this->microsecondsOf($claim)],
+            [Types::BOOLEAN, Types::BIGINT, Types::STRING, Types::INTEGER, Types::BIGINT],
         );
 
         return 1 === $changed;

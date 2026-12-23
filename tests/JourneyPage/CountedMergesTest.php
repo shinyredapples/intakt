@@ -12,6 +12,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(CountedMerges::class)]
 #[UsesClass(DayRange::class)]
+#[UsesClass(Moments::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(TokenUsage::class)]
 #[UsesClass(UsageAccount::class)]
@@ -25,14 +26,14 @@ final class CountedMergesTest extends TestCase
 
     public function testOnlyTheMergesFromTheFirstToTheLastUsageDayAreCountedInDayOrder(): void
     {
-        $counted = new CountedMerges()->countedFor($this->usage(), [
+        $counted = new CountedMerges()->countedFor($this->usage(), Moments::ofMerges([
             new PullRequest(new DateTimeImmutable('2026-10-28T08:00:00Z')),
             new PullRequest(new DateTimeImmutable('2026-10-26T09:00:00Z')),
             new PullRequest(new DateTimeImmutable('2026-10-28T23:59:59Z')),
             new PullRequest(new DateTimeImmutable('2026-10-25T23:59:59Z')),
             new PullRequest(new DateTimeImmutable('2026-10-29T00:00:00Z')),
             new PullRequest(null),
-        ]);
+        ]));
 
         self::assertSame(['2026-10-26' => 1, '2026-10-28' => 2], $counted);
     }

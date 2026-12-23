@@ -124,8 +124,8 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## A pull request's head does not boot
 
-- **What you see:** no review, or a started one withdrawn (retried if refused); `intakt:lanes:handed-over` lists head and reason.
-- **Why:** main started, this didn't; no retry.
+- **What you see:** no review, or a withdrawn one; `intakt:lanes:handed-over` lists head and reason.
+- **Why:** main started, this didn't. An empty-log timeout is retried once.
 - **What to do:** fix and push.
 
 ## Main does not boot: "Operation not permitted"

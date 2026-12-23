@@ -1,5 +1,11 @@
 # Journey: from an empty repository to a review panel that builds itself
 
+<!-- journey:begin this-week -->
+**Where we are this week** (from Monday 2026-12-07 to 2026-12-13): pull requests merged: 166 counted (in the whole week before: 114 counted); issues opened: 295 counted; issues closed, done or dropped: 195 counted; issues open now: 299 counted. The first milestone by due date with an open issue is M7 Builder half: 754 counted done, 151 counted open.
+
+Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
+<!-- journey:end this-week -->
+
 Intakt was started on 2026-10-24 for the Symfony AI & MCP Hackathon (deadline 2026-11-22). Most of it was built by the
 build loop that developed Intakt, an AI runner Intakt is designed to replace: sessions wrote the design and the plan, the loop built the
 issues, and a panel of AI reviewers approved or sent back every pull request. This page follows that path milestone by
@@ -15,51 +21,46 @@ behind it are on [Highlights](https://shinyredapples.github.io/intakt/highlights
 | Pull requests merged | 1845 counted (to 2026-12-13) |
 | Issues closed | 2483 counted (2338 done, 145 dropped) |
 | Busiest day | 109 counted merges (2026-11-22) |
-| Tokens per merged pull request | 2.39M measured (4417M measured tokens over 1845 counted merges; not included: 25.61M estimated tokens reserved for killed steps) |
+| Tokens per merged pull request | 2.42M measured (4417M measured tokens over 1823 counted merges, both from 2026-10-27 to 2026-12-12; not included: 25.61M estimated tokens reserved for killed steps) |
 
 Counted: from the pull requests and issues the GitHub API lists. Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`. Estimated: the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens.
+
+The token figures and the merges they are divided by run from 2026-10-27 to 2026-12-12, the days in `docs/journey/usage.jsonl`; all other counts run to 2026-12-13, the day the page was generated.
 <!-- journey:end glance -->
 
-The token figures run to 2026-12-12, the last full day of the usage export; the merge counts run to the recording of 2026-12-13, so the figure per merge is slightly low.
+Merged pull requests per week:
 
+<!-- journey:begin merges-per-week -->
+| Week (Monday to Sunday) | Pull requests merged (counted) |
+|---|---|
+| 10-26 to 11-01 | 214 |
+| 11-02 to 11-08 | 228 |
+| 11-09 to 11-15 | 302 |
+| 11-16 to 11-22 | 523 |
+| 11-23 to 11-29 | 298 |
+| 11-30 to 12-06 | 114 |
+| 12-07 to 12-13 | 166 (so far, to 12-13) |
 
-Merged pull requests per day, counted from the GitHub API:
-
-<!-- journey:begin merges-per-day -->
-```
-10-26  ▏ 2
-10-27  ████ 16
-10-28  ██████ 23
-10-29  █████████████ 52
-10-30  ██████ 22
-10-31  █████████████ 51
-11-01  ████████████ 48
-11-02  ███████████ 42
-11-03  ████████████ 49
-11-04  █████████ 34
-11-05  █████ 18
-11-06  ████████ 32
-11-07  ████████ 30
-11-08  ██████ 23
-11-09  ████ 17
-11-10  ████████ 30
-11-11  █████████ 34
-11-12  ██████████████████ 73
-11-13  █████ 18 (to 07:30)
-```
-<!-- journey:end merges-per-day -->
+Counted: from the pull requests the GitHub API lists, by the UTC day of their merge.
+<!-- journey:end merges-per-week -->
 
 ## Token usage
 
-Tokens per day the loop spent on Intakt across every account: 4417M measured from 10-27 to 12-12. To the deadline (10-27
-to 11-21) it was 2213M measured, 1929M measured on Claude and 285M measured on GPT; building took 73% measured, reviewing
-27% measured (Claude 14.3%, GPT 12.9%). Tokens are counted the same way for both vendors: input and output in full,
-cached input at a tenth.
+<!-- journey:begin token-totals -->
+From 2026-10-27 to 2026-12-12 the loop spent 4417M measured tokens on Intakt across every account: Claude 3683M measured (building 3090M measured, reviewing 592M measured) and GPT 735M measured (building 44.31M measured, reviewing 690M measured). Building took 71% measured, reviewing 29% measured.
+
+Up to 2026-11-21, the last full day before the hackathon deadline, with usage recorded from 2026-10-27 to 2026-11-21, the loop spent 2213M measured tokens on Intakt across every account: Claude 1929M measured (building 1612M measured, reviewing 317M measured) and GPT 285M measured (reviewing 285M measured). Building took 73% measured, reviewing 27% measured.
+
+Beside them, 25.61M estimated tokens were reserved for steps that were killed before they reported usage; the totals and the charts leave them out.
+
+Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`. Estimated: the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens.
+<!-- journey:end token-totals -->
+
+Tokens are counted the same way for both vendors: input and output in full, cached input at a tenth.
 
 The loop's records name the model of each call from 11-04. Until 11-03 a review step was booked as one charge on its
 Claude account, so the GPT reviewer's tokens of those days are in "Claude, reviewing" and GPT stands apart from 11-04
-only. Beside them, 25.61M estimated tokens were reserved for Claude steps that were
-killed before they reported usage; the charts leave them out.
+only.
 
 <!-- journey:begin tokens-by-lane -->
 ![Tokens per day by lane (measured)](journey/tokens-by-lane.svg)
@@ -124,8 +125,14 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 By account. Until 10-31 the loop ran on Claude account 1 alone. From 10-31 each job picks the account with the most
 room that would otherwise go unused.
 
-From 11-04 an API key takes over only when the
-subscriptions are spent (118M measured tokens to 11-21: 29M measured on 11-06 to 11-08, 24M measured on 11-13 and 11-14, 65M measured on 11-18 and 11-19). GPT reviews every head from its own subscription, which also carries building from 12-07 (44M measured to 12-12).
+From 11-04 an API key takes over only when the subscriptions are spent. GPT reviews every head from its own
+subscription, which later also carries building.
+
+<!-- journey:begin account-days -->
+The Claude API key spent 118M measured tokens, first on 2026-11-06 and last on 2026-11-19. GPT spent 44.31M measured tokens on building, first on 2026-12-07 and last on 2026-12-12.
+
+Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.
+<!-- journey:end account-days -->
 
 <!-- journey:begin tokens-by-account -->
 ![Tokens per day by account (measured)](journey/tokens-by-account.svg)
@@ -253,10 +260,13 @@ Measured: the day's tokens from the providers' usage answers, summed per day fro
 
 ## Issues created and closed
 
-In the snapshot of 2026-11-13, 1,055 counted issues were filed from 10-27 to 11-13 and 773 counted were closed (761
-done, 12 dropped); the table below is read from the GitHub API when the page is built, so its counts for the same days
-differ. Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings.
-Closing kept pace in the first days; from 10-31, when the switch plan added M6 to M8, more were filed than closed almost
+<!-- journey:begin issue-totals -->
+From 2026-10-27 to 2026-12-13, the number of issues opened is 2782 counted. By their state today, done: 2338 counted, dropped: 145 counted, open: 299 counted.
+
+Counted: from the issues the GitHub API lists.
+<!-- journey:end issue-totals -->
+
+Most new issues come from the work itself: plan tasks split into parts, review follow-ups and design findings. Closing kept pace in the first days; from 10-31, when the switch plan added M6 to M8, more were filed than closed almost
 every day, and 11-12 was the first day since 10-30 that closed more than it filed.
 
 <!-- journey:begin issues-per-day -->
@@ -320,7 +330,7 @@ Counted: from the issues the GitHub API lists.
 </details>
 <!-- journey:end issues-per-day -->
 
-Open issues at the end of each day (11-22: at the time of the recording, not the end of the day):
+Open issues at the end of each day (a day that was not over when the page was generated: up to that moment):
 
 <!-- journey:begin open-issues -->
 ![Open issues per day (counted)](journey/open-issues.svg)
@@ -387,7 +397,7 @@ Counted: from the issues the GitHub API lists.
 
 ```mermaid
 timeline
-    title Intakt, 2026-10-24 to the hackathon deadline
+    title Intakt since 2026-10-24
     section Design
         10-24 : Repository created, name chosen : Second build slot on
         10-26 : Design written, core decisions (PHP 8.5, Symfony, MIT, Symfony AI beta) : First pull requests merged : CI on GitHub-hosted runners
@@ -409,8 +419,11 @@ timeline
         11-13 : Build slots 4 and 5, third review worker, CPU weights : Older work gains priority with age : Backlog cut, 70 issues closed as not planned, 84 parked : First clean-machine run of the judged path finds four defects : Trials of the claude_code and Codex reviewers : Cooldown exception for Symfony 8.2.0-BETA2 (installed on 11-15 in #1960)
         11-14 : Three fixes sent upstream already in the beta : Review bench repository : Review figures labeled measured, counted or estimated
     section Deadline
-        11-21 : Demo (planned)
-        11-22 : Hackathon deadline 18:00 CET, repository public
+        11-21 : M5 Demo due
+        11-22 : Hackathon deadline 18:00 CET, repository public : v0.4.1 is the tested submission
+    section After the deadline
+        12-06 : v0.5.0, the first full release
+        12-09 : Intakt becomes the build loop's whole review panel
 ```
 
 ## Milestones
@@ -432,11 +445,10 @@ timeline
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
 
-Like the merge counts, this table is the recording of 2026-11-22, with the milestone names GitHub showed that day. M5
-Demo has closed since then, and M6 is now **Reviewer for the loop**: since 2026-12-09 Intakt is the build loop's whole
-review panel ([the plan](plan.md#reviewer-for-the-loop-issue-1251)).
+The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**
+([its chapter](#m6-intakt-becomes-the-whole-review-panel-12-09)).
 
-M3 and M4 finished eleven days early. M5 grew from 8 planned tasks to 292 counted issues: on 2026-11-03 every quality and
+M3 and M4 finished eleven days early. M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
 robustness issue a demo visitor could hit moved into it.
 
 ### M0 to M2: the review core (10-24 to 11-12)
@@ -468,7 +480,8 @@ not. Since then every stall gets a cause and a route, and owner decisions are as
 ### M5: the demo (to 11-21)
 
 **Planned:** container image, `docker compose up`, a sample repository, the five-minute path.
-**Happened:** the timed run from `git clone` to the first verdict is recorded at the deadline.
+**Happened:** the five-minute path was timed in ten runs in a row on 11-17
+([the timed run](https://github.com/shinyredapples/intakt/blob/main/docs/bench.md#timed-run)).
 **Releases:** v0.1.0 on 11-11, then a release train twice a day (13:00 and 21:00); a test instance follows each tag.
 
 The week before the deadline:
@@ -505,9 +518,49 @@ The week before the deadline:
   The review report labels every figure as measured, counted or estimated
   ([#1939](https://github.com/shinyredapples/intakt/issues/1939)); the dashboard follows.
 
-### M6 to M8: Intakt builds itself
+### After the deadline: the first full release (12-06)
 
-M7 started before the deadline: 29 of its issues were done by 11-13. Its status at the deadline follows here.
+**Happened:** the submission the judges tested is
+[v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1). Work on main went on, and M5's last issue closed
+after the deadline (the day is in the [milestone table](#milestones)). On 12-06
+[v0.5.0](https://github.com/shinyredapples/intakt/releases/tag/v0.5.0) was cut, the first release after the hackathon.
+
+**Changed:** from v0.5.0 on, every release is a full release instead of a pre-release
+([how versions are chosen](https://github.com/shinyredapples/intakt/blob/main/docs/releasing.md#how-versions-are-chosen)).
+
+### M6: Intakt becomes the whole review panel (12-09)
+
+**The first arrangement:** Intakt takes the seat of the build loop's Claude reviewer only. The loop's own GPT reviewer
+stays as a required second vote ([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
+
+**Decided (12-08):** Intakt takes every seat, and its reviews count from the first day, without a shadow period
+([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+**Happened (12-09):** since that day Intakt is the loop's whole review panel. It reviews each new head of the loop's
+pull requests with all its Code reviewers, and its verdict counts for the merge
+([reviewer-for-loop mode](https://github.com/shinyredapples/intakt/blob/main/docs/guide/accounts-and-costs.md)).
+
+**The rule for a late verdict:** the loop waits and records the delay; time alone never moves a review back to it. It
+reviews a head itself only when Intakt hands that head back, or when the pull request repairs the review itself (also in
+[the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+### M7: Intakt learns to build (open)
+
+**Planned:** Intakt takes a task from its issue to the merge. M7 started before the deadline: 29 counted issues of it
+were done by 11-13.
+
+**So far (12-22):** one command takes an issue to a pushed pull request
+([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)). The build lane
+starts that build on its own for each new task that takes a build slot
+([#4501](https://github.com/shinyredapples/intakt/issues/4501)). A finished change can wait its turn in the project's
+landing slot ([#5313](https://github.com/shinyredapples/intakt/issues/5313)).
+
+**Still missing (12-22):** handing out the slots is started by hand, a slot is not freed when its build ends, and the
+lane starts no reworks ([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
+Landing pushes nothing yet ([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
+
+So the earlier loop still builds and merges Intakt's own changes. GPT now builds there too, beside Claude; the days are
+under [Token usage](#token-usage). M8, the switch to Intakt, comes after M7.
 
 ## Capacity: accounts, builders, reviewers and CI
 
@@ -576,14 +629,16 @@ team, history, settings, setup) follow after the hackathon.
 
 ## How this page is made
 
-[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the At a glance table, the milestone table and the charts with a table of their numbers, from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
+[#1740](https://github.com/shinyredapples/intakt/issues/1740): `bin/journey` writes the regions between `journey:begin` and `journey:end` markers: the this-week line, the At a glance table, the weekly merges, the token totals, the days of the API key and of GPT building, the issue totals, the milestone table and the charts with a table of their numbers.
 
-The numbers written by hand in the text are a snapshot of 2026-11-13, except the token figures, which follow
-`docs/journey/usage.jsonl` to 2026-12-12. That file holds tokens per day, vendor, account and lane, nothing about
+They come from the GitHub API (milestones, issues and pull requests, read when the page is built) and token use from `docs/journey/usage.jsonl`. It draws the charts and the timeline above as SVG files in `docs/journey/`.
+
+The numbers written by hand in the text are a snapshot of 2026-11-13 unless they name another day.
+`docs/journey/usage.jsonl` holds tokens per day, vendor, account and lane, nothing about
 limits; Claude and GPT are counted alike (input and output in full, cached input at a tenth). A step that was killed (out of memory, a restart) reports no usage and
-counts at its reservation: 25.61M tokens, about 0.6% beside the measured ones, are such reservations.
+counts at its reservation.
 
-The file keeps them in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
+The file keeps these reservations in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
 glance table shows their total beside the measured one. The milestone stories and lessons are written by hand and link
 to the issue or pull request behind a claim where there is one.
 

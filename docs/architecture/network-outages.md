@@ -24,7 +24,7 @@ A reviewer already running is not asked again, so it runs to its verdict when th
 
 Two places of `Core/Watcher/UseCase/WatchPullRequests` ask `Connectivity::reachability()` (#4361):
 
-- **The tick:** `WatchPullRequestsHandler` asks first and returns on `Offline`, before the reads of main's and the open pull requests' check durations (`MainChecks`, `PullRequestChecks`), the status pass, the listing, `ChangedHeads::enqueue()` and `LookAtHeads::lookAtDue()`. Nothing is read or stored, so every head stays as it was and the first tick after the outage looks at it. `WatcherSchedule` is unchanged: it only sends the ticks.
+- **The tick:** `WatchPullRequestsHandler` asks first and returns on `Offline`, before the reads of main's and the open pull requests' check durations (`MainChecks`, `PullRequestChecks`), the audit of main (`MainAudits`), the status pass, the listing, `ChangedHeads::enqueue()` and `LookAtHeads::lookAtDue()`. Nothing is read or stored, so every head stays as it was and the first tick after the outage looks at it. `WatcherSchedule` is unchanged: it only sends the ticks.
 - **A failed head step:** `HeadBackOff::tryAlone()` asks only after a step threw, also after a `ForgeRateLimited` pause, because a pause cached before the network dropped must not push the head to the forge reset. On `Offline` it logs one info line, reopens a closed entity manager and stores nothing: no `FailedHeads::backOff()`, no `PendingHeads::waitUntil()`, no `head_failed` line, no `InstallWideFailures` report and no new read-again time. Online, the disk-hold and back-off paths run as before.
 
 So a healthy tick probes once for the watcher's own check; each round start also asks `Connectivity` through the start gate. `WatchPullRequestsHandlerTest` covers both places, and a failure while online still counted once; `HeadBackOffOfflineRateLimitTest` covers the offline rate-limit pause.
@@ -40,9 +40,9 @@ The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks
   A demo reviewer (project `sample`) is the exception to the queued rate limit. When every provider carries the limit mark (`ReviewerLimits`, read through `isRateLimited` only), it fails at once as `DemoProviderBusy`. Providers cooling down after transient failures (no limit mark, also a limit beside a transient failure) leave a demo reviewer blocked with the outage, never failed as busy.
 - `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.
 
-"Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a refused usage reservation), so an interruption does not prove that an agent ran. Telling the two apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
+"Ended without a result" means any throw from `Vendor::review()` that the typed catches do not take, including one before the agent starts (for example a usage reservation the ledger refused), so an interruption does not prove that an agent ran. A database lock before the model call is told apart (`LockedBeforeTheCall`). Telling the other cases apart needs a new signal on the `Vendor` contract, which belongs to the watcher and resume part of #1284.
 
-The brief is built before the agent runs, in `requestOrFailure()`: a throw there fails the reviewer without asking `Connectivity`. A real result never asks it either, so a failing probe then changes nothing.
+The brief is built before the agent runs, in `requestOrFailure()`: a throw there fails the reviewer without asking `Connectivity`, except a database lock, which starts the reviewer again ([Review rounds](review-rounds.md), Brief after a lock). A real result never asks it either, so a failing probe then changes nothing.
 
 ```mermaid
 flowchart TD
