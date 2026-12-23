@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Merge\UseCase\FinishLanding;
 
+use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BranchNotArchived;
 use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Merge\Domain\ChangeHead;
@@ -24,7 +25,7 @@ use Symfony\Component\Clock\ClockInterface;
 #[AsCommandHandler(handles: FinishLanding::class)]
 final readonly class FinishLandingHandler
 {
-    // Past this a failure reaches the failure transport, where a person sees it, instead of coming back every minute.
+    // Past this a failure reaches the failure transport instead of coming back every minute, because by then a person has to see it.
     private const string RETRIED_FOR = '1 hour';
 
     public function __construct(
@@ -60,7 +61,7 @@ final readonly class FinishLandingHandler
 
         try {
             $settled = $attempt?->outcome instanceof MainStanding ? $attempt : $this->settled($finish, $attempt);
-            if (MainStanding::Landed === $settled?->outcome && null === $settled->finishedAt) {
+            if (MainStanding::Landed === $settled?->outcome && !$settled->finishedAt instanceof DateTimeImmutable) {
                 $this->finishTheLanded($settled);
             }
         } catch (ForgeRateLimited $limit) {
@@ -104,6 +105,6 @@ final readonly class FinishLandingHandler
     {
         $settledAt = $this->attemptOf($finish)?->settledAt;
 
-        return null === $settledAt || $this->clock->now() < $settledAt->modify('+'.self::RETRIED_FOR);
+        return !$settledAt instanceof DateTimeImmutable || $this->clock->now() < $settledAt->modify('+'.self::RETRIED_FOR);
     }
 }

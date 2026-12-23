@@ -101,7 +101,7 @@ final readonly class LandHandler
         $this->endOrComeBack($land, is_string($head) ? $this->mergedHead->outcomeOf($land, $readyAt, $head) : $head);
     }
 
-    // Null while CI of the merged head is undecided.
+    // Null while CI of the merged head is undecided, so the job waits for it outside the worker.
     /**
      * @throws ForgeRateLimited
      * @throws ForgeWriteFailed

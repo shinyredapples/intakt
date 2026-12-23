@@ -184,9 +184,9 @@ flowchart TD
 
 - **It merges exactly the version that was reviewed.** If anything was pushed in between, the merge refuses and the new version is reviewed. Two pushes keep the reviews for the parts they did not touch, so only the touched parts are reviewed again: a merge of main without conflicts, and a change that touches only documentation.
 - **A finished change goes first.** A change that is approved, has green checks and needs nothing else is merged before Intakt starts reviewing anything new, whatever its priority, because waiting only makes more work.
-- **Changes to the rules** are not merged by Intakt yet (planned: [What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)), nor are pull requests it did not open.
+- **Changes to the rules** are not merged yet (planned: [What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)), nor are pull requests Intakt did not open.
 - After merging, it **reads the result back** and only then closes the task.
-- **A merged pull request always shows as merged.** Intakt deletes the branch only after GitHub says the pull request is merged. If that takes over five minutes, it keeps the branch and says so.
+- **A merged pull request always shows as merged.** Intakt deletes the branch only once GitHub says the pull request is merged, or keeps it.
 
 ## 7. Afterwards
 

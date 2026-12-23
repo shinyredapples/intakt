@@ -282,12 +282,17 @@ final readonly class LandingSlots
             $this->instant($row['taken_at']),
             $this->instant($row['job_started_at']),
             is_numeric($row['turn']) ? (int) $row['turn'] : 0,
-            is_string($row['merged']) ? $row['merged'] : null,
+            $this->optionalText($row['merged']),
             is_numeric($row['merged_turn']) ? (int) $row['merged_turn'] : null,
             $this->instant($row['merge_shown_at']),
-            is_string($row['content_before_push']) ? $row['content_before_push'] : null,
-            is_string($row['merged_main']) ? $row['merged_main'] : null,
+            $this->optionalText($row['content_before_push']),
+            $this->optionalText($row['merged_main']),
         ), $rows);
+    }
+
+    private function optionalText(mixed $value): ?string
+    {
+        return is_string($value) ? $value : null;
     }
 
     // An empty write, because SQLite must take its write lock before the first read.

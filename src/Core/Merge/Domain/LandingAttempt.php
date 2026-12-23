@@ -22,7 +22,7 @@ final readonly class LandingAttempt
         #[ORM\Id]
         #[ORM\Column(name: 'change_id', length: 255)]
         public string $change,
-        // The commit main moves to, which is the clean merge of main when the approved head was behind.
+        // The commit main moves to and not always the approved head, because a head behind main lands as its clean merge of main.
         #[ORM\Id]
         #[ORM\Column(length: 64)]
         public string $head,
@@ -40,7 +40,7 @@ final readonly class LandingAttempt
         public int $turn,
         #[ORM\Column(name: 'recorded_at', type: 'utc_datetime_immutable')]
         public DateTimeImmutable $recordedAt,
-        // Null as long as the push may still arrive.
+        // Null as long as the push may still arrive, because only an answer that cannot change may close the attempt.
         #[ORM\Column(length: 32, nullable: true, enumType: MainStanding::class)]
         public ?MainStanding $outcome = null,
         #[ORM\Column(name: 'settled_at', type: 'utc_datetime_immutable', nullable: true)]

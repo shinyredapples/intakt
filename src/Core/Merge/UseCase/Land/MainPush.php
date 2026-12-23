@@ -17,7 +17,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\LandingBranches;
 
-// Moves main to the approved head (docs/design/05-architecture/08-merge.md, steps 3 and 4): recorded first, pushed once, then read back, and only what main shows ends the turn.
+// Recorded first, pushed once, then read back, because only what main shows may end the turn (docs/design/05-architecture/08-merge.md, steps 3 and 4).
 final readonly class MainPush
 {
     public function __construct(

@@ -27,7 +27,7 @@ enum LandingRefusal: string
     case BaseNotMain = 'base_not_main';
     case CiNotGreen = 'ci_not_green';
     case MainMoved = 'main_moved';
-    // The forge answered the push to main with a no, for example a branch protection Intakt's App may not pass.
+    // Apart from a main that moved, because only a person can change the branch protection that usually stands behind it.
     case MainPushRefused = 'main_push_refused';
     case NotFastForward = 'not_fast_forward';
     case UnsignedCommits = 'unsigned_commits';

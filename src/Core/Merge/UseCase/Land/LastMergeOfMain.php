@@ -29,7 +29,7 @@ final readonly class LastMergeOfMain
     ) {
     }
 
-    // The landing itself when the head already holds main, the recorded merge when CI has to run on it first, and null when the turn ended during the slow reads and the slot belongs to the next holder.
+    // The landing itself when the head already holds main, and the recorded merge when CI must run on it first. Null when the turn ended during the slow reads, because the slot then belongs to the next holder.
     /**
      * @throws ForgeRateLimited
      */
@@ -40,13 +40,17 @@ final readonly class LastMergeOfMain
             return null;
         }
 
-        $outcome = $merge instanceof BranchMerge ? $this->prepared($merge) : $merge;
+        return $merge instanceof BranchMerge ? $this->mergedInto($land, $merge) : $merge;
+    }
 
-        return match (true) {
-            $outcome instanceof PreparedMerge && $merge instanceof BranchMerge => $outcome->isNeeded() ? $this->keepTheTurnForTheMerge($land, $outcome, $merge->main) : $merge,
-            $outcome instanceof LandingRefusal => $outcome,
-            default => null,
-        };
+    private function mergedInto(Land $land, BranchMerge $merge): BranchMerge|string|LandingRefusal|null
+    {
+        $prepared = $this->prepared($merge);
+        if ($prepared instanceof LandingRefusal) {
+            return $prepared;
+        }
+
+        return $prepared->isNeeded() ? $this->keepTheTurnForTheMerge($land, $prepared, $merge->main) : $merge;
     }
 
     // No registry list is configured yet, so every conflict is refused. The approved head is checked for protected paths and not its merge, because a clean merge brings in only what main already holds, which a mirror that trails main would list as this head's change.

@@ -230,7 +230,7 @@ final class MainPushTest extends KernelTestCase
         self::assertSame(self::LANDED, $this->rig->lines());
     }
 
-    // The crash case of test_lanes.py, at the worst moment: main moved and nothing recorded it.
+    // Killed after main moved and before anything recorded it, because only that moment tempts the next delivery to push again (test_lanes.py).
     public function testAJobKilledRightAfterThePushNeverPublishesTwice(): void
     {
         $job = $this->aMergedHeadWithGreenCi();

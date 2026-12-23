@@ -152,7 +152,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
             throw ChangeNotFound::named($change);
         }
 
-        return new LandingPullRequest($this->pullState ?? ($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged),new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent, $this->pullOpenedByIntakt);
+        return new LandingPullRequest($this->pullState ?? ($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged), new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent, $this->pullOpenedByIntakt);
     }
 
     public function taskOf(string $project, int $number): LandingTask

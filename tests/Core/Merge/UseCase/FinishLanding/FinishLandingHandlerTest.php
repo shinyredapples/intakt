@@ -133,7 +133,7 @@ final class FinishLandingHandlerTest extends KernelTestCase
         yield 'before the branch is deleted' => ['delete', ['close 12', 'archive task', 'archive task', 'delete task']];
     }
 
-    // The crash case of test_lanes.py: a job killed at any write is delivered again, and neither main nor the task gets a second write.
+    // Killed right at each write, because the next delivery must then repeat neither the push to main nor a write already made (test_lanes.py).
     /**
      * @param list<string> $writes
      */

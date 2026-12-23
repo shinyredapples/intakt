@@ -53,13 +53,13 @@ final readonly class LandingAttempts
 
     public function of(ChangeHead $landed, string $main): ?LandingAttempt
     {
-        return $this->attemptIn($this->connection->fetchAssociative('SELECT '.self::COLUMNS.' FROM landing_attempt WHERE '.self::KEY, [$landed->project, $landed->change, (string) $landed->head, $main]));
+        return $this->firstOf($this->connection->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM landing_attempt WHERE '.self::KEY, [$landed->project, $landed->change, (string) $landed->head, $main]));
     }
 
     // The newest, because a turn whose main moved between two deliveries can hold one attempt per main.
     public function ofTurn(string $project, int $turn): ?LandingAttempt
     {
-        return $this->attemptIn($this->connection->fetchAssociative('SELECT '.self::COLUMNS.' FROM landing_attempt WHERE project = ? AND turn = ? ORDER BY recorded_at DESC', [$project, $turn], [Types::STRING, Types::INTEGER]));
+        return $this->firstOf($this->connection->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM landing_attempt WHERE project = ? AND turn = ? ORDER BY recorded_at DESC', [$project, $turn], [Types::STRING, Types::INTEGER]));
     }
 
     // Only once, because the landing job and the job that finishes the landing can both read the same answer.
@@ -109,11 +109,12 @@ final readonly class LandingAttempts
     }
 
     /**
-     * @param array<string, mixed>|false $row
+     * @param list<array<string, mixed>> $rows
      */
-    private function attemptIn(array|false $row): ?LandingAttempt
+    private function firstOf(array $rows): ?LandingAttempt
     {
-        if (false === $row) {
+        $row = array_first($rows);
+        if (null === $row) {
             return null;
         }
 
