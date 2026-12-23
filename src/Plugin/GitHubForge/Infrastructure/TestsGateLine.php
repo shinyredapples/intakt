@@ -15,7 +15,8 @@ use stdClass;
 // Hands out only plain test paths, bounded seconds and an enum, because the change under test writes to the same log and the answer goes into a published issue (config/gates/src/GateResult.php writes the line).
 final readonly class TestsGateLine
 {
-    private const string START = '{"gate":"tests",';
+    private const string GATE = 'tests';
+    private const string START = '{"gate":"'.self::GATE.'",';
     private const string SKIPPED = 'gates pass skipped, ';
     private const int DEPTH = 4;
     // As many as the gate lists, so a forged line cannot flood the issue.
@@ -66,7 +67,12 @@ final readonly class TestsGateLine
             throw new ForgeReadFailed('GitHub logged a line of the tests gate that is not its JSON.');
         }
 
-        $fields = get_object_vars($decoded) + ['slowest' => []];
+        $fields = get_object_vars($decoded) + ['gate' => null, 'slowest' => []];
+        // Asked again after decoding, because a repeated `gate` field further on replaces the one the line starts with.
+        if (self::GATE !== $fields['gate']) {
+            throw new ForgeReadFailed('GitHub logged a line of the tests gate that names another gate too.');
+        }
+
         $slowest = $fields['slowest'];
         if (!is_array($slowest) || count($slowest) > self::MOST_FILES) {
             throw new ForgeReadFailed(sprintf('GitHub logged a line of the tests gate without a list of at most %d slowest files.', self::MOST_FILES));

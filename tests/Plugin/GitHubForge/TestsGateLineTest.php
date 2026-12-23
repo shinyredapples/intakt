@@ -116,6 +116,25 @@ final class TestsGateLineTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{string}>
+     */
+    public static function secondGateFields(): iterable
+    {
+        yield 'another gate' => ['"gate":"cs"'];
+        yield 'another gate under an escaped key' => ['"gate":"cs"'];
+        yield 'no text' => ['"gate":null'];
+    }
+
+    // PHP keeps the last value of a repeated key, so the start of the line alone does not say whose line it is.
+    #[DataProvider('secondGateFields')]
+    public function testALineWhoseLastGateFieldIsNotTheTestsGateFailsTheRead(string $second): void
+    {
+        $this->expectExceptionObject(new ForgeReadFailed('GitHub logged a line of the tests gate that names another gate too.'));
+
+        $this->reportIn(['{"gate":"tests",'.$second.',"slowest":[{"file":"tests/ATest.php","seconds":1}]}']);
+    }
+
+    /**
      * @return iterable<string, array{mixed}>
      */
     public static function namesThatAreNoTestFile(): iterable
