@@ -11,7 +11,7 @@ The dashboard has no login, so anyone who reaches that name can act. Do this onl
 ## Give it a name
 
 1. Make `intakt.lan` point to the machine that runs Intakt, in your router's DNS or in the hosts file of each device.
-2. In `.env.local` in your clone, add these two lines:
+2. In `.env.local` in your clone (create the file if you have none), add these two lines:
 
    ```
    DASHBOARD_HOSTS=intakt.lan
