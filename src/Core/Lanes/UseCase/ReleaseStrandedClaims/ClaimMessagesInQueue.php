@@ -11,7 +11,7 @@ use Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot;
 use Intakt\Core\Platform\Contract\QueuedMessages;
 use ReflectionProperty;
 
-// A claim whose build or release is still in the queue is not stranded: a killed worker's row comes back and builds the task, and a queued release frees the slot.
+// A claim whose build or release is still in the queue is not stranded, because a killed worker's row comes back and builds the task, and a queued release frees the slot.
 final readonly class ClaimMessagesInQueue
 {
     public function __construct(
@@ -29,7 +29,7 @@ final readonly class ClaimMessagesInQueue
         });
     }
 
-    // A body stored by a release whose class had another shape decodes without the claim time, and no claim it was sent for can be this one.
+    // Asked for the claim time first, because a body stored by a release whose class had another shape decodes without it, and reading it would throw.
     private function builds(BuildClaimedTask $build, SlotClaim $claim): bool
     {
         return new ReflectionProperty($build, 'claimedAt')->isInitialized($build)
@@ -37,7 +37,7 @@ final readonly class ClaimMessagesInQueue
             && [$build->project, $build->issue, $build->slot] === [$claim->project, $claim->task, $claim->slot];
     }
 
-    // A release without a claim time frees whatever claim of the task holds the slot, so this one too.
+    // A release without a claim time counts too, because it frees whatever claim of the task holds the slot.
     private function releases(ReleaseBuildSlot $release, SlotClaim $claim): bool
     {
         $claimedAt = $release->claimedAt ?? null;

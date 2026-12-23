@@ -68,8 +68,6 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
 {
     use DoctrineAsyncQueue;
 
-    private const string CLAIMED_AT = '2026-12-07T10:00:00.123456Z';
-
     private LockFactory $locks;
 
     private MockClock $clock;
@@ -135,7 +133,7 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
 
         $this->async()->send(new Envelope($message));
         $this->check();
-        // Taken and never settled, as by a worker that was killed: its row comes back and is handled then.
+        // Taken and never settled, because that is what a killed worker leaves: its row comes back and is handled then.
         self::assertCount(1, [...$this->async()->get()]);
         $this->check();
         $this->connection()->executeStatement('DELETE FROM messenger_messages');
@@ -194,7 +192,7 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
         self::assertFalse($this->builds()->hasEnded($claim));
     }
 
-    // Forced order: a build message sent late reaches a worker after the check read the marker and the queue.
+    // Forced order: the task's lock alone is held, because a build sent late takes it after the check read the marker and the queue.
     public function testAClaimWhoseBuildStartsDuringTheCheckKeepsItsSlot(): void
     {
         $claim = $this->stranded(7, 1);
@@ -235,7 +233,7 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
         new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         $this->async()->setup();
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->clock = new MockClock(self::CLAIMED_AT);
+        $this->clock = new MockClock(self::claimedAt());
         $this->log = new BufferingLogger();
     }
 
@@ -248,7 +246,7 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
 
     private static function claimedAt(): DateTimeImmutable
     {
-        return new DateTimeImmutable(self::CLAIMED_AT);
+        return new DateTimeImmutable('2026-12-07T10:00:00.123456Z');
     }
 
     private function claimed(int $task, int $slot): SlotClaim
@@ -258,14 +256,6 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
         new LaneTasks(self::getContainer()->get(EntityManagerInterface::class))->record('alpha', $task);
         $slots->open($slot);
         self::assertTrue($slots->claim(Branch::of('alpha', $task, BuildClaimedTask::freshBranchOf($task)), $claim));
-
-        return $claim;
-    }
-
-    private function stranded(int $task, int $slot): SlotClaim
-    {
-        $claim = $this->claimed($task, $slot);
-        $this->clock->modify('2026-12-07T11:00:00Z');
 
         return $claim;
     }
@@ -282,22 +272,35 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
         new ReleaseStrandedClaimsHandler(new SlotCurrentBuildClaims($this->connection()), new ClaimRunLock($this->locks), new ClaimMessagesInQueue($this->queuedMessages()), $this->builds(), $standings, self::getContainer()->get(MessageBusInterface::class), $this->clock, $this->log)();
     }
 
-    private function builds(): EndedClaims
-    {
-        return new EndedClaims($this->finished(), $this->locks);
-    }
-
-    private function finished(): FinishedClaims
-    {
-        return new FinishedClaims($this->connection(), $this->clock);
-    }
-
     /**
      * @return list<object>
      */
     private function queuedReleases(): array
     {
         return array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), array_values([...$this->async()->all()]));
+    }
+
+    private function releaseOf(SlotClaim $claim, string $reason): ReleaseBuildSlot
+    {
+        return new ReleaseBuildSlot($claim->project, $claim->slot, $claim->task, $reason, BuildEnd::NotStarted, $claim->claimedAt);
+    }
+
+    private function builds(): EndedClaims
+    {
+        return new EndedClaims($this->finished(), $this->locks);
+    }
+
+    private function stranded(int $task, int $slot): SlotClaim
+    {
+        $claim = $this->claimed($task, $slot);
+        $this->clock->modify('2026-12-07T11:00:00Z');
+
+        return $claim;
+    }
+
+    private function connection(): Connection
+    {
+        return self::getContainer()->get(EntityManagerInterface::class)->getConnection();
     }
 
     private function rowsInTheQueue(): int
@@ -308,13 +311,8 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
         return (int) $rows;
     }
 
-    private function releaseOf(SlotClaim $claim, string $reason): ReleaseBuildSlot
+    private function finished(): FinishedClaims
     {
-        return new ReleaseBuildSlot($claim->project, $claim->slot, $claim->task, $reason, BuildEnd::NotStarted, $claim->claimedAt);
-    }
-
-    private function connection(): Connection
-    {
-        return self::getContainer()->get(EntityManagerInterface::class)->getConnection();
+        return new FinishedClaims($this->connection(), $this->clock);
     }
 }

@@ -16,7 +16,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Stamp\ErrorDetailsStamp;
 
-// The waiting, delayed, taken, settled and parked rows are covered where a recovery reads them (ReviewerMessagesInQueueTest, ReleaseStrandedClaimsHandlerTest).
+// No waiting, delayed, taken, settled or parked row here, because the tests of the recoveries that read them cover those (ReviewerMessagesInQueueTest, ReleaseStrandedClaimsHandlerTest).
 #[Group('persistence')]
 #[CoversClass(AsyncQueuedMessages::class)]
 #[UsesClass(DecideRound::class)]

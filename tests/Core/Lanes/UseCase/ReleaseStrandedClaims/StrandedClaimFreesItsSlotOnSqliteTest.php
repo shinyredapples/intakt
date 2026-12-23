@@ -61,7 +61,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// Forced order: the claim of a real fill commits, the transport refuses its build and its release, and only the check for stranded claims can free the slot. The recovery and what follows it go through the real Doctrine queue.
+// Forced order: the claim of a real fill commits, the transport refuses its build and its release, so nothing is left that would free the slot. The recovery and what follows it go through the real Doctrine queue, because the check reads its rows.
 #[Group('persistence')]
 #[CoversClass(ReleaseStrandedClaimsHandler::class)]
 #[CoversClass(ClaimedBuildQueue::class)]
@@ -110,7 +110,7 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
         self::assertSame([[8, 1]], $this->heldClaims());
     }
 
-    // Before the release is handled, when the slot still holds the claim and only the ended mark stops the build.
+    // Before the release is handled, because the slot still holds the claim then and only the ended mark stops the build.
     public function testABuildMessageThatArrivesAfterTheRecoveryBuildsNothing(): void
     {
         $this->strandTheFirstTask();
@@ -163,7 +163,7 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @return list<array{int, int}> the task and slot of each build a worker would run
+     * @return list<array{int, int}>
      */
     private function workTheQueue(): array
     {
@@ -171,16 +171,7 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
 
         while ([] !== $taken = [...$this->async()->get()]) {
             foreach ($taken as $envelope) {
-                $message = $envelope->getMessage();
-                if ($message instanceof BuildClaimedTask) {
-                    $builds[] = [$message->issue, $message->slot];
-                }
-
-                match (true) {
-                    $message instanceof ReleaseBuildSlot => $this->release($message),
-                    $message instanceof FillBuildSlot => $this->fill($message, $this->bus()),
-                    default => null,
-                };
+                $builds = [...$builds, ...$this->buildsAfterHandling($envelope->getMessage())];
                 $this->async()->ack($envelope);
             }
         }
@@ -188,9 +179,38 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
         return $builds;
     }
 
-    private function release(ReleaseBuildSlot $release): void
+    /**
+     * @return array<int|string, mixed>
+     */
+    private function places(): array
     {
-        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $this->bus(), ['alpha' => 100])($release);
+        return $this->connection()->fetchAllKeyValue('SELECT task, state FROM lane_task ORDER BY task');
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    /**
+     * @return list<array{int, int}>
+     */
+    private function heldClaims(): array
+    {
+        return array_map(static fn (SlotClaim $claim): array => [$claim->task, $claim->slot], new SlotCurrentBuildClaims($this->connection())->held());
+    }
+
+    private function connection(): Connection
+    {
+        return $this->manager()->getConnection();
+    }
+
+    private function buildHandler(InMemoryLedger $ledger): BuildClaimedTaskHandler
+    {
+        $repositories = self::createStub(ConfiguredRepositories::class);
+        $repositories->method('nameOf')->willReturn('acme/alpha');
+
+        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), $this->standings(), $this->finished(), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->bus()));
     }
 
     private function fill(FillBuildSlot $fill, MessageBusInterface $bus): void
@@ -200,12 +220,38 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
         new FillBuildSlotHandler($source, $this->slots(), $this->tasks(), new BuildStarts($this->manager()), $this->manager(), self::getContainer()->get('state_machine.lane_task'), 1, ['alpha' => 100], $this->clock, new ReviewCapAdmission(new ReviewLaneHeads($this->manager()), 2, new NullLogger()), HeadsInFlightChecks::off($source, ['alpha' => 100]), $bus, new RolledBackClaim(self::getContainer()->get(ManagerRegistry::class)), NoHolds::forBuilds())($fill);
     }
 
-    private function buildHandler(InMemoryLedger $ledger): BuildClaimedTaskHandler
+    private function finished(): FinishedClaims
     {
-        $repositories = self::createStub(ConfiguredRepositories::class);
-        $repositories->method('nameOf')->willReturn('acme/alpha');
+        return new FinishedClaims($this->connection(), $this->clock);
+    }
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), $this->standings(), $this->finished(), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->bus()));
+    private function standings(): SlotHeldClaims
+    {
+        return new SlotHeldClaims($this->slots(), $this->workSource());
+    }
+
+    private function bus(): MessageBusInterface
+    {
+        return self::getContainer()->get(MessageBusInterface::class);
+    }
+
+    // A build is only noted, because the test asks how many a worker would run.
+    /**
+     * @return list<array{int, int}>
+     */
+    private function buildsAfterHandling(object $message): array
+    {
+        if ($message instanceof BuildClaimedTask) {
+            return [[$message->issue, $message->slot]];
+        }
+
+        match (true) {
+            $message instanceof ReleaseBuildSlot => $this->release($message),
+            $message instanceof FillBuildSlot => $this->fill($message, $this->bus()),
+            default => self::fail('A message this order does not queue is in the queue.'),
+        };
+
+        return [];
     }
 
     private function workSource(): WorkSource
@@ -221,37 +267,6 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
         return $source;
     }
 
-    private function standings(): SlotHeldClaims
-    {
-        return new SlotHeldClaims($this->slots(), $this->workSource());
-    }
-
-    private function finished(): FinishedClaims
-    {
-        return new FinishedClaims($this->connection(), $this->clock);
-    }
-
-    /**
-     * @return array<int|string, mixed>
-     */
-    private function places(): array
-    {
-        return $this->connection()->fetchAllKeyValue('SELECT task, state FROM lane_task ORDER BY task');
-    }
-
-    /**
-     * @return list<array{int, int}>
-     */
-    private function heldClaims(): array
-    {
-        return array_map(static fn (SlotClaim $claim): array => [$claim->task, $claim->slot], new SlotCurrentBuildClaims($this->connection())->held());
-    }
-
-    private function bus(): MessageBusInterface
-    {
-        return self::getContainer()->get(MessageBusInterface::class);
-    }
-
     private function slots(): BuildSlots
     {
         return new BuildSlots($this->connection());
@@ -262,13 +277,8 @@ final class StrandedClaimFreesItsSlotOnSqliteTest extends KernelTestCase
         return new LaneTasks($this->manager());
     }
 
-    private function manager(): EntityManagerInterface
+    private function release(ReleaseBuildSlot $release): void
     {
-        return self::getContainer()->get(EntityManagerInterface::class);
-    }
-
-    private function connection(): Connection
-    {
-        return $this->manager()->getConnection();
+        new ReleaseBuildSlotHandler($this->slots(), $this->tasks(), $this->manager(), self::getContainer()->get('state_machine.lane_task'), $this->bus(), ['alpha' => 100])($release);
     }
 }
