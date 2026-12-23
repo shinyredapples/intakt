@@ -69,7 +69,7 @@ final class ChartRegionTest extends TestCase
 
         $region = new ChartRegion()->region($chart);
 
-        self::assertStringContainsString('Counted: from the issues the GitHub API lists, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.', $region->text);
+        self::assertStringContainsString('Counted: from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing.', $region->text);
         self::assertStringContainsString('| Day | Closed so far, done or dropped (counted) | Still open (counted) |', $region->text);
     }
 }

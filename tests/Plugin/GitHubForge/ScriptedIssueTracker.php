@@ -17,6 +17,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnIssues;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -96,10 +97,11 @@ final class ScriptedIssueTracker
         $this->issues[] = $pullRequest ? [...$issue, 'pull_request' => ['url' => 'https://api.github.com/x']] : $issue;
     }
 
-    public function labelledByPerson(string $body, string $label): void
+    // Such as a part of a split, because the search by author lists every issue of this App.
+    public function byThisApp(string $body): void
     {
         $this->byPerson($body);
-        $this->issues[count($this->issues) - 1]['labels'] = [['name' => $label]];
+        $this->issues[count($this->issues) - 1]['user'] = ['login' => RecordedTrust::OWN_IDENTITY, 'type' => 'Bot'];
     }
 
     // Stamped anew, because GitHub moves an issue's updated_at on every change of it, its labels and state included.
@@ -116,7 +118,7 @@ final class ScriptedIssueTracker
      */
     public function filed(): array
     {
-        return array_values(array_filter($this->issues, static fn (array $issue): bool => null !== $issue['performed_via_github_app']));
+        return array_values(array_filter($this->issues, static fn (array $issue): bool => OwnIssues::isBy(RecordedTrust::OWN_IDENTITY, $issue)));
     }
 
     // Held by another run, so a test sees what a busy part does.
@@ -129,7 +131,13 @@ final class ScriptedIssueTracker
 
     public function parts(string $repository = 'acme/widget'): GitHubTaskParts
     {
-        return new GitHubTaskParts($this->calls(), new WatchedRepositories([self::PROJECT => ['github' => $repository]]), new CreatedParts($this->ledger, $this->locks), self::APP_ID);
+        return new GitHubTaskParts($this->calls(), new WatchedRepositories([self::PROJECT => ['github' => $repository]]), new CreatedParts($this->ledger, $this->locks), self::own());
+    }
+
+    // Over the App's recorded answer about itself, because its slug is what names the author of its issues.
+    public static function own(): OwnIssues
+    {
+        return new OwnIssues(TrustChecks::wiring(new RecordedTrust(TrustChecks::clock())->client())->identities);
     }
 
     // With the permissions the configuration expects, so a test can make the installation differ from it and no token be handed out.
@@ -222,7 +230,7 @@ final class ScriptedIssueTracker
         return new MockResponse($body, ['http_code' => 200, 'response_headers' => $headers]);
     }
 
-    // Filtered and sorted as GitHub does: open issues unless every state is asked for, by the label asked for, and only those updated after `since`.
+    // Every filter GitHub applies, because a search by a label must miss an issue filed without it here too (#5813).
     /**
      * @param array<mixed> $query
      *
@@ -231,9 +239,11 @@ final class ScriptedIssueTracker
     private function askedFor(array $query): array
     {
         $state = $query['state'] ?? 'open';
+        $creator = $query['creator'] ?? null;
         $label = $query['labels'] ?? null;
         $since = $query['since'] ?? '';
         $asked = array_values(array_filter($this->issues, fn (array $issue): bool => ('all' === $state || $state === ($issue['state'] ?? 'open'))
+            && (!is_string($creator) || OwnIssues::isBy($creator, $issue))
             && (null === $label || in_array($label, array_column((array) ($issue['labels'] ?? []), 'name'), true))
             && $this->updateOf($issue) > $since));
 
@@ -270,8 +280,8 @@ final class ScriptedIssueTracker
         $body = $options['body'] ?? '';
         $payload = (array) json_decode(is_string($body) ? $body : '', true, flags: JSON_THROW_ON_ERROR);
         $labels = is_array($payload['labels'] ?? null) ? $payload['labels'] : [];
-        // Stamped with the App's id, because GitHub stamps an issue created with an installation token so.
-        $stored = [...$payload, 'number' => count($this->issues) + 1, 'state' => 'open', 'labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => 'intakt[bot]', 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => $this->nextMoment(), 'performed_via_github_app' => ['id' => (int) self::APP_ID], ...$this->storedOtherwise];
+        // By the App's bot and with no App named, because GitHub answers an issue created with an installation token so (#5813).
+        $stored = [...$payload, 'number' => count($this->issues) + 1, 'state' => 'open', 'labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => RecordedTrust::OWN_IDENTITY, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => $this->nextMoment(), 'performed_via_github_app' => null, ...$this->storedOtherwise];
         $this->issues[] = $stored;
 
         if (null !== $this->answerToAStoredCreate) {
