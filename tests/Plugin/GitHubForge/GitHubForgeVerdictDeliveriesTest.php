@@ -360,7 +360,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
     private function unrepairableHandOver(): PublishedVerdict
     {
-        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Error, 'The description.', UnrepairableReference::text(),new ReviewToken(self::TOKEN))->withoutRepeatingItsStatus();
+        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Error, 'The description.', UnrepairableReference::text(), new ReviewToken(self::TOKEN))->withoutRepeatingItsStatus();
     }
 
     private function currentHeadVerdict(): PublishedVerdict
