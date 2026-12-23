@@ -43,14 +43,16 @@ final class JourneyPicturesTest extends TestCase
     }
 
     /**
-     * @return non-empty-array<string, string>
+     * @return array<string, string>
      */
     private function chapters(): array
     {
-        self::assertSame(1, preg_match('/^## The story so far\n(.*?)^## /ms', $this->page(), $story));
+        $page = $this->page();
+        self::assertStringContainsString("\n## The story so far\n", $page);
+        $story = explode("\n## ", explode("\n## The story so far\n", $page)[1])[0];
         $chapters = [];
 
-        foreach (array_slice(explode("\n### ", $story[1]), 1) as $chapter) {
+        foreach (array_slice(explode("\n### ", $story), 1) as $chapter) {
             [$title, $text] = explode("\n", $chapter, 2);
             $chapters[$title] = $text;
         }
@@ -61,7 +63,7 @@ final class JourneyPicturesTest extends TestCase
     }
 
     /**
-     * @return non-empty-list<array{light: string, dark: string}>
+     * @return list<array{light: string, dark: string}>
      */
     private function pictures(): array
     {
