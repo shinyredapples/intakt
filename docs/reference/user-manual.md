@@ -1108,7 +1108,9 @@ It reads the milestones, issues and pull requests of the repository named by `GI
 
 It prints `<file> regenerated` for each file it changed, or `docs/journey.md and its drawings are current` when nothing changed, and exits 0.
 
-The token chart changes only when `usage.jsonl` does; the chart of merged pull requests runs to the day of the run. The merges on the days of `usage.jsonl` are counted when the file changes and kept on the page in a hidden comment below the tokens per merged pull request table, until the file changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
+The chart of merged pull requests runs to the day of the run, while the token chart changes only when `usage.jsonl` does.
+
+The merges on the days of `usage.jsonl` are counted when the file changes and kept on the page in a hidden comment below the tokens per merged pull request table, until the file changes again. If that comment was edited so that it no longer reads as counts (a count of zero, for example), the merges are counted again and the comment is written anew.
 
 It exits 1 with a message and writes nothing on:
 
