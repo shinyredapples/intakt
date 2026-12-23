@@ -125,7 +125,7 @@ final class GitHubLandingReadsTest extends TestCase
         $this->github->recorded['/repos/acme/widgets/pulls/8'] = json_encode($answer, JSON_THROW_ON_ERROR);
 
         $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('"'.$field.'"');
+        $this->expectExceptionMessageIsOrContains('"'.$field.'"');
 
         $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }

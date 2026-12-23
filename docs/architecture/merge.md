@@ -116,7 +116,9 @@ Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
 
-`LandingPublicationTest` pushes for real, two heads in turn included, and `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit during the push, before the first read of the merge and after it. `WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued; `ReviewUnlandedMergeHandlerTest` covers a replaced head and a running listing. `StatusOfALandingMergeTest` lists the merge of a protected change during its turn, runs the label pass and lands it on green CI.
+`LandingPublicationTest` pushes for real, two heads in turn included, and `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit during the push, before the first read of the merge and after it. `GitHubLandingReadsTest` changes each part of the content digest and pushes without changing it.
+
+`WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued; `ReviewUnlandedMergeHandlerTest` covers a replaced head and a running listing. `StatusOfALandingMergeTest` lists the merge of a protected change during its turn, runs the label pass and lands it on green CI.
 
 `LandingPreparationTest` also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
 
