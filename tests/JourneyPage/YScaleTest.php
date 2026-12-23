@@ -32,6 +32,7 @@ final class YScaleTest extends TestCase
         yield 'a top that is already round' => [5_000_000, 5_000_000.0, ['0', '1.25M', '2.50M', '3.75M', '5.00M']];
         yield 'one more than a round top' => [5_000_001, 10_000_000.0, ['0', '2.5M', '5.0M', '7.5M', '10.0M']];
         yield 'thousands' => [3_100, 4_000.0, ['0', '1k', '2k', '3k', '4k']];
+        yield 'counts up to a thousand' => [523, 1_000.0, ['0', '250', '500', '750', '1000']];
         yield 'issue counts' => [173, 200.0, ['0', '50', '100', '150', '200']];
         yield 'nothing at all' => [0, 4.0, ['0', '1', '2', '3', '4']];
     }

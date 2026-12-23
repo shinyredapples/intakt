@@ -33,12 +33,11 @@ final readonly class JourneyPage
         }
 
         $mergesPerUsageDay = new CountedMerges()->keptOn($page, $usageDigest) ?? new CountedMerges()->countedFor($usage, $merges);
-        $charts = [...new TokenCharts()->charts($usage, $mergesPerUsageDay), new IssueChart()->chart($issues)];
+        $charts = [new WeeklyMerges($today)->chart($merges), ...new TokenCharts()->charts($usage, $mergesPerUsageDay), new IssueChart()->chart($issues)];
         $countedMerges = new CountedMerges()->line($usageDigest, $mergesPerUsageDay);
         $regenerated = new MarkedRegions()->replaced($page, [
             new ThisWeek($today, $milestones)->region($merges, $issues),
             new GlanceTable($today, $mergesPerUsageDay)->region($issues, $merges, $usage),
-            new WeeklyMerges($today)->region($merges),
             new TokenTotals()->region($usage),
             new AccountDays()->region($usage),
             new IssueTotals($today)->region($issues),

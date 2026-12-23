@@ -11,7 +11,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(CountedMerges::class)]
-#[UsesClass(DayRange::class)]
+#[CoversClass(DayRange::class)]
 #[UsesClass(Moments::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(TokenUsage::class)]
