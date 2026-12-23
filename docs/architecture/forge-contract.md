@@ -156,7 +156,13 @@ Tests: `tests/Plugin/GitHubForge/CiLogExcerptTest.php`, over job answers and log
 
 ### Reading a CI job's log
 
-`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin. Its callers are the gate evidence read ([Failed gates of an exact head](#failed-gates-of-an-exact-head)), which hands out gate names only, and the excerpt check `GitHubCiExcerpt` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-the-exact-failed-job)), which `GitHubExactHeadFailedJobs::resultOf()` calls ([Counting failed CI jobs](#counting-failed-ci-jobs)).
+`Plugin/GitHubForge/Infrastructure/GitHubJobLogs::linesOf(RepositoryAddress, job)` (plan task T57, issue #4812, part 1 of #4787) gives the lines of one job's log lazily, in the form `CiLogExcerpt::of()` takes. It stays inside the plugin, and none of its three callers hands out a raw log:
+
+- **The gate evidence read** ([Failed gates of an exact head](#failed-gates-of-an-exact-head)) hands out gate names only.
+- **The excerpt check** `GitHubCiExcerpt` ([Workflow risk scan](workflow-risk-scan.md#tying-the-scan-to-the-exact-failed-job)), which `GitHubExactHeadFailedJobs::resultOf()` calls ([Counting failed CI jobs](#counting-failed-ci-jobs)), hands out redacted lines.
+- **The tests of a slow check**, `GitHubCheckTestReports` ([The tests of a slow check](#the-tests-of-a-slow-check)), hands out test paths, their times and whether the gates test pass ran.
+
+How the log is read:
 
 - **The lookup:** `GET /repos/{owner}/{name}/actions/jobs/{job_id}/logs` through `GitHubCalls` with the installation token, so the installation's rate-limit pause applies, and with `max_redirects` 0. A job ID below 1 is `ForgeReadFailed` before any request.
 - **The redirect:** only a 302 with exactly one `Location` that parses (`Uri\Rfc3986\Uri`) as an absolute `https` address with a host and no user info is followed. Any other answer, no location, two locations or an unsafe one is `ForgeReadFailed` without a download; a 401 carries `ForgeCredentialsRefused`.
@@ -286,7 +292,9 @@ A `ForgeReadFailed` of one attempt's jobs is logged as a warning and leaves that
 
 Still under that lock, after the reads and also when one failed, it takes the newest `slow_main_check_measured` line of the project, whether or not the listing still names its attempt.
 
-When the project's newest `slow_main_check_reported` line does not name that attempt, it builds a `Plugin/Forge/Contract/MainCheckAlert` (title and body naming the base branch, run, attempt, duration and end) and calls `MainCheckAlerts::publish(project, alert, recorded)`, `recorded` being the issue number of the newest report of main or of a pull request (null without one). It returns the issue number, which a new line keeps (see [Ledger](ledger.md)).
+When the project's newest `slow_main_check_reported` line does not name that attempt, it builds a `Plugin/Forge/Contract/MainCheckAlert`: a title and a body naming the base branch, run, attempt, duration, end and [the tests of that run](#the-tests-of-a-slow-check).
+
+It then calls `MainCheckAlerts::publish(project, alert, recorded)`, `recorded` being the issue number of the newest report of main or of a pull request (null without one). It returns the issue number, which a new line keeps (see [Ledger](ledger.md)).
 
 `SlowCheckIssue` (#5430) holds the 17-minute warning and makes that call for main and for pull requests. It reads the recorded issue, publishes and records the report under one more per-project lock, tried without waiting, because the two are measured under locks of their own. A busy lock leaves the report to the next tick. `SlowCheckLedger` writes and reads the lines about slow checks; it dispatches no `WatcherLineRecorded`, because no page shows them.
 
@@ -298,7 +306,7 @@ After the reads, also when one failed, and while it still holds its lock, `PullR
 
 Before each publication it reads the pull request's measured lines again. When the newest measured run and attempt of either head is within the 17 minutes by then, the pair is not published. A rerun that finished while a publication waited is so taken into account.
 
-A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, so a later tick publishes again from the recorded duration without reading the jobs. The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
+A `ForgeReadFailed`, `ForgeWriteFailed`, `ForgeRateLimited` or failed append is logged as a warning, and a later tick publishes again. It takes the duration from the ledger, but lists the attempt's jobs and reads the `check` job's log again for [its tests](#the-tests-of-a-slow-check). The `check` job's own timeout in `.github/workflows/ci.yml` is not touched.
 
 `Plugin/GitHubForge/Infrastructure/GitHubMainCheckAlerts` first reads the recorded issue (`GET .../issues/{number}`), so the alert is found even after someone removes its label. A moved (301), unknown (404) or deleted (410) number, or an issue that is no longer this project's open alert, leads to the search. Any other failed read is `ForgeReadFailed`, and nothing is written.
 
@@ -327,6 +335,23 @@ The lock has Symfony's default lifetime of 300 seconds, so `PullRequestChecks` r
 A lock another tick took meanwhile (`LockConflictedException`, `LockExpiredException` or `LockAcquiringException`) ends the reads with a warning, takes no further listing slot and appends nothing; an attempt another tick recorded while the lock had run out is not appended twice.
 
 Tests: `tests/Plugin/GitHubForge/GitHubMainCheckDurationsTest.php` (recorded answers), `tests/Core/Watcher/UseCase/WatchPullRequests/MainChecksTest.php`, `PullRequestChecksTest.php`, the main-check and pull-request-check tests of `WatchPullRequestsHandlerTest`, and `WatchTickOverRecordedGitHubTest`.
+
+### The tests of a slow check
+
+`Plugin/Forge/Contract/CheckTestReports::reportOf(project, MainCiRun)` (#5431, part 3 of #5283) gives a `CheckTestReport`: the slowest test files (`SlowTestFile`, path and seconds) and `GatesTestPass` (`ran`, `skipped` or `unknown`). It is apart from `MainCheckDurations`, because it downloads a whole job log and is asked only of a slow check about to be reported.
+
+- **The read:** `GitHubCheckTestReports` lists the attempt's jobs (`GitHubCiJobs::checkJobOf()`) and reads the `check` job's log through `GitHubJobLogs`. An attempt without that job gives null and asks for no log. Neither call asks the reserve.
+- **The line:** `TestsGateLine` takes the log line that starts with `{"gate":"tests",`, which `bin/check` prints for its `tests` gate ([Quality gates](quality-gates.md)). A log without one gives null.
+- **What it refuses:** the change under test writes to the same log, so each of these fails the whole read as `ForgeReadFailed`: a second such line, invalid JSON, a repeated `gate` field that names another gate, a `slowest` that is no list, or more than ten files.
+- **Each file:** a plain path `tests/...php` of at most 255 letters, digits, `_`, `-` and `/`, which the redactor leaves unchanged, with 0 to 86400 seconds. Any other entry fails the read too.
+- **The gates test pass:** `skipped` when the line's note starts with `gates pass skipped, `; `ran` when it has no note and names files; else `unknown`.
+
+`Watcher/UseCase/WatchPullRequests/SlowCheckDetails` writes this into the issue for main and for pull requests, there for the newer of the two heads alone. It reads before `SlowCheckIssue` takes its lock, on every try to publish, so a try that finds the lock busy reads again on the next tick.
+
+- **`ForgeReadFailed`:** logged as a warning. The issue is still published and says that the tests are not known, as it does for null. Once that report is recorded, the run's log is not read again.
+- **`ForgeRateLimited`:** holds the report back to a later tick, because the limit ends by itself.
+
+Tests: `TestsGateLineTest`, `GitHubCheckTestReportsTest`, `SlowCheckDetailsTest`, `SlowMainChecksTest`, `SlowPullRequestChecksTest` and `WatchTickOverRecordedGitHubTest` (recorded job logs `tests/Plugin/GitHubForge/Fixtures/ci_check_job_*.log`).
 
 ### Changed files between two commits
 
