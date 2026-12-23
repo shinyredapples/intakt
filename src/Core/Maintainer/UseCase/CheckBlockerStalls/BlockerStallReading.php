@@ -9,6 +9,7 @@ use Intakt\Core\Build\Contract\RunningTaskBuilds;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Contract\MarkedHeads;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
+use Intakt\Core\Maintainer\Contract\StallHold;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\HoldingFindings;
@@ -18,7 +19,6 @@ use Intakt\Core\Watcher\Contract\OwedReads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
-// Only a finding is named so far, because a missing approval and a red check are the next part of #4885.
 final readonly class BlockerStallReading
 {
     // Counted from the green moment, because an advisory fix is to merge within the hour: docs/design/05-architecture/08-merge.md#blockers
@@ -46,22 +46,50 @@ final readonly class BlockerStallReading
             return null;
         }
 
-        $finding = $this->findings->mostSevereAt($blocker->project, $blocker->change, new CommitId($blocker->head));
+        $hold = $this->holdOn($blocker);
 
-        return $finding instanceof Finding ? new StalledBlocker($blocker->project, $blocker->change, $blocker->head, $this->named($finding), $finding->id, $blocker->greenAt, $now) : null;
+        return $hold instanceof StallHold ? new StalledBlocker($blocker->project, $blocker->change, $blocker->head, $hold, $blocker->greenAt, $now) : null;
     }
 
-    // A running review is not asked here, because HoldingFindings names no finding while one runs.
     private function isWorkedOn(MarkedBlocker $blocker): bool
     {
         return $this->builds->isRunning($blocker->project, $blocker->issue)
-            || $this->isCiRunningOn(new ListedHead($blocker->project, $blocker->change, $blocker->head));
+            || $this->findings->isUnderReview($blocker->project, $blocker->change)
+            || $this->isCiRunningOn($this->headOf($blocker));
     }
 
     // Running until the watcher reads another answer, because a failed read, a rate limit or an outage says nothing about the run.
     private function isCiRunningOn(ListedHead $head): bool
     {
         return $this->watched->isCiPendingOn($head) && $this->owed->isOwedOn($head);
+    }
+
+    private function headOf(MarkedBlocker $blocker): ListedHead
+    {
+        return new ListedHead($blocker->project, $blocker->change, $blocker->head);
+    }
+
+    // The red check first, because no review settles a head whose CI failed, and its approval is withdrawn; the approval last, because an open finding is why it is missing. Null for a head nothing here holds: approved, green and not merged yet.
+    private function holdOn(MarkedBlocker $blocker): ?StallHold
+    {
+        if ($this->isCiRedOn($this->headOf($blocker))) {
+            return StallHold::redCheck();
+        }
+
+        $head = new CommitId($blocker->head);
+        $finding = $this->findings->mostSevereAt($blocker->project, $blocker->change, $head);
+
+        if ($finding instanceof Finding) {
+            return StallHold::ofFinding($this->named($finding), $finding->id);
+        }
+
+        return $this->findings->lacksApprovalAt($blocker->project, $blocker->change, $head) ? StallHold::missingApproval() : null;
+    }
+
+    // Only while the watcher has not read it green since, because a rerun that turned green writes no line.
+    private function isCiRedOn(ListedHead $head): bool
+    {
+        return $this->watched->isCiRedOn($head) && $this->owed->isOwedOn($head);
     }
 
     // Redacted before the cut, on one line and without control characters, because a model wrote the words and a notice carries them out of the install.

@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Intakt\Core\Maintainer\Contract\StalledBlockersChanged;
+use Intakt\Core\Maintainer\Contract\StallHold;
 use Intakt\Core\Maintainer\Infrastructure\LedgerStalledBlockers;
 use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\BlockerStallReading;
 use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\BlockerStallSchedule;
@@ -82,6 +83,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[UsesClass(CheckBlockerStalls::class)]
 #[UsesClass(LedgerStalledBlockers::class)]
 #[UsesClass(StalledBlocker::class)]
+#[UsesClass(StallHold::class)]
 #[UsesClass(StoredHoldingFindings::class)]
 #[UsesClass(LedgerMarkedBlockers::class)]
 #[UsesClass(LockedTaskRuns::class)]
@@ -296,16 +298,148 @@ final class CheckBlockerStallsTest extends KernelTestCase
         self::assertCount(1, array_unique(array_map(static fn (Notice $notice): string => $notice->key(), $this->notices)), 'One key, so the owner is pushed once.');
     }
 
-    // Nothing yet, because naming a missing approval or a red check is the next part of #4885.
-    public function testAStalledBlockerWithoutAnOpenFindingRaisesNothingYet(): void
+    public function testAGreenBlockerThatNoReviewApprovedRaisesAnOwnerActionNamingTheMissingApprovalAndTheLink(): void
     {
         $this->greenBlocker();
-        $this->published(new Verdict(Decision::Approve, [], [], []), self::FIX, SampleIdentity::HEAD);
+        $this->minutesPass(30);
+
+        $this->check();
+
+        self::assertSame([[self::FIX, 'missing_approval', '2026-10-30T12:00:00+00:00', '2026-10-30T12:30:00+00:00']], $this->standing());
+        self::assertSame(['Blocker #4871 of alpha is held by a missing approval '.self::FIX], array_column($this->notices, 'message'));
+    }
+
+    public function testAProtectedHeadIsHeldByAMissingApprovalUntilTheOwnerApprovesIt(): void
+    {
+        $this->greenBlocker();
+        $round = $this->approved();
+        $this->fixture->transactions()->recordPublication($this->fixture->round($round), HeadStatus::Pending, OwnerFindings::None);
+        $this->line(LedgerEventKind::OwnerAsked, ['round' => $round]);
+        $this->minutesPass(30);
+
+        $this->check();
+        self::assertSame([[self::FIX, 'missing_approval', '2026-10-30T12:00:00+00:00', '2026-10-30T12:30:00+00:00']], $this->standing());
+        self::assertSame(['Blocker #4871 of alpha is held by a missing approval '.self::FIX], array_column($this->notices, 'message'));
+
+        $this->line(LedgerEventKind::OwnerApprovedHead, ['round' => $round]);
+        $this->check();
+        self::assertSame([], $this->standing());
+    }
+
+    public function testAnApprovedGreenBlockerRaisesNothing(): void
+    {
+        $this->greenBlocker();
+        $this->approved();
         $this->minutesPass(60);
 
         $this->check();
 
+        self::assertSame([[], []], [$this->standing(), $this->notices]);
+    }
+
+    /**
+     * @param array<string, string> $fields
+     */
+    #[DataProvider('redReads')]
+    public function testABlockerWhoseCheckTurnedRedRaisesAnOwnerActionNamingTheRedCheckAndTheLink(array $fields): void
+    {
+        $this->greenBlocker();
+        $this->approved();
+        $this->turnsRed($fields);
+        $this->minutesPass(30);
+
+        $this->check();
+
+        self::assertSame([[self::FIX, 'red_check', '2026-10-30T12:00:00+00:00', '2026-10-30T12:30:00+00:00']], $this->standing());
+        self::assertSame(['Blocker #4871 of alpha is held by a red check '.self::FIX], array_column($this->notices, 'message'));
+    }
+
+    /**
+     * @return iterable<string, array{array<string, string>}>
+     */
+    public static function redReads(): iterable
+    {
+        yield 'a failed run' => [[]];
+        yield 'a cancelled run nothing replaced' => [['cause' => 'ci_cancelled']];
+    }
+
+    public function testARedCheckIsNamedBeforeAnOpenFinding(): void
+    {
+        $this->greenBlocker();
+        $this->publishedWithOneFinding();
+        $this->turnsRed();
+        $this->minutesPass(30);
+
+        $this->check();
+
+        self::assertSame(['red_check'], array_column($this->standing(), 1));
+    }
+
+    #[DataProvider('work')]
+    public function testWorkKeepsARedCheckOffTheList(string $work): void
+    {
+        $this->greenBlocker();
+        $this->turnsRed();
+        $this->minutesPass(30);
+        $running = $this->starts($work);
+
+        $this->check();
+
         self::assertSame([], $this->standing());
+        unset($running);
+    }
+
+    public function testARunningReviewKeepsAMissingApprovalOffTheList(): void
+    {
+        $this->greenBlocker();
+        $this->minutesPass(30);
+        $this->starts('review');
+
+        $this->check();
+
+        self::assertSame([], $this->standing());
+    }
+
+    public function testAGreenRerunOfTheSameHeadEndsTheRedCheckStall(): void
+    {
+        $this->greenBlocker();
+        $this->approved();
+        $this->turnsRed();
+        $this->minutesPass(30);
+        $this->check();
+        self::assertCount(1, $this->standing());
+
+        new HeadCiObservations($this->fixture->entities, $this->fixture->clock)->observe('alpha', new HeadDecision($this->open(self::FIX, SampleIdentity::HEAD), HeadAdmission::Green));
+        $this->check();
+
+        self::assertSame([], $this->standing());
+    }
+
+    public function testAStallWhoseHoldChangesIsRaisedOnceMoreWithItsOwnNotice(): void
+    {
+        $this->greenBlocker();
+        $this->minutesPass(30);
+        $this->check();
+        $this->turnsRed();
+
+        $this->check();
+        $this->check();
+
+        self::assertSame([['red_check'], 2], [array_column($this->standing(), 1), $this->changes]);
+        self::assertCount(2, array_unique(array_map(static fn (Notice $notice): string => $notice->key(), $this->notices)));
+    }
+
+    // The id comes from a reviewer's answer, so it can spell the name of another hold.
+    public function testAFindingWhoseIdReadsLikeAnotherHoldKeepsItsOwnNotice(): void
+    {
+        $this->greenBlocker();
+        $this->minutesPass(30);
+        $this->check();
+
+        $this->check(findings: $this->naming(['missing_approval']));
+
+        self::assertSame(['P2: Fix the guard.'], array_column($this->standing(), 1));
+        self::assertCount(2, array_unique(array_map(static fn (Notice $notice): string => $notice->key(), $this->notices)));
     }
 
     public function testAFindingIsNamedOnOneShortRedactedLineWithoutControlCharacters(): void
@@ -383,6 +517,32 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $this->published(new Verdict(Decision::Changes, [$finding], [], []), $change, $head);
     }
 
+    private function approved(): string
+    {
+        return $this->published(new Verdict(Decision::Approve, [], [], []), self::FIX, SampleIdentity::HEAD);
+    }
+
+    // With the kept head and the watcher's own observation, as a red read leaves them.
+    /**
+     * @param array<string, string> $fields
+     */
+    private function turnsRed(array $fields = []): void
+    {
+        $open = $this->open(self::FIX, SampleIdentity::HEAD);
+        self::getContainer()->get(PendingHeads::class)->enqueue('alpha', [$open]);
+        new HeadCiObservations($this->fixture->entities, $this->fixture->clock)->observe('alpha', new HeadDecision($open, HeadAdmission::Red));
+        $this->line(LedgerEventKind::HeadRed, $fields);
+    }
+
+    /**
+     * @param array<string, string> $fields
+     */
+    private function line(LedgerEventKind $kind, array $fields): void
+    {
+        $payload = json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => SampleIdentity::HEAD, ...$fields], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent($kind, $payload))->succeeded());
+    }
+
     private function minutesPass(int $minutes): void
     {
         $this->fixture->clock->sleep($minutes * 60);
@@ -432,7 +592,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
     private function standing(): array
     {
         return array_map(
-            static fn (StalledBlocker $stalled): array => [$stalled->change, $stalled->finding, $stalled->greenAt->format(DATE_ATOM), $stalled->since->format(DATE_ATOM)],
+            static fn (StalledBlocker $stalled): array => [$stalled->change, $stalled->hold->finding ?? $stalled->hold->by->value, $stalled->greenAt->format(DATE_ATOM), $stalled->since->format(DATE_ATOM)],
             new LedgerStalledBlockers($this->fixture->ledger(), $this->log)->standingOldestFirst(),
         );
     }
@@ -459,8 +619,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
     {
         $open = $this->open(self::FIX, SampleIdentity::HEAD);
         self::getContainer()->get(PendingHeads::class)->enqueue('alpha', [$open]);
-        $payload = json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => SampleIdentity::HEAD, 'read_again_at' => $this->fixture->clock->now()->modify('+1 minute')->format(DATE_ATOM)], JSON_THROW_ON_ERROR);
-        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadPending, $payload))->succeeded());
+        $this->line(LedgerEventKind::HeadPending, ['read_again_at' => $this->fixture->clock->now()->modify('+1 minute')->format(DATE_ATOM)]);
 
         return $open;
     }
@@ -483,7 +642,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         new LedgerMarkedBlockers($this->fixture->ledger(), $this->log)->record(new MarkedBlocker('alpha', $issue, $change, $head, $this->fixture->clock->now()));
     }
 
-    private function published(Verdict $verdict, string $change, string $head): void
+    private function published(Verdict $verdict, string $change, string $head): string
     {
         $vendor = new VerdictPerRole([], null, $verdict);
         $delivered = count($this->fixture->bus->messages);
@@ -496,6 +655,8 @@ final class CheckBlockerStallsTest extends KernelTestCase
             $this->fixture->judge($vendor)($judging);
         }
         $this->fixture->transactions()->recordPublication($this->fixture->round($round), Decision::Approve === $verdict->verdict ? HeadStatus::Success : HeadStatus::Failure, OwnerFindings::None);
+
+        return $round;
     }
 
     private function holdingFindings(Ledger $ledger): StoredHoldingFindings

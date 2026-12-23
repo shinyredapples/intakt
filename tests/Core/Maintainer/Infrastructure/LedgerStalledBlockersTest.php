@@ -8,11 +8,13 @@ use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
+use Intakt\Core\Maintainer\Contract\StallHold;
 use Intakt\Core\Maintainer\Infrastructure\LedgerStalledBlockers;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -20,6 +22,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(LedgerStalledBlockers::class)]
 #[CoversClass(StalledBlocker::class)]
+#[CoversClass(StallHold::class)]
 #[UsesClass(ChangeAddress::class)]
 final class LedgerStalledBlockersTest extends TestCase
 {
@@ -48,6 +51,38 @@ final class LedgerStalledBlockersTest extends TestCase
         self::assertEquals([$this->stalled(self::FIX, 'P1: Close the hole.')], $stalls->standingOldestFirst());
     }
 
+    public function testAStallKeepsWhichHoldItHas(): void
+    {
+        $stalls = new LedgerStalledBlockers(new DashboardLedger(), new NullLogger());
+        self::assertTrue($stalls->raise($this->heldBy(self::FIX, StallHold::missingApproval())));
+        self::assertTrue($stalls->raise($this->heldBy(self::OTHER, StallHold::redCheck())));
+
+        self::assertEquals([$this->heldBy(self::FIX, StallHold::missingApproval()), $this->heldBy(self::OTHER, StallHold::redCheck())], $stalls->standingOldestFirst());
+    }
+
+    /**
+     * @param array<string, ?string> $fields
+     */
+    #[DataProvider('storedHolds')]
+    public function testARowIsAStallOnlyWhenItsHoldIsReadable(array $fields, ?StallHold $hold): void
+    {
+        $ledger = new DashboardLedger();
+        self::assertTrue($ledger->append(new LedgerEvent(LedgerEventKind::BlockerStalled, json_encode(['project' => 'alpha', 'change' => self::FIX, 'head' => 'a', 'green_at' => '2026-12-11T09:40:00+00:00', 'since' => '2026-12-11T10:10:00+00:00', ...$fields], JSON_THROW_ON_ERROR)))->succeeded());
+
+        self::assertEquals($hold instanceof StallHold ? [$this->heldBy(self::FIX, $hold)] : [], new LedgerStalledBlockers($ledger, new NullLogger())->standingOldestFirst());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, ?string>, ?StallHold}>
+     */
+    public static function storedHolds(): iterable
+    {
+        yield 'a line written before holds were recorded names its finding' => [['finding' => 'P2: Fix the guard.', 'finding_id' => 'F1'], StallHold::ofFinding('P2: Fix the guard.', 'F1')];
+        yield 'a finding without its id' => [['held_by' => 'finding', 'finding' => 'P2: Fix the guard.'], null];
+        yield 'an unknown hold, also beside a finding' => [['held_by' => 'weather', 'finding' => 'P2: Fix the guard.', 'finding_id' => 'F1'], null];
+        yield 'a hold written as null, also beside a finding' => [['held_by' => null, 'finding' => 'P2: Fix the guard.', 'finding_id' => 'F1'], null];
+    }
+
     public function testARowWithoutAReadableMomentShowsNoStall(): void
     {
         $ledger = new DashboardLedger();
@@ -72,6 +107,11 @@ final class LedgerStalledBlockersTest extends TestCase
 
     private function stalled(string $change, string $finding): StalledBlocker
     {
-        return new StalledBlocker('alpha', $change, 'a', $finding, 'F1', new DateTimeImmutable('2026-12-11T09:40:00+00:00'), new DateTimeImmutable('2026-12-11T10:10:00+00:00'));
+        return $this->heldBy($change, StallHold::ofFinding($finding, 'F1'));
+    }
+
+    private function heldBy(string $change, StallHold $hold): StalledBlocker
+    {
+        return new StalledBlocker('alpha', $change, 'a', $hold, new DateTimeImmutable('2026-12-11T09:40:00+00:00'), new DateTimeImmutable('2026-12-11T10:10:00+00:00'));
     }
 }
