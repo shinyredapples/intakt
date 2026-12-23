@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\GitHubForge\Domain\OtherProjectLinks;
 
 final readonly class RepositoryAddress
 {
@@ -39,6 +40,11 @@ final readonly class RepositoryAddress
     public function headOf(string $branch): string
     {
         return $this->owner.':'.$branch;
+    }
+
+    public function otherProjectLinks(): OtherProjectLinks
+    {
+        return new OtherProjectLinks($this->owner.'/'.$this->repository);
     }
 
     // The same address PullRequestAddress reads back, so a change listed here can be read by the forge's other methods.
