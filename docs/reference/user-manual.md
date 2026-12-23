@@ -3749,17 +3749,21 @@ When a build opened the pull request, its task must also be open, not `hands-off
 
 A head that passes has main merged into its branch. A head that already holds main is handed off. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
-A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed.
+A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. So is a pull request of another bot, such as Dependabot, whose branch is behind main (`branch_left_to_its_bot`): the bot brings its own branch up to date.
 
-After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. A push the branch refuses (`merge_not_published`), cancelled CI (`ci_not_green`), or a task or pull request that changed meanwhile is refused. The merge then stays on the branch and is reviewed like any new head.
+After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
+
+When the head is not handed off after the push, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it. When the branch refuses the push (`merge_not_published`), or the task or pull request changed before it, the merge never reaches the branch.
 
 A refused head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
 - `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.
-- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`.
+- `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`. While Intakt pushes the merge, the command fails and changes nothing; run it again a moment later.
 
-Intakt also gives the slot back by itself: a push of a different commit or a closed pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`). On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step itself.
+Intakt also gives the slot back by itself: a push of a different commit or a closed pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`, after a push that is still running), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`).
+
+On an install from a clone, keep `php bin/console messenger:consume scheduler_landing` running for these checks, and `php bin/console messenger:consume async` for the landing step itself.
 
 ## Checking what a build hands back
 

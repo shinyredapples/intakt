@@ -57,11 +57,17 @@ The handler then checks again that its turn still holds the slot, because the re
 
 A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, and the step records `landing_merge_prepared` with the change, the head and the merged commit. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
-`MergedHead::outcomeOf()` reads the task, main's name and the pull request, which must show the approved head or the merged commit. While it shows the approved head, an edit since the hand-off is refused, the content digest is stored and `publishMerge()` pushes. The turn is checked after these reads and after the one that follows the push. A turn that ended by then raises `LandingTurnEnded`: the job stops without pushing, reading CI of the merged commit or coming back.
+`MergedHead::outcomeOf()` reads the task, main's name and the pull request, which must show the approved head or the merged commit. Before the push, an edit since the hand-off is refused, the content digest is stored and `publishMerge()` pushes.
 
-The pull request is read again right after the push. After a failed push, the merged commit there counts as pushed and anything else is refused (`merge_not_published`). The push itself moves the pull request's update time, so the first time seen with the merged commit is kept in `merge_shown_at`. Any later time is an edit and refused (`pull_request_edited`).
+The turn is checked after these reads, under the [lock of the push](#while-the-merge-is-pushed) and after the read that follows the push. A turn that ended by then raises `LandingTurnEnded`: the job stops without pushing, reading CI of the merged commit or coming back.
 
-That first time can be an edit's own, when the read after the push fails or the worker dies before it. So every read that shows the merge must also find the content digest stored before the push, or it is `pull_request_edited`. `LandingPullRequest::$content` covers the title, text, draft state, lock, assignees, labels, milestone and the number of comments, which a push leaves alone.
+A pull request of a bot other than Intakt's own (`LandingPullRequest::$ofAnotherBot`) gets no push and is `branch_left_to_its_bot`, because a [dependency bot](../design/05-architecture/08-merge.md#dependency-bots) rebases its own branch. A bot's branch that already holds main is handed off. On GitHub, a login ending in `[bot]` that is not this App's own is such a bot; an author that cannot be checked fails the read.
+
+The pull request is read again right after the push. After a failed push, the merged commit there counts as pushed and anything else is refused (`merge_not_published`).
+
+The push itself moves the pull request's update time, so the first time seen with the merged commit is kept in `merge_shown_at`. Any later time is an edit and refused (`pull_request_edited`), also when the branch was put back to the approved head. An answer that shows the approved head again without a later time is taken for an old one: the job waits, and never pushes a second time.
+
+That first time can be an edit's own, when the read after the push fails or the worker dies before it. So every read after the digest was stored, before the push too, must find the same content, or it is `pull_request_edited`. `LandingPullRequest::$content` covers the title, text, draft state, lock, assignees, labels, milestone and the number of comments, which a push leaves alone.
 
 A comment reworded, or a review sent without a comment on a line, before that first read changes no part of the digest and is not noticed. After it, the update time shows both.
 
@@ -71,11 +77,21 @@ It then reads CI on exactly the merged commit. Green reads the task and pull req
 
 Queued, running or no CI, or a read that fails, clears `job_started_at` and raises `LandingHeld`, so the job comes back in a minute while the slot stays held, at most until the wait ceiling. A turn that ended during those reads is not retried. A main that moved during that wait is not detected yet.
 
+### While the merge is pushed
+
+A turn cannot end while its job pushes, so the next head never starts beside a push of the one before. The job holds a second Symfony lock, `LandingJobLocks::pushLockOf()`, from its last turn check until the push ended.
+
+Every release asks for that lock under the slot's row lock and lets go of it at once. The job takes the lock first and then checks its turn under the same row lock. So it either sees a release that came before, or the release sees the push.
+
+`LandingTurns::releaseTurn()` then leaves the turn to the next timed check, and `release()` throws `LandingJobBusy`, which callers get as `LandingNotChanged`: a listing or a push is tried again on the next tick, and `intakt:merge:release` fails and names the push. A worker that dies frees the lock.
+
 ### A published merge that does not land
 
 A listing during the turn records the merge as seen and leaves it out of review. So when a turn that recorded a merge ends for any reason but `merged`, `LandingTurns::handOnFreed()` queues `Contract\MergeLeftUnlanded` in the transaction of the release.
 
 The watcher's `ReviewUnlandedMergeHandler` takes the listing's lock (a running listing brings the message back in five seconds) and, only if that commit is still the head last listed, clears its queued mark and makes it a pending head. The next tick queues it in the review lane and reads its CI, as for any pushed head.
+
+It does so once per merge: `SeenChange::sendBackToReview()` stores the commit in `watcher_seen_change.sent_back_head` (migration `Version20261223100000`) in the same transaction. A second delivery finds it there and leaves what the review lane took since alone.
 
 A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads, the merge and the push run outside the database transaction, and the release is checked against the turn, so a turn that ends meanwhile records nothing. A budget back-off does not refuse an approved head.
 
@@ -97,7 +113,9 @@ The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBr
 
 `UseCase\CheckLandingSlots\LandingSchedule` sends `CheckLandingSlots` every minute. The image consumes `scheduler_landing` alongside `scheduler_watcher` and `scheduler_retention`.
 
-`CheckLandingSlotsHandler` releases the observed turn at 20 minutes (`wait_ceiling`). Before then it requires a started job and a free project lock (`job_died`). It holds that lock during release and reads the start mark again under the slot lock, so a job that meanwhile began to wait for its merged head keeps its turn. Queued and running jobs keep their turns. Failed jobs whose lock was freed count as dead. Retries cannot release a newer turn.
+`CheckLandingSlotsHandler` releases the observed turn at 20 minutes (`wait_ceiling`), or at the first check after a push that was still running then.
+
+Before then it requires a started job and a free project lock (`job_died`). It holds that lock during release and reads the start mark again under the slot lock, so a job that meanwhile began to wait for its merged head keeps its turn. Queued and running jobs keep their turns. Failed jobs whose lock was freed count as dead. Retries cannot release a newer turn.
 
 The handler logs a failed release with project, change and head, continues with other projects and retries next minute.
 
@@ -112,13 +130,15 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 ## Tests
 
-Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `CheckLandingSlotsHandlerTest` records the prepared merge between the timed read and the lock. `LandingTurnsInterleavingTest` forces a competing connection to act before commit.
+Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `CheckLandingSlotsHandlerTest` records the prepared merge between the timed read and the lock. `LandingTurnsInterleavingTest` forces a competing connection to act before commit, also a push against a release that has not committed.
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
 
-`LandingPublicationTest` pushes for real, two heads in turn included, and `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit during the push, before the first read of the merge and after it. `GitHubLandingReadsTest` changes each part of the content digest and pushes without changing it.
+`LandingPublicationTest` pushes for real, two heads in turn included, and `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it.
 
-`WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued; `ReviewUnlandedMergeHandlerTest` covers a replaced head and a running listing. `StatusOfALandingMergeTest` lists the merge of a protected change during its turn, runs the label pass and lands it on green CI.
+`MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells another bot from Intakt and from a person.
+
+`WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued; `ReviewUnlandedMergeHandlerTest` covers a replaced head, a running listing and a second delivery. `StatusOfALandingMergeTest` lists the merge of a protected change during its turn, runs the label pass and lands it on green CI.
 
 `LandingPreparationTest` also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
 
