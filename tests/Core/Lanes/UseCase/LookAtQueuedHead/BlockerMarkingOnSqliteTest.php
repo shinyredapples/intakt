@@ -41,7 +41,6 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
-use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Infrastructure\StoredHoldingFindings;
@@ -141,7 +140,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     private const string PULL_4875 = 'https://github.com/acme/widget/pull/4875';
     private const string UNRELATED_HEAD = '4875aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string ADVISORY_CASE = 'advisory-case.json';
-    private const array HEADS_OF_THE_CASE = [self::PULL_4875 => self::UNRELATED_HEAD, self::PULL_4871 => self::FIX_HEAD, self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD];
+    private const array RED_HEADS = [self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD];
     private const string LOGS = 'https://logs.example.test/job/';
     private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
     // Named apart, because a fix's pass counts only when its gate step started in a later second than main's audit step (BEFORE_MAIN_FAILED to MAIN_FAILED) completed.
@@ -902,7 +901,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $review = new RoundFixture(self::getContainer());
         $this->everyHeadOfTheCaseQueued();
 
-        self::assertSame([self::PULL_4871], $this->takenIntoTheOneFreeSlot($admission), 'The blocker goes before the green head that waited longer.');
+        self::assertSame(self::PULL_4871, $this->takenIntoTheOneFreeSlot($admission), 'The blocker goes before the green head that waited longer.');
         self::assertSame(self::WRITES, $this->writes, 'The advisory issue and its fix are marked.');
 
         $this->publishedWithOneFinding($review);
@@ -1139,7 +1138,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $added = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
         $names = is_array($added) && is_array($added['labels'] ?? null) ? array_filter($added['labels'], is_string(...)) : [];
         // Listed as open from now on, because GitHub's listing follows the labels it accepted.
-        if (null !== $this->openMarked && in_array('blocker', $names, true)) {
+        if (in_array('blocker', $names, true)) {
             $this->openMarked[$number] = 4870 !== $number;
         }
         $this->labels[$number] = array_values(array_unique([...($this->labels[$number] ?? throw new LogicException('No scripted issue #'.$number)), ...$names]));
@@ -1349,16 +1348,24 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $clock = $this->bootScripted();
         self::assertInstanceOf(PinnableClock::class, $clock);
         $clock->pinAt('2026-12-11T09:10:00Z');
-        $heads = self::getContainer()->get(ReviewLaneHeads::class);
-        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
-        foreach ([self::PULL_4872 => self::BOARD_HEAD, self::PULL_4873 => self::GUIDE_HEAD, self::PULL_4874 => self::CLI_HEAD] as $change => $head) {
-            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $clock->now());
-        }
+        $this->queueAll(self::RED_HEADS, $clock->now());
         $this->builtHere();
         $admission = self::getContainer()->get(AdmitToReviewLane::class);
         self::assertInstanceOf(AdmitToReviewLane::class, $admission);
 
         return $admission;
+    }
+
+    /**
+     * @param array<string, string> $headOfEachChange
+     */
+    private function queueAll(array $headOfEachChange, DateTimeImmutable $at): void
+    {
+        $heads = self::getContainer()->get(ReviewLaneHeads::class);
+        self::assertInstanceOf(ReviewLaneHeads::class, $heads);
+        foreach ($headOfEachChange as $change => $head) {
+            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $at);
+        }
     }
 
     private function testsFailTooOn4873(): void
@@ -1499,28 +1506,20 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
     {
         $this->openedByABuild('4870');
         $this->builtHere();
-        $heads = self::getContainer()->get(ReviewLaneHeads::class);
-        $queued = new DateTimeImmutable('2026-12-11T09:00:00Z');
-        foreach (self::HEADS_OF_THE_CASE as $change => $head) {
-            $heads->queue(new PushedHead('widget', new ChangeId($change), new CommitId($head)), $queued);
-            $queued = $queued->modify('+1 minute');
-        }
+        $this->queueAll([self::PULL_4875 => self::UNRELATED_HEAD], new DateTimeImmutable('2026-12-11T09:00:00Z'));
+        $this->queueAll([self::PULL_4871 => self::FIX_HEAD], new DateTimeImmutable('2026-12-11T09:01:00Z'));
+        $this->queueAll(self::RED_HEADS, new DateTimeImmutable('2026-12-11T09:02:00Z'));
     }
 
     // Taken out of the queue as a round start does, so the later turns see the fix under review and only its label on the forge.
-    /**
-     * @return list<string>
-     */
-    private function takenIntoTheOneFreeSlot(AdmitToReviewLane $admission): array
+    private function takenIntoTheOneFreeSlot(AdmitToReviewLane $admission): string
     {
-        $changes = array_map(static fn (string $change): ChangeId => new ChangeId($change), array_keys(self::HEADS_OF_THE_CASE));
+        $changes = array_map(static fn (string $change): ChangeId => new ChangeId($change), [self::PULL_4875, self::PULL_4871, ...array_keys(self::RED_HEADS)]);
         $admitted = $admission->admit('widget', $changes, 1);
-        $connection = self::getContainer()->get(EntityManagerInterface::class)->getConnection();
-        foreach ($admitted as $head) {
-            self::assertTrue($connection->transactional(static fn (): bool => $admission->takeAdmitted($head)));
-        }
+        self::assertCount(1, $admitted);
+        self::assertTrue(self::getContainer()->get(EntityManagerInterface::class)->getConnection()->transactional(static fn (): bool => $admission->takeAdmitted($admitted[0])));
 
-        return array_map(static fn (AdmittedHead $head): string => $head->change()->value, $admitted);
+        return $admitted[0]->change()->value;
     }
 
     // Five minutes after the green look and with the watcher's row of the open head, because the stall check counts from the green moment and asks only about a listed head.
@@ -1531,18 +1530,10 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         $review->entities->flush();
         // With a requirement, because a finding without one can be lowered to a suggestion.
         $finding = new Finding('A', Severity::P2, 'composer.lock', 3, null, 'Lock the patched release of the advised package.', FixableBy::Developer, false, 'Main passes the audit.', null);
-        $vendor = new VerdictPerRole([], null, new Verdict(Decision::Changes, [$finding], [], []));
         $sample = $review->commandFor(self::PULL_4871, 2);
         $target = new ReviewTarget(new ReviewSubject('widget', __DIR__, RoundFixture::TASK, RoundFixture::DIFF), $review->identityFor(RoundFixture::TASK, self::FIX_HEAD));
 
-        $round = $review->startHandlerOn($review->bus)(new RunReviewRound($target, $sample->panel, $sample->round));
-        foreach ($review->bus->messages as $message) {
-            $review->deliver($message, $vendor);
-        }
-        foreach ($review->judgings() as $judging) {
-            $review->judge($vendor)($judging);
-        }
-        $review->transactions()->recordPublication($review->round($round), HeadStatus::Failure, OwnerFindings::None);
+        $review->publish(new RunReviewRound($target, $sample->panel, $sample->round), new VerdictPerRole([], null, new Verdict(Decision::Changes, [$finding], [], [])), HeadStatus::Failure);
     }
 
     // The install's own check and its own list of owner actions, so their wiring is replayed too.
