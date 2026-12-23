@@ -13,6 +13,8 @@
 
 Only the lines between `<!-- journey:begin NAME -->` and `<!-- journey:end NAME -->` change (`MarkedRegions`); everything else on the page stays byte for byte, the Mermaid timeline block included. A name with no marker or more than one, or an end marker before its begin, refuses the whole run and writes nothing.
 
+The chapters are hand-written text outside the markers, so no run adds or changes one. A chapter is added when a milestone closes or a first happens, through an issue like any other docs change. An event that also belongs in the timeline gets a line in the Mermaid block, and the next run draws `timeline.svg` from it.
+
 Every count runs to the end of the clock's UTC day: `JourneyPage` leaves out a merge or an issue recorded after it, and an issue closed after it counts as open (`Moments::before()`, `Issue::before()`).
 
 - `this-week` (`ThisWeek`), under the title: the counts since Monday 00:00 UTC, up to the clock's UTC day: pull requests merged (and those of the whole week before), issues opened, issues closed (done or dropped) and issues open. It ends with the first milestone by due date that has an open issue and that milestone's done and open counts, left out when no milestone has one. `ForgeText` writes the title as literal text, as in the milestone table.
@@ -30,8 +32,7 @@ Every count runs to the end of the clock's UTC day: `JourneyPage` leaves out a m
 
 | Region and file | Chart | Days | Series | Kind |
 |---|---|---|---|---|
-| `tokens-by-lane` | stacked bars (`StackedBarSvg`) | each day from the first to the last day in the usage file | measured tokens (the `tokens` field, never `reserved`) of each vendor and lane that has usage (`Claude, building`, `Claude, reviewing`, `GPT, building`, `GPT, reviewing`, in that order) | measured |
-| `tokens-by-account` | stacked bars | the same | measured tokens of each account that has usage, in `UsageAccount` order | measured |
+| `tokens-by-account` | stacked bars (`StackedBarSvg`) | each day from the first to the last day in the usage file | measured tokens (the `tokens` field, never `reserved`) of each account that has usage, in `UsageAccount` order | measured |
 | `tokens-per-merge` | line (`LineSvg`) | the same | the day's measured tokens divided by the pull requests merged that day (UTC) as counted for this usage file, none on a day without a merge | measured (tokens over counted merges) |
 | `issues-per-day` | grouped bars (`GroupedBarSvg`) | each day from the first issue created to the last issue created or closed | issues created and issues closed (done or dropped) that day | counted |
 | `open-issues` | line | the same | issues created minus issues closed up to the end of the day | counted |

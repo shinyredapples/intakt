@@ -59,68 +59,8 @@ Measured: the providers' usage answers, summed per day from the `tokens` field o
 Tokens are counted the same way for both vendors: input and output in full, cached input at a tenth.
 
 The loop's records name the model of each call from 11-04. Until 11-03 a review step was booked as one charge on its
-Claude account, so the GPT reviewer's tokens of those days are in "Claude, reviewing" and GPT stands apart from 11-04
-only.
-
-<!-- journey:begin tokens-by-lane -->
-![Tokens per day by lane (measured)](journey/tokens-by-lane.svg)
-
-Measured: the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`.
-
-<details markdown="1"><summary>Tokens per day by lane (measured), as a table</summary>
-
-| Day | Claude, building (measured) | Claude, reviewing (measured) | GPT, building (measured) | GPT, reviewing (measured) |
-|---|---|---|---|---|
-| 10-27 | 9,743,937 | 1,414,394 | 0 | 0 |
-| 10-28 | 15,080,151 | 3,670,947 | 0 | 0 |
-| 10-29 | 17,634,626 | 6,574,144 | 0 | 0 |
-| 10-30 | 10,410,087 | 2,367,409 | 0 | 0 |
-| 10-31 | 26,116,605 | 5,239,242 | 0 | 0 |
-| 11-01 | 46,799,005 | 6,924,580 | 0 | 0 |
-| 11-02 | 41,154,441 | 6,110,315 | 0 | 0 |
-| 11-03 | 39,788,254 | 5,790,708 | 0 | 0 |
-| 11-04 | 29,590,671 | 5,350,060 | 0 | 2,500,734 |
-| 11-05 | 21,101,440 | 4,680,068 | 0 | 3,739,786 |
-| 11-06 | 33,312,742 | 10,665,505 | 0 | 7,309,720 |
-| 11-07 | 49,929,733 | 9,935,324 | 0 | 7,827,106 |
-| 11-08 | 43,452,349 | 7,051,200 | 0 | 6,394,760 |
-| 11-09 | 42,880,259 | 3,963,324 | 0 | 3,873,823 |
-| 11-10 | 39,897,375 | 9,158,252 | 0 | 7,698,675 |
-| 11-11 | 51,627,169 | 10,428,636 | 0 | 9,198,870 |
-| 11-12 | 58,288,733 | 12,208,582 | 0 | 10,917,017 |
-| 11-13 | 101,198,931 | 15,536,852 | 0 | 13,895,732 |
-| 11-14 | 71,332,146 | 11,797,420 | 0 | 10,436,301 |
-| 11-15 | 64,468,859 | 9,724,824 | 0 | 8,565,064 |
-| 11-16 | 105,518,060 | 14,690,667 | 0 | 14,580,305 |
-| 11-17 | 109,156,502 | 13,078,776 | 0 | 13,499,648 |
-| 11-18 | 181,425,471 | 42,277,979 | 0 | 41,089,351 |
-| 11-19 | 125,886,392 | 32,973,980 | 0 | 36,583,816 |
-| 11-20 | 120,385,619 | 35,960,111 | 0 | 43,822,852 |
-| 11-21 | 155,668,124 | 29,421,304 | 0 | 42,619,710 |
-| 11-22 | 178,528,964 | 23,351,549 | 0 | 36,216,455 |
-| 11-23 | 127,677,077 | 23,241,963 | 0 | 32,778,181 |
-| 11-24 | 135,927,482 | 24,177,840 | 0 | 35,393,796 |
-| 11-25 | 105,109,705 | 24,135,862 | 0 | 33,960,937 |
-| 11-26 | 28,578,636 | 7,971,497 | 0 | 8,945,826 |
-| 11-27 | 4,823,273 | 586,551 | 0 | 8,769,847 |
-| 11-28 | 153,249,107 | 32,866,444 | 0 | 40,875,593 |
-| 11-29 | 56,849,230 | 13,573,717 | 0 | 20,951,793 |
-| 11-30 | 73,412,041 | 29,842,890 | 0 | 38,523,385 |
-| 12-01 | 3,491,385 | 15,007,053 | 0 | 19,358,981 |
-| 12-02 | 22,912,782 | 5,439,842 | 0 | 7,751,644 |
-| 12-03 | 0 | 0 | 0 | 0 |
-| 12-04 | 2,569,797 | 833,154 | 0 | 1,357,115 |
-| 12-05 | 60,640,558 | 11,087,263 | 0 | 16,489,085 |
-| 12-06 | 152,944,496 | 20,208,276 | 0 | 31,695,210 |
-| 12-07 | 80,463,166 | 12,162,859 | 1,625,735 | 20,485,671 |
-| 12-08 | 57,640,503 | 9,649,691 | 7,270,124 | 17,333,781 |
-| 12-09 | 44,044,386 | 7,364,624 | 7,028,793 | 12,176,030 |
-| 12-10 | 50,375,411 | 4,024,681 | 8,156,879 | 5,697,905 |
-| 12-11 | 56,309,029 | 2,382,060 | 10,194,459 | 4,273,006 |
-| 12-12 | 82,871,291 | 7,385,980 | 10,034,059 | 12,657,792 |
-
-</details>
-<!-- journey:end tokens-by-lane -->
+Claude account, so the GPT reviewer's tokens of those days count as Claude's reviewing tokens and GPT stands apart from
+11-04 only.
 
 By account. Until 10-31 the loop ran on Claude account 1 alone. From 10-31 each job picks the account with the most
 room that would otherwise go unused.
@@ -397,7 +337,7 @@ Counted: from the issues the GitHub API lists.
 
 ```mermaid
 timeline
-    title Intakt, 2026-10-24 to the hackathon deadline
+    title Intakt since 2026-10-24
     section Design
         10-24 : Repository created, name chosen : Second build slot on
         10-26 : Design written, core decisions (PHP 8.5, Symfony, MIT, Symfony AI beta) : First pull requests merged : CI on GitHub-hosted runners
@@ -419,8 +359,11 @@ timeline
         11-13 : Build slots 4 and 5, third review worker, CPU weights : Older work gains priority with age : Backlog cut, 70 issues closed as not planned, 84 parked : First clean-machine run of the judged path finds four defects : Trials of the claude_code and Codex reviewers : Cooldown exception for Symfony 8.2.0-BETA2 (installed on 11-15 in #1960)
         11-14 : Three fixes sent upstream already in the beta : Review bench repository : Review figures labeled measured, counted or estimated
     section Deadline
-        11-21 : Demo (planned)
-        11-22 : Hackathon deadline 18:00 CET, repository public
+        11-21 : M5 Demo due
+        11-22 : Hackathon deadline 18:00 CET, repository public : v0.4.1 is the tested submission
+    section After the deadline
+        12-06 : v0.5.0, the first full release
+        12-09 : Intakt becomes the build loop's whole review panel
 ```
 
 ## Milestones
@@ -442,9 +385,8 @@ timeline
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
 
-The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**:
-since 2026-12-09 Intakt is the build loop's whole review panel
-([the plan](plan.md#reviewer-for-the-loop-issue-1251)).
+The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**
+([its chapter](#m6-intakt-becomes-the-whole-review-panel-12-09)).
 
 M3 and M4 finished eleven days early. M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
 robustness issue a demo visitor could hit moved into it.
@@ -478,7 +420,8 @@ not. Since then every stall gets a cause and a route, and owner decisions are as
 ### M5: the demo (to 11-21)
 
 **Planned:** container image, `docker compose up`, a sample repository, the five-minute path.
-**Happened:** the timed run from `git clone` to the first verdict is recorded at the deadline.
+**Happened:** the five-minute path was timed in ten runs in a row on 11-17
+([the timed run](https://github.com/shinyredapples/intakt/blob/main/docs/bench.md#timed-run)).
 **Releases:** v0.1.0 on 11-11, then a release train twice a day (13:00 and 21:00); a test instance follows each tag.
 
 The week before the deadline:
@@ -515,9 +458,49 @@ The week before the deadline:
   The review report labels every figure as measured, counted or estimated
   ([#1939](https://github.com/shinyredapples/intakt/issues/1939)); the dashboard follows.
 
-### M6 to M8: Intakt builds itself
+### After the deadline: the first full release (12-06)
 
-M7 started before the deadline: 29 of its issues were done by 11-13. Its status at the deadline follows here.
+**Happened:** the submission the judges tested is
+[v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1). Work on main went on, and M5's last issue closed
+after the deadline (the day is in the [milestone table](#milestones)). On 12-06
+[v0.5.0](https://github.com/shinyredapples/intakt/releases/tag/v0.5.0) was cut, the first release after the hackathon.
+
+**Changed:** from v0.5.0 on, every release is a full release instead of a pre-release
+([how versions are chosen](https://github.com/shinyredapples/intakt/blob/main/docs/releasing.md#how-versions-are-chosen)).
+
+### M6: Intakt becomes the whole review panel (12-09)
+
+**The first arrangement:** Intakt takes the seat of the build loop's Claude reviewer only. The loop's own GPT reviewer
+stays as a required second vote ([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
+
+**Decided (12-08):** Intakt takes every seat, and its reviews count from the first day, without a shadow period
+([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+**Happened (12-09):** since that day Intakt is the loop's whole review panel. It reviews each new head of the loop's
+pull requests with all its Code reviewers, and its verdict counts for the merge
+([reviewer-for-loop mode](https://github.com/shinyredapples/intakt/blob/main/docs/guide/accounts-and-costs.md)).
+
+**The rule for a late verdict:** the loop waits and records the delay; time alone never moves a review back to it. It
+reviews a head itself only when Intakt hands that head back, or when the pull request repairs the review itself (also in
+[the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+### M7: Intakt learns to build (open)
+
+**Planned:** Intakt takes a task from its issue to the merge. M7 started before the deadline: 29 counted issues of it
+were done by 11-13.
+
+**So far (12-22):** one command takes an issue to a pushed pull request
+([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)). The build lane
+starts that build on its own for each new task that takes a build slot
+([#4501](https://github.com/shinyredapples/intakt/issues/4501)). A finished change can wait its turn in the project's
+landing slot ([#5313](https://github.com/shinyredapples/intakt/issues/5313)).
+
+**Still missing (12-22):** handing out the slots is started by hand, a slot is not freed when its build ends, and the
+lane starts no reworks ([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
+Landing pushes nothing yet ([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
+
+So the earlier loop still builds and merges Intakt's own changes. GPT now builds there too, beside Claude; the days are
+under [Token usage](#token-usage). M8, the switch to Intakt, comes after M7.
 
 ## Capacity: accounts, builders, reviewers and CI
 

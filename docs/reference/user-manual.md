@@ -619,6 +619,8 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
     - A failed write is tried again on the next tick. The CI job's own time limit is unchanged.
   - `pull_request_checks`: the same durations for each open pull request (`change`, and `checks` with the same four fields), for the `pull_request` runs of `.github/workflows/ci.yml` at the pull request's head, newest first, at most five per pull request. The pull request whose check ended last comes first.
     - The watcher reads the finished runs of the head of every pull request the last listing recorded as open, and records any attempt it has not recorded yet, in the ledger as `pull_request_check_measured`. It reads each head at most once in ten minutes (a new head on the first tick after the listing that found it), and not while the GitHub App's hourly calls are below `github.reserve_percent`, so a check can show up to ten minutes late.
+    - When the checks of two consecutive measured heads of one pull request take over 17 minutes, the watcher files the same issue main's slow check uses, or updates it while it is open. It is then titled "CI: the check on a pull request runs over 17 minutes" and names the pull request and both heads with their run, attempt, duration and end time.
+    - Several attempts of one head count as one head, by the newest. A shorter check in between starts the count again; a head without a `check` job is passed over.
     - A closed pull request is left out (from its `head_forgotten` line), and shown again once it is reopened. A skipped `check` job (a fork's pull request) is left out, never shown as 0.
 
 The status carries no secret: a failure cause is redacted like a log line, so a configured key or a token in it shows as `[redacted]`, and holds and back-offs carry no end time.
@@ -1057,7 +1059,7 @@ The `journeys` job of `ci.yml` also runs in its nightly and on-demand full runs 
 - the milestone table;
 - the charts.
 
-It draws five charts as SVG files in `docs/journey/`: tokens per day by lane and by account, tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
+It draws four charts as SVG files in `docs/journey/`: tokens per day by account, tokens per merged pull request, issues created and closed per day, and open issues per day. Each stands on the page with a table of the same numbers below it, folded away under the chart. It also draws the page's Mermaid timeline as `docs/journey/timeline.svg`, for GitHub Pages, which does not show Mermaid diagrams.
 
 Every figure it writes is followed by its kind, like the review report:
 
@@ -2143,6 +2145,10 @@ Once no open pull request carries the label, the next pass reads the pull reques
 If it merged, run [`intakt:build:rework`](#reworking-a-sent-back-pull-request) for a head Intakt pushed to a pull request it opened. It merges main once so CI tests the fix, and counts no run. Any other pull request gets one comment asking its author to merge main.
 
 If the fix closed unmerged, or more than the audit fails (also after the merge or comment), red CI goes back as usual. If the merge fails to push the fix, the task goes to the Maintainer once.
+
+When main's own CI fails the audit, Intakt also runs its own `composer audit` of main's current `composer.json` and `composer.lock`, at most every ten minutes, in every install that watches the project's `github` repository. It records in the ledger (`main_audited`) which advisories hit which packages, never what a CI log says. Advisories main's `composer.json` ignores (`config.audit` or `config.policy`) are recorded too.
+
+If that audit cannot run, for example because the package repository does not answer, the record says `unknown` with the cause, never "no advisories", and Intakt logs a warning and tries again. The record changes nothing else yet: no issue is filed and no alert is raised.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker. Planned: marking for other gates, merging a blocker first (#5147), and the work of both roles on it.
 

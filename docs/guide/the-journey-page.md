@@ -19,6 +19,8 @@ The dates in those parts are worked out too, so the words and the numbers cannot
 
 Each generated part sits between two hidden markers in the page. The program rewrites only what is between them and leaves every other line exactly as it was, so a hand-written sentence is never overwritten. When nothing changed, it writes nothing.
 
+The story grows with events, not with the calendar. A new chapter is written when a milestone closes or something happens for the first time, such as the day Intakt became the whole review panel of the build loop. It starts as an issue, like any other change to the docs.
+
 ```mermaid
 flowchart LR
   gh[GitHub: milestones,<br/>issues, pull requests] --> j[bin/journey]
@@ -31,7 +33,9 @@ flowchart LR
 
 ## The charts
 
-The picture charts show tokens per day by kind of work and by account, tokens per merged pull request, issues opened and closed per day, and how many issues were open each day. Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors. Each figure carries a word saying how it came to be: **counted** (Intakt counted it from GitHub), **measured** (the AI companies reported it) or **estimated** (worked out, such as tokens reserved for steps that were stopped before they reported their use).
+The picture charts show tokens per day by account, tokens per merged pull request, issues opened and closed per day, and how many issues were open each day. Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
+
+Each figure carries a word saying how it came to be: **counted** (Intakt counted it from GitHub), **measured** (the AI companies reported it) or **estimated** (worked out, such as tokens reserved for steps that were stopped before they reported their use).
 
 ## The kept merge count
 

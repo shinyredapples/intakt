@@ -1,0 +1,261 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
+
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AuditFailureOnMain;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
+use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
+use Intakt\Core\Maintainer\UseCase\AuditMain\MainLooks;
+use Intakt\Core\Maintainer\UseCase\AuditMain\TrustedAudit;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
+use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCiGateEvidence;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Watcher\RecordedPullRequests;
+use Intakt\Tests\Plugin\GitHubForge\AppKey;
+use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
+use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\ResponseInterface;
+use Uri\Rfc3986\Uri;
+
+// The watcher's tick as the SQLite test install wires it, with GitHub scripted and Composer a script of its name, so the way from main's red CI to the ledger is proven through the container without reaching either.
+#[CoversClass(AuditMain::class)]
+#[CoversClass(AuditFailureOnMain::class)]
+#[CoversClass(TrustedAudit::class)]
+#[CoversClass(MainLooks::class)]
+#[CoversClass(MainAuditRecords::class)]
+#[CoversClass(ComposerAudit::class)]
+#[CoversClass(WatchPullRequestsHandler::class)]
+#[UsesClass(GitHubForge::class)]
+#[UsesClass(GitHubCiGateEvidence::class)]
+#[UsesClass(GitHubProjectBranches::class)]
+#[UsesClass(GitHubForgeBranches::class)]
+#[UsesClass(GitHubJobLogs::class)]
+final class AuditMainOnSqliteTest extends KernelTestCase
+{
+    private const array SETTINGS = [
+        'GITHUB_APP_ID' => '12345',
+        'GITHUB_APP_INSTALLATION_ID' => '678',
+        'GITHUB_APP_PERMISSIONS' => 'contents:write,issues:write,pull_requests:write,workflows:write',
+        'GITHUB_APP_REPOSITORIES' => 'acme/widget,acme/gadget',
+    ];
+
+    private const string PRIVATE_KEY = 'GITHUB_APP_PRIVATE_KEY';
+    private const string MAIN_HEAD = '5495aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+    private const string ID_IN_THE_LOG = 'GHSA-0000-0000-0000';
+    private const string REPORT = '{"advisories":{"twig/twig":[{"advisoryId":"PKSA-aaaa"},{"advisoryId":"PKSA-bbbb"}]},"abandoned":[]}';
+    private const string LOCK = '{"packages":[{"name":"twig/twig","version":"3.0.0"}]}';
+    private const string LOG_ADDRESS = 'https://logs.example.test/job/9802';
+    private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
+
+    private string $folder;
+
+    private string $path;
+
+    /** @var array<mixed> */
+    private array $savedServer;
+
+    /** @var array<mixed> */
+    private array $savedEnv;
+
+    private bool $logWasRead = false;
+
+    private ?RecordedTrust $trust = null;
+
+    public function testATickRecordsTheAdvisoriesOfIntaktsOwnAuditAndNotTheIdInMainsCiLog(): void
+    {
+        $this->composer('cp composer.lock "$(dirname "$0")/audited.lock"; echo \''.self::REPORT.'\'; exit 1');
+
+        $this->tick();
+
+        self::assertStringContainsString(self::ID_IN_THE_LOG, $this->ciLog());
+        self::assertTrue($this->logWasRead, 'The tick reads the log that names the other advisory.');
+        self::assertSame(self::LOCK, file_get_contents($this->folder.'/audited.lock'));
+        self::assertSame([[
+            'project' => 'widget',
+            'main' => self::MAIN_HEAD,
+            'failed_at' => '2026-12-11T09:09:00+00:00',
+            'state' => 'advisories',
+            'advisories' => [['id' => 'PKSA-aaaa', 'package' => 'twig/twig'], ['id' => 'PKSA-bbbb', 'package' => 'twig/twig']],
+            'cause' => null,
+        ]], $this->recorded());
+    }
+
+    public function testATickWhoseAuditCannotRunRecordsMainAsUnknownWithoutAnAdvisory(): void
+    {
+        $this->composer('echo "curl error 7" >&2; exit 100');
+
+        $this->tick();
+
+        self::assertTrue($this->logWasRead, 'The log names an advisory, which must not stand in for the missing audit.');
+        self::assertSame([[
+            'project' => 'widget',
+            'main' => self::MAIN_HEAD,
+            'failed_at' => '2026-12-11T09:09:00+00:00',
+            'state' => 'unknown',
+            'advisories' => [],
+            'cause' => 'no_valid_report',
+        ]], $this->recorded());
+        self::assertLoggedError('warning', 'Main of widget fails the audit in its own CI, but Intakt\'s audit of '.self::MAIN_HEAD.' could not run, so its state is unknown: no_valid_report');
+    }
+
+    protected function setUp(): void
+    {
+        $this->folder = sys_get_temp_dir().'/intakt-audit-main-on-sqlite-'.bin2hex(random_bytes(6));
+        new Filesystem()->dumpFile($this->folder.'/recording.json', '{"pulls":[],"workflow_runs":[]}');
+        $this->path = (string) getenv('PATH');
+        $this->savedServer = $_SERVER;
+        $this->savedEnv = $_ENV;
+        foreach ([...self::SETTINGS, self::PRIVATE_KEY => AppKey::generate()->private] as $name => $value) {
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
+        putenv('PATH='.$this->folder.':/usr/bin:/bin');
+        // Because Symfony Process gives a child $_ENV ahead of the process environment, so a search there could find the machine's Composer.
+        $_ENV['PATH'] = $this->folder.':/usr/bin:/bin';
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('PATH='.$this->path);
+        $_SERVER = $this->savedServer;
+        $_ENV = $this->savedEnv;
+        new Filesystem()->remove($this->folder);
+        parent::tearDown();
+    }
+
+    private function composer(string $script): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/composer', "#!/bin/sh\n".$script."\n");
+        new Filesystem()->chmod($this->folder.'/composer', 0o755);
+    }
+
+    private function tick(): void
+    {
+        self::bootKernel();
+        $container = self::getContainer();
+        $recorded = new RecordedPullRequests($this->folder.'/recording.json');
+        $container->set(RecordedPullRequests::class, $recorded);
+        // Before anything else is read, because a service the container already made cannot be replaced.
+        $container->set(WatchedProjects::class, new WatchedProjects(['widget' => ['repository' => $this->folder, 'base' => 'main', 'task' => 'Review the change against its title.', 'github' => 'acme/widget']], $recorded, $recorded));
+        EmptyDatabase::rowsIn($container);
+        $this->trust = new RecordedTrust($container->get(ClockInterface::class));
+        $github = new MockHttpClient($this->github(...), 'https://api.github.com');
+        $container->set('http_client', $github);
+        $container->set('github.client', $github);
+        $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
+        $container->set(GitHubJobLogs::class, new GitHubJobLogs($container->get(GitHubCalls::class), $container->get(CheckedInstallationTokens::class), new MockHttpClient($this->download(...))));
+
+        $container->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
+    }
+
+    /**
+     * @param array<mixed> $options
+     */
+    private function github(string $method, string $url, array $options): ResponseInterface
+    {
+        $address = new Uri($url);
+        $path = $address->getPath();
+
+        return match (true) {
+            '/app/installations/678' === $path => new MockResponse((string) file_get_contents(self::FIXTURES.'installation_issues_write.json')),
+            '/repos/acme/widget' === $path => new MockResponse('{"default_branch":"main"}'),
+            '/repos/acme/widget/branches' === $path => $this->json([['name' => 'main', 'commit' => ['sha' => self::MAIN_HEAD], 'protected' => true]]),
+            '/repos/acme/widget/actions/runs' === $path => $this->json(['total_count' => 1, 'workflow_runs' => [$this->failedPushRun()]]),
+            '/repos/acme/widget/actions/runs/802/jobs' === $path => $this->json(['total_count' => 1, 'jobs' => [$this->failedJob()]]),
+            '/repos/acme/widget/actions/jobs/9802/logs' === $path => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOG_ADDRESS]]),
+            str_starts_with($path, '/repos/acme/widget/contents/') => $this->fileOfMain($path, (string) $address->getQuery()),
+            default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
+        };
+    }
+
+    /**
+     * @param array<mixed> $answer
+     */
+    private function json(array $answer): MockResponse
+    {
+        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function failedPushRun(): array
+    {
+        return [
+            'id' => 802,
+            'workflow_id' => 10,
+            'run_number' => 2,
+            'run_attempt' => 1,
+            'event' => 'push',
+            'head_branch' => 'main',
+            'head_sha' => self::MAIN_HEAD,
+            'status' => 'completed',
+            'conclusion' => 'failure',
+            'created_at' => '2026-12-11T09:00:00Z',
+            'pull_requests' => [],
+            'path' => '.github/workflows/ci.yml',
+        ];
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function failedJob(): array
+    {
+        $gateStep = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => '2026-12-11T09:09:00Z'];
+
+        return ['id' => 9802, 'run_id' => 802, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [$gateStep]];
+    }
+
+    // Answered only at main's head, so an audit of any other commit's files fails the test.
+    private function fileOfMain(string $path, string $query): MockResponse
+    {
+        return match ([$path, $query]) {
+            ['/repos/acme/widget/contents/composer.json', 'ref='.self::MAIN_HEAD] => new MockResponse('{"name":"acme/widget"}'),
+            ['/repos/acme/widget/contents/composer.lock', 'ref='.self::MAIN_HEAD] => new MockResponse(self::LOCK),
+            default => throw new LogicException('No scripted file for '.$path.'?'.$query),
+        };
+    }
+
+    private function download(string $method, string $url): MockResponse
+    {
+        $this->logWasRead = $this->logWasRead || self::LOG_ADDRESS === $url;
+
+        return new MockResponse($this->ciLog());
+    }
+
+    private function ciLog(): string
+    {
+        return (string) file_get_contents(self::FIXTURES.'gate_evidence/audit_failed.log');
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function recorded(): array
+    {
+        $rows = self::getContainer()->get(Ledger::class)->readOfKind(LedgerEventKind::MainAudited);
+
+        return array_map(static fn ($row): mixed => json_decode($row->event->payload, true, flags: JSON_THROW_ON_ERROR), iterator_to_array($rows, false));
+    }
+}
