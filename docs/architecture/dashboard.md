@@ -58,11 +58,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A card shows the state as the backed enum `Domain/ProjectStatus` (its word and the class of its dot), running and judged reviews, retrying heads as the failing count, the reviews in Waiting on you as the amber count, tokens and cost, the changes in review and the last three decided ones.
 
-  **Overdue green heads (#5435).** `ProjectCards` asks the status's `UseCase/ShowStatus/OverdueGreenHeads` once per read, with its own card board and the current time, so both views share one rule and one set of reasons ([Status](status.md)). `ProjectCard::$overdue` holds a `Domain/OverdueHead` per head: change, commit and `Domain/GreenHeadWait`.
+  **Overdue green heads (#5831).** `ProjectCards` asks the status's `UseCase/ShowStatus/OverdueGreenHeads` once per read, with its own card board and the current time, so both views share one rule and one set of reasons ([Status](status.md)). `ProjectCard::$overdue` holds a `Domain/OverdueHead` per head: change, commit and `Domain/GreenHeadWait`.
 
-  The card lists them under "Green, verdict overdue" with the first 12 characters of the commit and `GreenHeadWait::plainWords()`; they change neither the card's state nor its counts, and the project page does not list them. As for a failing head, a project neither configured nor reviewed gets no card.
+  The card lists them under "Green, verdict overdue": `OverdueHead::name()` (`Review\Contract\ChangeAddress::shortName()`: `#<number>` for a GitHub pull request, any other change as recorded), the first 12 characters of the commit and `GreenHeadWait::plainWords()`. They change neither the card's state nor its counts, and the project page does not list them. As for a failing head, a project neither configured nor reviewed gets no card.
 
-  Nothing is pushed when a head turns 20 minutes old, so it shows with the next push or page load. Tests: `OverdueHeadsOnProjectCardsTest`, `GreenHeadWaitTest`.
+  Nothing is pushed when a head turns 20 minutes old, so it shows with the next push or page load. Tests: `OverdueHeadsOnProjectCardsTest` (also that the page reads no diff of a stored round), `GreenHeadWaitTest`.
 
   The decided ones come newest judgment first and equal judging times in the ledger's order of judgments (the reviews are sorted by it once and the working cards put back in the board's order; `ReviewedRound::title()` names a round without a change `Round <round>`, on the working card too).
 
