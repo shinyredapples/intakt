@@ -29,6 +29,10 @@ final class SeenChange
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $queuedHead = null;
 
+    // The merge of main last sent back to review, because a late second delivery of that request must not undo what the review lane took since.
+    #[ORM\Column(length: 64, nullable: true)]
+    private ?string $sentBackHead = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -61,6 +65,19 @@ final class SeenChange
     public function isQueued(): bool
     {
         return $this->head === $this->queuedHead;
+    }
+
+    // False when nothing is left to send back: another head is listed by now, or this one was sent back before.
+    public function sendBackToReview(string $head): bool
+    {
+        if ($this->head !== $head || $this->sentBackHead === $head) {
+            return false;
+        }
+
+        $this->sentBackHead = $head;
+        $this->queuedHead = null;
+
+        return true;
     }
 
     // Never called by the watcher, whose only acknowledgement is SeenListings' guarded statement; kept because without a string write static analysis narrows the mapped column to null.

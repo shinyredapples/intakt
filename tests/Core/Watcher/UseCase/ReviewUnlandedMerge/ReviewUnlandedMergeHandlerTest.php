@@ -35,6 +35,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(MergeLeftUnlanded::class)]
 final class ReviewUnlandedMergeHandlerTest extends KernelTestCase
 {
+    private RecordedForge $forge;
+
     private FindChangedPullRequests $find;
 
     private PendingHeads $pending;
@@ -58,6 +60,33 @@ final class ReviewUnlandedMergeHandlerTest extends KernelTestCase
         self::assertSame([[], []], [$this->find->unqueued('alpha'), $this->pending->dueFor('alpha')]);
     }
 
+    // The lane took the merge between the two deliveries, because a late second one must then leave its answer alone.
+    public function testASecondDeliveryLeavesAMergeTheReviewLaneTookSinceAlone(): void
+    {
+        $message = new MergeLeftUnlanded('alpha', '7', $this->merge->head->hash);
+        ($this->handler)($message);
+        $this->find->markQueued('alpha', $this->merge);
+        $this->pending->forget('alpha', $this->merge);
+
+        ($this->handler)($message);
+
+        self::assertSame([[], []], [$this->find->unqueued('alpha'), $this->pending->dueFor('alpha')]);
+    }
+
+    // Each merge that did not land is a head of its own, so an earlier one of the same pull request must not hold it back.
+    public function testALaterMergeOfTheSamePullRequestIsSentBackToo(): void
+    {
+        ($this->handler)(new MergeLeftUnlanded('alpha', '7', $this->merge->head->hash));
+        $later = RecordedForge::change('7', 'c', '2026-12-19T10:02:00Z');
+        $this->forge->opens('alpha', $later);
+        ($this->find)('alpha');
+        $this->find->markQueued('alpha', $later);
+
+        ($this->handler)(new MergeLeftUnlanded('alpha', '7', $later->head->hash));
+
+        self::assertEquals([[$later], [$later]], [$this->find->unqueued('alpha'), $this->pending->dueFor('alpha')]);
+    }
+
     public function testAMergeWaitsWhileAListingRuns(): void
     {
         $this->find->whileListing('alpha', function (): void {
@@ -76,10 +105,10 @@ final class ReviewUnlandedMergeHandlerTest extends KernelTestCase
     {
         EmptyDatabase::rowsIn(self::getContainer());
         $entities = self::getContainer()->get(EntityManagerInterface::class);
-        $forge = new RecordedForge();
+        $this->forge = new RecordedForge();
         $this->merge = RecordedForge::change('7', 'a', '2026-12-19T10:00:00Z');
-        $forge->opens('alpha', $this->merge);
-        $this->find = new FindChangedPullRequests($forge, new SeenListings($entities, new LockFactory(new InMemoryStore())), new NullLogger());
+        $this->forge->opens('alpha', $this->merge);
+        $this->find = new FindChangedPullRequests($this->forge, new SeenListings($entities, new LockFactory(new InMemoryStore())), new NullLogger());
         $this->pending = new PendingHeads($entities, new MockClock('2026-12-19 10:05:00', 'UTC'));
         $this->handler = new ReviewUnlandedMergeHandler($this->find, $this->pending, $entities->getConnection());
         ($this->find)('alpha');

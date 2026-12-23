@@ -78,12 +78,10 @@ final readonly class FindChangedPullRequests
         }
     }
 
-    /**
-     * @throws Exception
-     */
-    public function markUnqueued(string $project, OpenChange $open): void
+    // For a head the lane was never asked about although it counts as queued, so the next tick asks; null when that head is no longer listed or was sent back before.
+    public function sendBackToReview(string $project, string $change, string $head): ?OpenChange
     {
-        $this->seen->markUnqueued($project, $open);
+        return $this->seen->sendBackToReview($project, $change, $head);
     }
 
     // A network round trip, so a caller that writes under a lock fetches before it takes the lock and records afterwards.

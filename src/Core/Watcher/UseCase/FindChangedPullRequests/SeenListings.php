@@ -125,16 +125,29 @@ final readonly class SeenListings
      */
     public function markQueued(string $project, OpenChange $queued): void
     {
-        $this->storeQueuedHead($project, $queued, $queued->head->hash);
+        $this->entities->getConnection()->executeStatement(
+            'UPDATE watcher_seen_change SET queued_head = ? WHERE project = ? AND change_ref = ? AND head = ?',
+            [$queued->head->hash, $project, $queued->id->value, $queued->head->hash],
+        );
+        // Detached rather than updated, because a loaded row changed here would stay dirty, and a later flush of this entity manager (unrelated work, outside the listing's lock) would write the acknowledgement over a newer listing's empty one; a later read in this tick reloads the row.
+        $seen = $this->entities->getUnitOfWork()->tryGetById(['project' => $project, 'change' => $queued->id->value], SeenChange::class);
+
+        if ($seen instanceof SeenChange) {
+            $this->entities->detach($seen);
+        }
     }
 
-    // For a head the lane was asked about but did not take, so the next tick asks again.
-    /**
-     * @throws Exception
-     */
-    public function markUnqueued(string $project, OpenChange $open): void
+    // Only while the listing's lock is held, because that lock dropped the loaded rows and keeps a listing from changing this one meanwhile.
+    public function sendBackToReview(string $project, string $change, string $head): ?OpenChange
     {
-        $this->storeQueuedHead($project, $open, null);
+        $seen = $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $change]);
+        if (true !== $seen?->sendBackToReview($head)) {
+            return null;
+        }
+
+        $this->entities->flush();
+
+        return $seen->asOpenChange();
     }
 
     // Detached one by one, never cleared, because a worker keeps its entity manager between listings and what another listing stored since is the truth, while the caller's own pending work must survive.
@@ -203,22 +216,5 @@ final readonly class SeenListings
         }
 
         $stored->replace($validator);
-    }
-
-    /**
-     * @throws Exception
-     */
-    private function storeQueuedHead(string $project, OpenChange $queued, ?string $head): void
-    {
-        $this->entities->getConnection()->executeStatement(
-            'UPDATE watcher_seen_change SET queued_head = ? WHERE project = ? AND change_ref = ? AND head = ?',
-            [$head, $project, $queued->id->value, $queued->head->hash],
-        );
-        // Detached rather than updated, because a loaded row changed here would stay dirty, and a later flush of this entity manager (unrelated work, outside the listing's lock) would write the acknowledgement over a newer listing's empty one; a later read in this tick reloads the row.
-        $seen = $this->entities->getUnitOfWork()->tryGetById(['project' => $project, 'change' => $queued->id->value], SeenChange::class);
-
-        if ($seen instanceof SeenChange) {
-            $this->entities->detach($seen);
-        }
     }
 }

@@ -34,16 +34,13 @@ final readonly class ReviewUnlandedMergeHandler
         }
     }
 
-    // Nothing to do unless the merge is the head last listed: one never listed is a new head to the next listing, and a closed pull request or a newer push needs no review of it.
+    // Nothing to do unless the merge is the head last listed: one never listed is a new head to the next listing, and a closed pull request or a newer push needs no review of it. Once per merge, because the message can be delivered again after the review lane took it.
     private function treatAsANewHead(MergeLeftUnlanded $left): void
     {
         SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');
-        $listed = array_find($this->find->openOf($left->project), static fn (OpenChange $open): bool => $open->id->value === $left->change && $open->head->hash === $left->merged);
-        if (!$listed instanceof OpenChange) {
-            return;
+        $sentBack = $this->find->sendBackToReview($left->project, $left->change, $left->merged);
+        if ($sentBack instanceof OpenChange) {
+            $this->pending->enqueue($left->project, [$sentBack]);
         }
-
-        $this->find->markUnqueued($left->project, $listed);
-        $this->pending->enqueue($left->project, [$listed]);
     }
 }
