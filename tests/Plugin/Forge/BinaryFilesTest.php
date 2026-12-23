@@ -81,6 +81,18 @@ final class BinaryFilesTest extends TestCase
         self::assertSame($file, new BinaryFiles()->named($file, static fn (string $id): string => "\u{fffd}\n"));
     }
 
+    public function testALineShownAsInAFileThatIsNotTextHasItsOwnReplacementCharactersEscaped(): void
+    {
+        self::assertSame(["caf\u{fffd}{EFBFBD}", "caf\u{fffd}{E9}", "caf\u{e9}"], array_map(new BinaryFiles()->escapedInAFileThatIsNotText(...), ["caf\u{fffd}", "caf\xe9", "caf\u{e9}"]));
+    }
+
+    public function testAnEscapeItWroteIsToldFromAReplacementCharacterOfTheText(): void
+    {
+        $files = new BinaryFiles();
+
+        self::assertSame([true, false], [$files->holdsAnEscape($files->escaped("caf\xe9")), $files->holdsAnEscape("caf\u{fffd} {E9}")]);
+    }
+
     public function testASubmoduleIsShownWithoutReadingItsCommitsAsBlobs(): void
     {
         $file = "diff --git a/lib b/lib\nindex ".self::BASE.'..'.self::HEAD." 160000\n--- a/lib\n+++ b/lib\n@@ -1 +1 @@\n-Subproject commit ".self::BASE."\n+Subproject commit ".self::HEAD."\n";

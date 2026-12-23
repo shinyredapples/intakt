@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Lanes\Domain;
 
+use Intakt\Core\Lanes\Domain\CarriedLines;
 use Intakt\Core\Lanes\Domain\ChangeBlock;
 use Intakt\Core\Lanes\Domain\EnclosingLines;
 use Intakt\Core\Lanes\Domain\MarkdownCodeSpan;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(PageSide::class)]
 #[CoversClass(ChangeBlock::class)]
 #[CoversClass(MovedLines::class)]
+#[CoversClass(CarriedLines::class)]
 #[CoversClass(MovedLineMatch::class)]
 #[CoversClass(MovedLineBudget::class)]
 #[CoversClass(EnclosingLines::class)]
@@ -219,6 +221,80 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(strlen('#Old-parent#Newer##Sub'), PushedHeadSize::ofPatch($old.$new)->characters);
     }
 
+    public function testAMovedLineThatStartsWithAYearUnderAQuoteKeepsTheQuotesOpeningLineOnBothPages(): void
+    {
+        [$first, $second] = ['> '.str_repeat('a', 100_000), '> '.str_repeat('b', 100_000)];
+        $patch = "diff --git a/docs/a.md b/docs/a.md\n@@ -1,2 +1,1 @@\n ".$first."\n-2026. More text\n"
+            ."diff --git a/docs/b.md b/docs/b.md\n@@ -1,1 +1,2 @@\n ".$second."\n+2026. More text\n";
+
+        self::assertSame(2 * 100_001, PushedHeadSize::ofPatch($patch)->characters);
+        self::assertSame(0, PushedHeadSize::ofPatch(str_replace('2026.', '1.', $patch))->characters);
+    }
+
+    public function testALineMainAddedCountsOnBothSidesWhereverItStandsInMainsPatch(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['Moved text.', '++ carried', '2026'], []).self::fileDiff('docs/b.md', [], ['Moved text.', '++ carried', '2026']);
+
+        self::assertSame(2 * strlen('++carried2026'), PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', ['Moved text.'], ['Another line.', '++ carried', '2026']))->characters);
+        self::assertSame(2 * strlen('++carried'), PushedHeadSize::ofPatch($move, "@@ -0,0 +1,1 @@\n+++ carried")->characters);
+    }
+
+    public function testALineMainAddedIsKnownByTheEscapesTheChangeShowsWithoutACopyOfAHugeLineBesideIt(): void
+    {
+        $move = self::fileDiff('docs/a.md', ["caf\u{FFFD}{E9}"], []).self::fileDiff('docs/b.md', [], ["caf\u{FFFD}{E9}"]);
+        $mains = self::fileDiff('docs/c.md', [], [str_repeat("\xE9", 4_000_000), "caf\xE9"]);
+        memory_reset_peak_usage();
+        $before = memory_get_peak_usage();
+
+        self::assertSame(2 * 8, PushedHeadSize::ofPatch($move, $mains)->characters);
+        self::assertLessThan(3_000_000, memory_get_peak_usage() - $before);
+    }
+
+    public function testALineMainAddedWithALongerLinkTargetThanTheWholeMovedLineCounts(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['[a](b.md)'], []).self::fileDiff('docs/b.md', [], ['[a](c.md)']);
+        $longest = '[a]('.str_repeat('d', 10_000 - strlen('[a]()')).')';
+
+        self::assertSame(18, PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', [], [$longest]))->characters);
+    }
+
+    // A line that is text itself, one a page that is not text shows escaped and a plain one beside an escape, because main's line matches none of them in one form alone.
+    #[TestWith(["caf\u{FFFD}{E9} opens", "caf\u{FFFD}{E9} opens", 'Moved text.'])]
+    #[TestWith(["caf\u{FFFD}{EFBFBD} opens", "caf\u{FFFD} opens", 'Moved text.'])]
+    #[TestWith(["caf\u{FFFD} opens", "caf\u{FFFD} opens", "\u{FFFD}{E9}"])]
+    public function testALineMainAddedWithAReplacementCharacterIsKnownAsEitherPageShowsIt(string $shown, string $added, string $other): void
+    {
+        $move = self::fileDiff('docs/a.md', [$shown, $other], []).self::fileDiff('docs/b.md', [], [$shown, $other]);
+
+        self::assertSame(2 * mb_strlen(str_replace(' ', '', $shown)), PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', [], [$added]))->characters);
+    }
+
+    public function testAFileHeaderOfMainsPatchIsNoLineMainAdded(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['++ b/docs/c.md'], []).self::fileDiff('docs/b.md', [], ['++ b/docs/c.md']);
+
+        self::assertSame(0, PushedHeadSize::ofPatch($move, self::fileDiff('docs/d.md', [], ['Another line.']).self::fileDiff('docs/c.md', [], ['Another line.']))->characters);
+    }
+
+    public function testABlankLineMainAddedLeavesAMoveWithBlankLinesUncounted(): void
+    {
+        $move = self::fileDiff('docs/a.md', ['Moved text.', ''], []).self::fileDiff('docs/b.md', [], ['Moved text.', '']);
+
+        self::assertSame(0, PushedHeadSize::ofPatch($move, self::fileDiff('docs/c.md', [], ['', 'Another line.']))->characters);
+    }
+
+    public function testARewrittenLinkCountsAsMovedOnlyOnALineShortEnoughToSearchForLinks(): void
+    {
+        $line = static fn (int $bytes, string $target): string => '[a]('.$target.')'.str_repeat('b', $bytes - strlen('[a]()'.$target));
+        $move = static fn (int $bytes, string $old, string $new): string => self::fileDiff('docs/a.md', [$line($bytes, $old)], []).self::fileDiff('docs/b.md', [], [$line($bytes, $new)]);
+
+        self::assertSame([0, 20_002, 0], [
+            PushedHeadSize::ofPatch($move(10_000, 'old.md', 'new.md'))->characters,
+            PushedHeadSize::ofPatch($move(10_001, 'old.md', 'new.md'))->characters,
+            PushedHeadSize::ofPatch($move(10_001, 'old.md', 'old.md'))->characters,
+        ]);
+    }
+
     public function testAnEditedHeadingAboveMovedTextCountsWholeAndOnlyOnce(): void
     {
         $patch = self::fileDiff('docs/a.md', ['# The old title', 'moved words'], []).self::fileDiff('docs/b.md', [], ['# The new title', 'moved words']);
@@ -351,7 +427,7 @@ final class PushedHeadSizeTest extends TestCase
         $spent = new MatchingWork();
         $spent->spend(10_000_000);
 
-        self::assertSame([$files, false], [MovedLines::leftOut($files, $spent), $files === MovedLines::leftOut($files, new MatchingWork())]);
+        self::assertSame([$files, false], [MovedLines::leftOut($files, CarriedLines::heldBy($files, ''), $spent), $files === MovedLines::leftOut($files, CarriedLines::heldBy($files, ''), new MatchingWork())]);
     }
 
     /**

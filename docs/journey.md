@@ -1,4 +1,9 @@
-# Journey: from an empty repository to a review panel that builds itself
+# Journey: how Intakt is taking over its own kitchen
+
+Intakt is a crew of AI agents for your code: its Code reviewers read a change, its Judge makes one list of what to fix,
+and plain code decides the verdict. An older crew, the build loop that developed Intakt, still cooks here: it builds and
+merges Intakt's own code. This page tells how Intakt takes over that kitchen station by station. Today it does the
+tasting, and it is learning the stove.
 
 <!-- journey:begin this-week -->
 
@@ -7,11 +12,90 @@
 Counted: from the pull requests, issues and milestones the GitHub API lists, in weeks that start on Monday (UTC).
 <!-- journey:end this-week -->
 
-Intakt was started on 2026-10-24 for the Symfony AI & MCP Hackathon (deadline 2026-11-22). Most of it was built by the
-build loop that developed Intakt, an AI runner Intakt is designed to replace: sessions wrote the design and the plan, the loop built the
-issues, and a panel of AI reviewers approved or sent back every pull request. This page follows that path milestone by
-milestone: what was planned, what happened, what changed, and what we learned. The Symfony and Symfony AI features
-behind it are on [Highlights](https://shinyredapples.github.io/intakt/highlights/).
+## The story so far
+
+### An empty kitchen
+
+On October 24, 2026, Intakt was a name and an empty first commit. Two days later it had a design. A day after that the
+design had become 31 plan tasks ([#5](https://github.com/shinyredapples/intakt/issues/5) to
+[#35](https://github.com/shinyredapples/intakt/issues/35)), each saying how to tell when it is done.
+
+Writing such a menu is work for a Tech lead, a seat [on the team](https://shinyredapples.github.io/intakt/team.html) that was
+still empty. AI sessions did it instead, and on October 27 the older loop started to cook its own replacement. The
+ingredients were PHP 8.5, Symfony and Symfony AI; what became of them is on
+[Highlights](https://shinyredapples.github.io/intakt/highlights/).
+
+### One missing program stops the line
+
+On November 2 one pull request held up everything behind it for hours. The CI image lacked a program, FrankenPHP, so
+CI could not turn green. Adding a package also needed the owner's yes, and the loop asked for that only once CI was
+green. Each side waited for the other.
+
+Getting stuck work moving is the job of the Maintainer, the tortoise
+[on the team page](https://shinyredapples.github.io/intakt/team.html), who had not joined yet. So the older loop learned
+it the hard way: since that day every stall gets a named cause and a way out, and the owner is asked on first sight
+([#595](https://github.com/shinyredapples/intakt/issues/595)).
+
+### Right answers on unreadable slips
+
+On November 9 Intakt's [Code reviewers](https://shinyredapples.github.io/intakt/team.html) got their first tasting, started
+by hand: three pull requests that the older loop judged too. The verdicts matched on all three. Then came the check of
+the records, and every single verdict failed it. The taste was right, and nobody could have used the slip it was written on.
+
+That was fixed before anything else ([#1253](https://github.com/shinyredapples/intakt/issues/1253)). The plan grew bolder
+the same day: no stage of only watching. Intakt would take one reviewer's seat, on real pull requests
+([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
+
+### The first guest finds four faults
+
+November 22 was the deadline of the hackathon Intakt was started for. Nine days before it, Intakt was set up the way a
+guest would do it: a clean machine, a clone, `docker compose up`. After 202 measured seconds it was running, and at 210 the
+octopus conductor, [Intakt itself](https://shinyredapples.github.io/intakt/team.html), printed the review command to try.
+
+Then the review with a Hugging Face token failed in two of three runs. That one visit found four faults no test had
+([#1801](https://github.com/shinyredapples/intakt/issues/1801) to [#1804](https://github.com/shinyredapples/intakt/issues/1804)).
+Four days later ten runs in a row reached a verdict
+([the timed run](https://github.com/shinyredapples/intakt/blob/main/docs/bench.md#timed-run)), and on December 6 v0.5.0
+was the first full release.
+
+### Every seat at the tasting table
+
+For a month the plan gave Intakt one seat, next to a reviewer of the older loop whose vote stayed required. On
+December 8 the owner decided otherwise: Intakt takes every seat, and its word counts from the first day
+([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
+
+On December 9 it did. Since then the octopus conductor sends each new version of the loop's pull requests to all its
+[Code reviewers](https://shinyredapples.github.io/intakt/team.html), and the verdict counts for the merge. When it is late,
+the loop waits. The older loop reads a change itself only when Intakt hands it back or when the change repairs the
+review. So Intakt now judges the code it is made of.
+
+### One slow run, 281 alarms
+
+In the first hours of December 23 one CI run was slow. The
+[octopus conductor](https://shinyredapples.github.io/intakt/team.html) filed an issue about it, as it should. Then it
+filed the same issue again, and again, from 00:40 to 07:22 UTC: 281 counted alarms for one slow run.
+
+GitHub's answer did not name the app that had filed the issue, so Intakt took each success for a failure and tried once
+more. All but one were closed as duplicates. Now the issue number in the answer is proof enough
+([#5813](https://github.com/shinyredapples/intakt/issues/5813)).
+
+### Learning the stove
+
+This is the chapter being written now, milestone **M7 Builder half**. Three members join
+[the team](https://shinyredapples.github.io/intakt/team.html) with it: the Tech lead, the Developer and the Maintainer. As of
+December 23 one command takes an issue to a pushed pull request
+([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)), and a new task
+that gets a build slot is built without another command
+([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
+
+Three things are missing. Handing out the slots is still started by hand, the lane does not build work that was sent
+back, and Intakt does not move main yet ([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
+So the older loop still builds and merges Intakt's changes.
+
+M7 closes when Intakt takes tasks from the issue to the merge on one project in a test repository
+([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#m7-builder-half)). The next chapter here waits
+for that, or for the first change Intakt builds and merges on its own. After it comes M8 Switch, when the older crew
+hands over the keys.
 
 ## At a glance
 
@@ -197,123 +281,10 @@ timeline
 Counted: from the issues the GitHub API lists, by each issue's milestone.
 <!-- journey:end milestones -->
 
-The names are those GitHub had when the page was generated. M6 was planned as **Shadow** and became **Reviewer for the loop**
-([its chapter](#m6-intakt-becomes-the-whole-review-panel-12-09)).
-
-M3 and M4 finished eleven days early. M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
+The names are those GitHub had when the page was generated. The current milestone is M7:
+[its chapter](#learning-the-stove) says what closes it. M6 was planned as **Shadow** and became **Reviewer for the loop**
+([its chapter](#every-seat-at-the-tasting-table)). M5 grew far beyond its 8 planned tasks: on 2026-11-03 every quality and
 robustness issue a demo visitor could hit moved into it.
-
-### M0 to M2: the review core (10-24 to 11-12)
-
-**Planned:** one reviewer, then a panel with quorum and a judge.
-**Happened:** the design was written in two days and split into 31 plan tasks with acceptance criteria
-([#5](https://github.com/shinyredapples/intakt/issues/5) to [#35](https://github.com/shinyredapples/intakt/issues/35)). From there the loop built and reviewed each task.
-**Decided on the way (10-26):** PHP 8.5 and Symfony, MIT license, several projects per install, vendor accounts as
-a prioritized list, and Symfony AI 1.0 beta used to its limits, with bugs reported upstream.
-
-### M3 and M4: agents and a live dashboard (to 11-06)
-
-**Happened:** MCP server and client, the Store briefing, GitHub integration and the live dashboard landed ahead of
-schedule.
-**Learned:** a stall needs a named cause. On 11-02 one pull request blocked the whole critical path for hours: the CI
-image lacked FrankenPHP, and the owner's approval for a new package was only asked after CI went green, which it could
-not. Since then every stall gets a cause and a route, and owner decisions are asked on first sight ([#595](https://github.com/shinyredapples/intakt/issues/595)).
-
-### The plan changes (10-31 to 11-09)
-
-- **10-31, switch plan.** The hackathon release covers reviews. Three milestones were added after it: M6 Shadow,
-  M7 Builder half, M8 Switch, built from Intakt's design with the earlier loop as reference only ([#318](https://github.com/shinyredapples/intakt/issues/318)).
-- **11-03, take over as soon as possible.** The loop starts M7 before the deadline, protected by a strict pick order:
-  urgent first, then milestone by milestone ([#742](https://github.com/shinyredapples/intakt/issues/742)).
-- **11-09, no observe-only stage.** Intakt's review replaces one of the loop's reviewers on real pull requests at once
-  ([#1251](https://github.com/shinyredapples/intakt/issues/1251)). The first hand trial matched the loop's verdicts on three pull requests, but every recorded verdict failed
-  validation ([#1253](https://github.com/shinyredapples/intakt/issues/1253)): fixed before anything else.
-
-### M5: the demo (to 11-21)
-
-**Planned:** container image, `docker compose up`, a sample repository, the five-minute path.
-**Happened:** the five-minute path was timed in ten runs in a row on 11-17
-([the timed run](https://github.com/shinyredapples/intakt/blob/main/docs/bench.md#timed-run)).
-**Releases:** v0.1.0 on 11-11, then a release train twice a day (13:00 and 21:00); a test instance follows each tag.
-
-The week before the deadline:
-
-- **11-13, the backlog cut.** After an audit of every ticket, pull request and CI run, 70 issues were closed as not
-  planned and 84 were parked under the `parked` label. What is left open is what the deadline needs.
-- **11-13, the judged path on a clean machine.** The first run the way a juror will do it: clone,
-  `docker compose up`, then the review command the install prints. The install was running after 202 s and printed
-  the command at 210 s, but the Hugging Face path failed in 2 of 3 runs. The run produced four issues
-  ([#1801](https://github.com/shinyredapples/intakt/issues/1801), [#1802](https://github.com/shinyredapples/intakt/issues/1802),
-  [#1803](https://github.com/shinyredapples/intakt/issues/1803), [#1804](https://github.com/shinyredapples/intakt/issues/1804)).
-- **11-13, the subscription reviewers.** Trials of `claude_code` and Codex as reviewers that run on a subscription
-  instead of an API key showed where they differ from the API path
-  ([#1822](https://github.com/shinyredapples/intakt/issues/1822), [#1823](https://github.com/shinyredapples/intakt/issues/1823),
-  [#1824](https://github.com/shinyredapples/intakt/issues/1824), [#1835](https://github.com/shinyredapples/intakt/issues/1835),
-  [#1836](https://github.com/shinyredapples/intakt/issues/1836)): since 11-14 an approval from either counts only when
-  the reviewer has read the change through the review server.
-- **11-13, Symfony 8.2.0-BETA2.** The beta came out that day, and the owner allowed a one-time exception to the
-  3-day release cooldown for `symfony/*` at 8.2.0-BETA2 ([#1842](https://github.com/shinyredapples/intakt/issues/1842),
-  [#1900](https://github.com/shinyredapples/intakt/issues/1900)). The move itself was installed on 11-15, in
-  [#1960](https://github.com/shinyredapples/intakt/issues/1960).
-  [#4248](https://github.com/shinyredapples/intakt/issues/4248) later moved the lock file to 8.2.0-RC1,
-  and the update to 8.2.0 followed once that release was past the cooldown.
-
-  Three fixes Intakt sent upstream are in the beta, so Intakt has run them since 11-15
-  (Config: a NaN value skips validation, [symfony/symfony#67911](https://github.com/symfony/symfony/pull/67911);
-  Messenger: an early SIGTERM is ignored, [symfony/symfony#67912](https://github.com/symfony/symfony/pull/67912);
-  Serializer: a list of objects accepts any object, [symfony/symfony#67913](https://github.com/symfony/symfony/pull/67913)).
-  On 11-14 two more Symfony AI reports were filed ([symfony/ai#2944](https://github.com/symfony/ai/issues/2944),
-  [symfony/ai#2945](https://github.com/symfony/ai/issues/2945)) and a comment on
-  [symfony/ai#2617](https://github.com/symfony/ai/pull/2617); the full list is in "Found in the beta" on Highlights.
-- **11-14, measuring the reviews.** The review bench ([#1938](https://github.com/shinyredapples/intakt/issues/1938))
-  got its repository: eight changes with the findings a review should report; the command that runs it comes later.
-  The review report labels every figure as measured, counted or estimated
-  ([#1939](https://github.com/shinyredapples/intakt/issues/1939)); the dashboard follows.
-
-### After the deadline: the first full release (12-06)
-
-**Happened:** the submission the judges tested is
-[v0.4.1](https://github.com/shinyredapples/intakt/releases/tag/v0.4.1). Work on main went on, and M5's last issue closed
-after the deadline (the day is in the [milestone table](#milestones)). On 12-06
-[v0.5.0](https://github.com/shinyredapples/intakt/releases/tag/v0.5.0) was cut, the first release after the hackathon.
-
-**Changed:** from v0.5.0 on, every release is a full release instead of a pre-release
-([how versions are chosen](https://github.com/shinyredapples/intakt/blob/main/docs/releasing.md#how-versions-are-chosen)).
-
-### M6: Intakt becomes the whole review panel (12-09)
-
-**The first arrangement:** Intakt takes the seat of the build loop's Claude reviewer only. The loop's own GPT reviewer
-stays as a required second vote ([#1251](https://github.com/shinyredapples/intakt/issues/1251)).
-
-**Decided (12-08):** Intakt takes every seat, and its reviews count from the first day, without a shadow period
-([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
-
-**Happened (12-09):** since that day Intakt is the loop's whole review panel. It reviews each new head of the loop's
-pull requests with all its Code reviewers, and its verdict counts for the merge
-([reviewer-for-loop mode](https://github.com/shinyredapples/intakt/blob/main/docs/guide/accounts-and-costs.md)).
-
-**The rule for a late verdict:** the loop waits and records the delay; time alone never moves a review back to it. It
-reviews a head itself only when Intakt hands that head back, or when the pull request repairs the review itself (also in
-[the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#reviewer-for-the-loop-issue-1251)).
-
-### M7: Intakt learns to build (open)
-
-**Planned:** Intakt takes a task from its issue to the merge. M7 started before the deadline: 29 counted issues of it
-were done by 11-13.
-
-**So far (12-22):** one command takes an issue to a pushed pull request
-([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)). The build lane
-starts that build on its own for each new task that takes a build slot
-([#4501](https://github.com/shinyredapples/intakt/issues/4501)). A finished change can wait its turn in the project's
-landing slot ([#5313](https://github.com/shinyredapples/intakt/issues/5313)).
-
-**Still missing (12-22):** handing out the slots is started by hand, a slot is not freed when its build ends, and the
-lane starts no reworks ([the build lane](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/lanes.md)).
-Landing pushes main merged into the branch and waits for its CI, but does not move main yet
-([merge](https://github.com/shinyredapples/intakt/blob/main/docs/architecture/merge.md)).
-
-So the earlier loop still builds and merges Intakt's own changes. GPT now builds there too, beside Claude; the days are
-under [Token usage](#token-usage). M8, the switch to Intakt, comes after M7.
 
 ## Capacity: accounts, builders, reviewers and CI
 
@@ -396,7 +367,7 @@ limits; Claude and GPT are counted alike (input and output in full, cached input
 counts at its reservation.
 
 The file keeps these reservations in a `reserved` field apart from the measured `tokens`, the charts and the measured figures leave them out, and the At a
-glance table shows their total beside the measured one. The milestone stories and lessons are written by hand and link
+glance table shows their total beside the measured one. The chapters and lessons are written by hand and link
 to the issue or pull request behind a claim where there is one.
 
 Each figure is followed by its kind, as in Intakt's review report: `measured` for tokens the providers' usage answers

@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\LocalGitForge\UseCase\SizePushedHead;
 
+use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Core\Platform\Contract\AsQueryHandler;
-use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
@@ -20,7 +20,7 @@ final readonly class WholeChangeAtHandler
     {
     }
 
-    public function __invoke(WholeChangeAt $query): Change
+    public function __invoke(WholeChangeAt $query): WholeChange
     {
         return new LocalGitForge(LocalRepository::existingAt($query->source->repository, $query->source->base), new NameStatusParser(), fetch: $this->fetch)->changeWithWholeDocsAt($query->change, $query->head);
     }
