@@ -1165,7 +1165,9 @@ A line in raw HTML is no heading: `MarkdownVerbatim` reads a block such as `<div
 
 The read itself is bounded, so no pull request can use up the watcher's memory. `LocalGitForge` counts every byte git prints for one change (`ReadAllowance`): the patch, both blobs of each changed file and the list of changed files. Past 32 MB it stops git and throws `ForgeReadFailed` with the cause `ChangeTooLargeToRead`.
 
-`SizePushedHead` takes that cause as oversize, whatever `review_size_limit` says, and hands the head over in the same tick; its `head_split_requested` row has `characters: null`, because nothing measured it. `changeAt()`, which the review and the check of an earlier head's round use, has the same bound and fails like any other read. Measured at the bound, no step of either read took more than 393 MB of the worker's 512 MB.
+`SizePushedHead` takes that cause as oversize, whatever `review_size_limit` says, and hands the head over in the same tick; its `head_split_requested` row has `characters: null`, because nothing measured it. `changeAt()`, which the review and the check of an earlier head's round use, has the same bound and fails like any other read. Measured at the bound, the highest peak was 354 MB of the worker's 512 MB, in a process that held 10 MB before the read.
+
+A watcher that already holds much more than that can still be stopped once by such a change. It starts again with little in use, and its next tick hands the head over.
 
 A patch that was read but has more than 4 MB or 250,000 lines is not measured line by line: its size is its own length. No changed text is missing from that length, so at any usual limit such a head is handed over too. Only an unchanged line that encloses moved text counts on both pages and stands in the patch once.
 
