@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\Contract;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\NewestCi;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -26,7 +27,7 @@ final class WatchedHeadsTest extends TestCase
     #[DataProvider('ciLines')]
     public function testCiIsPendingOnAHeadOnlyWhileItsNewestCiLineSaysSo(array $lines, bool $pending): void
     {
-        self::assertSame($pending, $this->after($lines)->isCiPendingOn(new ListedHead('widget', self::FIX, 'a')));
+        self::assertSame($pending, NewestCi::Pending === $this->after($lines)->newestCiOn(new ListedHead('widget', self::FIX, 'a')));
     }
 
     /**
@@ -51,7 +52,7 @@ final class WatchedHeadsTest extends TestCase
     #[DataProvider('redLines')]
     public function testCiIsRedOnAHeadOnlyWhileItsNewestCiLineSaysSo(array $lines, bool $red): void
     {
-        self::assertSame($red, $this->after($lines)->isCiRedOn(new ListedHead('widget', self::FIX, 'a')));
+        self::assertSame($red, NewestCi::Red === $this->after($lines)->newestCiOn(new ListedHead('widget', self::FIX, 'a')));
     }
 
     /**

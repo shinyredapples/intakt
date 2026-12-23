@@ -14,6 +14,8 @@ use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Intakt\Core\Maintainer\Contract\StalledBlockersChanged;
 use Intakt\Core\Maintainer\Contract\StallHold;
@@ -429,6 +431,21 @@ final class CheckBlockerStallsTest extends KernelTestCase
         self::assertCount(2, array_unique(array_map(static fn (Notice $notice): string => $notice->key(), $this->notices)));
     }
 
+    public function testARerunRecordedWhileARedCheckIsReadRaisesNoMissingApproval(): void
+    {
+        $this->greenBlocker();
+        $this->turnsRed();
+        $this->minutesPass(30);
+
+        $this->check(watched: new WatchedHeads($this->ledgerWithARerunAfterTheFirstCiRead()));
+
+        self::assertSame(['red_check'], array_column($this->standing(), 1));
+        self::assertSame(['Blocker #4871 of alpha is held by a red check '.self::FIX], array_column($this->notices, 'message'));
+
+        $this->check();
+        self::assertSame([], $this->standing(), 'The next check reads the rerun as work.');
+    }
+
     // The id comes from a reviewer's answer, so it can spell the name of another hold.
     public function testAFindingWhoseIdReadsLikeAnotherHoldKeepsItsOwnNotice(): void
     {
@@ -562,7 +579,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         return $findings;
     }
 
-    private function check(?LockFactory $buildLocks = null, ?Redactor $redactor = null, ?HoldingFindings $findings = null): void
+    private function check(?LockFactory $buildLocks = null, ?Redactor $redactor = null, ?HoldingFindings $findings = null, ?WatchedHeads $watched = null): void
     {
         $ledger = $this->fixture->ledger();
         $notices = self::createStub(Notices::class);
@@ -575,9 +592,28 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $events->addListener(StalledBlockersChanged::class, function (): void {
             ++$this->changes;
         });
-        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $findings ?? $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), new WatchedHeads($ledger), new StoredOwedReads($this->fixture->entities), $redactor ?? self::getContainer()->get(Redactor::class));
+        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $findings ?? $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), $watched ?? new WatchedHeads($ledger), new StoredOwedReads($this->fixture->entities), $redactor ?? self::getContainer()->get(Redactor::class));
 
         new CheckBlockerStallsHandler(new LedgerMarkedBlockers($ledger, $this->log), $reading, new LedgerStalledBlockers($ledger, $this->log), $notices, $this->locks, $this->fixture->clock, $this->log, $events)();
+    }
+
+    // Forces the order in which the watcher records a rerun between two reads of the head's CI lines.
+    private function ledgerWithARerunAfterTheFirstCiRead(): Ledger
+    {
+        $ledger = $this->fixture->ledger();
+        $reads = 0;
+        $racing = self::createStub(Ledger::class);
+        $racing->method('readOfKindsMentioning')->willReturnCallback(function (Mentions $texts, LedgerEventKind ...$kinds) use ($ledger, &$reads): RecordedEvents {
+            $lines = $ledger->readOfKindsMentioning($texts, ...$kinds);
+
+            if (in_array(LedgerEventKind::HeadRed, $kinds, true) && 1 === ++$reads) {
+                $this->line(LedgerEventKind::HeadPending, ['read_again_at' => $this->fixture->clock->now()->modify('+1 minute')->format(DATE_ATOM)]);
+            }
+
+            return $lines;
+        });
+
+        return $racing;
     }
 
     private function noLongerListed(): void

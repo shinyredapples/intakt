@@ -89,7 +89,7 @@ final readonly class WaitingItem
             $stalled->since,
             'Open the pull request',
             $stalled->change,
-            $outcome.' This card leaves when the pull request merges or closes, or when work on it goes on.',
+            $outcome.' This card leaves when the pull request merges or closes, when work on it goes on, or once nothing holds it any more.',
             Character::Maintainer,
             $stalled->project,
         );
