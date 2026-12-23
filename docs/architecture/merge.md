@@ -221,7 +221,9 @@ Waiting to land: #8 at bbbbbbbbbbbb, ready 2026-12-19 10:00:30 UTC
 
 Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for all release reasons, project independence, redelivery, stale turns, lock retries and recovery at the ceiling. `CheckLandingSlotsHandlerTest` records the prepared merge between the timed read and the lock. `LandingTurnsInterleavingTest` forces a competing connection to act before commit, also a push against a release that has not committed.
 
-`LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main moves main and gets no push of its own. A conflict, a refused branch name, a main moved after the reads or during the fetch, and a turn lost during the merge each leave the landing without a push. It also runs the protected-path check with real git on a mirror behind main, and on an edit that main's rename carries into a protected path.
+`LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main moves main and gets no push of its own. A conflict, a refused branch name, a main moved after the reads or during the fetch, and a turn lost during the merge each leave the landing without a push.
+
+It also runs the protected-path check with real git on a mirror behind main, and on an edit that main's rename carries into a protected path.
 
 `LandingPublicationTest` pushes for real. Two heads ready at once take their turns after green CI and after failed CI on the first merged head, with one merge of main each. The second runs the job its promotion queued. A job delivered again while CI is pending, after the landing or after failed CI changes no branch.
 

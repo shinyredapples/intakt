@@ -167,7 +167,7 @@ final class FinishLandingHandlerTest extends KernelTestCase
         self::assertNotContains('delete task', $this->forge->writes);
     }
 
-    // The other side of the bound: a report seen in time stays the answer, however long the delete itself takes.
+    // The other side of the bound, because a report seen in time must stay the answer however long the delete itself takes.
     public function testABranchWhoseMergeWasReportedInTimeIsDeletedByARetryAfterTheBound(): void
     {
         $job = $this->landedChange();
