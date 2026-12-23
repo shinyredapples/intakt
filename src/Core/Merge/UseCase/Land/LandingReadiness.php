@@ -66,7 +66,7 @@ final readonly class LandingReadiness
         }
     }
 
-    // For a head whose clean merge of main is recorded:the pull request shows the approved head before the push and the merged one after it, so both are the head's own, and any other commit replaced it. A failed read reaches the caller, because it says nothing about a merge that may already be published.
+    // For a head whose clean merge of main is recorded: the pull request shows the approved head before the push and the merged one after it, so both are the head's own, and any other commit replaced it. A failed read reaches the caller, because it says nothing about a merge that may already be published.
     /**
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
