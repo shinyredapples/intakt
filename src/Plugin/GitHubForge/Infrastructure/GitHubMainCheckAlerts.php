@@ -11,8 +11,8 @@ use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use JsonException;
 use Override;
+use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 #[AsAlias(MainCheckAlerts::class)]
 final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
@@ -20,29 +20,30 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     private const int PAGE_SIZE = 100;
     // A search of more reads than this fails, because an alert listed past them would be filed a second time.
     private const int MAX_READS = 10;
-    // The search asks for this label, because every state of every issue of a repository would not fit in those reads.
+    // For people who filter the issues, never for the search, because GitHub leaves the label out when the installation may not set one.
     private const string LABEL = 'intakt:slow-main-check';
 
     public function __construct(
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
-        #[Autowire(env: 'GITHUB_APP_ID')]
-        private string $appId,
+        private OwnIssues $own,
+        private LoggerInterface $logger,
     ) {
     }
 
-    // The recorded issue first, because a person can take its label off; then the search, because a create whose answer was lost was never recorded.
+    // The recorded issue first, because one read tells whether it still stands; then the search, because a create whose answer was lost was never recorded.
     #[Override]
     public function publish(string $project, MainCheckAlert $alert, ?int $recorded): int
     {
         $path = $this->repositories->addressOf($project)->path().'/issues';
         $marker = $this->markerOf($project);
         $fields = ['title' => $alert->title, 'body' => $alert->body."\n\n".$marker];
-        $standing = $this->recordedAlert($path, $recorded, $marker) ?? $this->standingIssue($path, $marker);
+        $own = new OwnAlert($this->own->author(), $marker);
+        $standing = $this->recordedAlert($path, $recorded, $own) ?? $this->standingIssue($path, $own);
 
         // The label goes into the create alone, because an update that named labels would drop the ones a person added.
-        return null === $standing ? $this->filed($path, $fields + ['labels' => [self::LABEL]], $marker) : $this->updated($path.'/'.$standing, $standing, $fields);
+        return null === $standing ? $this->filed($path, $fields + ['labels' => [self::LABEL]]) : $this->updated($path.'/'.$standing, $standing, $fields);
     }
 
     // Hashed, because two projects may share a repository and a name could close the HTML comment.
@@ -55,7 +56,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
     /**
      * @throws ForgeReadFailed
      */
-    private function recordedAlert(string $path, ?int $recorded, string $marker): ?int
+    private function recordedAlert(string $path, ?int $recorded, OwnAlert $own): ?int
     {
         if (null === $recorded) {
             return null;
@@ -73,21 +74,21 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             throw new ForgeReadFailed(sprintf('GitHub answered the read of slow-check issue #%d with another issue.', $recorded));
         }
 
-        return $this->isThisAppsAlert($issue, $marker) ? $recorded : null;
+        return $own->is($issue) ? $recorded : null;
     }
 
     /**
      * @throws ForgeReadFailed
      */
-    private function standingIssue(string $path, string $marker): ?int
+    private function standingIssue(string $path, OwnAlert $own): ?int
     {
         $from = [];
 
         for ($read = 1; $read <= self::MAX_READS; ++$read) {
-            // From a moment on and never by page number, because an issue that leaves the list between two reads moves the rest up a place, and the next page would skip the alert; every state, so closing one takes none out.
-            $answer = $this->calls->read($path, ['state' => 'all', 'labels' => self::LABEL, 'sort' => 'updated', 'direction' => 'asc', 'per_page' => self::PAGE_SIZE] + $from);
+            // From a moment on and never by page number, because an issue that leaves the list between two reads moves the rest up a place, and the next page would skip the alert. By this App's own issues and not by a label, which GitHub leaves out of a create the installation may not label.
+            $answer = $this->calls->read($path, ['state' => 'open', 'creator' => $own->author, 'sort' => 'updated', 'direction' => 'asc', 'per_page' => self::PAGE_SIZE] + $from);
             $listed = $this->listIn($answer->body);
-            $found = array_find($listed, fn (array $issue): bool => $this->isThisAppsAlert($issue, $marker));
+            $found = array_find($listed, $own->is(...));
 
             if (null !== $found) {
                 return $this->numberOf($found);
@@ -101,7 +102,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             $from = ['since' => $this->nextStart($listed, $from['since'] ?? '')];
         }
 
-        throw new ForgeReadFailed('GitHub lists more issues under the slow-check label than this forge reads.');
+        throw new ForgeReadFailed('GitHub lists more open issues of this App than this forge reads.');
     }
 
     /**
@@ -140,7 +141,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
      */
     private function entryOf(mixed $issue): array
     {
-        return is_array($issue) && $this->tellsWhoseItIs($issue) ? $issue : throw new ForgeReadFailed('GitHub answered an issue without the number, state, body or App that tell whose it is.');
+        return is_array($issue) && $this->tellsWhoseItIs($issue) ? $issue : throw new ForgeReadFailed('GitHub answered an issue without the number, state, body or author that tell whose it is.');
     }
 
     // Checked on every entry, because one read as someone else's for lack of a field would let a second alert be filed while the first is open.
@@ -153,13 +154,14 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
             return false;
         }
 
-        if (!array_key_exists('body', $issue) || !array_key_exists('performed_via_github_app', $issue)) {
+        if (!array_key_exists('body', $issue) || !array_key_exists('user', $issue)) {
             return false;
         }
 
-        $app = $issue['performed_via_github_app'];
+        $author = $issue['user'];
 
-        return (null === $issue['body'] || is_string($issue['body'])) && (null === $app || (is_array($app) && is_int($app['id'] ?? null)));
+        // GitHub answers no author for a deleted account, and this App's is not deleted while it asks.
+        return (null === $issue['body'] || is_string($issue['body'])) && (null === $author || (is_array($author) && is_string($author['login'] ?? null)));
     }
 
     /**
@@ -170,17 +172,6 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $number = $issue['number'] ?? null;
 
         return is_int($number) && $number > 0 ? $number : null;
-    }
-
-    // Open, not a pull request, made through this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
-    /**
-     * @param array<mixed> $issue
-     */
-    private function isThisAppsAlert(array $issue, string $marker): bool
-    {
-        $body = $issue['body'] ?? null;
-
-        return 'open' === ($issue['state'] ?? null) && !array_key_exists('pull_request', $issue) && ThisApp::made($issue, $this->appId) && is_string($body) && str_contains($body, $marker);
     }
 
     // A second before the last issue listed, because `updated_at` counts whole seconds and the alert may share that one; an update only moves an issue later, so no unread one falls behind this moment.
@@ -194,7 +185,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
         $updated = array_last($listed)['updated_at'] ?? null;
         $next = $this->moments->parse(is_string($updated) ? $updated : '')->modify('-1 second')->format('Y-m-d\TH:i:s\Z');
 
-        return $next > $before ? $next : throw new ForgeReadFailed('GitHub lists more slow-check issues updated within one second than one read holds.');
+        return $next > $before ? $next : throw new ForgeReadFailed('GitHub lists more issues of this App updated within one second than one read holds.');
     }
 
     /**
@@ -203,7 +194,7 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
      */
-    private function filed(string $path, array $fields, string $marker): int
+    private function filed(string $path, array $fields): int
     {
         try {
             $issue = $this->calls->created($path, $fields);
@@ -213,7 +204,22 @@ final readonly class GitHubMainCheckAlerts implements MainCheckAlerts
 
         $number = $this->numberOf($issue) ?? throw new ForgeWriteFailed('GitHub answered the create of the slow-check issue without its number.');
 
-        return $this->isThisAppsAlert($issue, $marker) ? $number : throw new ForgeWriteFailed(sprintf('GitHub answered the create of slow-check issue #%d without this App\'s mark or its marker.', $number));
+        if (!$this->hasLabel($issue)) {
+            $this->logger->warning('GitHub filed slow-check issue #{issue} without the label {label}, because the App installation may not write issues.', ['issue' => $number, 'label' => self::LABEL]);
+        }
+
+        // Whatever else the answer lacks, because the issue exists, and a failure here would file it again on every tick (#5813).
+        return $number;
+    }
+
+    /**
+     * @param array<mixed> $issue
+     */
+    private function hasLabel(array $issue): bool
+    {
+        $labels = $issue['labels'] ?? null;
+
+        return is_array($labels) && in_array(self::LABEL, array_column($labels, 'name'), true);
     }
 
     /**

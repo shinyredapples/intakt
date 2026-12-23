@@ -1,0 +1,26 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\GitHubForge\Infrastructure;
+
+// What tells one project's standing slow-check alert from every other issue.
+final readonly class OwnAlert
+{
+    public function __construct(
+        public string $author,
+        private string $marker,
+    ) {
+    }
+
+    // Open, not a pull request, by this App and carrying the marker, because anyone can copy the marker into an issue of their own and a closed alert was dealt with.
+    /**
+     * @param array<mixed> $issue
+     */
+    public function is(array $issue): bool
+    {
+        $body = $issue['body'] ?? null;
+
+        return 'open' === ($issue['state'] ?? null) && !array_key_exists('pull_request', $issue) && OwnIssues::isBy($this->author, $issue) && is_string($body) && str_contains($body, $this->marker);
+    }
+}

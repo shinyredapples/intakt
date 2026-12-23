@@ -222,7 +222,7 @@ final class GitHubTaskPartsTest extends TestCase
         $tracker = new ScriptedIssueTracker();
         $tracker->storedOtherwise = ['body' => 'Part 1 of 2 of #7.'];
 
-        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the create of part #1 without this App\'s mark or its marker, so the next run checks that issue.'));
+        $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered the create of part #1 without its marker, so the next run checks that issue.'));
 
         $this->fileOnce($tracker);
     }
