@@ -118,7 +118,8 @@ This table keeps the changes to the build loop's capacity and CI, which the page
 - `highlights/index.md`: `docs/highlights.md` with one line after its title that links the journey page relatively (`[the journey](../journey/)`), then, when `issue-states.json` in `--recorded` supplies usable states (at least one entry with an integer `number` and a `state` of `open` or `closed`), the settled row statuses and the one-sentence rule ([The published highlights page](highlights-page.md)).
 - `journey/index.md`: `docs/journey.md` with two changes, so everything it shows resolves from `/journey/`:
   - Charts: every `](journey/` becomes `](`. This is correct only because the page links nothing under `journey/` except the `*.svg` drawings copied beside it, which `PagesCommandTest` checks on the repository's page.
-  - Chapter pictures: every `"pages/assets/` becomes `"../assets/`, the site's copy of `docs/pages/assets/`. This is correct only because the page names `pages/` nowhere but in the quoted paths of its pictures, which `JourneyPicturesTest` checks.- `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
+  - Chapter pictures: every `"pages/assets/` becomes `"../assets/`, the site's copy of `docs/pages/assets/`. This is correct only because the page names `pages/` nowhere but in the quoted paths of its pictures, which `JourneyPicturesTest` checks.
+- `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
 
 Top bar: the front page and the team page share the bar in `assets/site.css`. Its links (Team or Home, Journey, GitHub) and the 44 px theme button show at every width; no rule hides a link. At phone width (390 px measured) the logo and the links do not fit one row, so `.bar .top` and its `nav` wrap (`flex-wrap: wrap`) and the links sit on a second row, right-aligned, without horizontal scrolling (`TeamPageTest`).
 
