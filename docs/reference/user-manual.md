@@ -2177,6 +2177,8 @@ Roles: the Security engineer owns an advisory blocker from the audit finding to 
 
 The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green, no review, build or CI run works on it and an open finding holds it, the [Waiting on you page](#the-dashboard) shows a card naming the finding, with the pull request's link. A blocker that merges before that raises nothing.
 
+A CI run that Intakt read as still running counts until Intakt reads another result, so a failed read, a GitHub rate limit or a network outage raises no card for it.
+
 The check reads Intakt's own record of the mark, so a `blocker` label added by hand is never checked, and neither is a blocker marked before this check was installed. On an install from a clone, keep `php bin/console messenger:consume scheduler_blocker_stalls` running; the container image does it for you.
 
 Planned: marking for other gates, merging a blocker first (#5147), a card for a blocker held by a missing approval or a red check, and the Security engineer's work on it.

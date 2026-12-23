@@ -11,7 +11,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start.
 2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
 3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
-4. Open **You** in the menu. Anything only you can decide shows up there, oldest first. If it says **Nothing needs you**, see the cases below.
+4. Open **You**. Anything only you can decide shows there, oldest first, also a finding stalling a fix for main. On **Nothing needs you**, see below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -20,12 +20,6 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 - **What you see:** a task has no pull request, or an unmerged one.
 - **Why:** each one records a cause: `no_progress` or `ceiling` (over its allowance), `failed_checks` (a refused bundle, a failed check, or a bug fix without a working regression test), `conflict` (with main), `question`, `review_cycles` (rework runs or review cycles), `review_budget`, `blocker_merge` or `protected_paths` (owner). A failed clone, a mirror failure or a refused push records none.
 - **What to do:** a task `intakt:build:rework` handed over gets a **You** item with its cause, noting the label `intakt:needs-you` and comment once written. Else run `php bin/console intakt:ledger:events` and read `cause` in the failed `build_step_ended` row, the `asked` step before `task_parked`, `task_handed_over`, `task_needs_person`, `owner_asked` or `review_cycles_handed_over`.
-
-## The fix for main stands still
-
-- **What you see:** a **You** card names the finding that holds a blocker.
-- **Why:** its CI turned green 30 minutes ago and nothing works on it.
-- **What to do:** open the pull request and settle the finding.
 
 ## Intakt stops at start with "not a log level"
 
@@ -106,10 +100,10 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **What you see:** reviews stall, or Projects shows a red broken count beside **Health**.
 - **Why:** a part of Intakt is broken: the web server, the live-update hub, the GitHub connection or an account's Codex login.
 - **What to do:**
-  1. Open **Projects**, then **Health**.
-  2. Read the red rows first. Each gives the cause, since when it fails, and any known fix. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
+  1. Open **Projects**, then **Health**. The broken count on Projects is from the last background check (opening Health does not update it), up to a minute old; before the first check it shows none.
+  2. Read the red rows first. Each gives the cause, since when it fails, and a fix when there is one. For the server and GitHub rows, **See it on the board** shows the server figures, also on a phone.
   3. Fix it as the row says; the row turns back once the part answers. With a project watched, the page refreshes about once a minute; without, Health is fresh on each load.
-  4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red until Intakt may try again.
+  4. A fixed login turns grey, never green: the page makes no model call to prove it works. A login the AI vendor refused stays red while Intakt waits to try again, then turns grey, and red again if that try is refused.
 
 ## The dashboard is slow
 
