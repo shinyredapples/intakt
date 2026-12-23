@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Contract\UntouchedAuditFailures;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangedFile;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
@@ -21,14 +22,13 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\TestedBase;
+use Override;
 
-// The second blocker route: a gate failing on other pull requests' heads that hold its inputs exactly as main does fails because of main (docs/design/05-architecture/08-merge.md#blockers).
-final readonly class FindUntouchedGateFailures
+// The second blocker route, and what starts the audit of main while its CI is green: a gate failing on other pull requests' heads that hold its inputs exactly as main does fails because of main (docs/design/05-architecture/08-merge.md#blockers).
+final readonly class FindUntouchedGateFailures implements UntouchedAuditFailures
 {
-    // A gate's inputs include the code that runs and reports it, because a head that changes that code runs a check of its own and can print any summary; a path ending in "/" names its whole folder.
-    private const array INPUTS = [
-        'audit' => ['composer.json', 'composer.lock', 'bin/check', 'config/gates/', '.github/'],
-    ];
+    // Only the audit's, because no other gate is decided from other heads. They include the code that runs and reports the gate, because a head that changes that code runs a check of its own and can print any summary; a path ending in "/" names its whole folder.
+    private const array INPUTS = ['composer.json', 'composer.lock', 'bin/check', 'config/gates/', '.github/'];
 
     // Two, because one pull request's head is code no reviewer has merged, and one head alone could fail for a reason of its own.
     private const int HEADS_NEEDED = 2;
@@ -40,77 +40,71 @@ final readonly class FindUntouchedGateFailures
     ) {
     }
 
-    // Null while fewer than two distinct heads show a failure or the fix leaves the gate's inputs alone, because then nothing says main fails the gate or that this head fixes it.
+    // Every open head counts, because no fix has to exist yet.
+    #[Override]
+    public function latestOn(string $project, ForgeBranch $main): ?DateTimeImmutable
+    {
+        return $this->latestAmong($project, $main, $this->changes->listOpen($project, null)->changes());
+    }
+
+    // Null also when the fix leaves the gate's inputs alone, because then nothing says that this head fixes it.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      * @throws ChangeNotFound
      */
-    public function latestFailureOf(string $gate, ReviewLaneHead $fix, ForgeBranch $main): ?DateTimeImmutable
+    public function latestFailureBeside(ReviewLaneHead $fix, ForgeBranch $main): ?DateTimeImmutable
     {
-        $inputs = self::INPUTS[$gate] ?? [];
-        if ([] === $inputs || true !== $this->touches($fix->project, new CommitRange($main->head, $fix->commitId()), $inputs)) {
-            return null;
-        }
+        return true === $this->touchesInputs($fix->project, new CommitRange($main->head, $fix->commitId())) ? $this->latestAmong($fix->project, $main, $this->peersOf($fix)) : null;
+    }
 
+    // The inputs are compared before a head's CI is read, because only a head that runs main's own check prints a summary worth reading, and a malformed one would end the look for every head.
+    /**
+     * @param list<OpenChange> $open
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ChangeNotFound
+     */
+    private function latestAmong(string $project, ForgeBranch $main, array $open): ?DateTimeImmutable
+    {
         $failures = [];
-        foreach ($this->peersOf($fix) as $peer) {
-            if ($this->holdsInputsAsMain($fix->project, new CommitRange($main->head, $peer->head), $inputs)) {
-                $failures = [...$failures, ...$this->failuresOn($fix->project, $peer, $gate)];
+        foreach ($open as $change) {
+            if ($this->holdsInputsAsMain($project, new CommitRange($main->head, $change->head))) {
+                $failures = [...$failures, ...$this->auditFailuresOn($project, $change)];
             }
         }
 
-        return $this->latestWhenSeenOnEnoughHeads($this->testedOnMainsInputs($fix->project, $main, $failures));
-    }
-
-    // A list the forge could not give whole says nothing (null), because a cut-off list proves no path untouched.
-    /**
-     * @param list<string> $inputs
-     *
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     */
-    private function touches(string $project, CommitRange $commits, array $inputs): ?bool
-    {
-        $files = $this->files->changedFilesBetween($project, $commits);
-
-        return $files instanceof ChangedFiles ? array_any(iterator_to_array($files, false), static fn (ChangedFile $file): bool => self::isInput($file->path, $inputs)) : null;
-    }
-
-    /**
-     * @param list<string> $inputs
-     */
-    private static function isInput(string $path, array $inputs): bool
-    {
-        return array_any($inputs, static fn (string $input): bool => $path === $input || (str_ends_with($input, '/') && str_starts_with($path, $input)));
-    }
-
-    /**
-     * @return list<OpenChange>
-     *
-     * @throws ForgeReadFailed
-     * @throws ForgeRateLimited
-     */
-    private function peersOf(ReviewLaneHead $fix): array
-    {
-        return array_values(array_filter(
-            $this->changes->listOpen($fix->project, null)->changes(),
-            static fn (OpenChange $open): bool => $open->id->value !== $fix->change,
-        ));
+        return $this->latestWhenSeenOnEnoughHeads($this->testedOnMainsInputs($project, $main, $failures));
     }
 
     // Both ways, because a head that leaves the inputs alone may still stand on an older main whose inputs main has changed since.
     /**
-     * @param list<string> $inputs
-     *
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function holdsInputsAsMain(string $project, CommitRange $mainToPeer, array $inputs): bool
+    private function holdsInputsAsMain(string $project, CommitRange $mainToPeer): bool
     {
         return $mainToPeer->base->equals($mainToPeer->head)
-            || false === $this->touches($project, $mainToPeer, $inputs)
-            && false === $this->touches($project, new CommitRange($mainToPeer->head, $mainToPeer->base), $inputs);
+            || false === $this->touchesInputs($project, $mainToPeer)
+            && false === $this->touchesInputs($project, new CommitRange($mainToPeer->head, $mainToPeer->base));
+    }
+
+    // A list the forge could not give whole says nothing (null), because a cut-off list proves no path untouched.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function touchesInputs(string $project, CommitRange $commits): ?bool
+    {
+        $files = $this->files->changedFilesBetween($project, $commits);
+
+        return $files instanceof ChangedFiles ? array_any(iterator_to_array($files, false), static fn (ChangedFile $file): bool => self::isInput($file->path)) : null;
+    }
+
+    private static function isInput(string $path): bool
+    {
+        return array_any(self::INPUTS, static fn (string $input): bool => $path === $input || (str_ends_with($input, '/') && str_starts_with($path, $input)));
     }
 
     // The head and the pull request are checked again, because the forge's answer is untrusted.
@@ -121,11 +115,11 @@ final readonly class FindUntouchedGateFailures
      * @throws ForgeRateLimited
      * @throws ChangeNotFound
      */
-    private function failuresOn(string $project, OpenChange $peer, string $gate): array
+    private function auditFailuresOn(string $project, OpenChange $open): array
     {
         return array_values(array_filter(
-            $this->evidence->failedGatesOfChange($project, $peer->id, $peer->head),
-            static fn (FailedCiGate $failed): bool => $gate === $failed->gate && $failed->head->equals($peer->head) && $failed->origin->change instanceof ChangeId && $failed->origin->change->value === $peer->id->value,
+            $this->evidence->failedGatesOfChange($project, $open->id, $open->head),
+            static fn (FailedCiGate $failed): bool => FailedCiGate::AUDIT === $failed->gate && $failed->head->equals($open->head) && $failed->origin->change instanceof ChangeId && $failed->origin->change->value === $open->id->value,
         ));
     }
 
@@ -144,7 +138,7 @@ final readonly class FindUntouchedGateFailures
         $tested = [];
         foreach ($failures as $failed) {
             $base = $this->mainBaseOf($failed, $main);
-            if ($base instanceof CommitId && ($basesHolding[$base->hash] ??= $this->holdsInputsAsMain($project, new CommitRange($main->head, $base), self::INPUTS[$failed->gate] ?? []))) {
+            if ($base instanceof CommitId && ($basesHolding[$base->hash] ??= $this->holdsInputsAsMain($project, new CommitRange($main->head, $base)))) {
                 $tested[] = $failed;
             }
         }
@@ -169,5 +163,19 @@ final readonly class FindUntouchedGateFailures
         }
 
         return max(array_map(static fn (FailedCiGate $failed): DateTimeImmutable => $failed->failedAt, $failures));
+    }
+
+    /**
+     * @return list<OpenChange>
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    private function peersOf(ReviewLaneHead $fix): array
+    {
+        return array_values(array_filter(
+            $this->changes->listOpen($fix->project, null)->changes(),
+            static fn (OpenChange $open): bool => $open->id->value !== $fix->change,
+        ));
     }
 }
