@@ -111,6 +111,8 @@ final class CheckBlockerStallsTest extends KernelTestCase
 
     private int $changes = 0;
 
+    private ?WatchedHeads $watched = null;
+
     public function testABlockerMergedAtMinute20RaisesNoOwnerAction(): void
     {
         $this->greenBlocker();
@@ -437,7 +439,9 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $this->turnsRed();
         $this->minutesPass(30);
 
-        $this->check(watched: new WatchedHeads($this->ledgerWithARerunAfterTheFirstCiRead()));
+        $this->watched = new WatchedHeads($this->ledgerWithARerunAfterTheFirstCiRead());
+
+        $this->check();
 
         self::assertSame(['red_check'], array_column($this->standing(), 1));
         self::assertSame(['Blocker #4871 of alpha is held by a red check '.self::FIX], array_column($this->notices, 'message'));
@@ -579,7 +583,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
         return $findings;
     }
 
-    private function check(?LockFactory $buildLocks = null, ?Redactor $redactor = null, ?HoldingFindings $findings = null, ?WatchedHeads $watched = null): void
+    private function check(?LockFactory $buildLocks = null, ?Redactor $redactor = null, ?HoldingFindings $findings = null): void
     {
         $ledger = $this->fixture->ledger();
         $notices = self::createStub(Notices::class);
@@ -592,12 +596,12 @@ final class CheckBlockerStallsTest extends KernelTestCase
         $events->addListener(StalledBlockersChanged::class, function (): void {
             ++$this->changes;
         });
-        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $findings ?? $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), $watched ?? new WatchedHeads($ledger), new StoredOwedReads($this->fixture->entities), $redactor ?? self::getContainer()->get(Redactor::class));
+        $reading = new BlockerStallReading(new ListedHeads($this->fixture->entities), $findings ?? $this->holdingFindings($ledger), new LockedTaskRuns($buildLocks ?? $this->locks), $this->watched ?? new WatchedHeads($ledger), new StoredOwedReads($this->fixture->entities), $redactor ?? self::getContainer()->get(Redactor::class));
 
         new CheckBlockerStallsHandler(new LedgerMarkedBlockers($ledger, $this->log), $reading, new LedgerStalledBlockers($ledger, $this->log), $notices, $this->locks, $this->fixture->clock, $this->log, $events)();
     }
 
-    // Forces the order in which the watcher records a rerun between two reads of the head's CI lines.
+    // A stubbed read, because only one can put the rerun's line between two reads of the head's CI lines, which is the order to force.
     private function ledgerWithARerunAfterTheFirstCiRead(): Ledger
     {
         $ledger = $this->fixture->ledger();
