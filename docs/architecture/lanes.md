@@ -463,7 +463,7 @@ Otherwise it queues `ReleaseBuildSlot` with `BuildEnd::NotStarted`, which parks 
 | its build ended (marked), its release is lost | `its build ended, but its slot was not given back` | already there |
 | the task is still eligible as new work | `its build never started, or its worker is gone` | written with the release, in one transaction (`ClaimedBuilds::endWith()`), so a late build message builds nothing |
 
-A claimed rework (#4688) or a task no longer eligible (#4689) keeps its slot, and a short listing is asked again at the next check. A claim whose check throws is logged and the other claims are still checked.
+Without an ended build, a claimed rework (#4688) or a task no longer eligible (#4689) keeps its slot, and a short listing is asked again at the next check. A claim whose check throws is logged and the other claims are still checked.
 
 Tests: `ReleaseStrandedClaimsHandlerTest` (each case, a second check and a late build forced between the queue read and the release) and `StrandedClaimFreesItsSlotOnSqliteTest` (from a real fill whose build and release the transport refused to the next queued build).
 
