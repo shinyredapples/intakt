@@ -22,4 +22,15 @@ enum GreenHeadWait: string
             default => self::InReview,
         };
     }
+
+    public function plainWords(): string
+    {
+        return match ($this) {
+            self::WaitingToStart => 'waiting to start',
+            self::Queued => 'queued for review',
+            self::InReview => 'in review',
+            self::NotPublished => 'judged, verdict not published',
+            self::EndedWithoutVerdict => 'review ended without a verdict',
+        };
+    }
 }

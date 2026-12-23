@@ -7,12 +7,14 @@ namespace Intakt\Core\Dashboard\Infrastructure;
 use Intakt\Core\Review\Contract\ReadAnswer;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
+use Intakt\Core\Review\Contract\VerdictPublished;
 use Override;
 use Symfony\Component\DependencyInjection\Attribute\AsDecorator;
 use Symfony\Component\DependencyInjection\Attribute\AutowireDecorated;
+use Symfony\Component\EventDispatcher\Attribute\AsEventListener;
 use Symfony\Component\Uid\Uuid;
 
-// Only a start and a round change move the cards, because those are the events that change what a project works on; a tool call or a text changes nothing a card shows.
+// Of a round's progress only a start and a change move the cards, because those are the events that change what a project works on; a tool call or a text changes nothing a card shows.
 #[AsDecorator(RoundUpdates::class)]
 final readonly class ProjectCardsRoundUpdates implements RoundUpdates
 {
@@ -70,6 +72,13 @@ final readonly class ProjectCardsRoundUpdates implements RoundUpdates
     public function reviewerStarted(Uuid $round, string $reviewer): void
     {
         $this->round->reviewerStarted($round, $reviewer);
+        $this->cards->publishLatest();
+    }
+
+    // Also on a publication, because it takes its head off the card's overdue list and is stored after the judged update already pushed the cards.
+    #[AsEventListener]
+    public function verdictPublished(VerdictPublished $published): void
+    {
         $this->cards->publishLatest();
     }
 }

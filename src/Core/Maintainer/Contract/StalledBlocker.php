@@ -21,12 +21,9 @@ final readonly class StalledBlocker
     ) {
     }
 
-    // "#4871" for a pull request, else the address itself, so a card never names a blocker without a name.
     public function name(): string
     {
-        $number = ChangeAddress::pullRequestNumber($this->change);
-
-        return null === $number ? $this->change : '#'.$number;
+        return ChangeAddress::shortName($this->change);
     }
 
     public function isOf(string $project, string $change): bool
