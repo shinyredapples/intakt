@@ -1036,7 +1036,9 @@ A project whose `rerun_transient_ci` is `false` (another controller owns its rer
 
 ## Retrying a head
 
-`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` reads `ReviewRounds::ofEverySpelling()` (newest first) and takes the first round whose head is that commit and whose `publishedAt()` is set, so a later round of another head or an unpublished round of the same head hides nothing. With none, the head is unpublished; otherwise its `ReviewRound::publishedStatus()` is the status.
+`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::publicationAt()`: across every spelling of the change, newest first, the first round whose head is that commit and that is published. A later round of another head or an unpublished round of the same head hides nothing.
+
+With none, the head is unpublished; otherwise that round's kept status is the status. The read selects only the change, the recorded identity and the publication, so no stored diff is loaded, and a round with a malformed identity matches no head.
 
 `HeadVerdict::allowsRetry()` is true only for an unpublished head or the status `error`. A publication without a kept status (before migration `Version20261212110000`, or written again by the release before) counts as published and is refused, because it may have been an approval.
 

@@ -34,11 +34,11 @@ With the live connection down, a list still shows everything written down. A run
 
   **Green, verdict overdue** lists pull requests green for 20 minutes without the verdict Intakt owes them, and why each waits.
 
-  Click the name for the project's reviews, or **Open project page** for its own page (not for a project named `.` or `..`, which browsers drop from addresses). The page updates by itself while reviews run, when a verdict is published and when the watcher finds a failing pull request. The weekly share, pausing and tasks are not on the cards yet.
+  Click the name for the project's reviews, or **Open project page** for its own page (not for a project named `.` or `..`, which browsers drop from addresses). Nor does any other name with a `.` or `..` segment, such as `team/../alpha`.
+
+  The page updates by itself while reviews run, when a verdict is published and when the watcher finds a failing pull request. The weekly share, pausing and tasks are not on the cards yet.
 
   Before any project is listed, the page shows a **Set up Intakt** button. Later that button sits at the top, beside **Add a project**.
-
-  Nor does any other name with a `.` or `..` segment, such as `team/../alpha`.
 - **A project** (`/projects/<name>`, or `/projects/<name>/overview` when that address is already another page, such as a project named `new`): one project in full, under Projects, with a breadcrumb back to the list. It shows the project's whole name, however long, how it is doing (Running, Quiet, or Failing with the reason), what it has used so far (cost and tokens), the model each tier uses, the changes being reviewed now and how its last changes ended, with a link to all its reviews. It updates by itself while reviews run, and still shows everything without the live connection. A name Intakt does not know answers "not found". The weekly share, pausing, build limits, the boot state, the sandbox, the forge budget and the project's tasks are not on it yet, and nothing can be changed from it.
 - **Add a project** (`/projects/new`): five short steps, one per page, like the setup wizard: **Repository**, **Install the App**, **Check**, **Share and label** and **Start**. Open it from the Projects page, or type "add" in the search and pick **Add a project**. The markers at the top work as in the wizard, Back and Continue move between steps, and **Cancel** on the first step goes back to Projects. The keyboard works here as in the wizard, and the left and right arrow keys move the share slider.
   1. **Repository:** paste the address and press **Check the address**; Intakt says what is wrong or shows "GitHub, repository owner/name".

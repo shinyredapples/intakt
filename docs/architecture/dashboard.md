@@ -60,7 +60,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   **Overdue green heads (#5435).** `ProjectCards` asks the status's `UseCase/ShowStatus/OverdueGreenHeads` once per read, with its own card board and the current time, so both views share one rule and one set of reasons ([Status](status.md)). `ProjectCard::$overdue` holds a `Domain/OverdueHead` per head: change, commit and `Domain/GreenHeadWait`.
 
-  The card lists them under "Green, verdict overdue" with the first 12 characters of the commit and `GreenHeadWait::plainWords()`; they change neither the card's state nor its counts, and the project page does not list them. As for a failing head, a project neither configured nor reviewed gets no card.
+  The card lists them under "Green, verdict overdue" with `OverdueHead::changeName()` (`#<number>` for a GitHub pull request address, otherwise the change as recorded), the first 12 characters of the commit and `GreenHeadWait::plainWords()`; they change neither the card's state nor its counts, and the project page does not list them. As for a failing head, a project neither configured nor reviewed gets no card.
 
   Nothing is pushed when a head turns 20 minutes old, so it shows with the next push or page load. Tests: `OverdueHeadsOnProjectCardsTest`, `GreenHeadWaitTest`.
 
