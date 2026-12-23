@@ -4,7 +4,7 @@
 
 ## Whose models, and whose bill
 
-Your first live review ran on one key. Now you want the real setup: two labs on every change, and a cost figure you can show your manager. This chapter covers keys, model choice and costs.
+Your first live review ran on one key. Now you want the real setup: two labs on every change, and a cost figure you can show your manager.
 
 ## The providers Intakt knows
 
@@ -110,7 +110,7 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-Use no real token for builds until [#5877](https://github.com/shinyredapples/intakt/issues/5877) is done.
+Use no real token for builds yet: a build's commands can read it; the protection ([#5877](https://github.com/shinyredapples/intakt/issues/5877)) is not built.
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 

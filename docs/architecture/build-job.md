@@ -6,7 +6,7 @@ The session is bounded by a turn limit and an allowance, and a cut session keeps
 
 The builder's own check is mounted in the job, so a refusal the hand-back would give is fixed in the same session (#1697, [The builder's own check](#the-builders-own-check)). After the job, the session's usage is read from `usage.log` in a separate process under limits ([Build usage](build-usage.md), #1576).
 
-An automated build's job holds the login of one Claude Code account ([In the container](#in-the-container), step 2). Not built yet: posting the question.
+An automated build's job holds the login of one Claude Code account ([In the container](#in-the-container), step 2). Not built yet: posting the question; keeping that login from the commands the model runs (#5877), so no automated build may run with a real login until then.
 
 `php bin/console intakt:build:run <project> <clone> <branch> <task> <image> <bundle> [--tier=<tier>] [--decision=<text> ...]` (`RunBuildJobCommand`) calls `UseCase/RunBuildJob/RunBuildJob::run(BuildJob)` (marked `#[NoDiscard]`) in `Core/Build`. [`intakt:build:task`](build-task.md) calls it too, as its build job step, with the tier the routing rules choose. The build lane reaches it through `intakt:build:task`'s use case, once a slot's claim committed ([Started by the build lane](build-task.md#started-by-the-build-lane)).
 
