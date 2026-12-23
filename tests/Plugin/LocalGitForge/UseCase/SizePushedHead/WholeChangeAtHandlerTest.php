@@ -28,13 +28,9 @@ final class WholeChangeAtHandlerTest extends KernelTestCase
         $repository->checkoutNewBranch('feature');
         $asked = $repository->commitFile('src/First.php', "first line\n");
         $repository->commitFile('src/Second.php', "pushed later\n");
-        $bus = self::getContainer()->get('query.bus');
-        self::assertInstanceOf(MessageBusInterface::class, $bus);
 
-        $whole = $bus->dispatch(new WholeChangeAt(new ChangeSource($repository->path, 'main'), new ChangeId('feature'), new CommitId($asked)))->last(HandledStamp::class)?->getResult();
+        $change = $this->wholeChange($repository, $asked)->change;
 
-        self::assertInstanceOf(WholeChange::class, $whole);
-        $change = $whole->change;
         self::assertSame([$asked, true, false], [$change->commits->head->hash, str_contains($change->diff->patch, '+first line'), str_contains($change->diff->patch, 'pushed later')]);
     }
 
@@ -48,13 +44,9 @@ final class WholeChangeAtHandlerTest extends KernelTestCase
         $repository->checkoutNewBranch('feature');
         $repository->commitFile('docs/My é page.md', "# Heading far above\n".$body."new\n");
         $asked = $repository->commitFile('src/First.php', "// top of the class\n".$body."new\n");
-        $bus = self::getContainer()->get('query.bus');
-        self::assertInstanceOf(MessageBusInterface::class, $bus);
 
-        $whole = $bus->dispatch(new WholeChangeAt(new ChangeSource($repository->path, 'main'), new ChangeId('feature'), new CommitId($asked)))->last(HandledStamp::class)?->getResult();
+        $change = $this->wholeChange($repository, $asked)->change;
 
-        self::assertInstanceOf(WholeChange::class, $whole);
-        $change = $whole->change;
         self::assertSame(
             [2, 1, 0, 0],
             array_map(static fn (string $text): int => substr_count($change->diff->patch, $text), ['diff --git ', "\n # Heading far above\n", 'top of the class', 'Untouched']),

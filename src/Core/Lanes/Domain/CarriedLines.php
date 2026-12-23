@@ -28,7 +28,9 @@ final readonly class CarriedLines
             return new self([]);
         }
 
-        $added = self::linesAddedBy($mainsPatch, self::longestWithAPartnerIn($changed));
+        // In bytes, because a line too long to be searched for links matches only as it is, and an escape makes it no shorter.
+        $longest = max(MovedLineMatch::LONGEST_LINE_WITH_LINKS, max(array_map(strlen(...), $changed)));
+        $added = self::linesAddedBy($mainsPatch, $longest);
         // Only for a change that shows an escape, because escaping megabytes of images on main takes longer than the rest of the measure.
         $added = array_any($changed, new BinaryFiles()->holdsAnEscape(...)) ? self::alsoEscaped($added) : $added;
         $held = array_fill_keys($changed, true);
@@ -71,15 +73,6 @@ final readonly class CarriedLines
         }
 
         return $keys;
-    }
-
-    // In bytes, because a line too long to be searched for links matches only as it is, and an escape makes it no shorter.
-    /**
-     * @param non-empty-array<string, string> $changed
-     */
-    private static function longestWithAPartnerIn(array $changed): int
-    {
-        return max(MovedLineMatch::LONGEST_LINE_WITH_LINKS, max(array_map(strlen(...), $changed)));
     }
 
     // One at a time and no list of all, because the patch can have millions, and none over the longest, because a copy of one with its escapes could take the worker's memory. Only inside a hunk, where "+++ b" is an added line; outside it names a file.
