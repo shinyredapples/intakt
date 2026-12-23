@@ -18,6 +18,7 @@ final readonly class ProjectCard
      * @param list<WorkingCard>    $working
      * @param list<ProjectOutcome> $recent
      * @param list<TierLine>       $tiers
+     * @param list<OverdueHead>    $overdue
      */
     public function __construct(
         public string $name,
@@ -33,7 +34,16 @@ final readonly class ProjectCard
         public array $tiers,
         public OpenPullRequests $openPullRequests,
         public LandingBoard $landing,
+        public array $overdue = [],
     ) {
+    }
+
+    /**
+     * @param list<OverdueHead> $overdue
+     */
+    public function withOverdue(array $overdue): self
+    {
+        return clone($this, ['overdue' => $overdue]);
     }
 
     // From the name and never the position, because a push that adds a card before this one must not give it another project's id; hashed, because a name may hold characters an id may not.

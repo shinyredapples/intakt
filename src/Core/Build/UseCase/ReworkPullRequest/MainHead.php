@@ -10,7 +10,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
-// From the forge the project lives on, both when a head is held and when the hold is checked, so the two commits compared come from one source.
+// From the forge the project lives on, when a head is held and when the hold is checked, so the commits compared come from one source; a red head is compared in the clone, because only the clone can tell which commits a head holds.
 final readonly class MainHead
 {
     /**
@@ -28,6 +28,15 @@ final readonly class MainHead
      */
     public function of(string $project): ?CommitId
     {
-        return ForgeBranch::mainOf($project, $this->forges)?->head;
+        return $this->branchOf($project)?->head;
+    }
+
+    // With its name too, because a comparison with the head must read the same branch in the clone.
+    /**
+     * @throws ForgeReadFailed
+     */
+    public function branchOf(string $project): ?ForgeBranch
+    {
+        return ForgeBranch::mainOf($project, $this->forges);
     }
 }

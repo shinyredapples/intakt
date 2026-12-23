@@ -60,6 +60,7 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\HeldHeads;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\InterruptedMergeOfMain;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\RedHeadBehindMain;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInputNotAssembled;
@@ -94,6 +95,7 @@ use Intakt\Core\HandBack\Contract\MissingEvidenceItems;
 use Intakt\Core\HandBack\Contract\PullRequestTextOutcome;
 use Intakt\Core\HandBack\Contract\PullRequestTextRound;
 use Intakt\Core\HandBack\Contract\PullRequestTextVerdict;
+use Intakt\Core\Lanes\Contract\HoldsBaseAt;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -135,6 +137,8 @@ use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadReview;
@@ -143,6 +147,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Intakt\Plugin\Forge\Contract\Opening;
+use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
@@ -168,8 +173,10 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use PHPUnit\Framework\MockObject\Stub;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use stdClass;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -178,6 +185,10 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 
 #[Group('persistence')]
@@ -204,6 +215,7 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 #[UsesClass(BuildTask::class)]
 #[UsesClass(HeldHeads::class)]
 #[UsesClass(MainHead::class)]
+#[UsesClass(RedHeadBehindMain::class)]
 #[UsesClass(EarlierBuildJobs::class)]
 #[UsesClass(BuildRun::class)]
 #[UsesClass(BuildTaskRequest::class)]
@@ -328,6 +340,12 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private ?string $budgetHandedOverHead = null;
 
     private bool $budgetUnreadable = false;
+
+    // None by default, because a project without a main never merges it.
+    /** @var list<ForgeBranch> */
+    private array $branches = [];
+
+    private MessageBusInterface&Stub $queries;
 
     // The review lane's own lookup when a test judged real rounds, so the budget is read from them and not from a stub.
     private ?ChangeEscalations $realEscalations = null;
@@ -1562,6 +1580,41 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertMatchesRegularExpression('/<<<UNTRUSTED other reviews (fence-[0-9a-f]{16})>>>\nalice wrote:\n.*\n<<<END \1>>>/', $display);
     }
 
+    public function testARedHeadBehindMainWhoseOwnCheckPassedIsAskedToMergeMainFirst(): void
+    {
+        $this->redHeadBehindMain();
+
+        $display = $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        self::assertStringStartsWith("rework accepted: run 1 of 3\n", $display);
+        self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN_FOR_RED_CI, $display);
+    }
+
+    public function testACloneThatCannotBeReadLeavesTheReworkUndecidedAndCountsNoRun(): void
+    {
+        $this->redHeadBehindMain();
+        $this->queries = self::createStub(MessageBusInterface::class);
+        $this->queries->method('dispatch')->willThrowException(new HandlerFailedException(new Envelope(new stdClass()), [new ForgeReadFailed('The clone is gone.')]));
+
+        $tester = $this->rework();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame("rework not decided: Whether the head holds current main could not be read: The clone is gone.\n", $tester->getDisplay());
+        self::assertSame([], $this->recorded());
+    }
+
+    public function testAHeadBehindMainThatOnlyAReviewSentBackDoesNotMergeMain(): void
+    {
+        $this->redHeadBehindMain();
+        $this->runs = [$this->ciRunOf(self::PULL, CiRunState::Succeeded)];
+        $this->changesAsked = true;
+
+        $display = $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
+
+        self::assertStringStartsWith("rework accepted: run 1 of 3\n", $display);
+        self::assertStringNotContainsString('git merge main', $display);
+    }
+
     public function testTheKeyOfAProjectAndANumberDoesNotCollideWithAShiftedSplit(): void
     {
         self::assertNotSame(new ReworkRequest('acme1', 7)->key(), new ReworkRequest('acme', 17)->key());
@@ -1570,6 +1623,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->sizing = new WithinTheSizeLimit();
+        $this->queries = self::createStub(MessageBusInterface::class);
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
@@ -1657,6 +1711,24 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->listRedPullRequest();
         $this->opened(self::PULL, Opening::Created);
+    }
+
+    // A head this install pushed after its own check passed, from a main that moved since.
+    private function redHeadBehindMain(): void
+    {
+        $this->openedHere();
+        $this->branches = [new ForgeBranch('main', new CommitId(str_repeat('f', 40)), true, true, false)];
+        $this->queries->method('dispatch')->willReturnCallback(static fn (HoldsBaseAt $query): Envelope => new Envelope($query, [new HandledStamp(false, 'handler')]));
+        $this->stepPassed(['step' => 'pre_push_check']);
+        $this->stepPassed(['step' => 'push', 'branch' => 'feat/7', 'head' => self::HEAD]);
+    }
+
+    /**
+     * @param array<string, string> $step
+     */
+    private function stepPassed(array $step): void
+    {
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode(['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'outcome' => 'passed', ...$step], JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     // As the review lane records it once the blocker that held the red head merged, so the rework reads a real hand-over.
@@ -1792,7 +1864,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $holds = new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger());
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), $this->sentBack(), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, $this->sizing, new BlockerMergeRequests($this->runsLedger));
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), $this->sentBack(), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, $this->sizing, new BlockerMergeRequests($this->runsLedger), $this->redHeads());
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));
@@ -1864,6 +1936,16 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $changes->method('listOpen')->willReturnCallback(fn (): OpenChangeListing => $this->forgeFails ? throw new ForgeReadFailed('GitHub answered 502.') : OpenChangeListing::listed($this->open, null));
 
         return $changes;
+    }
+
+    private function redHeads(): RedHeadBehindMain
+    {
+        $branches = self::createStub(ForgeBranches::class);
+        $branches->method('branches')->willReturn($this->branches);
+        $forge = self::createStub(ProjectForgeBranches::class);
+        $forge->method('of')->willReturn($branches);
+
+        return new RedHeadBehindMain($this->ledger, new MainHead([$forge]), $this->queries, ['acme' => ['repository' => $this->folder, 'base' => 'main']]);
     }
 
     // The listing may change once the CI is read, because a push or a close can come between the checks and the count.
