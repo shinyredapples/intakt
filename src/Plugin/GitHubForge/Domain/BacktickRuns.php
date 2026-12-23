@@ -6,44 +6,60 @@ namespace Intakt\Plugin\GitHubForge\Domain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Every run listed once by its length, because searching the text again for each run without a partner takes quadratic time on a long text of unpaired backticks.
+// Paired as GitHub's own parser does and not as CommonMark says: once a run found no partner, a run pairs only with the partner seen last for its length, so of two code spans after a lone backtick the second one is text (https://github.com/github/cmark-gfm/blob/master/src/inlines.c, scan_to_closing_backticks).
 #[Exclude]
 final class BacktickRuns
 {
-    // The last run first, because a run already passed is then dropped from the end.
+    private const int LONGEST = 80;
+
+    private int $next = 0;
+    private bool $oneFoundNoPartner = false;
+
+    /** @var array<int, int> */
+    private array $lastSeenByLength = [];
+
     /**
-     * @param array<int, list<int>> $startsByLength
+     * @param list<array{start: int, length: int}> $runs
      */
     private function __construct(
-        private array $startsByLength,
+        private readonly array $runs,
     ) {
     }
 
     public static function in(string $text): self
     {
-        $startsByLength = [];
+        $runs = [];
 
         for ($at = strcspn($text, '`'); $at < strlen($text); $at += strcspn($text, '`', $at)) {
             $length = strspn($text, '`', $at);
-            $startsByLength[$length][] = $at;
+            $runs[] = ['start' => $at, 'length' => $length];
             $at += $length;
         }
 
-        return new self(array_map(array_reverse(...), $startsByLength));
+        return new self($runs);
     }
 
-    // A code span closes only with a run of the same length (https://spec.commonmark.org/0.31.2/#code-spans).
     public function endOfSpan(InlinePart $opener): ?int
     {
         $length = strlen($opener->text);
 
-        while (null !== $start = array_last($this->startsByLength[$length] ?? [])) {
-            if ($start >= $opener->end()) {
-                return $start + $length;
-            }
-
-            array_pop($this->startsByLength[$length]);
+        if ($length > self::LONGEST || ($this->oneFoundNoPartner && ($this->lastSeenByLength[$length] ?? 0) < $opener->end())) {
+            return null;
         }
+
+        while (($this->runs[$this->next]['start'] ?? $opener->end()) < $opener->end()) {
+            ++$this->next;
+        }
+
+        for ($index = $this->next; null !== $run = $this->runs[$index] ?? null; ++$index) {
+            $this->lastSeenByLength[$run['length']] = $run['start'];
+
+            if ($length === $run['length']) {
+                return $run['start'] + $length;
+            }
+        }
+
+        $this->oneFoundNoPartner = true;
 
         return null;
     }

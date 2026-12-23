@@ -13,4 +13,5 @@ enum InlinePartKind: string
     case Tag = 'tag';
     case Address = 'address';
     case Shorthand = 'shorthand';
+    case Bracket = 'bracket';
 }

@@ -7,12 +7,14 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 use Intakt\Gates\OtherProjectReferences;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Domain\BacktickRuns;
+use Intakt\Plugin\GitHubForge\Domain\ContainedLine;
 use Intakt\Plugin\GitHubForge\Domain\HtmlBlock;
 use Intakt\Plugin\GitHubForge\Domain\InlineMarkdown;
 use Intakt\Plugin\GitHubForge\Domain\InlinePart;
-use Intakt\Plugin\GitHubForge\Domain\ItemColumns;
+use Intakt\Plugin\GitHubForge\Domain\LinkTarget;
 use Intakt\Plugin\GitHubForge\Domain\MarkdownBlock;
 use Intakt\Plugin\GitHubForge\Domain\MarkdownPlace;
+use Intakt\Plugin\GitHubForge\Domain\OpenBrackets;
 use Intakt\Plugin\GitHubForge\Domain\OtherProjectLinks;
 use Intakt\Plugin\GitHubForge\Domain\TableRow;
 use Intakt\Plugin\GitHubForge\Domain\TextNotRead;
@@ -24,11 +26,13 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(MarkdownBlock::class)]
 #[CoversClass(MarkdownPlace::class)]
 #[CoversClass(HtmlBlock::class)]
-#[CoversClass(ItemColumns::class)]
+#[CoversClass(ContainedLine::class)]
 #[CoversClass(TableRow::class)]
 #[CoversClass(InlineMarkdown::class)]
 #[CoversClass(InlinePart::class)]
 #[CoversClass(BacktickRuns::class)]
+#[CoversClass(LinkTarget::class)]
+#[CoversClass(OpenBrackets::class)]
 #[CoversClass(TextNotRead::class)]
 final class OtherProjectLinksTest extends TestCase
 {
@@ -70,31 +74,60 @@ final class OtherProjectLinksTest extends TestCase
         yield 'link' => ['See [the report](https://github.com/symfony/ai/pull/12 "Fix") here.', 'See [the report] (`https://github.com/symfony/ai/pull/12` "Fix") here.'];
         yield 'link whose text is a reference' => ['[symfony/ai#12](https://github.com/symfony/ai/pull/12)', '[`symfony/ai#12`] (`https://github.com/symfony/ai/pull/12`)'];
         yield 'link after another link' => ['[a](https://example.com/)[b](https://github.com/symfony/ai/pull/12)', '[a](https://example.com/)[b] (`https://github.com/symfony/ai/pull/12`)'];
-        yield 'link definition' => ["See [it].\n\n[it]: https://github.com/symfony/ai/pull/12", "See [it].\n\n\\[it]: `https://github.com/symfony/ai/pull/12`"];
+        yield 'link definition' => ["See [it].\n\n[it]: https://github.com/symfony/ai/pull/12", "See [it].\n\n[it]\\: `https://github.com/symfony/ai/pull/12`"];
         yield 'HTML link' => ['<a href="https://github.com/symfony/ai/pull/12">it</a>', '`<a href="https://github.com/symfony/ai/pull/12">`it</a>'];
         yield 'two references on one line' => ['symfony/ai#1 and symfony/ai#2', '`symfony/ai#1` and `symfony/ai#2`'];
         yield 'after a code span' => ['`a`symfony/ai#12', '`a` `symfony/ai#12`'];
         yield 'before a code span' => ['symfony/ai#12`a`', '`symfony/ai#12` `a`'];
-        yield 'after an unpaired backtick' => ['See ` and symfony/ai#12', 'See ` and ``symfony/ai#12``'];
-        yield 'right after an unpaired backtick' => ['See `symfony/ai#12', 'See ` ``symfony/ai#12``'];
-        yield 'after an escaped backtick' => ['See \\`symfony/ai#12`', 'See \\` `symfony/ai#12` `'];
+        yield 'after an unpaired backtick' => ['See ` and symfony/ai#12', 'See \\` and `symfony/ai#12`'];
+        yield 'right after an unpaired backtick' => ['See `symfony/ai#12', 'See \\` `symfony/ai#12`'];
+        yield 'after an escaped backtick' => ['See \\`symfony/ai#12`', 'See \\` `symfony/ai#12` \\`'];
         yield 'on the next line' => ["Line\nsymfony/ai#12\r\nLine", "Line\n`symfony/ai#12`\r\nLine"];
         yield 'after a closed fence' => ["```\nlog\n```\nsymfony/ai#12", "```\nlog\n```\n`symfony/ai#12`"];
         yield 'after a fence its list item left open' => ["- Example:\n  ```\n  code\n\nOutside: symfony/ai#12", "- Example:\n  ```\n  code\n\nOutside: `symfony/ai#12`"];
         yield 'after a fence its quote left open' => ["> ```\n> code\n\nsymfony/ai#12", "> ```\n> code\n\n`symfony/ai#12`"];
-        yield 'in the next list item after an unpaired backtick' => ["- see `this\n- symfony/ai#12 and `that", "- see `this\n- `symfony/ai#12` and `that"];
-        yield 'after a heading with an unpaired backtick' => ["## see `this\nsymfony/ai#12 and `that", "## see `this\n`symfony/ai#12` and `that"];
-        yield 'after a setext heading with an unpaired backtick' => ["On `foo\n===\nsymfony/ai#12 and `that", "On `foo\n===\n`symfony/ai#12` and `that"];
+        yield 'in the next list item after an unpaired backtick' => ["- see `this\n- symfony/ai#12 and `that", "- see `this\n- `symfony/ai#12` and \\`that"];
+        yield 'after a heading with an unpaired backtick' => ["## see `this\nsymfony/ai#12 and `that", "## see `this\n`symfony/ai#12` and \\`that"];
+        yield 'after a setext heading with an unpaired backtick' => ["On `foo\n===\nsymfony/ai#12 and `that", "On `foo\n===\n`symfony/ai#12` and \\`that"];
         yield 'in a table cell' => ["| a | `b |\n|---|---|\n| symfony/ai#12 | `c |", "| a | `b |\n|---|---|\n| `symfony/ai#12` | `c |"];
         yield 'in an indented code block' => ["Text\n\n    symfony/ai#12", "Text\n\n    `symfony/ai#12`"];
         yield 'in an HTML block' => ["<details>\n`symfony/ai#12` https://github.com/symfony/ai/pull/12\n</details>", "<details>\n`<code>symfony&#47;ai#12</code>` <code>https:&#47;&#47;github.com&#47;symfony&#47;ai&#47;pull&#47;12</code>\n</details>"];
         yield 'HTML link in an HTML block' => ["<div>\n<a href=\"https://github.com/symfony/ai/pull/12\">it</a>\n</div>", "<div>\n<code>&lt;a href=\"https:&#47;&#47;github.com&#47;symfony&#47;ai&#47;pull&#47;12\"&gt;</code>it</a>\n</div>"];
         yield 'after a comment block' => ["<!--\n~~~\n-->\nsymfony/ai#12", "<!--\n~~~\n-->\n`symfony/ai#12`"];
         yield 'after a comment without an end' => ["See <!--\n\nsymfony/ai#12 -->", "See <!--\n\n`symfony/ai#12` -->"];
+        yield 'two after an unpaired backtick' => ['` symfony/ai#1 symfony/ai#2', '\\` `symfony/ai#1` `symfony/ai#2`'];
+        yield 'link with a backtick in its title' => ['[a](https://github.com/symfony/ai/pull/1 "a `") symfony/ai#2', '[a] (`https://github.com/symfony/ai/pull/1` "a \\`") `symfony/ai#2`'];
+        yield 'in a table below a line outside its list item' => ["1. a\nb\n   | - |\n   `c\n   symfony/ai#12 d`", "1. a\nb\n   | - |\n   `c\n   `symfony/ai#12` d\\`"];
+        yield 'address before a pipe at the end of a line' => ['https://github.com/symfony/ai/pull/12|', '`https://github.com/symfony/ai/pull/12`|'];
         yield 'an opt-in without a reason' => ['symfony/ai#12 <!-- upstream-link: -->', '`symfony/ai#12` <!-- upstream-link: -->'];
         yield 'an opt-in on another line' => ["symfony/ai#1 <!-- upstream-link: reply -->\nsymfony/ai#2", "symfony/ai#1 <!-- upstream-link: reply -->\n`symfony/ai#2`"];
         yield 'an opt-in after a line break at the start' => ["\nsymfony/ai#1 <!-- upstream-link: reply -->\nsymfony/ai#2", "\nsymfony/ai#1 <!-- upstream-link: reply -->\n`symfony/ai#2`"];
         yield 'an opt-in in backticks' => ['symfony/ai#12 `<!-- upstream-link: wanted -->`', '`symfony/ai#12` `<!-- upstream-link: wanted -->`'];
+    }
+
+    // Apart from the texts above, because the gate reads their backticks or blocks otherwise and finds nothing in the text.
+    #[DataProvider('referencesTheGateDoesNotSee')]
+    public function testAReferenceOnlyGitHubReadsAsTextIsPutInCodeToo(string $text, string $repaired): void
+    {
+        self::assertSame($repaired, $this->unlinked($text));
+        self::assertSame($repaired, $this->unlinked($repaired));
+        self::assertSame([], new OtherProjectReferences()->in($repaired));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function referencesTheGateDoesNotSee(): iterable
+    {
+        yield 'after a backtick in the title of a link' => ['[a](https://example.com/ "b `") symfony/ai#12 `', '[a](https://example.com/ "b \\`") `symfony/ai#12` \\`'];
+        yield 'after a backtick in the address of an image' => ['![a](<b `c>) symfony/ai#12 `', '![a](<b \\`c>) `symfony/ai#12` \\`'];
+        yield 'after a backtick in the title of a link definition' => ["[a]: https://example.com/ \"b `\"\nsymfony/ai#12 `", "[a]: https://example.com/ \"b \\`\"\n`symfony/ai#12` \\`"];
+        yield 'after a backtick at the end of an address' => ['https://example.com/` symfony/ai#12 `', 'https://example.com/\\` `symfony/ai#12` \\`'];
+        yield 'after a link another one is taken apart in' => ['[ [a](https://github.com/symfony/ai/pull/1) ](b "`") symfony/ai#2 `', '[ [a] (`https://github.com/symfony/ai/pull/1`) ](b "\\`") `symfony/ai#2` \\`'];
+        yield 'in the second code span after an unpaired backtick' => ['`` `a` `symfony/ai#12`', '\\`\\` `a` \\` `symfony/ai#12` \\`'];
+        yield 'after a fence in a quote on the line of its list marker' => ["- > ```\n  > code\n  > ```\n  > Same as symfony/ai#12", "- > ```\n  > code\n  > ```\n  > Same as `symfony/ai#12`"];
+        yield 'an opt-in split across lines' => ["symfony/ai#12 <!-- upstream-link:\nreply -->", "`symfony/ai#12` <!-- upstream-link:\nreply -->"];
+        yield 'an opt-in that closes on the next line' => ["symfony/ai#12 <!-- upstream-link: reply\n-->", "`symfony/ai#12` <!-- upstream-link: reply\n-->"];
     }
 
     #[DataProvider('textsThatStay')]
@@ -127,6 +160,13 @@ final class OtherProjectLinksTest extends TestCase
         yield 'a comment block across a blank line' => ["<!--\n\nsymfony/ai#12\n-->"];
         yield 'an opt-in before its reference' => ['<!-- upstream-link: reply for its maintainers --> See https://github.com/symfony/ai/pull/12'];
         yield 'an opt-in after its reference' => ['See [it](https://github.com/symfony/ai/pull/12) <!-- upstream-link: reply for its maintainers -->'];
+        yield 'an opt-in in the cell after its reference' => ["| a | b |\n|---|---|\n| symfony/ai#12 | <!-- upstream-link: reply --> |"];
+        yield 'an opt-in in the cell before its reference' => ["| a | b |\n|---|---|\n| <!-- upstream-link: reply --> | symfony/ai#12 |"];
+        yield 'a code span across an indented line that opens no table' => ["See `a\nb\n    | - |\nsymfony/ai#12`"];
+        yield 'a code span in a quote on the line of its list marker' => ["- > see `a\n  > symfony/ai#12 b`"];
+        yield 'a code span in a tab-indented item' => ["-\ta\n\n\tsee `x\n\tsymfony/ai#12 y`"];
+        yield 'a fence in a tab-indented item' => ["1.\ta\n\n\t```\n\tsymfony/ai#12\n\t```"];
+        yield 'a code span after a backtick in the title of an image' => ['![a](https://example.com/ "b `") `symfony/ai#12`'];
         yield 'an address of another host' => ['https://example.com/symfony/ai/pull/12?next=other/repo#34'];
         yield 'a query value after a closing parenthesis' => ['https://localhost/?q=)&token=private/repo@deadbeef'];
         yield 'another page of a repository' => ['https://github.com/symfony/ai/blob/main/README.md#L12 and https://github.com/symfony/ai'];
@@ -138,11 +178,26 @@ final class OtherProjectLinksTest extends TestCase
         self::assertSame('acme/widget#1 `shinyredapples/intakt#2`', new OtherProjectLinks('acme/widget')->unlinked('acme/widget#1 shinyredapples/intakt#2'));
     }
 
+    public function testATableWithoutAPipeEndsACodeSpanAtItsLine(): void
+    {
+        self::assertSame("a\n:-:\n`b\n`symfony/ai#12` c\\`", $this->unlinked("a\n:-:\n`b\nsymfony/ai#12 c`"));
+    }
+
+    public function testATabIndentedLineStaysInItsItem(): void
+    {
+        self::assertSame("-\t# see `this\n\t`symfony/ai#12` and \\`that", $this->unlinked("-\t# see `this\n\tsymfony/ai#12 and `that"));
+    }
+
     public function testALongTextOfUnpairedBackticksIsRepaired(): void
     {
         $text = implode(' ', array_map(static fn (int $length): string => str_repeat('`', $length), range(1, 300)));
 
-        self::assertSame($text.' '.str_repeat('`', 301).'symfony/ai#12'.str_repeat('`', 301), $this->unlinked($text.' symfony/ai#12'));
+        self::assertSame(str_replace('`', '\\`', $text).' `symfony/ai#12`', $this->unlinked($text.' symfony/ai#12'));
+    }
+
+    public function testALongTextOfEscapesAndReferencesIsRepaired(): void
+    {
+        self::assertSame(str_repeat('\\* `symfony/ai#12` ', 5000), $this->unlinked(str_repeat('\\* symfony/ai#12 ', 5000)));
     }
 
     public function testATextThatCannotBeReadIsRefusedAndNotReturnedAsItIs(): void

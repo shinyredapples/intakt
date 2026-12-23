@@ -15,8 +15,9 @@ final readonly class InlineMarkdown
         .'|(?<comment><!--(?:-?>|.*?-->))'
         .'|(?<autolink><[A-Za-z][A-Za-z0-9.+-]{1,31}:[^<>\x00-\x20]*>)'
         .'|(?<tag>'.self::TAG.'|<[A-Za-z0-9.!#$%&\'*+/=?^_`{|}\~-]+@[A-Za-z0-9.-]+>|<\?.*?\?>|<![A-Za-z][^>]*>|<!\[CDATA\[.*?\]\]>)'
-        .'|(?<address>(?<![A-Za-z0-9.-])(?:https?://|www\.|github\.com/)[^\s<`]++)'
-        .'|(?<shorthand>(?<![A-Za-z0-9./@-])'.self::REPOSITORY.'(?:\#\d+|@[0-9a-f]{7,40})(?![A-Za-z0-9]))~is';
+        .'|(?<address>(?<![A-Za-z0-9.-])(?:(?:https?|ftp)://|www\.|github\.com/)(?:(?!\\\\*+`)[^\s<])++)'
+        .'|(?<shorthand>(?<![A-Za-z0-9./@-])'.self::REPOSITORY.'(?:\#\d+|@[0-9a-f]{7,40})(?![A-Za-z0-9]))'
+        .'|(?<bracket>!?\[|\])~is';
 
     // Without the code spans, because GitHub links nothing in them, but with each backtick run that pairs with no other.
     /**
@@ -24,17 +25,9 @@ final readonly class InlineMarkdown
      */
     public static function partsOf(string $text): array
     {
-        $parts = [];
-        $offset = 0;
-        $runs = BacktickRuns::in($text);
+        $definitions = LinkTarget::definitionsIn($text);
 
-        while (($part = self::firstPart($text, $offset)) instanceof InlinePart) {
-            $endOfSpan = InlinePartKind::Backticks === $part->kind ? $runs->endOfSpan($part) : null;
-            $offset = $endOfSpan ?? $part->end();
-            $parts = null === $endOfSpan ? [...$parts, $part] : $parts;
-        }
-
-        return $parts;
+        return [...self::partsFrom(0, $definitions), ...self::partsFrom(strlen($definitions), $text)];
     }
 
     // Without escapes and backticks, because GitHub reads no Markdown inside an HTML block.
@@ -47,12 +40,75 @@ final readonly class InlineMarkdown
         $offset = 0;
 
         while (($part = self::firstPart($html, $offset)) instanceof InlinePart) {
-            $isText = in_array($part->kind, [InlinePartKind::Escape, InlinePartKind::Backticks], true);
+            $isText = in_array($part->kind, [InlinePartKind::Escape, InlinePartKind::Backticks, InlinePartKind::Bracket], true);
             $offset = $isText ? $part->start + 1 : $part->end();
-            $parts = $isText ? $parts : [...$parts, $part];
+
+            if (!$isText) {
+                $parts[] = $part;
+            }
         }
 
         return $parts;
+    }
+
+    /**
+     * @return list<InlinePart>
+     */
+    private static function partsFrom(int $offset, string $text): array
+    {
+        $parts = [];
+        $runs = BacktickRuns::in($text);
+        $brackets = new OpenBrackets();
+
+        while (($part = self::firstPart($text, $offset)) instanceof InlinePart) {
+            $endOfSpan = InlinePartKind::Backticks === $part->kind ? $runs->endOfSpan($part) : null;
+
+            if (null !== $endOfSpan) {
+                $offset = $endOfSpan;
+
+                continue;
+            }
+
+            $apart = self::textReadApartAfter($part, $brackets, $text);
+            array_push($parts, $part, ...self::partsReadApart($apart, $part));
+            $offset = $part->end() + strlen($apart);
+        }
+
+        return $parts;
+    }
+
+    private static function textReadApartAfter(InlinePart $part, OpenBrackets $brackets, string $text): string
+    {
+        return match ($part->kind) {
+            InlinePartKind::Bracket => $brackets->targetAfter($part, $text),
+            InlinePartKind::Address => $brackets->areOpen() ? '' : self::restOfAddress($text, $part->end()),
+            default => '',
+        };
+    }
+
+    // From a backtick on, because GitHub takes it into most addresses that stand outside brackets and reads it as Markdown behind others; read apart, it opens no code span in either case.
+    private static function restOfAddress(string $text, int $offset): string
+    {
+        $matched = preg_match('/\G[^\s<`]*+`[^\s<]*+/', $text, $rest, 0, $offset);
+
+        return false === $matched ? throw TextNotRead::because(preg_last_error_msg()) : ($rest[0] ?? '');
+    }
+
+    // Apart from the text around it, because a backtick in there pairs with none outside.
+    /**
+     * @return list<InlinePart>
+     */
+    private static function partsReadApart(string $apart, InlinePart $after): array
+    {
+        if ('' === $apart) {
+            return [];
+        }
+
+        // With the "]" before a target, because an address right after "](" ends at the link's ")".
+        $before = InlinePartKind::Bracket === $after->kind ? $after->text : '';
+        $start = $after->end() - strlen($before);
+
+        return array_map(static fn (InlinePart $part): InlinePart => new InlinePart($part->kind, $part->text, $start + $part->start), self::partsFrom(0, $before.$apart));
     }
 
     private static function firstPart(string $text, int $offset): ?InlinePart
@@ -70,7 +126,7 @@ final readonly class InlineMarkdown
         }
 
         [$written, $start] = [$match[0][0] ?? '', $match[0][1] ?? $offset];
-        $keptInside = str_ends_with(substr($text, 0, $start), '](') ? '' : ')';
+        $keptInside = '](' === substr($text, max(0, $start - 2), 2) ? '' : ')';
 
         return new InlinePart($kind, InlinePartKind::Address === $kind ? self::untilAnUnopenedBracket($written, $keptInside) : $written, $start);
     }
