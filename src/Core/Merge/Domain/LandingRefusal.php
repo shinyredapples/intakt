@@ -9,8 +9,10 @@ enum LandingRefusal: string
 {
     // The head lives in another repository, so Intakt has no branch it may merge main into.
     case BranchUnavailable = 'branch_unavailable';
-    // The bot rebases its own branch into a new head, so Intakt pushes no merge of main to it (docs/design/05-architecture/08-merge.md, dependency bots).
-    case BranchLeftToItsBot = 'branch_left_to_its_bot';
+    // A person's or another bot's pull request lands by the forge's merge call, which is not built yet, so neither its branch nor main gets a push.
+    case NotOpenedByIntakt = 'not_opened_by_intakt';
+    // Parked until the owner's approval of a protected head is built, so no such head lands before it is (docs/plan.md, T62 and T64).
+    case ProtectedPaths = 'protected_paths';
     case MainConflicts = 'main_conflicts';
     case MergeNotPrepared = 'merge_not_prepared';
     case MergeNotPublished = 'merge_not_published';
@@ -25,4 +27,8 @@ enum LandingRefusal: string
     case BaseNotMain = 'base_not_main';
     case CiNotGreen = 'ci_not_green';
     case MainMoved = 'main_moved';
+    // The forge answered the push to main with a no, for example a branch protection Intakt's App may not pass.
+    case MainPushRefused = 'main_push_refused';
+    case NotFastForward = 'not_fast_forward';
+    case UnsignedCommits = 'unsigned_commits';
 }

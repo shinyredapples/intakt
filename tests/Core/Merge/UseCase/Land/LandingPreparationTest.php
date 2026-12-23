@@ -9,6 +9,7 @@ use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
@@ -50,15 +51,15 @@ final class LandingPreparationTest extends KernelTestCase
 
     private MergeScenario $scenario;
 
-    public function testABranchThatAlreadyHoldsMainIsHandedOffWithoutMovingEitherBranch(): void
+    public function testABranchThatAlreadyHoldsMainLandsWithoutAPushToTheBranch(): void
     {
         $head = $this->scenario->branch('task', 'b.txt', "two\n");
-        $tips = $this->tips();
+        $this->rig->world->movingMain = fn (BranchMerge $landing): MainStanding => $this->scenario->advances()->advance($landing, $this->scenario->remote);
 
         $this->landTheTask($head);
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
-        self::assertSame($tips, $this->tips());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame([['main' => $head, 'task' => $head], 0], [$this->tips(), $this->rig->world->publications]);
     }
 
     public function testThePreparedMergePushedAndListedKeepsTheApprovedHeadsTurnAndReadyTimeAndIsNotReviewedAgain(): void

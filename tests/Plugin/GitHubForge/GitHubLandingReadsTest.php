@@ -162,44 +162,20 @@ final class GitHubLandingReadsTest extends TestCase
      */
     public static function authors(): iterable
     {
-        yield 'a dependency bot' => ['dependabot[bot]', true];
-        yield 'Intakt itself' => ['Intakt[bot]', false];
-        yield 'a person named like a bot' => ['dependabot', false];
+        yield 'Intakt itself' => ['Intakt[bot]', true];
+        yield 'a dependency bot' => ['dependabot[bot]', false];
+        yield 'the Maintainer\'s App' => [RecordedTrust::MAINTAINER_SLUG.'[bot]', false];
+        yield 'a person' => ['someone', false];
+        yield 'a person named like Intakt' => ['Intakt', false];
     }
 
+    // The Maintainer's App too, because its pull requests land by the forge's merge call like a person's.
     #[DataProvider('authors')]
-    public function testOnlyABotThatIsNotIntaktKeepsItsBranch(string $author, bool $ofAnotherBot): void
+    public function testOnlyAPullRequestOfThisAppIsOpenedByIntakt(string $author, bool $openedByIntakt): void
     {
         $this->recordPull(['user' => ['login' => $author]]);
 
-        self::assertSame($ofAnotherBot, $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->ofAnotherBot);
-    }
-
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function loginsOfTheMaintainer(): iterable
-    {
-        yield 'as configured' => [RecordedTrust::MAINTAINER_SLUG.'[bot]'];
-        yield 'in another case' => ['Acme-Intakt-Maintainer[bot]'];
-    }
-
-    // This App's own name cannot be read here, because the Maintainer is known from the setting and needs no such read.
-    #[DataProvider('loginsOfTheMaintainer')]
-    public function testAPullRequestOfTheMaintainersAppIsNotLeftToAnotherBot(string $author): void
-    {
-        $this->github->appSlug = null;
-        $this->recordPull(['user' => ['login' => $author]]);
-
-        self::assertFalse($this->github->landingReads(maintainerSlug: RecordedTrust::MAINTAINER_SLUG)->pullRequestOf('alpha', new ChangeId(self::PULL))->ofAnotherBot);
-    }
-
-    #[DataProvider('authors')]
-    public function testAMaintainerSlugChangesNothingForAnyOtherAuthor(string $author, bool $ofAnotherBot): void
-    {
-        $this->recordPull(['user' => ['login' => $author]]);
-
-        self::assertSame($ofAnotherBot, $this->github->landingReads(maintainerSlug: RecordedTrust::MAINTAINER_SLUG)->pullRequestOf('alpha', new ChangeId(self::PULL))->ofAnotherBot);
+        self::assertSame($openedByIntakt, $this->github->landingReads(maintainerSlug: RecordedTrust::MAINTAINER_SLUG)->pullRequestOf('alpha', new ChangeId(self::PULL))->openedByIntakt);
     }
 
     public function testAPullRequestAnswerWithoutItsAuthorFailsTheRead(): void
@@ -212,7 +188,7 @@ final class GitHubLandingReadsTest extends TestCase
         $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }
 
-    // Read as neither, because a bot taken for Intakt would get a push it must never get.
+    // Read as neither, because a bot taken for Intakt would have its head moved onto main.
     public function testABotThatCannotBeToldFromIntaktFailsTheRead(): void
     {
         $this->github->appSlug = null;

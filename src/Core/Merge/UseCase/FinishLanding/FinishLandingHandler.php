@@ -1,0 +1,109 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Merge\UseCase\FinishLanding;
+
+use Intakt\Core\Git\Contract\BranchNotArchived;
+use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Merge\Domain\ChangeHead;
+use Intakt\Core\Merge\Domain\LandingAttempt;
+use Intakt\Core\Merge\Infrastructure\AttemptRecords;
+use Intakt\Core\Merge\Infrastructure\LandingAttempts;
+use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\LandingBranches;
+use Symfony\Component\Clock\ClockInterface;
+
+// Apart from the landing job, because the next head must not wait for the forge to report the last one, and a push whose turn ended or whose worker died still has to be read back.
+#[AsCommandHandler(handles: FinishLanding::class)]
+final readonly class FinishLandingHandler
+{
+    // Past this a failure reaches the failure transport, where a person sees it, instead of coming back every minute.
+    private const string RETRIED_FOR = '1 hour';
+
+    public function __construct(
+        private LandingJobLocks $locks,
+        private LandingAttempts $attempts,
+        private AttemptRecords $records,
+        private LandingSlots $slots,
+        private LandingBranches $branches,
+        private LandedTask $task,
+        private LandedBranch $branch,
+        private ClockInterface $clock,
+    ) {
+    }
+
+    // Not waited for, because two runs would both read the comments before either posts and then both post.
+    public function __invoke(FinishLanding $finish): void
+    {
+        $lock = $this->locks->finishLockOf($finish->project);
+        if (!$lock->acquire()) {
+            throw LandingUnfinished::whileAnotherRuns($finish->project);
+        }
+
+        try {
+            $this->finish($finish);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function finish(FinishLanding $finish): void
+    {
+        $attempt = $this->attemptOf($finish);
+
+        try {
+            $settled = $attempt?->outcome instanceof MainStanding ? $attempt : $this->settled($finish, $attempt);
+            if (MainStanding::Landed === $settled?->outcome && null === $settled->finishedAt) {
+                $this->finishTheLanded($settled);
+            }
+        } catch (ForgeRateLimited $limit) {
+            throw LandingUnfinished::untilReset($limit, $finish->project, $this->clock->now());
+        } catch (BranchNotArchived|ChangeNotFound|ForgeReadFailed|ForgeWriteFailed $failed) {
+            throw $this->isWorthARetry($finish) ? LandingUnfinished::because($failed, $finish->project) : $failed;
+        }
+    }
+
+    private function attemptOf(FinishLanding $finish): ?LandingAttempt
+    {
+        return $this->attempts->of(new ChangeHead($finish->project, $finish->change, $finish->head), $finish->main);
+    }
+
+    // Read again after the write, because the landing job may have settled the attempt first and its outcome is the one that counts.
+    private function settled(FinishLanding $finish, ?LandingAttempt $open): ?LandingAttempt
+    {
+        if (!$open instanceof LandingAttempt) {
+            return null;
+        }
+
+        $standing = $this->branches->standingOnMain($open->landing());
+        if (MainStanding::Unsettled === $standing) {
+            throw LandingUnfinished::whileMainIsUndecided($finish->project);
+        }
+
+        $this->slots->inTurnOf($finish->project, fn () => $this->records->settle($open, $standing));
+
+        return $this->attemptOf($finish);
+    }
+
+    private function finishTheLanded(LandingAttempt $landed): void
+    {
+        $this->task->close($landed);
+        $this->branch->deleteOrKeep($landed);
+        $this->attempts->finish($landed, $this->clock->now());
+    }
+
+    // An open attempt is always asked about again, because only main can settle it.
+    private function isWorthARetry(FinishLanding $finish): bool
+    {
+        $settledAt = $this->attemptOf($finish)?->settledAt;
+
+        return null === $settledAt || $this->clock->now() < $settledAt->modify('+'.self::RETRIED_FOR);
+    }
+}

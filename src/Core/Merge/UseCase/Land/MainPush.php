@@ -1,0 +1,106 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Merge\UseCase\Land;
+
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Merge\Contract\LandingRelease;
+use Intakt\Core\Merge\Domain\ChangeHead;
+use Intakt\Core\Merge\Domain\LandingAttempt;
+use Intakt\Core\Merge\Domain\LandingRefusal;
+use Intakt\Core\Merge\Infrastructure\AttemptRecords;
+use Intakt\Core\Merge\Infrastructure\LandingAttempts;
+use Intakt\Core\Merge\Infrastructure\LandingSlots;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\LandingBranches;
+
+// Moves main to the approved head (docs/design/05-architecture/08-merge.md, steps 3 and 4): recorded first, pushed once, then read back, and only what main shows ends the turn.
+final readonly class MainPush
+{
+    public function __construct(
+        private LandingBranches $branches,
+        private LandingAttempts $attempts,
+        private AttemptRecords $records,
+        private LandingSlots $slots,
+        private TurnPush $pushes,
+        private TurnEnd $ends,
+    ) {
+    }
+
+    // Asked before anything is read again, because a pull request whose head already reached main shows as merged and would be refused as closed. True once the turn has its outcome.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     */
+    public function settlesAnEarlierPush(Land $land): bool
+    {
+        $attempt = $this->attempts->ofTurn($land->project, $land->turn);
+        if (!$attempt instanceof LandingAttempt) {
+            return false;
+        }
+
+        return $this->settles($land, $attempt, $attempt->outcome ?? $this->branches->standingOnMain($attempt->landing()));
+    }
+
+    // False while main neither moved nor refused, so the turn keeps the slot and the job comes back. The turn ends under the lock of the push, because a timed check in between would send a landed head back to review.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     * @throws LandingTurnEnded
+     */
+    public function lands(Land $land, BranchMerge $landing): bool
+    {
+        return $this->pushes->during($land, function () use ($land, $landing): bool {
+            $isFirst = $this->slots->inTurnOf($land->project, fn (): bool => $this->records->open($land, $landing));
+            $attempt = $this->attempts->of(new ChangeHead($land->project, $land->change, $landing->head), $landing->main);
+
+            return $attempt instanceof LandingAttempt && $this->settles($land, $attempt, $isFirst ? $this->branches->moveMain($landing) : $this->standingAfterAnotherPush($landing));
+        });
+    }
+
+    private function settles(Land $land, LandingAttempt $attempt, MainStanding $standing): bool
+    {
+        $outcome = $this->outcomeOf($standing);
+        if (null === $outcome) {
+            return false;
+        }
+
+        $this->slots->inTurnOf($land->project, function () use ($land, $attempt, $standing, $outcome): void {
+            $this->records->settle($attempt, $standing);
+            $this->ends->giveTheSlotBack($land, $outcome);
+        });
+
+        return true;
+    }
+
+    private function outcomeOf(MainStanding $standing): LandingRelease|LandingRefusal|null
+    {
+        return match ($standing) {
+            MainStanding::Landed => LandingRelease::Merged,
+            MainStanding::Unsettled => null,
+            MainStanding::Moved => LandingRefusal::MainMoved,
+            MainStanding::BranchMoved => LandingRefusal::HeadMoved,
+            MainStanding::PushRefused => LandingRefusal::MainPushRefused,
+            MainStanding::NotFastForward => LandingRefusal::NotFastForward,
+            MainStanding::Unsigned => LandingRefusal::UnsignedCommits,
+        };
+    }
+
+    // An earlier push can still arrive while this one runs, which the second push would read as somebody else's move or a refusal, so main is asked before it and has the last word after it.
+    private function standingAfterAnotherPush(BranchMerge $landing): MainStanding
+    {
+        $standing = $this->branches->standingOnMain($landing);
+        if (MainStanding::Unsettled !== $standing) {
+            return $standing;
+        }
+
+        return match ($this->branches->moveMain($landing)) {
+            MainStanding::Landed => MainStanding::Landed,
+            MainStanding::Unsettled => MainStanding::Unsettled,
+            default => $this->branches->standingOnMain($landing),
+        };
+    }
+}

@@ -45,7 +45,7 @@ final readonly class GitHubLandingReads implements LandingReads
 
         $pull = $this->objectAt($address->pullRequestPath());
 
-        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository), $this->contentOf($pull), $this->isOfAnotherBot($pull));
+        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository), $this->contentOf($pull), $this->isOpenedByIntakt($pull));
     }
 
     // GitHub answers a pull request on the issues path too, so an answer that is one is not the task asked for.
@@ -168,16 +168,13 @@ final readonly class GitHubLandingReads implements LandingReads
         return hash('sha256', json_encode($content, JSON_THROW_ON_ERROR));
     }
 
-    // Neither App of Intakt is another bot, because nothing else brings their branches up to date. This App's own name is asked for last, because only that needs a read.
-    private function isOfAnotherBot(stdClass $pull): bool
+    // This App's own name is asked for last, because only that needs a read.
+    private function isOpenedByIntakt(stdClass $pull): bool
     {
         $author = $this->textIn($pull, 'user', 'login');
-        if (!$this->identities->isBot($author) || $this->identities->isMaintainer($author)) {
-            return false;
-        }
 
         try {
-            return !$this->identities->isOwn($author);
+            return $this->identities->isBot($author) && $this->identities->isOwn($author);
         } catch (TrustNotChecked $unanswered) {
             throw new ForgeReadFailed(sprintf('The author of a landing pull request could not be checked against this App: %s', $unanswered->getMessage()), 0, $unanswered);
         }
