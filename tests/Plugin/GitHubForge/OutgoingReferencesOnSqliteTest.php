@@ -97,9 +97,9 @@ final class OutgoingReferencesOnSqliteTest extends KernelTestCase
     {
         $marker = '<!-- intakt:part task-sizing-abc 1 -->';
 
-        $this->service('intakt.test.task_parts', TaskParts::class)->fileOnce('widget', new PartIssue('Read the cart', self::WRITTEN, $marker, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
+        $number = $this->service('intakt.test.task_parts', TaskParts::class)->fileOnce('widget', new PartIssue('Read the cart', self::WRITTEN, $marker, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
 
-        self::assertSame(['POST /repos/acme/widget/issues' => self::SENT."\n\n".$marker], $this->sent);
+        self::assertSame([42, ['POST /repos/acme/widget/issues' => self::SENT."\n\n".$marker]], [$number, $this->sent]);
     }
 
     protected function setUp(): void
