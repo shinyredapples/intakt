@@ -282,7 +282,7 @@ final readonly class BuildTask
             return $failure;
         }
 
-        $checked = $this->prePushChecks->resultOf($request, $this->builtIn($results),TaskKind::fromLabels(new Labels(...$task->labels)));
+        $checked = $this->prePushChecks->resultOf($request, $this->builtIn($results), TaskKind::fromLabels(new Labels(...$task->labels)));
 
         return $checked->thenFailedBy(fn (): ?string => $this->textChecks->failureOf($request, $task->body, $this->bodyOf($this->textIn($results))));
     }

@@ -45,7 +45,7 @@ final readonly class PrePushCheck
     public function resultOf(BuildTaskRequest $request, BuildJobOutcome $built, TaskKind $kind): PrePushResult
     {
         $checked = null;
-        $result = $this->files->check($request, $built,function (HandBack $handBack) use ($request, $kind, &$checked): PrePushResult {
+        $result = $this->files->check($request, $built, function (HandBack $handBack) use ($request, $kind, &$checked): PrePushResult {
             return $checked = $this->resultIn($request, $handBack, $kind);
         });
 

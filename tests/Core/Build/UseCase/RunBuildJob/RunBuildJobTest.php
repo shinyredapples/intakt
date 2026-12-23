@@ -1279,7 +1279,7 @@ final class RunBuildJobTest extends TestCase
         return new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login');
     }
 
-    private function useCase(JobRunner $runner,ResolvedModel $model, ?Filesystem $filesystem = null): RunBuildJob
+    private function useCase(JobRunner $runner, ResolvedModel $model, ?Filesystem $filesystem = null): RunBuildJob
     {
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
