@@ -78,7 +78,7 @@ final readonly class GitHubTaskParts implements TaskParts
         $kept = $this->created->numberOf($place, $part);
 
         if (null !== $kept) {
-            return $this->reconciled($path.'/'.$kept, $kept, $part);
+            return $this->reconciled($place, $kept, $part);
         }
 
         // The earlier of both moments, because a retry may bring a later one, and a part an earlier create stored would then lie before the search.
@@ -105,15 +105,16 @@ final readonly class GitHubTaskParts implements TaskParts
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
      */
-    private function reconciled(string $url, int $kept, PartIssue $part): int
+    private function reconciled(PartPlace $place, int $kept, PartIssue $part): int
     {
+        $url = $place->repository.'/issues/'.$kept;
         $stored = $this->storedBodyOf($url, $kept);
 
         if (str_contains($stored, $part->marker)) {
             return $kept;
         }
 
-        $answer = $this->calls->written('PATCH', $url, ['body' => ('' === trim($stored) ? $part->body : $stored)."\n\n".$part->marker]);
+        $answer = $this->calls->written('PATCH', $url, ['body' => ('' === trim($stored) ? $this->unlinkedBodyOf($place, $part) : $stored)."\n\n".$part->marker]);
         $written = $answer['body'] ?? null;
 
         return is_string($written) && str_contains($written, $part->marker) ? $kept : throw new ForgeWriteFailed(sprintf('GitHub did not keep the marker written into part #%d.', $kept));
@@ -149,6 +150,15 @@ final readonly class GitHubTaskParts implements TaskParts
         $number = $issue['number'] ?? null;
 
         return is_int($number) && $number > 0 ? $number : null;
+    }
+
+    // Only for a body about to be written, because a part already filed must be found also when its body cannot be repaired.
+    /**
+     * @throws ForgeWriteFailed
+     */
+    private function unlinkedBodyOf(PartPlace $place, PartIssue $part): string
+    {
+        return $this->repositories->addressOf($place->project)->otherProjectLinks()->unlinked($part->body);
     }
 
     // By its author and the marker, never by the title, because anyone can write the marker into an issue of their own, and two parts may share a title.
@@ -218,10 +228,12 @@ final readonly class GitHubTaskParts implements TaskParts
      */
     private function filed(string $path, PartPlace $place, PartIssue $part): int
     {
+        // Before the intent, because an intent without a create would stop every later run.
+        $body = $this->unlinkedBodyOf($place, $part)."\n\n".$part->marker;
         $this->created->intend($place, $part);
 
         try {
-            $issue = $this->calls->created($path, ['title' => $part->title, 'body' => $part->body."\n\n".$part->marker, 'labels' => [...$part->labels]]);
+            $issue = $this->calls->created($path, ['title' => $part->title, 'body' => $body, 'labels' => [...$part->labels]]);
         } catch (WriteRefused $refused) {
             // Recorded, because the intent alone would stop every later run, and GitHub stored nothing a later create could double.
             $this->created->refuse($place, $part, $refused->getMessage());

@@ -114,7 +114,7 @@ The Developer never pushes anything itself; it has no access to GitHub at all. I
 
 1. It **signs the commits with its own key**, so every commit on the branch is verifiably Intakt's.
 2. It **pushes the branch** to GitHub. First it asks GitHub whether the branch has an open pull request someone else opened (a person, another loop or another App). If so, Intakt stops and pushes nothing, so it never takes over someone else's pull request.
-3. In a step of its own, it **opens or updates the pull request** with the Developer's description. It updates only its own pull request to main; for one of its own to another branch it opens a new one to main. If this step fails, the branch stays pushed.
+3. Next, it **opens or updates the pull request** with the Developer's description, other projects' issues shown as code, not links. It updates only its own pull request to main; for one to another branch it opens a new one to main. If this step fails, the branch stays pushed.
 4. GitHub's **CI** runs the checks again on GitHub's machines, as a second, independent opinion.
 
 Git itself can check Intakt's signatures, but GitHub does not show these commits as "Verified": it checks such a signature only against a key on a person's account, and Intakt's GitHub App has none.
@@ -158,11 +158,11 @@ flowchart TD
 - **A second look at a disputed problem:** when the stronger model rejects it, the same version is reviewed again, with the reasons; a failed check starts nothing.
 - **No repeat work:** a review counts only for exactly what it saw: the same code, task, checks and reviewers. Two kinds of new commit keep it: merging main in when git does it by itself, and a change that only touches the `docs/` folder. Only the touched files are then looked at again.
 - **What never carries over:** a reviewer's judgement of whether a change to the rules makes them looser, which it gives again on every new version. Intakt already tells these cases apart, and a round's reviews stop counting once what it saw changes. Planned: checking this on every new commit, and looking again at only the touched files.
-- **Grown too big?** Every new version of the change is measured again. One that has grown too big to review in one go, for example after many fixes, is not reviewed and not sent back to the Developer, who cannot split it: it goes to the Maintainer. In general, the Developer only gets back what it can fix on its own branch.
+- **Grown too big?** Every new version of the change is measured again. Intakt's own merge of main right before merging is measured only if the change isn't merged then. A version too big for one review, for example after many fixes, is neither reviewed nor sent back to the Developer, who cannot split it: it goes to the Maintainer. The Developer only gets back what it can fix itself.
   - The Maintainer splits it into smaller tasks (planned; until then, you split it).
   - Documentation text that only moved does not count toward the size (planned: reviewers then read only the rest).
   - A too-big pull request that you or the Maintainer opened without a task is split the same way, with no `take-over` needed (planned, [details](how-intakt-works.md#when-something-gets-stuck)).
-  - The original is closed only once every piece has its own pull request, open or already merged, and a check confirms the pieces together give exactly the original change and each piece still carries exactly its assigned share; a piece closed without merging keeps it open, or reopens it if it was already closed (planned).
+  - The original is closed only once every piece has its own pull request, open or already merged, and a check confirms the pieces together give exactly the original change and each piece carries exactly its share; a piece closed without merging keeps it open, or reopens it (planned).
 - **Stuck for an outside reason?** The task goes on hold and comes back by itself when the reason is gone, except when it needs the newest project: that task is never held, it is rebuilt once with the newest project (or goes straight to the Maintainer if it has no try left or the rebuild leaves it stuck) ([holds](how-intakt-works.md#when-something-gets-stuck)).
 
 ## 6. Merging

@@ -38,7 +38,7 @@ final readonly class PostedComments
         return [] === $comments || $this->holdsOwn($address, static fn (string $body): bool => VerdictComments::endsWithMarker($body, $marker)) ? [] : $comments;
     }
 
-    // The text compared too, because a publication that keeps its marker while its text changes (the review cycle hand-over at a new limit, issue #5293) must show its new text once, while a comment of the same text under the marker, one an earlier release posted included, still counts.
+    // The text compared too, because a publication that keeps its marker while its text changes (the review cycle hand-over at a new limit, issue #5293) must show its new text once, while a comment of the same text under the marker still counts: with other projects' references in code, as it is posted, or plain, as an earlier release posted it.
     /**
      * @param list<string> $comments
      *
@@ -46,7 +46,11 @@ final readonly class PostedComments
      */
     public function notYetShown(PullRequestAddress $address, string $marker, array $comments): array
     {
-        return array_values(array_filter($comments, fn (string $comment): bool => !$this->holdsOwn($address, static fn (string $body): bool => VerdictComments::states($body, $comment, $marker))));
+        return array_values(array_filter($comments, function (string $comment) use ($address, $marker): bool {
+            $counted = [$comment, ...$this->repairedOrNone($address, $comment)];
+
+            return !$this->holdsOwn($address, static fn (string $body): bool => array_any($counted, static fn (string $text): bool => VerdictComments::states($body, $text, $marker)));
+        }));
     }
 
     // Each marker read before the first post, which the caller's verdict lock allows, because no other delivery of the round posts meanwhile.
@@ -60,7 +64,7 @@ final readonly class PostedComments
         $bodies = [];
         foreach ($byMarker as $marker => $comments) {
             foreach (StatusPublication::UnlessPublished === $publication ? $this->notYetShown($address, $marker, $comments) : $this->notYetPosted($address, $marker, $comments) as $comment) {
-                $bodies[] = VerdictComments::markedBody($comment, $marker);
+                $bodies[] = VerdictComments::markedBody($address->otherProjectLinks()->unlinked($comment), $marker);
             }
         }
 
@@ -106,6 +110,19 @@ final readonly class PostedComments
         }
 
         return $this->listIn($body);
+    }
+
+    // None for a text that cannot be repaired, because an earlier release may have posted it plain and then it still counts; one not posted yet is refused when its body is built.
+    /**
+     * @return list<string>
+     */
+    private function repairedOrNone(PullRequestAddress $address, string $comment): array
+    {
+        try {
+            return [$address->otherProjectLinks()->unlinked($comment)];
+        } catch (ForgeWriteFailed) {
+            return [];
+        }
     }
 
     // Posted through this App, which GitHub alone sets, because anyone who learns the round's id can write its marker into a comment of their own; the marker only at the end, where the post puts it, so a finding that quotes another round's marker never counts.
