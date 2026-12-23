@@ -35,6 +35,7 @@ Building Intakt led to 11 pull requests of this project merged upstream in Symfo
 | symfony/ai | [Codex: unreachable `event_msg` tool call parsing](codex-unreachable-event-msg/) | waits for the reviewer's agreement (checked 2026-11-29) |
 | PHPStan | [Template argument inferred as its union bound](phpstan-template-union-bound-inference/) | draft, not filed (fails at 2.4.0, checked 2026-12-09) |
 | PHPStan | [Nested offset write makes a sibling key optional](phpstan-nested-offset-write-optional-key/) | draft, not filed, related to [phpstan#15906](https://github.com/phpstan/phpstan/issues/15906) (checked 2026-12-09) |
+| PHPStan | [Trait alias missed when the trait is named in another case](phpstan-trait-alias-qualifier-case/) | draft, not filed (no duplicate found, fails at 2.4.1, checked 2026-12-23) |
 | PHPStan | [Readonly type kept after `clone with`](phpstan-clone-with-readonly-constructor-type/) | [phpstan#14838](https://github.com/phpstan/phpstan/issues/14838) already reported |
 | FrankenPHP | [`php-cli` crashes on SIGTERM](frankenphp-messenger-consume-sigterm/) | [frankenphp#2479](https://github.com/php/frankenphp/issues/2479) already reported, still fails on 1.14.0 (checked 2026-11-22) |
 | Doctrine | [A refused commit leaves the transaction open](dbal-failed-commit-leaves-transaction-open/) | [#7652](https://github.com/doctrine/dbal/pull/7652) Intakt's, open (replaces [#7633](https://github.com/doctrine/dbal/pull/7633), closed without merging) |
