@@ -4,6 +4,18 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
+use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
+use Intakt\Core\Lanes\Infrastructure\LaneTasks;
+use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\Infrastructure\UnmeasuredExpiringRoom;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
@@ -23,7 +35,13 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForgeBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubJobLogs;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkQueue;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
@@ -32,6 +50,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
@@ -96,6 +115,20 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
         self::assertSame([['Update twig/twig: security advisories on main', ['blocker']]], array_map(static fn (array $issue): array => [$issue['title'] ?? null, $issue['labels'] ?? null], $this->issues));
         self::assertCount(1, iterator_to_array(self::getContainer()->get(Ledger::class)->readOfKind(LedgerEventKind::AdvisoryBlockerFiled), false));
+    }
+
+    // The limit's own log line proves the free slot was offered the filed issue, so the empty claims are the limit's doing.
+    public function testATickOfAProjectAtItsOpenPullRequestLimitFilesTheIssueAndNoBuildStarts(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+
+        $this->tick();
+        [$builds, $logger] = $this->fillAFreeSlotOfAProjectAtItsLimit();
+
+        self::assertCount(1, $this->issues);
+        self::assertSame([], $builds->messages);
+        self::assertSame(0, self::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM build_start'));
+        self::assertSame(['No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.'], array_column($logger->cleanLogs(), 1));
     }
 
     public function testATickWhoseAuditCannotRunFilesNoIssue(): void
@@ -192,6 +225,29 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $container->set(GitHubJobLogs::class, new GitHubJobLogs($container->get(GitHubCalls::class), $container->get(CheckedInstallationTokens::class), new MockHttpClient($this->download(...))));
 
         $container->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
+    }
+
+    // One open pull request against a limit of one, and the filed issue offered as the next new task.
+    /**
+     * @return array{QueuedBuilds, BufferingLogger}
+     */
+    private function fillAFreeSlotOfAProjectAtItsLimit(): array
+    {
+        $container = self::getContainer();
+        $manager = $container->get(EntityManagerInterface::class);
+        $ledger = $container->get(Ledger::class);
+        $slots = new BuildSlots($manager->getConnection());
+        $logger = new BufferingLogger();
+        $builds = new QueuedBuilds($manager->getConnection());
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::listed([], []));
+        $source->method('nextWork')->willReturn(WorkPick::picked(new Task(1, 'Update twig/twig', null, null)));
+        $source->method('openPullRequestCount')->willReturn(1);
+        $limit = new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, $slots, $logger, ['widget' => 1], 1), $logger, new UnmeasuredExpiringRoom(), $ledger, $slots);
+
+        new FillBuildSlotHandler($source, $slots, new LaneTasks($manager), new BuildStarts($manager), $manager, $container->get('state_machine.lane_task'), 1, ['widget' => 100], $container->get(ClockInterface::class), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, $logger), $limit, $builds, new RolledBackClaim($container->get('doctrine')), NoHolds::forBuilds())(new FillBuildSlot('widget', 1));
+
+        return [$builds, $logger];
     }
 
     /**
