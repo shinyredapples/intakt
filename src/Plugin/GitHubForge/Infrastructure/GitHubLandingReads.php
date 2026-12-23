@@ -168,13 +168,16 @@ final readonly class GitHubLandingReads implements LandingReads
         return hash('sha256', json_encode($content, JSON_THROW_ON_ERROR));
     }
 
-    // The App itself is asked only about a bot, because a person's pull request needs no such read.
+    // Neither App of Intakt is another bot, because nothing else brings their branches up to date. This App's own name is asked for last, because only that needs a read.
     private function isOfAnotherBot(stdClass $pull): bool
     {
         $author = $this->textIn($pull, 'user', 'login');
+        if (!$this->identities->isBot($author) || $this->identities->isMaintainer($author)) {
+            return false;
+        }
 
         try {
-            return $this->identities->isBot($author) && !$this->identities->isOwn($author);
+            return !$this->identities->isOwn($author);
         } catch (TrustNotChecked $unanswered) {
             throw new ForgeReadFailed(sprintf('The author of a landing pull request could not be checked against this App: %s', $unanswered->getMessage()), 0, $unanswered);
         }

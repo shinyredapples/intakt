@@ -175,6 +175,33 @@ final class GitHubLandingReadsTest extends TestCase
         self::assertSame($ofAnotherBot, $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->ofAnotherBot);
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function loginsOfTheMaintainer(): iterable
+    {
+        yield 'as configured' => [RecordedTrust::MAINTAINER_SLUG.'[bot]'];
+        yield 'in another case' => ['Acme-Intakt-Maintainer[bot]'];
+    }
+
+    // This App's own name cannot be read here, because the Maintainer is known from the setting and needs no such read.
+    #[DataProvider('loginsOfTheMaintainer')]
+    public function testAPullRequestOfTheMaintainersAppIsNotLeftToAnotherBot(string $author): void
+    {
+        $this->github->appSlug = null;
+        $this->recordPull(['user' => ['login' => $author]]);
+
+        self::assertFalse($this->github->landingReads(maintainerSlug: RecordedTrust::MAINTAINER_SLUG)->pullRequestOf('alpha', new ChangeId(self::PULL))->ofAnotherBot);
+    }
+
+    #[DataProvider('authors')]
+    public function testAMaintainerSlugChangesNothingForAnyOtherAuthor(string $author, bool $ofAnotherBot): void
+    {
+        $this->recordPull(['user' => ['login' => $author]]);
+
+        self::assertSame($ofAnotherBot, $this->github->landingReads(maintainerSlug: RecordedTrust::MAINTAINER_SLUG)->pullRequestOf('alpha', new ChangeId(self::PULL))->ofAnotherBot);
+    }
+
     public function testAPullRequestAnswerWithoutItsAuthorFailsTheRead(): void
     {
         $this->recordPull(['user' => null]);
