@@ -15,16 +15,6 @@ final class TraitAliasReproductionTest extends TestCase
 {
     private string $doubles;
 
-    protected function setUp(): void
-    {
-        $this->doubles = new Filesystem()->tempnam(sys_get_temp_dir(), 'intakt-trait-alias-', '.php');
-    }
-
-    protected function tearDown(): void
-    {
-        new Filesystem()->remove($this->doubles);
-    }
-
     /**
      * @return iterable<string, array{string, string}>
      */
@@ -70,6 +60,16 @@ final class TraitAliasReproductionTest extends TestCase
         self::assertStringEndsWith("\nREPRODUCTION PASSES\n", $process->getOutput());
     }
 
+    protected function setUp(): void
+    {
+        $this->doubles = new Filesystem()->tempnam(sys_get_temp_dir(), 'intakt-trait-alias-', '.php');
+    }
+
+    protected function tearDown(): void
+    {
+        new Filesystem()->remove($this->doubles);
+    }
+
     private function reproduceWithReflectedMethods(string $methods): Process
     {
         new Filesystem()->dumpFile($this->doubles, <<<PHP
@@ -94,7 +94,7 @@ final class TraitAliasReproductionTest extends TestCase
             PHP);
 
         $process = new Process([
-            \PHP_BINARY,
+            PHP_BINARY,
             '-d',
             'auto_prepend_file='.$this->doubles,
             dirname(__DIR__, 2).'/upstream/phpstan-trait-alias-drops-visibility/reproduce.php',
