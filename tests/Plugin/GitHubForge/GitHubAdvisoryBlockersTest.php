@@ -10,15 +10,20 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAdvisoryBlockers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\IssueMark;
 use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnIssues;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnMark;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 
 #[CoversClass(GitHubAdvisoryBlockers::class)]
 #[CoversClass(MarkedIssues::class)]
 #[CoversClass(IssueMark::class)]
+#[CoversClass(OwnIssues::class)]
+#[CoversClass(OwnMark::class)]
 #[UsesClass(AdvisoryBlocker::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(PartIssueCalls::class)]
@@ -53,7 +58,7 @@ final class GitHubAdvisoryBlockersTest extends TestCase
     public function testAPersonsIssueThatCopiesTheMarkerDoesNotCount(): void
     {
         $this->file('widget', 'set-a');
-        $this->tracker->changed(0, ['performed_via_github_app' => null]);
+        $this->tracker->changed(0, ['user' => ['login' => 'stranger', 'type' => 'User']]);
 
         self::assertSame(2, $this->file('widget', 'set-a'));
     }
@@ -64,6 +69,14 @@ final class GitHubAdvisoryBlockersTest extends TestCase
         $this->tracker->changed(0, ['labels' => []]);
 
         self::assertSame(1, $this->file('widget', 'set-a', 1));
+    }
+
+    public function testABlockerGitHubFiledWithoutItsLabelIsNotFiledAgain(): void
+    {
+        $this->tracker->storedOtherwise = ['labels' => []];
+
+        self::assertSame([1, 1], [$this->file('widget', 'set-a'), $this->file('widget', 'set-a')]);
+        self::assertCount(1, $this->tracker->filed());
     }
 
     public function testASearchThatFailsFilesNothing(): void
@@ -88,6 +101,6 @@ final class GitHubAdvisoryBlockersTest extends TestCase
     {
         $repositories = new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]);
 
-        return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID), $repositories)->fileOnce($project, new AdvisoryBlocker($set, 'Update twig/twig', 'Advisories.'), $recorded);
+        return new GitHubAdvisoryBlockers(new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), new NullLogger()), $repositories)->fileOnce($project, new AdvisoryBlocker($set, 'Update twig/twig', 'Advisories.'), $recorded);
     }
 }

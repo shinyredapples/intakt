@@ -21,8 +21,10 @@ use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Override;
 
 final readonly class StoredHoldingFindings implements HoldingFindings
@@ -45,11 +47,7 @@ final readonly class StoredHoldingFindings implements HoldingFindings
             return null;
         }
 
-        // Of published rounds only, because a newer judged round that never reached the pull request replaces nothing there, as StoredChangeRequests::areAskedOn() decides.
-        $published = array_values(array_filter(
-            $this->rounds->ofEverySpelling($project, $change),
-            static fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $round->identity()->commits->head->hash === $head->hash,
-        ));
+        $published = $this->publishedOn($project, $change, $head);
         $round = array_first($published);
 
         if (!$round instanceof ReviewRound || $this->heads->isListedHeadRedSince(new ListedHead($project, $change, $head->hash), $round->id()->toRfc4122())) {
@@ -59,8 +57,24 @@ final readonly class StoredHoldingFindings implements HoldingFindings
         return $this->mostSevere([...$this->buildersOf($project, $change, $round), ...$this->ownersOf($published, $this->heads->ownerFindingsOpenAt($project, $change, $head->hash))]);
     }
 
-    // Until its verdict is on the pull request, and through the strong tier's second look at a P1. A round past its wait ceiling runs no more, whatever its row says, so it hides no finding for good.
-    private function isUnderReview(string $project, string $change): bool
+    // On this head alone, unlike LatestRoundStatus, because an approval of an older head proves nothing here. A pending status stands for a protected head, so only the owner's recorded approval settles it; a status that was never kept proves no approval.
+    #[Override]
+    public function lacksApprovalAt(string $project, string $change, CommitId $head): bool
+    {
+        if ($this->isUnderReview($project, $change)) {
+            return false;
+        }
+
+        return match (array_first($this->publishedOn($project, $change, $head))?->publishedStatus()) {
+            HeadStatus::Success => false,
+            HeadStatus::Pending => ProtectedAskState::Approved !== $this->heads->protectedAskAt($project, $change, $head->hash)?->state,
+            HeadStatus::Failure, HeadStatus::Error, null => true,
+        };
+    }
+
+    // A round past its wait ceiling runs no more, whatever its row says, so it hides nothing that holds the head for good.
+    #[Override]
+    public function isUnderReview(string $project, string $change): bool
     {
         $latest = $this->rounds->latestPublicationOf($project, $change);
 
@@ -73,6 +87,18 @@ final readonly class StoredHoldingFindings implements HoldingFindings
         }
 
         return $this->isEscalating($project, $change);
+    }
+
+    // Newest first, and published rounds only, because a newer judged round that never reached the pull request replaces nothing there, as StoredChangeRequests::areAskedOn() decides.
+    /**
+     * @return list<ReviewRound>
+     */
+    private function publishedOn(string $project, string $change, CommitId $head): array
+    {
+        return array_values(array_filter(
+            $this->rounds->ofEverySpelling($project, $change),
+            static fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->publishedAt() instanceof DateTimeImmutable && $round->identity()->commits->head->hash === $head->hash,
+        ));
     }
 
     private function isEscalating(string $project, string $change): bool

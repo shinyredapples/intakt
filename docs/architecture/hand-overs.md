@@ -34,7 +34,7 @@ Otherwise it skips step 1 when the item exists and repeats the rest, which are i
 
 ## The caller
 
-`intakt:build:rework` hands the task over on every refusal with `run_limit_reached` or `review_budget_reached` (cause `review_cycles` and `review_budget`, from `ReworkDecision::handOverCause()`), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
+`intakt:build:rework` hands the task over on every refusal with `run_limit_reached`, `review_budget_reached` or `past_split_tier` (cause `review_cycles`, `review_budget` and `split_tier`, from `ReworkDecision::handOverCause()`), not only the first: a stop between the limit's `task_needs_person` row and the hand-over leaves it to the next request, which only completes it.
 
 A [merge of main after a blocker](build-rework.md#after-a-blocker) that pushed no head is handed over with `blocker_merge`: by the command, or by the lane's next look when the run was killed (`InterruptedMergeOfMain`).
 

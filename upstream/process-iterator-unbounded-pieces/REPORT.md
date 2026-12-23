@@ -31,7 +31,7 @@ One piece stays bounded however fast the process prints, so a caller that iterat
 
 ## Effect in Intakt
 
-`BundleTrees` reads git's output for a bundle a builder wrote. Its memory test measured 87 MB to 405 MB against a limit of 32 MiB, and PHP stopped at a `memory_limit` of 128M. `src/Core/Build/UseCase/RunBuildJob/GitStream.php` reads those calls through `proc_open` in pieces of at most 64 KiB instead.
+`BundleTrees` reads git's output for a bundle a builder wrote. Its memory test measured 87 MB to 405 MB against a limit of 32 MiB, and PHP stopped at a `memory_limit` of 128M. `src/Core/Git/Contract/GitStream.php` reads those calls through `proc_open` in pieces of at most 64 KiB instead.
 
 ## Upstream status
 

@@ -10,8 +10,10 @@ use Intakt\Plugin\Forge\Contract\MainCheckAlert;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMainCheckAlerts;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnIssues;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnMark;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
-use Intakt\Plugin\GitHubForge\Infrastructure\ThisApp;
+use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -22,7 +24,9 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(MarkedIssues::class)]
 #[UsesClass(PartIssueCalls::class)]
-#[UsesClass(ThisApp::class)]
+#[UsesClass(OwnIssues::class)]
+#[UsesClass(OwnMark::class)]
+#[UsesClass(SteeringIdentities::class)]
 #[UsesClass(WatchedRepositories::class)]
 #[UsesClass(MainCheckAlert::class)]
 final class GitHubMainCheckAlertsTest extends TestCase
@@ -31,6 +35,8 @@ final class GitHubMainCheckAlertsTest extends TestCase
     private const string LABEL = 'intakt:slow-main-check';
 
     private ScriptedIssueTracker $tracker;
+
+    private RecordingLogger $logger;
 
     public function testAFirstSlowCheckFilesOneIssueThroughThisAppWithTheAlertAndTheProjectsMarker(): void
     {
@@ -50,6 +56,44 @@ final class GitHubMainCheckAlertsTest extends TestCase
         self::assertSame(1, $issue);
         self::assertSame([[self::TITLE, "Run 32 took 17m 01s.\n\n".self::markerOf('widget')]], $this->titlesAndBodies());
         self::assertContains('PATCH https://api.github.com/repos/acme/widget/issues/1', $this->tracker->requests);
+    }
+
+    // Without the label, because an installation without `issues:write` got such an answer, and each tick filed another issue (#5813).
+    public function testAnAlertGitHubFiledWithoutTheLabelIsReportedAndTheNextSlowRunUpdatesIt(): void
+    {
+        $this->tracker->storedOtherwise = ['labels' => []];
+
+        $first = $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
+        $second = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), $first);
+
+        self::assertSame([1, 1, [[self::TITLE, "Run 32 took 17m 01s.\n\n".self::markerOf('widget')]]], [$first, $second, $this->titlesAndBodies()]);
+        self::assertCount(1, $this->logger->lines);
+        self::assertStringContainsString('without the label', $this->logger->lines[0]);
+    }
+
+    public function testAnUnlabelledAlertWhoseNumberWasNotRecordedIsFoundAndNotFiledAgain(): void
+    {
+        $this->tracker->storedOtherwise = ['labels' => []];
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
+
+        $issue = $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
+
+        self::assertSame([1, 1], [$issue, $this->creates()]);
+    }
+
+    public function testTheSearchAsksForThisAppsOpenIssuesAndForNoLabel(): void
+    {
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null);
+
+        parse_str((string) parse_url($this->tracker->requests[0], PHP_URL_QUERY), $asked);
+        self::assertSame(['state' => 'open', 'creator' => RecordedTrust::OWN_IDENTITY], array_intersect_key($asked, ['state' => 0, 'creator' => 0, 'labels' => 0]));
+    }
+
+    public function testAnAlertGitHubKeptWithoutItsMarkerIsReportedByItsNumber(): void
+    {
+        $this->tracker->storedOtherwise = ['body' => 'Emptied'];
+
+        self::assertSame(1, $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null));
     }
 
     public function testTheRecordedAlertThatLostItsLabelIsUpdatedAndNoSecondIssueIsFiled(): void
@@ -88,7 +132,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
         $issue = $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), 1);
 
-        self::assertSame([2, 1], [$issue, count($this->tracker->filed())]);
+        self::assertSame([2, 1], [$issue, $this->creates()]);
     }
 
     /**
@@ -111,18 +155,36 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
     public function testARecordedIssueAnsweredWithoutWhatTellsWhoseItIsWritesNothing(): void
     {
-        $this->tracker->issues[] = ['number' => 1, 'state' => 'open', 'performed_via_github_app' => null];
+        $this->tracker->issues[] = ['number' => 1, 'state' => 'open', 'user' => null];
 
         $this->assertNothingIsFiled(1);
     }
 
     public function testAPersonsIssueThatCarriesTheMarkerIsNotUpdated(): void
     {
-        $this->tracker->labelledByPerson('Copied '.self::markerOf('widget'), self::LABEL);
+        $this->tracker->byPerson('Copied '.self::markerOf('widget'));
 
         $issue = $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null);
 
         self::assertSame([2, 'Copied '.self::markerOf('widget')], [$issue, $this->tracker->issues[0]['body']]);
+    }
+
+    public function testAnIssueOfThisAppThatQuotesTheMarkerInItsTextIsNotUpdated(): void
+    {
+        $quoting = 'A part that quotes '.self::markerOf('widget')." in its text.\n\n<!-- intakt:part task-sizing-abc 1 -->";
+        $this->tracker->byThisApp($quoting);
+
+        $issue = $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null);
+
+        self::assertSame([2, $quoting], [$issue, $this->tracker->issues[0]['body']]);
+    }
+
+    public function testTheRecordedAlertWithANoteBelowItsMarkerIsStillUpdated(): void
+    {
+        $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
+        $this->tracker->changed(0, ['body' => 'Run 31. '.self::markerOf('widget')."\n\nLooking into it."]);
+
+        self::assertSame([1, 1], [$this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), 1), $this->creates()]);
     }
 
     public function testAPullRequestOfThisAppThatCarriesTheMarkerIsNotUpdated(): void
@@ -165,7 +227,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
         $this->tracker->answerToAStoredCreate = null;
         $issue = $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null);
 
-        self::assertSame([1, 1], [$issue, count($this->tracker->filed())]);
+        self::assertSame([1, 1], [$issue, $this->creates()]);
     }
 
     public function testIssuesThatCannotBeReadFileNothing(): void
@@ -185,7 +247,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
     public function testAnIssueClosedBetweenTwoPagesDoesNotHideTheStandingAlert(): void
     {
         for ($number = 1; $number <= 100; ++$number) {
-            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+            $this->tracker->byThisApp('Unrelated.');
         }
 
         $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
@@ -195,30 +257,13 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
         $issue = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), null);
 
-        self::assertSame([101, 1], [$issue, count($this->tracker->filed())]);
-    }
-
-    // Forced for the same reason: an unrelated issue leaves the label's list between the two reads, so everything behind it moves up a place.
-    public function testAnIssueThatLosesTheLabelBetweenTwoReadsDoesNotHideTheStandingAlert(): void
-    {
-        for ($number = 1; $number <= 100; ++$number) {
-            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
-        }
-
-        $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
-        $this->tracker->afterAListing = function (): void {
-            $this->tracker->changed(0, ['labels' => []]);
-        };
-
-        $issue = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), null);
-
-        self::assertSame([101, 1], [$issue, count($this->tracker->filed())]);
+        self::assertSame([101, 1], [$issue, $this->creates()]);
     }
 
     public function testAnAlertUpdatedInTheSameSecondAsTheLastIssueOfAReadIsFoundByTheNextRead(): void
     {
         for ($number = 1; $number <= 100; ++$number) {
-            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+            $this->tracker->byThisApp('Unrelated.');
         }
 
         $this->alerts()->publish('widget', $this->alert('Run 31 took 24m 35s.'), null);
@@ -226,13 +271,13 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
         $issue = $this->alerts()->publish('widget', $this->alert('Run 32 took 17m 01s.'), null);
 
-        self::assertSame([101, 1], [$issue, count($this->tracker->filed())]);
+        self::assertSame([101, 1], [$issue, $this->creates()]);
     }
 
     public function testMoreIssuesUpdatedInOneSecondThanAReadHoldsFileNothing(): void
     {
         for ($number = 1; $number <= 101; ++$number) {
-            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+            $this->tracker->byThisApp('Unrelated.');
             $this->tracker->issues[$number - 1]['updated_at'] = '2026-11-28T12:00:00Z';
         }
 
@@ -242,10 +287,10 @@ final class GitHubMainCheckAlertsTest extends TestCase
     public function testAReadWithMoreToComeWhoseLastIssueHasNoUpdateMomentFilesNothing(): void
     {
         for ($number = 1; $number <= 101; ++$number) {
-            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+            $this->tracker->byThisApp('Unrelated.');
         }
 
-        $this->tracker->listed = '[{"number":1,"state":"open","body":null,"performed_via_github_app":null}]';
+        $this->tracker->listed = '[{"number":1,"state":"open","body":null,"user":null}]';
 
         $this->assertNothingIsFiled();
     }
@@ -271,38 +316,38 @@ final class GitHubMainCheckAlertsTest extends TestCase
     {
         yield 'an empty object' => ['[{}]'];
         yield 'an empty list' => ['[[]]'];
-        yield 'no number' => ['[{"state":"open","body":null,"performed_via_github_app":null}]'];
-        yield 'number zero' => ['[{"number":0,"state":"open","body":null,"performed_via_github_app":null}]'];
-        yield 'no state' => ['[{"number":1,"body":null,"performed_via_github_app":null}]'];
-        yield 'an unknown state' => ['[{"number":1,"state":"gone","body":null,"performed_via_github_app":null}]'];
-        yield 'no body' => ['[{"number":1,"state":"open","performed_via_github_app":null}]'];
-        yield 'a body that is no text' => ['[{"number":1,"state":"open","body":7,"performed_via_github_app":null}]'];
-        yield 'no App field' => ['[{"number":1,"state":"open","body":null}]'];
-        yield 'an App without its id' => ['[{"number":1,"state":"open","body":null,"performed_via_github_app":{}}]'];
+        yield 'no number' => ['[{"state":"open","body":null,"user":null}]'];
+        yield 'number zero' => ['[{"number":0,"state":"open","body":null,"user":null}]'];
+        yield 'no state' => ['[{"number":1,"body":null,"user":null}]'];
+        yield 'an unknown state' => ['[{"number":1,"state":"gone","body":null,"user":null}]'];
+        yield 'no body' => ['[{"number":1,"state":"open","user":null}]'];
+        yield 'a body that is no text' => ['[{"number":1,"state":"open","body":7,"user":null}]'];
+        yield 'no author field' => ['[{"number":1,"state":"open","body":null}]'];
+        yield 'an author without a login' => ['[{"number":1,"state":"open","body":null,"user":{}}]'];
     }
 
-    public function testAnIssueWithoutABodyOrAnAppIsAPersonsAndDoesNotStopTheFiling(): void
+    public function testAnIssueWithoutABodyOrAnAuthorIsNotTheAlertAndDoesNotStopTheFiling(): void
     {
-        $this->tracker->listed = '[{"number":1,"state":"open","body":null,"performed_via_github_app":null}]';
+        $this->tracker->listed = '[{"number":1,"state":"open","body":null,"user":null}]';
 
         self::assertSame(1, $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null));
-        self::assertCount(1, $this->tracker->filed());
+        self::assertSame(1, $this->creates());
     }
 
     // 991 and not 1000, because each read after the first lists the last issue of the one before again.
     public function testAFullTenthReadWithNothingBehindItEndsTheSearchAndFilesTheAlert(): void
     {
         for ($number = 1; $number <= 991; ++$number) {
-            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+            $this->tracker->byThisApp('Unrelated.');
         }
 
         self::assertSame(992, $this->alerts()->publish('widget', $this->alert('Run 31 took 17m 01s.'), null));
     }
 
-    public function testMoreLabelledIssuesThanTenReadsHoldFileNothing(): void
+    public function testMoreOpenIssuesOfThisAppThanTenReadsHoldFileNothing(): void
     {
         for ($number = 1; $number <= 992; ++$number) {
-            $this->tracker->labelledByPerson('Unrelated.', self::LABEL);
+            $this->tracker->byThisApp('Unrelated.');
         }
 
         $this->assertNothingIsFiled();
@@ -351,6 +396,12 @@ final class GitHubMainCheckAlertsTest extends TestCase
     protected function setUp(): void
     {
         $this->tracker = new ScriptedIssueTracker();
+        $this->logger = new RecordingLogger();
+    }
+
+    private function creates(): int
+    {
+        return count(array_filter($this->tracker->requests, static fn (string $request): bool => str_starts_with($request, 'POST ')));
     }
 
     private function assertNothingIsFiled(?int $recorded = null): void
@@ -361,7 +412,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
         } catch (ForgeReadFailed) {
         }
 
-        self::assertSame([], $this->tracker->filed());
+        self::assertSame(0, $this->creates());
     }
 
     private function assertOnlyReadsWereSent(): void
@@ -371,7 +422,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
 
     private function alerts(): GitHubMainCheckAlerts
     {
-        $issues = new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID);
+        $issues = new MarkedIssues($this->tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), $this->logger);
 
         return new GitHubMainCheckAlerts($this->tracker->calls(), new WatchedRepositories(['widget' => ['github' => 'acme/widget'], 'gadget' => ['github' => 'acme/widget']]), $issues);
     }
@@ -386,7 +437,7 @@ final class GitHubMainCheckAlertsTest extends TestCase
      */
     private function ofThisApp(string $title, string $body): array
     {
-        return ['number' => 1, 'title' => $title, 'body' => $body, 'state' => 'open', 'labels' => [['name' => self::LABEL]], 'performed_via_github_app' => ['id' => (int) ScriptedIssueTracker::APP_ID]];
+        return ['number' => 1, 'title' => $title, 'body' => $body, 'state' => 'open', 'labels' => [['name' => self::LABEL]], 'user' => ['login' => RecordedTrust::OWN_IDENTITY, 'type' => 'Bot'], 'performed_via_github_app' => null];
     }
 
     private static function markerOf(string $project): string

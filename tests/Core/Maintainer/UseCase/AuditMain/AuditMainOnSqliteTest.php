@@ -255,7 +255,8 @@ final class AuditMainOnSqliteTest extends KernelTestCase
      */
     private function github(string $method, string $url, array $options): ResponseInterface
     {
-        $address = new Uri($url);
+        // Escaped here, because the HTTP client sends the brackets of `[bot]` as they are, which GitHub accepts and RFC 3986 does not.
+        $address = new Uri(strtr($url, ['[' => '%5B', ']' => '%5D']));
         $path = $address->getPath();
 
         return match (true) {
@@ -266,7 +267,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
             '/repos/acme/widget/actions/runs/802/jobs' === $path => $this->json(['total_count' => 1, 'jobs' => [$this->failedJob()]]),
             '/repos/acme/widget/actions/jobs/9802/logs' === $path => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOG_ADDRESS]]),
             'GET /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues),
-            'POST /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues[] = [...(array) json_decode(is_string($options['body'] ?? null) ? $options['body'] : '', true, flags: JSON_THROW_ON_ERROR), 'number' => count($this->issues) + 1, 'state' => 'open', 'performed_via_github_app' => ['id' => 12345]]),
+            'POST /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues[] = [...(array) json_decode(is_string($options['body'] ?? null) ? $options['body'] : '', true, flags: JSON_THROW_ON_ERROR), 'number' => count($this->issues) + 1, 'state' => 'open', 'user' => ['login' => RecordedTrust::OWN_IDENTITY, 'type' => 'Bot'], 'performed_via_github_app' => null]),
             str_starts_with($path, '/repos/acme/widget/contents/') => $this->fileOfMain($path, (string) $address->getQuery()),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };

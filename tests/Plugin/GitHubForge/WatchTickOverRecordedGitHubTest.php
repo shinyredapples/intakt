@@ -168,6 +168,7 @@ use Intakt\Plugin\LocalGitForge\UseCase\ReviewChange\StartReviewAtHeadHandler;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -278,7 +279,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public function testASlowMainCheckFilesOneIssueThatTheNextSlowRunUpdates(): void
     {
         $tracker = new ScriptedIssueTracker();
-        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new MarkedIssues($tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID));
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new MarkedIssues($tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), new NullLogger()));
         $this->listing = 'pulls_none.json';
         $this->mainRuns = 'main_ci_runs.json';
         $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
@@ -298,6 +299,23 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertStringContainsString("\n\nThe slowest test files of CI run 31 (attempt 2):\n\n- `tests/Gates/RegistrationGateRoutesTest.php`: 58.4 seconds\n- `tests/Application/InstanceTest.php`: 45.7 seconds\n\nThe gates test pass ran.\n\n", $filed);
         self::assertStringContainsString("\n\nThe slowest test files of CI run 32 (attempt 1):\n\n- `tests/Application/InstanceTest.php`: 47.1 seconds\n- `tests/Journeys/Support/LiveRoundDriverTest.php`: 30.0 seconds\n\nThe gates test pass was skipped.\n\n", $body);
         self::assertSame(2, preg_match_all('/ slow_main_check_reported /', $this->recordedEvents()));
+    }
+
+    // Evidence of #5813 over the same recordings, because a build has no forge access: GitHub names no App and no label in its answer to the create, and further ticks after the one slow run file nothing more.
+    public function testTicksAfterOneSlowMainCheckFileNoSecondIssueWhenGitHubLeavesTheLabelOut(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->storedOtherwise = ['labels' => []];
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new MarkedIssues($tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), new NullLogger()));
+        $this->listing = 'pulls_none.json';
+        $this->mainRuns = 'main_ci_runs.json';
+
+        for ($tick = 1; $tick <= 3; ++$tick) {
+            $this->handler(new RecordingCommandBus())(new WatchPullRequests('alpha'));
+        }
+
+        self::assertCount(1, $tracker->issues);
+        self::assertSame(1, preg_match_all('/ slow_main_check_reported /', $this->recordedEvents()));
     }
 
     // Evidence E1 of #5288 over recorded GitHub answers and the SQLite ledger, because a build has no forge access: the first tick lists the open pull requests, the second records the check of #8's head once, and the status command shows it beside main's.
@@ -323,7 +341,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
     public function testTwoSlowHeadsOfOnePullRequestFileOneIssue(): void
     {
         $tracker = new ScriptedIssueTracker();
-        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new MarkedIssues($tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::APP_ID));
+        $this->alerts = new GitHubMainCheckAlerts($tracker->calls(), new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]), new MarkedIssues($tracker->calls(), new GitHubMoments(), ScriptedIssueTracker::own(), new NullLogger()));
         $this->greenHeadRuns = 'pull_request_ci_runs_green_head.json';
         $this->jobsOf = 'pull_request';
         $this->measuresPullRequests = true;
@@ -961,7 +979,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $slowCheckIssue = new SlowCheckIssue($this->alerts ?? self::createStub(MainCheckAlerts::class), $slowChecks, $locks, $logger);
         $slowCheckDetails = new SlowCheckDetails($this->alerts instanceof MainCheckAlerts ? $this->checkTestReports($clock) : self::createStub(CheckTestReports::class), $logger);
 
-        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), self::createStub(ReworkHolds::class), self::createStub(MainAudits::class));
+        return new WatchPullRequestsHandler($projects, new ChangedHeads($find, $pending, $ledger, $this->entities->getConnection(), new ChangesHandedToIntakt($ledgerStore, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $commands), $queue, self::createStub(ClosedChangeCleanup::class), $slots, $rounds, $clock, $logger), new LookAtHeads(new HeadLocks($pending, $locks, $installWide, $logger), $decisions, $admission, $settle, $logger, $slots, new WithinTheSizeLimit(), $backOff), $statuses, $online, new MainChecks($this->mainCheckDurations($clock), $ledger, $locks, $logger, new SlowMainChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), new PullRequestChecks($this->measuresPullRequests ? $this->mainCheckDurations($clock) : self::createStub(MainCheckDurations::class), $find, $ledger, $locks, new ArrayAdapter(), $clock, $logger, new SlowPullRequestChecks($slowCheckIssue, $slowCheckDetails, $slowChecks, $logger)), self::createStub(ReworkHolds::class), self::createStub(MainAudits::class));
     }
 
     // Recorded with the status the publication would send, or the one given, because an owner ask sends pending.

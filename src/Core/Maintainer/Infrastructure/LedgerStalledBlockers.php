@@ -10,8 +10,10 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Maintainer\Contract\HeldBy;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Intakt\Core\Maintainer\Contract\StalledBlockers;
+use Intakt\Core\Maintainer\Contract\StallHold;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Override;
 use Psr\Log\LoggerInterface;
@@ -25,7 +27,7 @@ final readonly class LedgerStalledBlockers implements StalledBlockers
     ) {
     }
 
-    // A pull request's newest line decides, so a stall raised again after it ended, or with another finding, stands once.
+    // A pull request's newest line decides, so a stall raised again after it ended, or with another hold, stands once.
     #[Override]
     public function standingOldestFirst(): array
     {
@@ -50,8 +52,8 @@ final readonly class LedgerStalledBlockers implements StalledBlockers
     {
         return $this->append(LedgerEventKind::BlockerStalled, $stalled, [
             'head' => $stalled->head,
-            'finding' => $stalled->finding,
-            'finding_id' => $stalled->findingId,
+            'held_by' => $stalled->hold->by->value,
+            ...array_filter(['finding' => $stalled->hold->finding, 'finding_id' => $stalled->hold->findingId], is_string(...)),
             'green_at' => $this->text($stalled->greenAt),
             'since' => $this->text($stalled->since),
         ]);
@@ -65,14 +67,27 @@ final readonly class LedgerStalledBlockers implements StalledBlockers
 
     private function stalledIn(PayloadFields $fields): ?StalledBlocker
     {
-        [$project, $change, $head, $finding, $findingId] = [$fields->text('project'), $fields->text('change'), $fields->text('head'), $fields->text('finding'), $fields->text('finding_id')];
+        [$project, $change, $head, $hold] = [$fields->text('project'), $fields->text('change'), $fields->text('head'), $this->holdIn($fields)];
         [$greenAt, $since] = [$this->moment($fields->text('green_at')), $this->moment($fields->text('since'))];
 
-        if (!isset($project, $change, $head, $finding, $findingId, $greenAt, $since)) {
+        if (!isset($project, $change, $head, $hold, $greenAt, $since)) {
             return null;
         }
 
-        return new StalledBlocker($project, $change, $head, $finding, $findingId, $greenAt, $since);
+        return new StalledBlocker($project, $change, $head, $hold, $greenAt, $since);
+    }
+
+    // A line without a hold names a finding, because lines written before #5474 knew no other.
+    private function holdIn(PayloadFields $fields): ?StallHold
+    {
+        [$finding, $findingId] = [$fields->text('finding'), $fields->text('finding_id')];
+
+        return match ($fields->has('held_by') ? HeldBy::tryFrom($fields->text('held_by') ?? '') : HeldBy::Finding) {
+            HeldBy::Finding => isset($finding, $findingId) ? StallHold::ofFinding($finding, $findingId) : null,
+            HeldBy::MissingApproval => StallHold::missingApproval(),
+            HeldBy::RedCheck => StallHold::redCheck(),
+            null => null,
+        };
     }
 
     private function moment(?string $text): ?DateTimeImmutable
