@@ -18,12 +18,6 @@ Story between.
 <!-- journey:begin token-totals -->
 <!-- journey:end token-totals -->
 
-Tokens by lane:
-
-<!-- journey:begin tokens-by-lane -->
-![Tokens per day by lane](journey/tokens-by-lane.svg)
-<!-- journey:end tokens-by-lane -->
-
 <!-- journey:begin account-days -->
 <!-- journey:end account-days -->
 
