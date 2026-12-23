@@ -346,7 +346,7 @@ An outage card shows the Maintainer (the tortoise, named beside it), says what i
 
 Readings usually come back by themselves; the card says it leaves when they do. On a wide screen the button sits beside the words, else last. A newer reading of the account removes the item from the open page; without live updates, from the next load.
 
-A stalled blocker is a fix for main that everyone waits for. If a finding still holds it 30 minutes after its checks passed and nobody works on it, its card names the finding and opens the pull request.
+A stalled blocker is a fix for main everyone waits for. If nobody works on it 30 minutes after its checks passed, its card names the holdup (a finding, missing approval or red check) and opens the pull request.
 
 When nothing waits, the page says **Nothing needs you**. Cards of the other kinds above, and answering an item on the page, come later.
 

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\Contract;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\NewestCi;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -26,12 +27,7 @@ final class WatchedHeadsTest extends TestCase
     #[DataProvider('ciLines')]
     public function testCiIsPendingOnAHeadOnlyWhileItsNewestCiLineSaysSo(array $lines, bool $pending): void
     {
-        $ledger = new DashboardLedger();
-        foreach ($lines as [$kind, $fields]) {
-            self::assertTrue($ledger->append(new LedgerEvent($kind, json_encode(['project' => 'widget', 'change' => self::FIX, 'head' => 'a', ...$fields], JSON_THROW_ON_ERROR)))->succeeded());
-        }
-
-        self::assertSame($pending, new WatchedHeads($ledger)->isCiPendingOn(new ListedHead('widget', self::FIX, 'a')));
+        self::assertSame($pending, NewestCi::Pending === $this->after($lines)->newestCiOn(new ListedHead('widget', self::FIX, 'a')));
     }
 
     /**
@@ -48,5 +44,45 @@ final class WatchedHeadsTest extends TestCase
         yield 'a failed read after the pending line' => [[$pending, [LedgerEventKind::HeadFailed, []]], true];
         yield 'a red line after the pending one' => [[$pending, [LedgerEventKind::HeadRed, []]], false];
         yield 'a queued round after the pending line' => [[$pending, [LedgerEventKind::RoundQueued, []]], false];
+    }
+
+    /**
+     * @param list<array{LedgerEventKind, array<string, string>}> $lines
+     */
+    #[DataProvider('redLines')]
+    public function testCiIsRedOnAHeadOnlyWhileItsNewestCiLineSaysSo(array $lines, bool $red): void
+    {
+        self::assertSame($red, NewestCi::Red === $this->after($lines)->newestCiOn(new ListedHead('widget', self::FIX, 'a')));
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, string>}>, bool}>
+     */
+    public static function redLines(): iterable
+    {
+        $red = [LedgerEventKind::HeadRed, []];
+
+        yield 'no line' => [[], false];
+        yield 'a failed run' => [[$red], true];
+        yield 'a cancelled run no newer run replaced' => [[[LedgerEventKind::HeadRed, ['cause' => 'ci_cancelled']]], true];
+        yield 'a head that did not boot, which is no CI result' => [[[LedgerEventKind::HeadRed, ['cause' => 'boot_failed']]], false];
+        yield 'a red line of another head' => [[[LedgerEventKind::HeadRed, ['head' => 'b']]], false];
+        yield 'a red line of another pull request' => [[[LedgerEventKind::HeadRed, ['change' => 'https://github.com/acme/widget/pull/4872']]], false];
+        yield 'a failed read after the red line' => [[$red, [LedgerEventKind::HeadFailed, []]], true];
+        yield 'a rerun after the red line' => [[$red, [LedgerEventKind::HeadPending, []]], false];
+        yield 'a queued round after the red line' => [[$red, [LedgerEventKind::RoundQueued, []]], false];
+    }
+
+    /**
+     * @param list<array{LedgerEventKind, array<string, string>}> $lines
+     */
+    private function after(array $lines): WatchedHeads
+    {
+        $ledger = new DashboardLedger();
+        foreach ($lines as [$kind, $fields]) {
+            self::assertTrue($ledger->append(new LedgerEvent($kind, json_encode(['project' => 'widget', 'change' => self::FIX, 'head' => 'a', ...$fields], JSON_THROW_ON_ERROR)))->succeeded());
+        }
+
+        return new WatchedHeads($ledger);
     }
 }
