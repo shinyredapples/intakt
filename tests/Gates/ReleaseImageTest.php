@@ -77,6 +77,79 @@ final class ReleaseImageTest extends SandboxTestCase
         self::assertSame(['build'], array_map(static fn (string $call): string => explode(' ', $call)[0], $this->calls($sandbox)));
     }
 
+    public function testAPushThatFailsOnceIsRetriedWithTheSameImage(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob');
+
+        $result = $this->runScript($sandbox, 'v0.1.2');
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        self::assertSame(['build', 'smoke', 'login', 'tag', 'push', 'push'], $this->commands($sandbox));
+    }
+
+    public function testAPushThatKeepsFailingWithUnknownBlobIsBuiltFreshAndSmokeTestedBeforeTheLastAttempt(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob', 'unknown blob');
+
+        $result = $this->runScript($sandbox, 'v0.1.2');
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        self::assertSame(['build', 'smoke', 'login', 'tag', 'push', 'push', 'build', 'smoke', 'tag', 'push'], $this->commands($sandbox));
+        $calls = $this->calls($sandbox);
+        self::assertSame(str_replace('build ', 'build --no-cache ', $calls[0]), $calls[6]);
+        self::assertSame(['smoke intakt:release', 'tag intakt:release ghcr.io/example/repo:0.1.2'], [$calls[7], $calls[8]]);
+    }
+
+    public function testAPushWhoseSecondFailureIsNotUnknownBlobIsRetriedWithoutAFreshBuild(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob', '503 Service Unavailable');
+
+        $result = $this->runScript($sandbox, 'v0.1.2');
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        self::assertSame(['build', 'smoke', 'login', 'tag', 'push', 'push', 'push'], $this->commands($sandbox));
+    }
+
+    public function testAPushThatFailsOnEveryAttemptFailsTheRun(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob', 'unknown blob', 'unknown blob');
+
+        $result = $this->runScript($sandbox, 'v0.1.2');
+
+        self::assertFalse($result->succeeded());
+        self::assertSame(3, array_count_values($this->commands($sandbox))['push']);
+        self::assertStringNotContainsString('Pushed ghcr.io', $result->output);
+        self::assertStringContainsString('All 3 push attempts failed', $result->errors);
+    }
+
+    public function testAFreshBuildThatFailsItsSmokeTestIsNotPushed(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob', 'unknown blob');
+        $sandbox->write('docker/smoke-test.sh', "#!/usr/bin/env bash\necho \"smoke \$*\" >> \"\$CALLS\"\n[[ \$(grep -c '^smoke ' \"\$CALLS\") == 1 ]]\n");
+
+        $result = $this->runScript($sandbox, 'v0.1.2');
+
+        self::assertFalse($result->succeeded());
+        self::assertSame(['build', 'smoke', 'login', 'tag', 'push', 'push', 'build', 'smoke'], $this->commands($sandbox));
+    }
+
+    public function testEachPushAttemptSaysInTheLogWhichOneItIs(): void
+    {
+        $sandbox = $this->sandboxWithFailingPushes('unknown blob', 'unknown blob');
+
+        $result = $this->runScript($sandbox, 'v0.1.2');
+
+        self::assertStringContainsString(<<<'LOG'
+            Push attempt 1 of 3: ghcr.io/example/repo:0.1.2
+            unknown blob
+            Push attempt 2 of 3: ghcr.io/example/repo:0.1.2
+            unknown blob
+            Building ghcr.io/example/repo:0.1.2 again without the cache before the last attempt.
+            Push attempt 3 of 3: ghcr.io/example/repo:0.1.2
+            Pushed ghcr.io/example/repo:0.1.2
+            LOG, $result->output);
+    }
+
     #[DataProvider('tagsThatAreNoRelease')]
     public function testATagThatIsNoReleaseBuildsNothing(string $tag): void
     {
@@ -218,8 +291,9 @@ final class ReleaseImageTest extends SandboxTestCase
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('calls', '');
-        $sandbox->write('bin/docker', self::FAKE_DOCKER);
-        $sandbox->write('docker/smoke-test.sh', "#!/usr/bin/env bash\necho \"smoke \$*\" >> \"\$CALLS\"\n");
+        // The n-th push fails with the n-th line of push-errors and succeeds when there is none.
+        $sandbox->write('bin/docker', self::FAKE_DOCKER."\nif [[ \$1 == push && -f push-errors ]]; then error=\$(sed -n \"\$(grep -c '^push ' \"\$CALLS\")p\" push-errors); [[ -z \$error ]] || { echo \"\$error\" >&2; exit 1; }; fi\n");
+        $sandbox->write('docker/smoke-test.sh',"#!/usr/bin/env bash\necho \"smoke \$*\" >> \"\$CALLS\"\n");
         $sandbox->write('release/README.md', "release\n");
         $git = static fn (string ...$arguments): ProcessResult => $sandbox->run('git', '-C', 'release', ...$arguments);
         $git('init', '--quiet', '--initial-branch=main');
@@ -230,6 +304,23 @@ final class ReleaseImageTest extends SandboxTestCase
         }
 
         return $sandbox;
+    }
+
+    private function sandboxWithFailingPushes(string ...$errors): Sandbox
+    {
+        $sandbox = $this->releaseSandbox(['v0.1.2']);
+        $this->checkOut($sandbox, 'v0.1.2');
+        $sandbox->write('push-errors', implode("\n", $errors)."\n");
+
+        return $sandbox;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function commands(Sandbox $sandbox): array
+    {
+        return array_map(static fn (string $call): string => explode(' ', $call)[0], $this->calls($sandbox));
     }
 
     /**
