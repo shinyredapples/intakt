@@ -176,9 +176,9 @@ final class ScriptedGitHub
 
     public function landingReads(string $repository = 'acme/widgets'): GitHubLandingReads
     {
-        [$calls, $checked] = $this->stack();
+        [$calls, $checked, $jwt] = $this->stack();
 
-        return new GitHubLandingReads(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories(['alpha' => ['github' => $repository]]), new GitHubMoments());
+        return new GitHubLandingReads(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories(['alpha' => ['github' => $repository]]), new GitHubMoments(), new SteeringIdentities(new TrustAnswers($calls), $jwt, ''));
     }
 
     public function openFindings(): PullRequestOpenFindings

@@ -13,11 +13,16 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
+use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Core\Merge\Domain\LandingRefusal;
+use Intakt\Core\Merge\Infrastructure\LandingJobBusy;
+use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
+use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
@@ -25,9 +30,12 @@ use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Core\Merge\UseCase\Land\LandingTurnEnded;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Review\Contract\Labels;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Merge\LandingWorld;
+use Intakt\Tests\Core\Merge\LockStoreWithAnInterlude;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -35,6 +43,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Lock\LockFactory;
 
 // Change 7 is behind main and holds the slot while change 8 waits, because each answer about the merged head decides which of the two the slot belongs to.
 #[Group('persistence')]
@@ -45,8 +54,13 @@ use Symfony\Component\Clock\ClockInterface;
 #[CoversClass(LandingRefusal::class)]
 #[CoversClass(LandingTurnEnded::class)]
 #[CoversClass(LandingTurns::class)]
+#[CoversClass(LandingJobLocks::class)]
+#[CoversClass(LandingJobBusy::class)]
 #[CoversClass(MergeLeftUnlanded::class)]
 #[UsesClass(LandingSlots::class)]
+#[UsesClass(HandReadyHead::class)]
+#[UsesClass(LandingNotChanged::class)]
+#[UsesClass(PushedCommit::class)]
 #[UsesClass(Land::class)]
 #[UsesClass(BranchMerge::class)]
 #[UsesClass(PreparedMerge::class)]
@@ -179,6 +193,7 @@ final class MergedHeadTest extends KernelTestCase
         yield 'a task a person took over' => [static function (LandingWorld $world): void { $world->taskLabels = new Labels('ready', 'hands-off'); }, 'task_hands_off'];
         yield 'a pull request a person took over' => [static function (LandingWorld $world): void { $world->pullLabels = new Labels('hands-off'); }, 'pull_request_hands_off'];
         yield 'an edited pull request' => [static function (LandingWorld $world): void { $world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); }, 'pull_request_edited'];
+        yield 'an edit the forge gave no later update time' => [static function (LandingWorld $world): void { $world->pullContent = 'edited'; }, 'pull_request_edited'];
         yield 'a closed pull request' => [static function (LandingWorld $world): void { $world->pullOpen = false; }, 'pull_request_not_open'];
         yield 'a pull request retargeted to another branch' => [static function (LandingWorld $world): void { $world->base = 'release'; }, 'base_not_main'];
         yield 'a push to the pull request' => [static function (LandingWorld $world): void { $world->pullHeads['7'] = LandingRig::SECOND; }, 'head_moved'];
@@ -377,6 +392,81 @@ final class MergedHeadTest extends KernelTestCase
         self::assertSame(self::WAITING, $this->rig->lines());
     }
 
+    // The forge's clock runs two seconds behind, because only then is the reset still older than the hand-off.
+    public function testABranchPutBackToTheApprovedHeadAfterThePushIsNotPushedAgain(): void
+    {
+        $this->rig->world->publishing = function (): void { $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T09:59:58+00:00'); };
+        $this->rig->deliver($this->job);
+        $this->rig->world->pullHeads['7'] = LandingRig::FIRST;
+        $this->rig->world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T09:59:59+00:00');
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertSame(1, $this->rig->world->publications);
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 pull_request_edited', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    // No later update time, so the answer may as well be an old one the forge still serves.
+    public function testAnOldAnswerThatShowsTheApprovedHeadAgainWaitsWithoutAnotherPush(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->pullHeads['7'] = LandingRig::FIRST;
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+
+        self::assertNotNull($this->rig->deliver($this->job));
+
+        self::assertSame(1, $this->rig->world->publications);
+        self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    public function testAWaitCeilingReachedDuringThePushEndsTheTurnOnlyAfterThePush(): void
+    {
+        $holderDuringThePush = null;
+        $this->rig->world->publishing = function () use (&$holderDuringThePush): void {
+            $this->endTheTurnAtTheCeiling();
+            $holderDuringThePush = $this->rig->holderOf('alpha');
+        };
+        $this->rig->deliver($this->job);
+
+        $this->rig->check()();
+
+        self::assertSame(['7', '8'], [$holderDuringThePush, $this->rig->holderOf('alpha')]);
+        self::assertEquals([new MergeLeftUnlanded('alpha', '7', LandingRig::THIRD)], $this->rig->unlanded);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(HandReadyHead): mixed}>
+     */
+    public static function releasesOfTheHolder(): iterable
+    {
+        yield 'by hand' => [static fn (HandReadyHead $queue): bool => $queue->release('alpha', new ChangeId('7'), LandingRelease::NoLongerReady)];
+        yield 'by a listing without the pull request' => [static fn (HandReadyHead $queue): array => $queue->releaseClosed('alpha', [])];
+        yield 'by another commit' => [static fn (HandReadyHead $queue): bool => $queue->receivePush(new PushedCommit('alpha', new ChangeId('7'), new CommitId(str_repeat('4', 40))), static fn (): null => null)];
+    }
+
+    /**
+     * @param Closure(HandReadyHead): mixed $release
+     */
+    #[DataProvider('releasesOfTheHolder')]
+    public function testAReleaseDuringThePushFailsSoItsCallerTriesAgain(Closure $release): void
+    {
+        $refused = null;
+        $this->rig->world->publishing = function () use ($release, &$refused): void {
+            try {
+                $release($this->rig->queue());
+            } catch (LandingNotChanged $busy) {
+                $refused = $busy;
+            }
+        };
+
+        self::assertNotNull($this->rig->deliver($this->job));
+
+        self::assertInstanceOf(LandingNotChanged::class, $refused);
+        self::assertSame(self::WAITING, $this->rig->lines());
+        $release($this->rig->queue());
+        self::assertNotSame('7', $this->rig->holderOf('alpha'));
+    }
+
     public function testARefusedPushReleasesTheSlotAndPromotesTheNextHead(): void
     {
         $this->rig->world->publishing = static fn (): never => throw BranchNotPushed::because('the remote branch task moved since the merge was prepared');
@@ -416,6 +506,40 @@ final class MergedHeadTest extends KernelTestCase
 
         self::assertNotNull($this->rig->deliver($this->job));
         self::assertSame(self::WAITING, $this->rig->lines());
+    }
+
+    public function testAMergeIsNotPushedToTheBranchOfAnotherBot(): void
+    {
+        $this->rig->world->pullOfAnotherBot = true;
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame(0, $this->rig->world->publications);
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 branch_left_to_its_bot', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testABranchOfAnotherBotThatAlreadyHoldsMainIsHandedOff(): void
+    {
+        $this->rig->world->pullOfAnotherBot = true;
+        $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, $merge->head);
+
+        $this->rig->deliver($this->job);
+
+        self::assertContains('landing_slot_released alpha 7 merged', $this->rig->lines());
+    }
+
+    // Forced at the lock of the push, because that is the last moment another worker can still end the turn.
+    public function testATurnThatEndsAsTheJobTakesTheLockOfThePushPublishesNothing(): void
+    {
+        $this->rig->slots()->keepPreparedMerge('alpha', 1, LandingRig::THIRD);
+        $mergedHead = $this->rig->mergedHead($this->rig->slots(), new LockFactory(new LockStoreWithAnInterlude($this->endTheTurnAtTheCeiling(...))));
+
+        try {
+            $mergedHead->outcomeOf($this->job, $this->rig->clock->now(), LandingRig::THIRD);
+            self::fail('The ended turn must stop the job.');
+        } catch (LandingTurnEnded) {
+            self::assertSame([0, '8'], [$this->rig->world->publications, $this->rig->holderOf('alpha')]);
+        }
     }
 
     // Forced in the last read before the push, because the turn check has to come after it.

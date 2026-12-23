@@ -9,6 +9,8 @@ enum LandingRefusal: string
 {
     // The head lives in another repository, so Intakt has no branch it may merge main into.
     case BranchUnavailable = 'branch_unavailable';
+    // The bot rebases its own branch into a new head, so Intakt pushes no merge of main to it (docs/design/05-architecture/08-merge.md, dependency bots).
+    case BranchLeftToItsBot = 'branch_left_to_its_bot';
     case MainConflicts = 'main_conflicts';
     case MergeNotPrepared = 'merge_not_prepared';
     case MergeNotPublished = 'merge_not_published';

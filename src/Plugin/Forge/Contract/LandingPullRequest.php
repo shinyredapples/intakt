@@ -19,6 +19,8 @@ final readonly class LandingPullRequest
         public ?string $branch,
         // A digest of what people change on a pull request and a push does not, because a push moves the update time as an edit does and only this tells the two apart.
         public string $content,
+        // Opened by a bot account other than Intakt's own, because such a bot rebases its branch itself and a push of Intakt's would take the branch from it.
+        public bool $ofAnotherBot,
     ) {
     }
 }

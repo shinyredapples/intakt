@@ -21,6 +21,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
+use Symfony\Component\Lock\Exception\ExceptionInterface as LockFailure;
 use Symfony\Component\Messenger\Exception\ExceptionInterface;
 
 // Only landing waits, so other heads run CI and reviews while one lands.
@@ -114,7 +115,7 @@ final readonly class HandReadyHead implements LandingQueue
     {
         try {
             return $this->slots->inTurnOf($project, $work);
-        } catch (Exception|LandingNotRecorded|ExceptionInterface $failure) {
+        } catch (Exception|LandingNotRecorded|ExceptionInterface|LockFailure $failure) {
             throw LandingNotChanged::of($project, $failure);
         }
     }

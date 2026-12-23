@@ -15,6 +15,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
+use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 use JsonException;
 use Override;
 use stdClass;
@@ -29,6 +30,7 @@ final readonly class GitHubLandingReads implements LandingReads
         private PartIssueCalls $calls,
         private WatchedRepositories $repositories,
         private GitHubMoments $moments,
+        private SteeringIdentities $identities,
     ) {
     }
 
@@ -43,7 +45,7 @@ final readonly class GitHubLandingReads implements LandingReads
 
         $pull = $this->objectAt($address->pullRequestPath());
 
-        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository), $this->contentOf($pull));
+        return new LandingPullRequest($address->stateIn(get_object_vars($pull)), $this->commitIn($pull, 'head'), $this->textIn($pull, 'base', 'ref'), $this->updatedAtOf($pull), $this->labelsOf($pull), $this->branchIn($pull, $repository), $this->contentOf($pull), $this->isOfAnotherBot($pull));
     }
 
     // GitHub answers a pull request on the issues path too, so an answer that is one is not the task asked for.
@@ -164,5 +166,17 @@ final readonly class GitHubLandingReads implements LandingReads
         ksort($content);
 
         return hash('sha256', json_encode($content, JSON_THROW_ON_ERROR));
+    }
+
+    // The App itself is asked only about a bot, because a person's pull request needs no such read.
+    private function isOfAnotherBot(stdClass $pull): bool
+    {
+        $author = $this->textIn($pull, 'user', 'login');
+
+        try {
+            return $this->identities->isBot($author) && !$this->identities->isOwn($author);
+        } catch (TrustNotChecked $unanswered) {
+            throw new ForgeReadFailed(sprintf('The author of a landing pull request could not be checked against this App: %s', $unanswered->getMessage()), 0, $unanswered);
+        }
     }
 }

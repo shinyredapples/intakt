@@ -105,7 +105,7 @@ final class LandingRig implements MessageBusInterface
 
     public function turns(?Ledger $ledger = null): LandingTurns
     {
-        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock);
+        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock, new LandingJobLocks($this->lockFactory));
     }
 
     public function queue(): HandReadyHead
@@ -118,9 +118,9 @@ final class LandingRig implements MessageBusInterface
         return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness(), $this->world, $this->mergedHead($this->slots()));
     }
 
-    public function mergedHead(LandingSlots $slots): MergedHead
+    public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead
     {
-        return new MergedHead($this->readiness(), $this->world, $this->world, $slots);
+        return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new LandingJobLocks($locks ?? $this->lockFactory));
     }
 
     // One delivery as Messenger makes it; a held job is answered instead of thrown, so a test decides when it comes back.

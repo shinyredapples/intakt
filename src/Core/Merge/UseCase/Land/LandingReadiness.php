@@ -136,19 +136,21 @@ final readonly class LandingReadiness
             $refusal instanceof LandingRefusal => $refusal,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
+            $pull->ofAnotherBot => LandingRefusal::BranchLeftToItsBot,
             default => new BranchTip($branch, $pull->head),
         };
     }
 
-    // The push of the merge updates the pull request too, so once the merge shows, only a time later than the first one shown with it counts, whatever that first one is, because the forge's clock can run behind the one that stamped the hand-off. That first time can be an edit's own, so the content must also still be the one read before the push.
+    // The push of the merge updates the pull request too, so once the merge was shown, only a time later than the first one shown with it counts, whatever that first one is, because the forge's clock can run behind the one that stamped the hand-off. Either time can miss an edit, so the content must also still be the one first read before the push.
     private function isEdited(Land $land, DateTimeImmutable $readyAt, LandingPullRequest $pull): bool
     {
         $holder = $this->slots->holderOf($land->project);
-        if ($holder?->turn !== $land->turn || $pull->head->hash !== $holder->mergeOfThisTurn()) {
-            return $this->isEditedBeforeThePush($land, $readyAt, $pull);
+        if ($holder?->turn !== $land->turn) {
+            return $pull->updatedAt > $readyAt;
         }
 
-        if ($pull->content !== $holder->contentBeforePush) {
+        $showsTheMerge = $pull->head->hash === $holder->mergeOfThisTurn();
+        if ($pull->content !== $holder->contentBeforePush && ($showsTheMerge || null !== $holder->contentBeforePush)) {
             return true;
         }
 
@@ -156,9 +158,13 @@ final readonly class LandingReadiness
             return $pull->updatedAt > $holder->mergeShownAt;
         }
 
-        $this->slots->keepMergeShownAt($land->project, $land->turn, $pull->updatedAt);
+        if ($showsTheMerge) {
+            $this->slots->keepMergeShownAt($land->project, $land->turn, $pull->updatedAt);
 
-        return false;
+            return false;
+        }
+
+        return $this->isEditedBeforeThePush($land, $readyAt, $pull);
     }
 
     // Stored before the push, because the worker can die right after it and the next delivery then has nothing else to compare with.

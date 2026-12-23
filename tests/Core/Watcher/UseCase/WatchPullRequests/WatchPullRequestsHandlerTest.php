@@ -66,6 +66,7 @@ use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
+use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
@@ -2410,7 +2411,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $holder = $slots->holderOf('alpha');
         self::assertNotNull($holder);
 
-        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock)->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
         $this->tick();
 
         self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
@@ -4455,12 +4456,17 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         return new MessageBus([new HandleMessageMiddleware(new HandlersLocator([MergeLeftUnlanded::class => [$handler]]), true)]);
     }
 
+    private function landingLocks(): LandingJobLocks
+    {
+        return new LandingJobLocks(new LockFactory(new InMemoryStore()));
+    }
+
     // The production landing queue on the watcher's database, because the listing must consult the real slot; change 7's reviewed green head holds it in turn 1.
     private function greenHeadOfSevenHoldingTheLandingSlot(): LandingSlots
     {
         $slots = new LandingSlots($this->entities->getConnection());
         // A bus without handlers, because the landing job itself is not under test here.
-        $landing = new HandReadyHead($slots, new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock), $this->clock);
+        $landing = new HandReadyHead($slots, new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks()), $this->clock);
         $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
         $this->reviewLane = $this->pushedHeads($landing);
         $this->handler = $this->handler();

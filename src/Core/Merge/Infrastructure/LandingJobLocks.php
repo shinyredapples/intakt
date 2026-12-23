@@ -11,6 +11,7 @@ use Symfony\Component\Lock\LockInterface;
 final readonly class LandingJobLocks
 {
     private const string PREFIX = 'merge-landing-job-';
+    private const string PUSH_PREFIX = 'merge-landing-push-';
 
     public function __construct(
         private LockFactory $locks,
@@ -32,5 +33,24 @@ final readonly class LandingJobLocks
         }
 
         return $lock;
+    }
+
+    // Apart from the job's lock, because a turn may end while its job reads the forge but not while it pushes.
+    public function pushLockOf(string $project): LockInterface
+    {
+        return $this->locks->createLock(self::PUSH_PREFIX.hash('sha256', $project), autoRelease: false);
+    }
+
+    // Asked inside LandingSlots::inTurnOf and not kept, because a job that takes the lock later checks its turn under that same row lock before it pushes.
+    public function isPushing(string $project): bool
+    {
+        $lock = $this->pushLockOf($project);
+        if (!$lock->acquire()) {
+            return true;
+        }
+
+        $lock->release();
+
+        return false;
     }
 }

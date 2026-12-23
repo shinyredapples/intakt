@@ -23,6 +23,8 @@ use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RepositoryAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
+use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -34,6 +36,8 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(RepositoryAddress::class)]
 #[UsesClass(WatchedRepositories::class)]
+#[UsesClass(SteeringIdentities::class)]
+#[UsesClass(TrustAnswers::class)]
 #[UsesClass(GitHubCalls::class)]
 #[UsesClass(GitHubMoments::class)]
 #[UsesClass(CheckedInstallationTokens::class)]
@@ -57,7 +61,7 @@ final class GitHubLandingReadsTest extends TestCase
 
         $pull = $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
 
-        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off'), null, $pull->content), $pull);
+        self::assertEquals(new LandingPullRequest(BranchChangeState::Open, new CommitId(self::HEAD), 'main', new DateTimeImmutable('2026-12-19T09:00:00+00:00'), new Labels('hands-off'), null, $pull->content, false), $pull);
     }
 
     /**
@@ -149,6 +153,46 @@ final class GitHubLandingReadsTest extends TestCase
         $this->recordPull(['head' => ['ref' => 'feature/widget', 'sha' => self::HEAD, 'repo' => ['id' => 1]]]);
 
         $this->expectException(ForgeReadFailed::class);
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function authors(): iterable
+    {
+        yield 'a dependency bot' => ['dependabot[bot]', true];
+        yield 'Intakt itself' => ['Intakt[bot]', false];
+        yield 'a person named like a bot' => ['dependabot', false];
+    }
+
+    #[DataProvider('authors')]
+    public function testOnlyABotThatIsNotIntaktKeepsItsBranch(string $author, bool $ofAnotherBot): void
+    {
+        $this->recordPull(['user' => ['login' => $author]]);
+
+        self::assertSame($ofAnotherBot, $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL))->ofAnotherBot);
+    }
+
+    public function testAPullRequestAnswerWithoutItsAuthorFailsTheRead(): void
+    {
+        $this->recordPull(['user' => null]);
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessageIsOrContains('"user.login"');
+
+        $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
+    }
+
+    // Read as neither, because a bot taken for Intakt would get a push it must never get.
+    public function testABotThatCannotBeToldFromIntaktFailsTheRead(): void
+    {
+        $this->github->appSlug = null;
+        $this->recordPull(['user' => ['login' => 'dependabot[bot]']]);
+
+        $this->expectException(ForgeReadFailed::class);
+        $this->expectExceptionMessageIsOrContains('could not be checked against this App');
 
         $this->github->landingReads()->pullRequestOf('alpha', new ChangeId(self::PULL));
     }
@@ -395,6 +439,7 @@ final class GitHubLandingReadsTest extends TestCase
             'number' => 8,
             'state' => 'open',
             'merged' => false,
+            'user' => ['login' => 'someone'],
             'head' => ['ref' => 'feature/widget', 'sha' => self::HEAD],
             'base' => ['ref' => 'main', 'sha' => self::MAIN],
             'updated_at' => '2026-12-19T09:00:00Z',

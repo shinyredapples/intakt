@@ -24,13 +24,21 @@ final readonly class LandingTurns
         private Ledger $ledger,
         private MessageBusInterface $commands,
         private ClockInterface $clock,
+        private LandingJobLocks $locks,
     ) {
     }
 
-    // A caller naming a head must leave a replacement alone. Releasing the holder promotes the oldest waiter.
+    // A caller naming a head must leave a replacement alone. Releasing the holder promotes the oldest waiter. Thrown during its push, because the next holder must not start before the push ended and the caller has to come back.
+    /**
+     * @throws LandingJobBusy
+     */
     public function release(ChangeHead $released, LandingRelease $why): bool
     {
         $holder = $this->slots->holderOf($released->project);
+        if ($holder?->change === $released->change && $this->locks->isPushing($released->project)) {
+            throw LandingJobBusy::whilePushing($released->project);
+        }
+
         if (!$holder instanceof LandingSlot || $holder->change !== $released->change || !$this->slots->free($released->project, $released->change, $released->head ?? $holder->head)) {
             return $this->slots->forget($released->project, $released->change, $released->head);
         }
@@ -40,11 +48,11 @@ final readonly class LandingTurns
         return true;
     }
 
-    // A stale observation must leave even the same head alone if it has since taken a new turn. The holder is read again, because the turn may have recorded its merge since.
+    // A stale observation must leave even the same head alone if it has since taken a new turn. The holder is read again, because the turn may have recorded its merge since. A turn that pushes right now is left for the next check.
     public function releaseTurn(LandingSlot $read, LandingRelease $why): bool
     {
         $holder = $this->slots->holderOf($read->project);
-        if ($holder?->turn !== $read->turn || !$this->slots->freeTurn($read->project, $read->turn)) {
+        if ($holder?->turn !== $read->turn || $this->locks->isPushing($read->project) || !$this->slots->freeTurn($read->project, $read->turn)) {
             return false;
         }
 
