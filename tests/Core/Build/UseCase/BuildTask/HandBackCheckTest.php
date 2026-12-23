@@ -13,6 +13,8 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
@@ -35,6 +37,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(HandBackCheck::class)]
 #[CoversClass(BuildChangeSize::class)]
 #[UsesClass(HandBackFile::class)]
+#[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BranchHead::class)]
 #[UsesClass(ObjectIdMalformed::class)]
 #[UsesClass(AcceptedHandBack::class)]
@@ -58,7 +61,7 @@ final class HandBackCheckTest extends TestCase
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new AcceptedHandBack(null, 'not-an-id', 1));
 
-        self::assertSame('"not-an-id" is no object id', $this->check($checks)->check($this->request(), 'BUNDLE'));
+        self::assertSame('"not-an-id" is no object id', $this->check($checks)->check($this->request(), $this->built()));
     }
 
     public function testABareInvalidArgumentExceptionFromTheChecksPassesThrough(): void
@@ -68,7 +71,7 @@ final class HandBackCheckTest extends TestCase
 
         $this->expectExceptionObject(new InvalidArgumentException('a bug in the checks'));
 
-        $this->check($checks)->check($this->request(), 'BUNDLE');
+        $this->check($checks)->check($this->request(), $this->built());
     }
 
     public function testTheMergeOfMainIsAskedForOnlyWhenTheRequestAuthorizesIt(): void
@@ -83,7 +86,7 @@ final class HandBackCheckTest extends TestCase
                 return new AcceptedHandBack(null, 'not-an-id', 1);
             });
 
-            $this->check($checks)->check(new BuildTaskRequest('acme', 7, 'remote', 'task-7', '/clone', 'image', mergeMain: $mergeMain), 'BUNDLE');
+            $this->check($checks)->check(new BuildTaskRequest('acme', 7, 'remote', 'task-7', '/clone', 'image', mergeMain: $mergeMain), $this->built());
         }
 
         self::assertSame([false, true], $asked);
@@ -103,10 +106,30 @@ final class HandBackCheckTest extends TestCase
         $checkout->expects(self::never())->method('takeCheckedHead');
         $check = new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), self::PRECHECK));
 
-        $result = $check->check($this->request(), 'BUNDLE', $this->remainder());
+        $result = $check->check($this->request(), $this->built($this->remainder()));
 
         self::assertEquals(EndedStep::ofFailedChecks(BuildStep::HandBackCheck, 'the title or body of the remainder holds the value of a credential mounted into the build job'), $result);
         self::assertSame(["Add the export\n\nBuild it."], $scanned);
+    }
+
+    public function testARefusedPullRequestTextFailsTheChecksWithItsFixedReasonAndTheCloneNeverTakesTheHead(): void
+    {
+        $scanned = [];
+        $checks = self::createStub(HandBackChecks::class);
+        $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('a', 40), 0));
+        $checks->method('refusalOfText')->willReturnCallback(static function (HandBack $handBack, string $text) use (&$scanned): HandBackRefusal {
+            $scanned[] = $text;
+
+            return HandBackRefusal::TextHoldsCredential;
+        });
+        $checkout = self::createMock(BuildCheckout::class);
+        $checkout->expects(self::never())->method('takeCheckedHead');
+        $check = new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), self::PRECHECK));
+
+        $result = $check->check($this->request(), $this->built());
+
+        self::assertEquals(EndedStep::ofFailedChecks(BuildStep::HandBackCheck, 'the pull request text holds the value of a credential mounted into the build job'), $result);
+        self::assertSame(["feat: x\n\nThe body."], $scanned);
     }
 
     public function testARemainderTheScanCannotReadIsTheFailureOfTheStep(): void
@@ -116,7 +139,7 @@ final class HandBackCheckTest extends TestCase
         $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('a', 40), 0));
         $checks->method('refusalOfRemainder')->willThrowException($failure);
 
-        self::assertSame($failure->getMessage(), $this->check($checks)->check($this->request(), 'BUNDLE', $this->remainder()));
+        self::assertSame($failure->getMessage(), $this->check($checks)->check($this->request(), $this->built($this->remainder())));
     }
 
     public function testAnAcceptedHeadOneCharacterAboveTheTargetFailsTheChecksAndTheCloneNeverTakesIt(): void
@@ -125,7 +148,7 @@ final class HandBackCheckTest extends TestCase
         $checkout = $this->mirrorCheckout();
         $checkout->expects(self::never())->method('takeCheckedHead');
 
-        $result = $this->measuredCheck($checkout, $head)->check($this->request(), 'BUNDLE');
+        $result = $this->measuredCheck($checkout, $head)->check($this->request(), $this->built());
 
         self::assertEquals(EndedStep::ofFailedChecks(BuildStep::HandBackCheck, 'the change is 120001 characters of diff against main, above the build size target of 120000, so nothing is pushed'), $result);
         self::assertInstanceOf(EndedStep::class, $result);
@@ -138,7 +161,7 @@ final class HandBackCheckTest extends TestCase
         $checkout = $this->mirrorCheckout();
         $checkout->expects(self::once())->method('takeCheckedHead')->with('acme', new BranchHead('task-7', $head), '/clone');
 
-        $result = $this->measuredCheck($checkout, $head)->check($this->request(), 'BUNDLE');
+        $result = $this->measuredCheck($checkout, $head)->check($this->request(), $this->built());
 
         self::assertEquals(new AcceptedHandBack(null, $head, 0), $result);
     }
@@ -149,7 +172,7 @@ final class HandBackCheckTest extends TestCase
         $checkout = $this->mirrorCheckout();
         $checkout->expects(self::never())->method('takeCheckedHead');
 
-        $result = $this->measuredCheck($checkout, str_repeat('0', 40))->check($this->request(), 'BUNDLE');
+        $result = $this->measuredCheck($checkout, str_repeat('0', 40))->check($this->request(), $this->built());
 
         self::assertSame('the size of the change could not be measured, so nothing is pushed', $result);
     }
@@ -164,7 +187,7 @@ final class HandBackCheckTest extends TestCase
         $checks->method('check')->willReturn(new AcceptedHandBack(null, $head, 0));
         $handBack = new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/'.$script));
 
-        $result = $handBack->check($this->request(), 'BUNDLE');
+        $result = $handBack->check($this->request(), $this->built());
 
         self::assertSame('the size of the change could not be measured, so nothing is pushed', $result);
     }
@@ -196,6 +219,11 @@ final class HandBackCheckTest extends TestCase
         $checkout->method('mirrorOf')->willReturn('/mirror');
 
         return new HandBackCheck($checkout, $checks, new HandBackFile($checkout, new Filesystem(), $this->folder), new BuildChangeSize(new HardenedGit(), self::PRECHECK));
+    }
+
+    private function built(?BuildRemainder $remainder = null): BuildJobOutcome
+    {
+        return new BuildJobOutcome(BuildVerdict::Built, 'BUNDLE', "feat: x\n\nThe body.", remainder: $remainder);
     }
 
     private function remainder(): BuildRemainder

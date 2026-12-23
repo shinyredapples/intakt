@@ -63,6 +63,7 @@ use Intakt\Core\Build\UseCase\HandOverTask\NewestBuildStep;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
@@ -121,6 +122,7 @@ use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Build\OneLogin;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
@@ -198,6 +200,8 @@ use Symfony\Component\Messenger\Exception\UnrecoverableExceptionInterface;
 #[UsesClass(ScriptedJobRunner::class)]
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
+#[UsesClass(BuildLoginFile::class)]
+#[UsesClass(OneLogin::class)]
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildJobObserver::class)]
 #[UsesClass(BundleTrees::class)]
@@ -894,7 +898,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $routing->method('tierFor')->willReturn(new TierChoice(Tier::Standard, TierReason::Default));
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
-        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $this->imageRecordingRunner(), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $this->imageRecordingRunner(), new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()), new BuildLoginFile(new Filesystem(), new MockClock(), $this->folder.'/prompts'));
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new AcceptedHandBack(null, str_repeat('a', 40), 0));
         $checkJobs = self::createStub(CheckJobs::class);
@@ -919,7 +923,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
         $issues->method('readOpen')->willReturnCallback(fn (): ListedIssue => 1 === ++$this->reads && $this->firstReadFails ? throw new RuntimeException('Transient local read failure') : $this->issue);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($checkedAgainst), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps), new FileBuildRemainder(self::createStub(TaskParts::class)));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($checkedAgainst), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps), new FileBuildRemainder(self::createStub(TaskParts::class)), new OneLogin());
     }
 
     private function recordingCheckout(): BuildCheckout

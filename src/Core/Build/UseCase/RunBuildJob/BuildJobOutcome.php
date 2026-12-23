@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
@@ -32,6 +33,8 @@ final readonly class BuildJobOutcome
         public ?ContextFigures $context = null,
         // Only in a built outcome, because only a job that bundled a smaller change leaves work out for size; untrusted until the head passes the checks.
         public ?BuildRemainder $remainder = null,
+        // The login the job held, because a new pick for the checks could name another account and miss the value this job could copy.
+        public ?AccountLogin $login = null,
     ) {
     }
 
@@ -78,5 +81,10 @@ final readonly class BuildJobOutcome
     public function observedAs(BuildObservation $observation): self
     {
         return clone($this, ['observation' => $observation]);
+    }
+
+    public function ofJobHolding(?AccountLogin $login): self
+    {
+        return clone($this, ['login' => $login]);
     }
 }

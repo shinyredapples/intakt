@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
@@ -45,6 +46,8 @@ final readonly class RunBuildJob
 
     public const string PROMPT = '/input/prompt.md';
 
+    public const string LOGIN = '/input/login';
+
     public const string BUNDLE = 'handback.bundle';
 
     public const string PULL_REQUEST_TEXT = 'pull-request.md';
@@ -70,6 +73,9 @@ final readonly class RunBuildJob
     // An exit code for the same reason: a remainder the script could not collect must not read as none, or the smaller bundle would be pushed and the work left out lost.
     public const int REMAINDER_NOT_COLLECTED = 4;
 
+    // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
+    public const int SECONDS = self::ALLOWANCE_SECONDS + 600;
+
     // Covers a failed listing too, because the exception does not say which refusal it was.
     private const string REFUSED_OUTPUT = "no result: the runner refused the job's output: it could not be listed, or an entry in it is not a plain file or could not be read, or it passed the limit on entries or bytes\n";
 
@@ -85,9 +91,6 @@ final readonly class RunBuildJob
 
     // Below the job's own limit, because the runner's kill keeps no output, while the script's cut still bundles what the session committed.
     private const int ALLOWANCE_SECONDS = BuildLimits::SESSION_SECONDS;
-
-    // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
-    private const int SECONDS = self::ALLOWANCE_SECONDS + 600;
 
     private int $toolTimeLimitSeconds;
 
@@ -112,6 +115,7 @@ final readonly class RunBuildJob
         private IsolatedSessionLog $sessionLog,
         private BuildJobObserver $observer,
         private BuildStopRule $stopRule,
+        private BuildLoginFile $loginFile,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -135,6 +139,11 @@ final readonly class RunBuildJob
     #[NoDiscard]
     public function run(BuildJob $job): BuildJobOutcome
     {
+        return $this->loginFile->whileMounted($job->login, fn (JobInput ...$login): BuildJobOutcome => $this->ranWith($job, ...array_values($login)))->ofJobHolding($job->login);
+    }
+
+    private function ranWith(BuildJob $job, JobInput ...$login): BuildJobOutcome
+    {
         $model = $this->modelFor($job);
         $clone = new JobInput($this->folder($job->clone), self::CLONE);
         // The command and the builder's check are taken before the prompt file exists, so a script that cannot be read leaves no prompt behind.
@@ -149,7 +158,7 @@ final readonly class RunBuildJob
         try {
             // Written and turned into the spec inside the try, because once the prompt file exists every failure must remove it, a failed write and a refused input included.
             $this->filesystem->appendToFile($prompt, $this->prompts->textFor($job->brief));
-            $spec = $this->specOf($job, $command, $clone, new JobInput($prompt, self::PROMPT), $precheck);
+            $spec = $this->specOf($job, $command, $clone, new JobInput($prompt, self::PROMPT), $precheck, ...$login);
             // Set only here, so whatever fails before the runner is called, of any exception class, never reads the cause.
             $reachedRunner = true;
             $outcome = $this->outcomeOfRunning($job, $spec, $clone->hostPath);
@@ -207,7 +216,7 @@ final readonly class RunBuildJob
 
     private function commandOf(BuildJob $job, string $model): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds);
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds, ...($job->login instanceof AccountLogin ? [self::LOGIN] : []));
     }
 
     // Checked before the mount, because an engine may make a missing host path an empty folder, and the builder would then miss its check without being told.
