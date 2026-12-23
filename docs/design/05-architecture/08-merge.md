@@ -184,10 +184,11 @@ A pull request is a **blocker** when the gate it fixes fails on main's own head:
   - Only heads this install pushed, on a pull request it opened, get a finish-first merge. It counts as no rework run. Reject pushes missing the fix. Resume normal checks.
   - A failed or killed merge goes to the Maintainer once. Never retry that hold.
   - For other heads, ask the author once per head to merge main. Never close, reopen, rerun or push to them.
-- **A stalled blocker becomes an owner action** (#5473, part 1 of #4885). Every minute plain code checks each marked blocker. One still open 30 minutes after its head turned green, with no build, review or CI run working on it, becomes an owner action naming the one thing that holds it, with the pull request link. Reason: a fix every other pull request waits on is to merge within the hour, or the owner is told what holds it.
-  - *Built for an open finding.* The most severe open finding is named. A blocker held by a missing approval or a red check raises nothing yet (part 2 of #4885).
-  - *Once per head and finding.* The owner action stays until the blocker merges, closes, gets a new head or is worked on again, and notifies once for the same head and finding.
-- **Planned.** Marking for gates other than the audit (once a rule names their inputs), the blockers' merge priority (#5147, after the merge step #344) and the stall check for a missing approval or a red check are planned parts of #4880.
+- **A stalled blocker becomes an owner action** (#5473 and #5474, parts 1 and 2 of #4885). Every minute plain code checks each marked blocker. One still open 30 minutes after its head turned green, with no build, review or CI run working on it, becomes an owner action naming the one thing that holds it, with the pull request link. Reason: a fix every other pull request waits on is to merge within the hour, or the owner is told what holds it.
+  - *One hold is named, in this order.* A red check (CI on the head failed, or was cancelled with nothing replacing it), then the most severe open finding, then a missing approval. Reason: no review settles a head whose CI is red, and an open finding is why the approval is missing.
+  - *An approval is missing* while the newest review published on that head has not approved it, or none was published, and while a protected head waits for the owner's approval. An approved head with green CI that is not merged yet raises nothing.
+  - *Once per head and hold.* The owner action stays until the blocker merges, closes, gets a new head, is worked on again or nothing named here holds it. It notifies once for the same head and hold; two findings are two holds.
+- **Planned.** Marking for gates other than the audit (once a rule names their inputs) and the blockers' merge priority (#5147, after the merge step #344) are planned parts of #4880.
 
 ## Hands-off and take-over
 
