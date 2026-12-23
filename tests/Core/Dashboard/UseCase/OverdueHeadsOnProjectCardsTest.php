@@ -38,18 +38,22 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\Infrastructure\PublishedLiveEvents;
 use Intakt\Tests\Core\Review\SampleIdentity;
+use Intakt\Tests\Support\DiffRead;
 use Intakt\Tests\Support\PinnableClock;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Bridge\Doctrine\DataCollector\DoctrineDataCollector;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\EventDispatcher\EventDispatcherInterface;
+use Symfony\Component\HttpKernel\Profiler\Profile;
+use Symfony\Component\HttpKernel\Profiler\Profiler;
 use Symfony\Component\Uid\Uuid;
 
 // Through the kernel, the database and the Doctrine ledger, because the two views must agree on the same stored heads and each builds its own board to find their rounds.
@@ -63,6 +67,8 @@ use Symfony\Component\Uid\Uuid;
 final class OverdueHeadsOnProjectCardsTest extends WebTestCase
 {
     private const string GREEN_AT = '2026-11-02T10:00:00+00:00';
+    private const string PULL_REQUEST = 'https://github.com/acme/widgets/pull/7';
+    private const string OTHER_PULL_REQUEST = 'https://github.com/acme/widgets/pull/6';
 
     private KernelBrowser $browser;
     private PinnableClock $clock;
@@ -87,19 +93,39 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
     #[DataProvider('stages')]
     public function testTheProjectCardShowsTheSameOverdueHeadAndWaitReasonAsTheStatus(array $stages, string $reason): void
     {
-        $open = $this->greenHead('alpha', '7');
-        $this->reach($stages, $open);
+        $this->reach($stages, $this->greenHead('alpha', self::PULL_REQUEST));
         $this->clock->sleep(20 * 60);
 
-        $status = $this->statusOf('alpha');
+        self::assertSame([['change' => self::PULL_REQUEST, 'head' => SampleIdentity::HEAD, 'green_since' => self::GREEN_AT, 'reason' => $reason]], $this->statusOf('alpha'));
+        self::assertSame(['#7 at aaaaaaaaaaaa '.GreenHeadWait::from($reason)->plainWords()], $this->cardLinesOf('alpha'));
+    }
 
-        self::assertSame([['change' => '7', 'head' => SampleIdentity::HEAD, 'green_since' => self::GREEN_AT, 'reason' => $reason]], $status);
-        self::assertSame($this->linesExpectedOf($status), $this->cardLinesOf('alpha'));
+    public function testAHeadWhoseChangeIsNoGitHubAddressIsNamedAsRecordedWithoutANumberSign(): void
+    {
+        $this->greenHead('alpha', 'feat/widgets');
+        $this->clock->sleep(20 * 60);
+
+        self::assertSame(['feat/widgets at aaaaaaaaaaaa waiting to start'], $this->cardLinesOf('alpha'));
+    }
+
+    public function testTheProjectsPageReadsNoDiffOfAStoredRoundOfAnOverdueHead(): void
+    {
+        $this->reach(['stored', 'started', 'judged'], $this->greenHead('alpha', self::PULL_REQUEST));
+        $this->store(self::PULL_REQUEST, 2);
+        $this->clock->sleep(20 * 60);
+        // Forgotten, because the page must read the rounds from their table as a new process does.
+        $this->entities->clear();
+
+        $queries = $this->queriesOfTheProjectsPage();
+
+        self::assertSame(['#7 at aaaaaaaaaaaa judged, verdict not published'], $this->linesOf($this->browser->getCrawler(), 'alpha'));
+        self::assertNotSame([], array_filter($queries, static fn (string $sql): bool => str_contains($sql, 'review_round')));
+        self::assertSame([], array_values(array_filter($queries, DiffRead::isMadeBy(...))));
     }
 
     public function testAHeadOneSecondShortOfTwentyMinutesIsOnNeitherView(): void
     {
-        $this->greenHead('alpha', '7');
+        $this->greenHead('alpha', self::PULL_REQUEST);
         $this->clock->sleep(20 * 60 - 1);
 
         self::assertSame([], $this->statusOf('alpha'));
@@ -109,25 +135,25 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
     public function testAPublishedVerdictClearsTheHeadFromTheStatusAndThePushedCard(): void
     {
         // A second head stays overdue, so only the published one can be what left both views.
-        $this->greenHead('alpha', '6');
-        $round = $this->reach(['stored', 'started', 'judged'], $this->greenHead('alpha', '7'));
+        $this->greenHead('alpha', self::OTHER_PULL_REQUEST);
+        $round = $this->reach(['stored', 'started', 'judged'], $this->greenHead('alpha', self::PULL_REQUEST));
         self::assertNotNull($round);
         $this->clock->sleep(20 * 60);
-        self::assertSame(['6', '7'], array_column($this->statusOf('alpha'), 'change'));
+        self::assertSame([self::OTHER_PULL_REQUEST, self::PULL_REQUEST], array_column($this->statusOf('alpha'), 'change'));
         self::assertCount(2, $this->cardLinesOf('alpha'));
 
         $round->recordPublication($this->clock->now(), HeadStatus::Success, OwnerFindings::None);
         $this->entities->flush();
         $this->dispatcher()->dispatch(new VerdictPublished($round->id()->toRfc4122()));
 
-        self::assertSame(['6'], array_column($this->statusOf('alpha'), 'change'));
+        self::assertSame([self::OTHER_PULL_REQUEST], array_column($this->statusOf('alpha'), 'change'));
         self::assertSame(['#6 at aaaaaaaaaaaa waiting to start'], $this->cardLinesOf('alpha'));
         self::assertSame(['#6 at aaaaaaaaaaaa waiting to start'], $this->linesOf($this->pushedCards(), 'alpha'));
     }
 
     public function testAnOverdueHeadIsOnItsOwnProjectsCardOnly(): void
     {
-        $this->greenHead('beta', '9');
+        $this->greenHead('beta', 'https://github.com/acme/gadgets/pull/9');
         $this->clock->sleep(20 * 60);
 
         self::assertSame([], $this->cardLinesOf('alpha'));
@@ -180,9 +206,8 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
         }
 
         $change = $open->id->value;
-        $round = new ReviewRound(Uuid::v7(), new ReviewTarget(new ReviewSubject('alpha', __DIR__, 'Add the thing.', 'diff --git a/a b/a'), SampleIdentity::any()), new ChangeRound($change, 1, null));
+        $round = $this->store($change, 1);
         $id = $round->id()->toRfc4122();
-        $this->entities->persist($round);
         $this->entities->persist(new StartedRound('alpha', $open, $id));
         $this->entities->flush();
 
@@ -197,6 +222,15 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
         if (in_array('two days later', $stages, true)) {
             $this->clock->sleep(2 * 24 * 60 * 60);
         }
+
+        return $round;
+    }
+
+    private function store(string $change, int $number): ReviewRound
+    {
+        $round = new ReviewRound(Uuid::v7(), new ReviewTarget(new ReviewSubject('alpha', __DIR__, 'Add the thing.', 'diff --git a/a b/a'), SampleIdentity::any()), new ChangeRound($change, $number, null));
+        $this->entities->persist($round);
+        $this->entities->flush();
 
         return $round;
     }
@@ -228,13 +262,25 @@ final class OverdueHeadsOnProjectCardsTest extends WebTestCase
     }
 
     /**
-     * @param list<array<string, string>> $status
-     *
      * @return list<string>
      */
-    private function linesExpectedOf(array $status): array
+    private function queriesOfTheProjectsPage(): array
     {
-        return array_map(static fn (array $head): string => sprintf('#%s at %s %s', $head['change'], substr($head['head'], 0, 12), GreenHeadWait::from($head['reason'])->plainWords()), $status);
+        // The kernel is not rebooted before the request, so without this the profile would also count the queries that wrote the rows.
+        $profiler = self::getContainer()->get('profiler');
+        self::assertInstanceOf(Profiler::class, $profiler);
+        $profiler->reset();
+        $this->browser->enableProfiler();
+        $this->browser->request('GET', '/projects');
+        self::assertResponseIsSuccessful();
+        $profile = $this->browser->getProfile();
+        self::assertInstanceOf(Profile::class, $profile);
+        $collector = $profile->getCollector('db');
+        self::assertInstanceOf(DoctrineDataCollector::class, $collector);
+        $logged = $collector->getQueries()['default'] ?? [];
+        self::assertIsArray($logged);
+
+        return array_values(array_map(static fn (mixed $query): string => is_array($query) && is_string($query['sql'] ?? null) ? $query['sql'] : '', $logged));
     }
 
     /**

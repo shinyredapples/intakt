@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Dashboard\Domain;
 
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Without the moment it turned green, because no card shows it.
@@ -15,5 +16,10 @@ final readonly class OverdueHead
         public string $head,
         public GreenHeadWait $reason,
     ) {
+    }
+
+    public function name(): string
+    {
+        return ChangeAddress::shortName($this->change);
     }
 }

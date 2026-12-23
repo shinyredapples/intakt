@@ -39,6 +39,14 @@ final readonly class ChangeAddress
         return 1 === preg_match(self::PULL_REQUEST_PATH, $uri->getRawPath(), $match) ? $match[3] : null;
     }
 
+    // "#7" for a GitHub pull request, because the page or card that shows it already names the project; any other address as recorded, because it has no shorter name.
+    public static function shortName(string $address): string
+    {
+        $number = self::pullRequestNumber($address);
+
+        return null === $number ? $address : '#'.$number;
+    }
+
     // "owner/name" in lower case, null for an address that is no GitHub pull request, so a caller can check the repository a write would go to.
     public static function repository(string $address): ?string
     {
