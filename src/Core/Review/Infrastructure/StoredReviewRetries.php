@@ -4,10 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use DateTimeImmutable;
 use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\ReviewRetries;
-use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\KeptPublication;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
@@ -20,11 +19,8 @@ final readonly class StoredReviewRetries implements ReviewRetries
 
     public function verdictAt(string $project, string $change, CommitId $head): HeadVerdict
     {
-        $published = array_find(
-            $this->rounds->ofEverySpelling($project, $change),
-            static fn (ReviewRound $round): bool => $round->headHash() === $head->hash && $round->publishedAt() instanceof DateTimeImmutable,
-        );
+        $publication = $this->rounds->publicationAt($project, $change, $head);
 
-        return $published instanceof ReviewRound ? HeadVerdict::published($published->publishedStatus()) : HeadVerdict::unpublished();
+        return $publication instanceof KeptPublication ? HeadVerdict::published($publication->status()) : HeadVerdict::unpublished();
     }
 }
