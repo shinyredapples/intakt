@@ -150,7 +150,7 @@ final readonly class RunBuildJob
      */
     public function refuseAnotherProvider(string $project, Tier $tier): void
     {
-        (void) $this->modelFor($project, $tier);
+        $this->modelFor($project, $tier);
     }
 
     private function ranWith(BuildJob $job, JobInput ...$login): BuildJobOutcome
