@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildServices;
@@ -142,9 +143,19 @@ final readonly class RunBuildJob
         return $this->loginFile->whileMounted($job->login, fn (JobInput ...$login): BuildJobOutcome => $this->ranWith($job, ...array_values($login)))->ofJobHolding($job->login);
     }
 
+    // For a caller that picks a login, because a login picked for a tier on another provider would be a pick for a job that never starts.
+    /**
+     * @throws TierResolutionFailure
+     * @throws DeveloperNotOnClaudeCode
+     */
+    public function refuseAnotherProvider(string $project, Tier $tier): void
+    {
+        (void) $this->modelFor($project, $tier);
+    }
+
     private function ranWith(BuildJob $job, JobInput ...$login): BuildJobOutcome
     {
-        $model = $this->modelFor($job);
+        $model = $this->modelFor($job->project, $job->tier);
         $clone = new JobInput($this->folder($job->clone), self::CLONE);
         // The command and the builder's check are taken before the prompt file exists, so a script that cannot be read leaves no prompt behind.
         $command = $this->commandOf($job, $model);
@@ -192,12 +203,16 @@ final readonly class RunBuildJob
         return $outcome->stoppedFor($cause);
     }
 
-    private function modelFor(BuildJob $job): string
+    /**
+     * @throws TierResolutionFailure
+     * @throws DeveloperNotOnClaudeCode
+     */
+    private function modelFor(string $project, Tier $tier): string
     {
-        $resolved = $this->tiers->resolve($job->project, $job->tier);
+        $resolved = $this->tiers->resolve($project, $tier);
 
         if (Provider::ClaudeCode !== $resolved->provider) {
-            throw new DeveloperNotOnClaudeCode($job->project, $job->tier, $resolved->provider);
+            throw new DeveloperNotOnClaudeCode($project, $tier, $resolved->provider);
         }
 
         return $resolved->model;

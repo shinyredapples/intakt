@@ -84,6 +84,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
@@ -358,6 +359,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RecordedBuildStops::class)]
 #[UsesClass(BuildLoginFile::class)]
 #[UsesClass(OneLogin::class)]
+#[UsesClass(DeveloperNotOnClaudeCode::class)]
 #[UsesClass(BuildJobEndFailed::class)]
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildJobObserver::class)]
@@ -1499,6 +1501,23 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
     }
 
+    public function testATierOnAnotherProviderWithoutAClaudeCodeAccountNamesTheProviderAndPicksNoLogin(): void
+    {
+        $tiers = self::createStub(TierResolver::class);
+        $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::Anthropic, 'claude-sonnet-5-5'));
+        $this->tiers = $tiers;
+        $logins = $this->createMock(AccountLogins::class);
+        $logins->expects(self::never())->method('claudeCode')->willThrowException(new NoAccountEnabled(Provider::ClaudeCode));
+        $this->logins = $logins;
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        $refusal = new DeveloperNotOnClaudeCode('alpha', Tier::Standard, Provider::Anthropic)->getMessage();
+        self::assertSame([BuildStep::BuildJob, $refusal], [$outcome->last, $outcome->failure]);
+        self::assertSame($refusal, $ledger->payloads()[3]['failure']);
+    }
+
     public function testACloneThatIsNoFolderAnymoreEndsAtTheBuildJobStepAndNoJobRuns(): void
     {
         $clone = $this->clone;
@@ -1646,7 +1665,7 @@ final class BuildTaskTest extends TestCase
     public function testATierLabelOfTheIssueChoosesTheBuildsTier(): void
     {
         $tiers = $this->createMock(TierResolver::class);
-        $tiers->expects(self::once())->method('resolve')->with('alpha', Tier::Strong)->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-opus-5-5'));
+        $tiers->expects(self::atLeastOnce())->method('resolve')->with('alpha', Tier::Strong)->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-opus-5-5'));
         $this->tiers = $tiers;
 
         $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7, ['intakt', 'model:strong'])])->run($this->request(7, $this->remote->path));
