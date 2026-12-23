@@ -502,11 +502,25 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         });
     }
 
+    /**
+     * @param list<string> $arguments
+     */
+    // The -c settings in front are skipped, so a failure names the git command rather than "-c".
+    private function commandOf(array $arguments): string
+    {
+        $position = 0;
+        while ('-c' === ($arguments[$position] ?? null)) {
+            $position += 2;
+        }
+
+        return $arguments[$position] ?? '';
+    }
+
     // The hardened call is made in here too, because it asks git a question of its own first, which can fail to run like the call itself.
     /**
      * @template T
      *
-     * @param list<string>       $arguments
+     * @param list<string>        $arguments
      * @param Closure(GitCall): T $run
      *
      * @return T
@@ -520,20 +534,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         } catch (ExceptionInterface|IOException $failure) {
             throw new ForgeReadFailed(sprintf('git %s did not run: %s', $this->commandOf($arguments), $failure->getMessage()), $failure->getCode(), previous: $failure);
         }
-    }
-
-    /**
-     * @param list<string> $arguments
-     */
-    // The -c settings in front are skipped, so a failure names the git command rather than "-c".
-    private function commandOf(array $arguments): string
-    {
-        $position = 0;
-        while ('-c' === ($arguments[$position] ?? null)) {
-            $position += 2;
-        }
-
-        return $arguments[$position] ?? '';
     }
 
     /**
