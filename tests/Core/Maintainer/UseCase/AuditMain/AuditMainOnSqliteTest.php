@@ -21,7 +21,6 @@ use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
-use Intakt\Core\Maintainer\Contract\AdvisoryAlerts;
 use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
 use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AdvisoryAlertsOfMain;
