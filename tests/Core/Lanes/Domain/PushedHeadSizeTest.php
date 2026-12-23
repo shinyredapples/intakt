@@ -248,7 +248,7 @@ final class PushedHeadSizeTest extends TestCase
         self::assertSame(2 * mb_strlen(str_replace(' ', '', $line)), PushedHeadSize::ofPatch($move, self::fileDiff('docs/a.md', [], ["caf\xE9 opens"]))->characters);
     }
 
-    // A line that is text itself, one a page that is not text shows escaped, and a plain one beside an escape.
+    // A line that is text itself, one a page that is not text shows escaped and a plain one beside an escape, because main's line matches none of them in one form alone.
     #[TestWith(["caf\u{FFFD}{E9} opens", "caf\u{FFFD}{E9} opens", 'Moved text.'])]
     #[TestWith(["caf\u{FFFD}{EFBFBD} opens", "caf\u{FFFD} opens", 'Moved text.'])]
     #[TestWith(["caf\u{FFFD} opens", "caf\u{FFFD} opens", "\u{FFFD}{E9}"])]

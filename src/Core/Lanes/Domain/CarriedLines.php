@@ -32,15 +32,12 @@ final readonly class CarriedLines
         $held = self::keysOf($files);
         // Only for a change that shows an escape, because escaping megabytes of images on main takes longer than the rest of the measure.
         $escapes = array_any(array_keys($held), static fn (string $key): bool => str_contains($key, self::ESCAPE));
-        $binaries = new BinaryFiles();
         $keys = [];
-        foreach (self::linesAddedBy($mainsPatch) as $line) {
-            // Both, because a page that is text shows the line as it is, also beside one that shows it escaped.
-            foreach ($escapes ? [$line, $binaries->escapedInAFileThatIsNotText($line)] : [$line] as $shown) {
-                $key = self::keyOf($shown);
-                if (isset($held[$key])) {
-                    $keys[$key] = true;
-                }
+        $added = self::linesAddedBy($mainsPatch);
+        foreach ($escapes ? self::alsoEscaped($added) : $added as $line) {
+            $key = self::keyOf($line);
+            if (isset($held[$key])) {
+                $keys[$key] = true;
             }
         }
 
@@ -86,7 +83,7 @@ final readonly class CarriedLines
         for ($start = 0, $length = strlen($patch); $start < $length; $start = $end + 1) {
             $end = strpos($patch, "\n", $start);
             $end = false === $end ? $length : $end;
-            // No line of a hunk starts with "@" or "d", only a hunk's header and the next file's "diff --git".
+            // The first byte is enough, because no line of a hunk starts with "@" or "d", only a hunk's header and the next file's "diff --git".
             $inHunk = match ($patch[$start]) {
                 '@' => true,
                 'd' => false,
@@ -95,6 +92,21 @@ final readonly class CarriedLines
             if ($inHunk && '+' === $patch[$start] && $end > $start + 1) {
                 yield substr($patch, $start + 1, $end - $start - 1);
             }
+        }
+    }
+
+    // Both forms, because a page that is text shows a line as it is, also beside one that shows it escaped.
+    /**
+     * @param iterable<string> $lines
+     *
+     * @return iterable<string>
+     */
+    private static function alsoEscaped(iterable $lines): iterable
+    {
+        $binaries = new BinaryFiles();
+        foreach ($lines as $line) {
+            yield $line;
+            yield $binaries->escapedInAFileThatIsNotText($line);
         }
     }
 

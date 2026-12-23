@@ -16,10 +16,10 @@ final class EnclosingLines
     /** @var non-empty-list<MarkdownScope> */
     private array $scopes;
 
-    // Set once a line was met that the other reading takes differently.
+    // Kept to skip the second reading, because without such a line it is the first one again.
     private bool $readersDiffer = false;
 
-    private function __construct(private readonly bool $quoteGoesOn)
+    private function __construct(private readonly NumberUnderQuote $numberUnderQuote)
     {
         $this->scopes = [MarkdownScope::page()];
     }
@@ -68,12 +68,11 @@ final class EnclosingLines
      */
     private static function readingsOf(array $page, MatchingWork $work): iterable
     {
-        $first = new self(quoteGoesOn: true);
+        $first = new self(NumberUnderQuote::GoesOnWithTheQuote);
         yield from $first->through($page, $work);
 
-        // Only for such a page, because on any other the second reading is the first one again.
         if ($first->readersDiffer) {
-            yield from new self(quoteGoesOn: false)->through($page, $work);
+            yield from new self(NumberUnderQuote::OpensAnItem)->through($page, $work);
         }
     }
 
@@ -150,7 +149,7 @@ final class EnclosingLines
         return [$depth, $line];
     }
 
-    // Markdown readers differ on a line such as "2026. More" right under a quoted paragraph: it goes on with the quote, or it ends the quote and opens an item that encloses what follows. The next item of the list the line falls back to is that item for both.
+    // Not for the next item of the list the line falls back to, because every reader takes "2. b" under "1. a" for that item.
     private function goesOnWithAQuote(string $line, int $depth): bool
     {
         if (!array_last($this->scopes)->holdsAnOpenParagraph() || !MarkdownScope::startsPastOne($line)) {
@@ -164,7 +163,7 @@ final class EnclosingLines
 
         $this->readersDiffer = true;
 
-        return $this->quoteGoesOn;
+        return NumberUnderQuote::GoesOnWithTheQuote === $this->numberUnderQuote;
     }
 
     private function openedIn(string $line, int $at): string
