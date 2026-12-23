@@ -42,8 +42,13 @@ final readonly class AdvisoryAlertsOfMain
         }
     }
 
-    public function raise(string $project, int $issue): void
+    /**
+     * @throws ExceptionInterface
+     */
+    public function raise(string $project, int $issue, LockInterface $lock): void
     {
+        // Renewed before the alert is read, because filing can outlast the lock and the tick that took it may have ended the alert.
+        $lock->refresh();
         $alert = array_find($this->alerts->standingOldestFirst(), static fn (AdvisoryAlert $standing): bool => $standing->isAbout($project, $issue));
 
         if ($alert instanceof AdvisoryAlert) {
@@ -65,9 +70,10 @@ final readonly class AdvisoryAlertsOfMain
             return;
         }
 
+        // Renewed after the read, because a tick that took a lost lock may have ended the alert, or found the issue open again.
+        $lock->refresh();
+
         if ($closed) {
-            // Renewed before the write, because a tick that took a lost lock may have found the issue open again.
-            $lock->refresh();
             $this->alerts->end($alert);
 
             return;

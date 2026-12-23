@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
@@ -40,13 +41,14 @@ final class AdvisoryAlertsOfMainTest extends TestCase
 
     /** @var array<int, bool|ForgeReadFailed> */
     private array $closed = [];
+    private ?Closure $duringTheRead = null;
 
     public function testAFiledBlockerPushesOneOwnerNoticeWithItsLink(): void
     {
         $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
 
-        $this->alerts()->raise('alpha', 5);
-        $this->alerts()->raise('alpha', 5);
+        $this->alerts()->raise('alpha', 5, self::createStub(LockInterface::class));
+        $this->alerts()->raise('alpha', 5, self::createStub(LockInterface::class));
 
         self::assertEquals([new Notice(NoticeKind::Owner, 'alpha', '#5', 'advisory_blocker', 'Main of alpha has security advisories, and no build starts by itself. Blocker #5 waits for a repair: https://github.com/acme/widget/issues/5')], $this->phone->pushed);
     }
@@ -77,7 +79,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
         $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
         $this->ledger->closeAdvisoryBlocker('alpha', 5);
 
-        $this->alerts()->raise('alpha', 5);
+        $this->alerts()->raise('alpha', 5, self::createStub(LockInterface::class));
 
         self::assertSame([], $this->phone->pushed);
     }
@@ -122,6 +124,39 @@ final class AdvisoryAlertsOfMainTest extends TestCase
         self::assertNull($this->ledger->newestOfKind(LedgerEventKind::AdvisoryBlockerClosed));
     }
 
+    // Forced during the read, because the tick that took the lock ends the alert while this one still holds the older answer.
+    public function testATickThatLostItsLockWhileReadingPushesNothingForAnAlertEndedSince(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->closed = [5 => false];
+        $this->duringTheRead = fn () => $this->ledger->closeAdvisoryBlocker('alpha', 5);
+        $lost = self::createStub(LockInterface::class);
+        $lost->method('refresh')->willThrowException(new LockConflictedException());
+
+        try {
+            $this->alerts()->bringUpToDate('alpha', $lost);
+            self::fail('A lost lock must stop the look.');
+        } catch (LockConflictedException) {
+        }
+
+        self::assertSame([], $this->phone->pushed);
+    }
+
+    public function testAFilingThatLostItsLockPushesNothing(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $lost = self::createStub(LockInterface::class);
+        $lost->method('refresh')->willThrowException(new LockConflictedException());
+
+        try {
+            $this->alerts()->raise('alpha', 5, $lost);
+            self::fail('A lost lock must stop the filing.');
+        } catch (LockConflictedException) {
+        }
+
+        self::assertSame([], $this->phone->pushed);
+    }
+
     protected function setUp(): void
     {
         $this->ledger = new DashboardLedger();
@@ -134,6 +169,7 @@ final class AdvisoryAlertsOfMainTest extends TestCase
         $forge = self::createStub(AdvisoryBlockers::class);
         $forge->method('isClosed')->willReturnCallback(function (string $project, int $issue): bool {
             $answer = $this->closed[$issue];
+            $this->duringTheRead?->__invoke();
 
             return $answer instanceof ForgeReadFailed ? throw $answer : $answer;
         });

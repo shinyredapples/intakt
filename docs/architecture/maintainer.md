@@ -129,9 +129,10 @@ Built in issue #5488 (part 4 of #5417). The `advisory_blocker_filed` line is the
 
 - **Raised:** right after the record, `AdvisoryAlertsOfMain` sends one owner notice with the issue's link ([Notifier](notifier.md#callers)). It starts no build, so it is the same at the open pull-request limit and in an install that only reviews.
 - **Kept:** each later look first asks the forge whether the issue is closed (`AdvisoryBlockers::isClosed()`). An open one sends the notice again, for a tick that died after the record; the notice's key keeps it to one push. A failed read is logged, changes nothing and does not stop the filing.
+- **The lock:** it is renewed before a notice is sent or the end is recorded, after the issue was filed or read. A tick that lost it does neither.
 - **Ended:** a closed issue, or one no longer in the repository, appends `advisory_blocker_closed`. This happens before main's CI is asked, because the merged fix also turns main green. An issue reopened and found again stands again without a second push.
 
-The dashboard does not show the alert yet. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`.
+The dashboard does not show the alert yet: #5865 adds its card on Waiting on you, and #5866 the live update. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`.
 
 Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, a slow tick below the forge's reserve, and a project at its open pull-request limit).
 

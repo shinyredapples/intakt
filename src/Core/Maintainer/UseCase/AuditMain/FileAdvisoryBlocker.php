@@ -47,6 +47,6 @@ final readonly class FileAdvisoryBlocker
         $issue = $this->blockers->fileOnce($finding->project, AdvisoryBlockerText::of($finding), $this->filed->issueOf($finding));
         $this->filed->record($finding, $issue);
         $this->logger->info('Issue #{issue} of {project} is the blocker for the advisories Intakt found on {main}.', ['issue' => $issue, 'project' => $finding->project, 'main' => $finding->main->hash]);
-        $this->alerts->raise($finding->project, $issue);
+        $this->alerts->raise($finding->project, $issue, $lock);
     }
 }
