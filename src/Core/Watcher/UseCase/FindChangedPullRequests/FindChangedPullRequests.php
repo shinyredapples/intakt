@@ -78,7 +78,16 @@ final readonly class FindChangedPullRequests
         }
     }
 
-    // For a head the lane was never asked about although it counts as queued, so the next tick asks; null when that head is no longer listed or was sent back before.
+    // In the transaction of the listing that left these merges out of review, because only that listing knows they still wait for their landing turn.
+    /**
+     * @param list<OpenChange> $merges
+     */
+    public function leaveToLanding(string $project, array $merges): void
+    {
+        $this->seen->leaveToLanding($project, $merges);
+    }
+
+    // For a merge the lane was never asked about although it counts as queued, so the next tick asks; null unless the last listing that changed it left it to its landing turn and it was not sent back since.
     public function sendBackToReview(string $project, string $change, string $head): ?OpenChange
     {
         return $this->seen->sendBackToReview($project, $change, $head);

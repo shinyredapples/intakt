@@ -29,9 +29,9 @@ final class SeenChange
     #[ORM\Column(length: 64, nullable: true)]
     private ?string $queuedHead = null;
 
-    // The merge of main last sent back to review, because a late second delivery of that request must not undo what the review lane took since.
+    // The merge a listing left to its landing turn instead of making it a pending head, because only such a merge may be sent back to review when that turn ends.
     #[ORM\Column(length: 64, nullable: true)]
-    private ?string $sentBackHead = null;
+    private ?string $leftToLandingHead = null;
 
     public function __construct(
         #[ORM\Id]
@@ -58,6 +58,11 @@ final class SeenChange
             $this->queuedHead = null;
         }
 
+        // Kept only by a listing that shows nothing new, because any other one makes the head pending unless it leaves it to its landing turn once more.
+        if (!$this->isStillAt($open)) {
+            $this->leftToLandingHead = null;
+        }
+
         $this->head = $open->head->hash;
         $this->updatedAt = $this->momentOf($open);
     }
@@ -67,14 +72,19 @@ final class SeenChange
         return $this->head === $this->queuedHead;
     }
 
-    // False for another head and for one sent back before, because neither may lose what the review lane took.
+    public function leaveToLanding(): void
+    {
+        $this->leftToLandingHead = $this->head;
+    }
+
+    // False for another head and for one no listing left to its landing turn since, because neither may lose what the review lane took.
     public function sendBackToReview(string $head): bool
     {
-        if ($this->head !== $head || $this->sentBackHead === $head) {
+        if ($this->head !== $head || $this->leftToLandingHead !== $head) {
             return false;
         }
 
-        $this->sentBackHead = $head;
+        $this->leftToLandingHead = null;
         $this->queuedHead = null;
 
         return true;

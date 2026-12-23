@@ -15,12 +15,12 @@ use Psr\Log\NullLogger;
 // Covers nothing because the migrations bundle loads migrations by path, so their classes do not exist when PHPUnit reads the attributes.
 #[Group('persistence')]
 #[CoversNothing]
-final class SeenChangeSentBackMigrationTest extends KernelTestCase
+final class SeenChangeLeftToLandingMigrationTest extends KernelTestCase
 {
     private const string INSERT = "INSERT INTO watcher_seen_change (project, change_ref, head, updated_at, queued_head) VALUES ('alpha', '%s', 'abc', '2026-12-22 10:00:00.000000', 'abc')";
 
     // A rollback swaps the image and keeps the database, so the release before must still store its listings on the new schema.
-    public function testRowsOfTheReleaseBeforeKeepTheirQueuedHeadAndWereNeverSentBack(): void
+    public function testRowsOfTheReleaseBeforeKeepTheirQueuedHeadAndWereNeverLeftToLanding(): void
     {
         $connection = $this->seenChangesOnSqlite();
         $connection->executeStatement(sprintf(self::INSERT, '7'));
@@ -28,10 +28,10 @@ final class SeenChangeSentBackMigrationTest extends KernelTestCase
         $this->migrate($connection, 'up');
         $connection->executeStatement(sprintf(self::INSERT, '8'));
 
-        self::assertSame([['queued_head' => 'abc', 'sent_back_head' => null], ['queued_head' => 'abc', 'sent_back_head' => null]], $connection->fetchAllAssociative('SELECT queued_head, sent_back_head FROM watcher_seen_change ORDER BY change_ref'));
+        self::assertSame([['queued_head' => 'abc', 'left_to_landing_head' => null], ['queued_head' => 'abc', 'left_to_landing_head' => null]], $connection->fetchAllAssociative('SELECT queued_head, left_to_landing_head FROM watcher_seen_change ORDER BY change_ref'));
     }
 
-    public function testTheWayBackDropsTheSentBackHeadAndKeepsTheRow(): void
+    public function testTheWayBackDropsTheHeadLeftToLandingAndKeepsTheRow(): void
     {
         $connection = $this->seenChangesOnSqlite();
         $this->migrate($connection, 'up');

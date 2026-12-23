@@ -24,7 +24,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// Change 7 starts listed at the merge and marked queued, because that is how a listing during the landing turn leaves it.
+// Change 7 starts listed at the merge, left to its landing turn and marked queued, because that is how a listing during that turn leaves it.
 #[Group('persistence')]
 #[CoversClass(ReviewUnlandedMergeHandler::class)]
 #[CoversClass(UnlandedMergeWaits::class)]
@@ -60,6 +60,18 @@ final class ReviewUnlandedMergeHandlerTest extends KernelTestCase
         self::assertSame([[], []], [$this->find->unqueued('alpha'), $this->pending->dueFor('alpha')]);
     }
 
+    // A full listing for another pull request's sake shows the merge as it was, so it makes nothing pending and the message is still the only one to name the merge.
+    public function testAMergeListedAgainWithoutAChangeBeforeTheMessageIsStillSentBack(): void
+    {
+        $other = RecordedForge::change('8', 'b', '2026-12-19T10:01:00Z');
+        $this->forge->opens('alpha', $this->merge, $other);
+        self::assertEquals([$other], ($this->find)('alpha'));
+
+        ($this->handler)(new MergeLeftUnlanded('alpha', '7', $this->merge->head->hash));
+
+        self::assertEquals([$this->merge], $this->pending->dueFor('alpha'));
+    }
+
     // The lane took the merge between the two deliveries, because a late second one must then leave its answer alone.
     public function testASecondDeliveryLeavesAMergeTheReviewLaneTookSinceAlone(): void
     {
@@ -80,6 +92,7 @@ final class ReviewUnlandedMergeHandlerTest extends KernelTestCase
         $later = RecordedForge::change('7', 'c', '2026-12-19T10:02:00Z');
         $this->forge->opens('alpha', $later);
         ($this->find)('alpha');
+        $this->find->leaveToLanding('alpha', [$later]);
         $this->find->markQueued('alpha', $later);
 
         ($this->handler)(new MergeLeftUnlanded('alpha', '7', $later->head->hash));
@@ -112,6 +125,7 @@ final class ReviewUnlandedMergeHandlerTest extends KernelTestCase
         $this->pending = new PendingHeads($entities, new MockClock('2026-12-19 10:05:00', 'UTC'));
         $this->handler = new ReviewUnlandedMergeHandler($this->find, $this->pending, $entities->getConnection());
         ($this->find)('alpha');
+        $this->find->leaveToLanding('alpha', [$this->merge]);
         $this->find->markQueued('alpha', $this->merge);
     }
 }

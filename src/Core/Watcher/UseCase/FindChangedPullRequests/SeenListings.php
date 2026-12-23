@@ -137,6 +137,18 @@ final readonly class SeenListings
         }
     }
 
+    /**
+     * @param list<OpenChange> $merges
+     */
+    public function leaveToLanding(string $project, array $merges): void
+    {
+        foreach ($merges as $merge) {
+            $this->entities->find(SeenChange::class, ['project' => $project, 'change' => $merge->id->value])?->leaveToLanding();
+        }
+
+        $this->entities->flush();
+    }
+
     // Only while the listing's lock is held, because that lock dropped the loaded rows and keeps a listing from changing this one meanwhile.
     public function sendBackToReview(string $project, string $change, string $head): ?OpenChange
     {

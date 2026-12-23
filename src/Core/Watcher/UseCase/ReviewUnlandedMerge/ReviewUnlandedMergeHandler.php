@@ -34,7 +34,7 @@ final readonly class ReviewUnlandedMergeHandler
         }
     }
 
-    // Nothing to do unless the merge is the head last listed: one never listed is a new head to the next listing, and a closed pull request or a newer push needs no review of it. Once per merge, because the message can be delivered again after the review lane took it.
+    // Nothing to do unless a listing left the merge to its landing turn and nothing made it a pending head since: one never listed is a new head to the next listing, a closed pull request or a newer push needs no review of it, and a message can come late or twice, after the review lane took the merge.
     private function treatAsANewHead(MergeLeftUnlanded $left): void
     {
         SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');

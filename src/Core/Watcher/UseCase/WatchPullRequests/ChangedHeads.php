@@ -81,7 +81,9 @@ final readonly class ChangedHeads
         // Every open pull request, not only the changed ones, because one listed before its opening record was written may never change again.
         $this->handedToIntakt->recognizeAmong($project, $open);
         // A landing turn's clean merge of main keeps the approved head's verdicts, so it is no new head to wait on, review or judge the old round stale against.
-        $this->pending->enqueue($project, $this->without($recorded->changed, $preparedMerges));
+        $newHeads = $this->without($recorded->changed, $preparedMerges);
+        $this->find->leaveToLanding($project, $this->without($recorded->changed, $newHeads));
+        $this->pending->enqueue($project, $newHeads);
         $forgotten = $this->pending->forgetClosed($project);
         $this->restoreStuck($project, $open, $listing);
         $this->recordForgotten($project, $this->closedOnce($forgotten, $recorded->closed));
