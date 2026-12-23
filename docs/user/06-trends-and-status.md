@@ -61,11 +61,11 @@ Reload to see a change the page misses. Without live updates, the page shows wha
 
 ## Now: what is running right now
 
-Open **Now** in the menu. Its status line sums it up, like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files an issue naming the slowest test files if known.
+Open **Now**. Its status line reads like "Quiet · nobody working". **Check times** list recent `check` durations. One over 17 minutes on main, or a pull request's last two measured commits, files or updates one issue. It names the slowest test files and says whether the gates' own tests ran, if known.
 
 ![The board in dark mode: the sleeping octopus above the status line "Quiet, nobody working" with an arrow to the Status page, then the columns Waiting on you, In review and Done](../assets/guide/board.webp)
 
-A map above a wide board names the columns; click one to jump there. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
+Above a wide board, click a map piece to jump to its column. A phone shows one column: tap its name, or swipe. **Show more** opens the next page; the counts and Working now include every page. A live update returns to the first page and keeps **Show more**. The board also updates after a new commit, your approval or a measured check.
 
 Working now shows a build until its newest try fails, finishes or asks you a question. An ended build's project stays in the filter.
 
@@ -73,7 +73,7 @@ Working now shows a build until its newest try fails, finishes or asks you a que
 2. The **Status** page lists every reviewer at work, with its role, change, project and round, except one that started an hour ago or more.
 3. Click a lane to open its review.
 
-When nobody works, it says "No reviewer is working right now".
+When nobody works, it says so.
 
 "Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again.
 ## When the Status page says new work is paused
