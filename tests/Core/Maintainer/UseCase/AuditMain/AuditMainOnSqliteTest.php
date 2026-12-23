@@ -72,10 +72,10 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
     private string $path;
 
-    /** @var array<string, mixed> */
+    /** @var array<mixed> */
     private array $savedServer;
 
-    /** @var array<string, mixed> */
+    /** @var array<mixed> */
     private array $savedEnv;
 
     private bool $logWasRead = false;
@@ -188,14 +188,12 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         };
     }
 
-    // Answered only at main's head, so an audit of any other commit's files fails the test.
-    private function fileOfMain(string $path, string $query): MockResponse
+    /**
+     * @param array<mixed> $answer
+     */
+    private function json(array $answer): MockResponse
     {
-        return match ([$path, $query]) {
-            ['/repos/acme/widget/contents/composer.json', 'ref='.self::MAIN_HEAD] => new MockResponse('{"name":"acme/widget"}'),
-            ['/repos/acme/widget/contents/composer.lock', 'ref='.self::MAIN_HEAD] => new MockResponse(self::LOCK),
-            default => throw new LogicException('No scripted file for '.$path.'?'.$query),
-        };
+        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
     }
 
     /**
@@ -229,12 +227,14 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         return ['id' => 9802, 'run_id' => 802, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [$gateStep]];
     }
 
-    /**
-     * @param array<mixed> $answer
-     */
-    private function json(array $answer): MockResponse
+    // Answered only at main's head, so an audit of any other commit's files fails the test.
+    private function fileOfMain(string $path, string $query): MockResponse
     {
-        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
+        return match ([$path, $query]) {
+            ['/repos/acme/widget/contents/composer.json', 'ref='.self::MAIN_HEAD] => new MockResponse('{"name":"acme/widget"}'),
+            ['/repos/acme/widget/contents/composer.lock', 'ref='.self::MAIN_HEAD] => new MockResponse(self::LOCK),
+            default => throw new LogicException('No scripted file for '.$path.'?'.$query),
+        };
     }
 
     private function download(string $method, string $url): MockResponse
