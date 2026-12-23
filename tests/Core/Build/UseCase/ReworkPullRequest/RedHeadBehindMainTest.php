@@ -9,7 +9,7 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\FailedCheck;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\RedHeadBehindMain;
-use Intakt\Core\Lanes\Contract\MergeBaseAt;
+use Intakt\Core\Lanes\Contract\HoldsBaseAt;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeSource;
@@ -33,14 +33,13 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 #[CoversClass(RedHeadBehindMain::class)]
 #[CoversClass(MainHead::class)]
 #[UsesClass(FailedCheck::class)]
-#[UsesClass(MergeBaseAt::class)]
+#[UsesClass(HoldsBaseAt::class)]
 final class RedHeadBehindMainTest extends TestCase
 {
     private const string CHANGE = 'https://github.com/acme/widgets/pull/10';
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string OLDER_HEAD = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const string MAIN = 'cccccccccccccccccccccccccccccccccccccccc';
-    private const string OLDER_MAIN = 'dddddddddddddddddddddddddddddddddddddddd';
 
     private InMemoryLedger $ledger;
 
@@ -48,29 +47,29 @@ final class RedHeadBehindMainTest extends TestCase
 
     private bool $mainRead = false;
 
-    /** @var list<MergeBaseAt> */
+    /** @var list<HoldsBaseAt> */
     private array $asked = [];
 
     public function testARedHeadWhoseOwnCheckPassedAndThatLacksCurrentMainMergesMain(): void
     {
         $this->pushedAfterAPassedCheck();
 
-        self::assertTrue($this->mergesMain(self::OLDER_MAIN));
-        self::assertEquals([new MergeBaseAt(new ChangeSource('/clones/acme', 'main'), new ChangeId(self::CHANGE), new CommitId(self::HEAD))], $this->asked);
+        self::assertTrue($this->mergesMain(holdsMain: false));
+        self::assertEquals([new HoldsBaseAt(new ChangeSource('/clones/acme', 'main'), new ChangeId(self::CHANGE), new CommitId(self::HEAD), new CommitId(self::MAIN))], $this->asked);
     }
 
     public function testARedHeadThatHoldsCurrentMainDoesNotMergeMain(): void
     {
         $this->pushedAfterAPassedCheck();
 
-        self::assertFalse($this->mergesMain(self::MAIN));
+        self::assertFalse($this->mergesMain(holdsMain: true));
     }
 
     public function testAHeadWithoutAFailedCheckDoesNotMergeMainAndMainIsNotRead(): void
     {
         $this->pushedAfterAPassedCheck();
 
-        self::assertFalse($this->rule($this->answering(self::OLDER_MAIN))->mergesMainFirst('acme', $this->change(), []));
+        self::assertFalse($this->rule($this->answering(false))->mergesMainFirst('acme', $this->change(), []));
         self::assertFalse($this->mainRead);
     }
 
@@ -82,7 +81,7 @@ final class RedHeadBehindMainTest extends TestCase
     {
         array_map($this->stepEnded(...), $steps);
 
-        self::assertFalse($this->mergesMain(self::OLDER_MAIN));
+        self::assertFalse($this->mergesMain(holdsMain: false));
         self::assertFalse($this->mainRead);
     }
 
@@ -109,27 +108,27 @@ final class RedHeadBehindMainTest extends TestCase
         $this->pushedAfterAPassedCheck();
         $this->main = null;
 
-        self::assertFalse($this->mergesMain(self::OLDER_MAIN));
+        self::assertFalse($this->mergesMain(holdsMain: false));
         self::assertSame([], $this->asked);
     }
 
-    public function testAMergeBaseThatCannotBeReadFailsWithItsReason(): void
+    public function testACloneThatCannotBeReadFailsWithItsReason(): void
     {
         $this->pushedAfterAPassedCheck();
-        $failing = static fn (MergeBaseAt $query): Envelope => throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The base could not be brought current.')]);
+        $failing = static fn (HoldsBaseAt $query): Envelope => throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The base could not be brought current.')]);
 
         $this->expectExceptionObject(new ForgeReadFailed('Whether the head holds current main could not be read: The base could not be brought current.'));
 
         $this->rule($failing)->mergesMainFirst('acme', $this->change(), [new FailedCheck('ci')]);
     }
 
-    public function testAnAnswerThatIsNoCommitFailsInsteadOfCountingAsBehind(): void
+    public function testAMissingAnswerFailsInsteadOfCountingAsBehind(): void
     {
         $this->pushedAfterAPassedCheck();
 
         $this->expectException(ForgeReadFailed::class);
 
-        $this->rule(static fn (MergeBaseAt $query): Envelope => new Envelope($query))->mergesMainFirst('acme', $this->change(), [new FailedCheck('ci')]);
+        $this->rule(static fn (HoldsBaseAt $query): Envelope => new Envelope($query))->mergesMainFirst('acme', $this->change(), [new FailedCheck('ci')]);
     }
 
     public function testAProjectWithoutAWatchedCloneFailsInsteadOfCountingAsCurrent(): void
@@ -138,7 +137,7 @@ final class RedHeadBehindMainTest extends TestCase
 
         $this->expectException(ForgeReadFailed::class);
 
-        new RedHeadBehindMain($this->ledger, $this->mainHead(), $this->bus($this->answering(self::OLDER_MAIN)), [])->mergesMainFirst('acme', $this->change(), [new FailedCheck('ci')]);
+        new RedHeadBehindMain($this->ledger, $this->mainHead(), $this->bus($this->answering(false)), [])->mergesMainFirst('acme', $this->change(), [new FailedCheck('ci')]);
     }
 
     protected function setUp(): void
@@ -161,25 +160,25 @@ final class RedHeadBehindMainTest extends TestCase
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, json_encode($step, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
-    private function mergesMain(string $mergeBase): bool
+    private function mergesMain(bool $holdsMain): bool
     {
-        return $this->rule($this->answering($mergeBase))->mergesMainFirst('acme', $this->change(), [new FailedCheck('ci')]);
+        return $this->rule($this->answering($holdsMain))->mergesMainFirst('acme', $this->change(), [new FailedCheck('ci')]);
     }
 
     /**
-     * @return Closure(MergeBaseAt): Envelope
+     * @return Closure(HoldsBaseAt): Envelope
      */
-    private function answering(string $mergeBase): Closure
+    private function answering(bool $holdsMain): Closure
     {
-        return function (MergeBaseAt $query) use ($mergeBase): Envelope {
+        return function (HoldsBaseAt $query) use ($holdsMain): Envelope {
             $this->asked[] = $query;
 
-            return new Envelope($query, [new HandledStamp(new CommitId($mergeBase), 'handler')]);
+            return new Envelope($query, [new HandledStamp($holdsMain, 'handler')]);
         };
     }
 
     /**
-     * @param Closure(MergeBaseAt): Envelope $answer
+     * @param Closure(HoldsBaseAt): Envelope $answer
      */
     private function rule(Closure $answer): RedHeadBehindMain
     {
@@ -201,7 +200,7 @@ final class RedHeadBehindMainTest extends TestCase
     }
 
     /**
-     * @param Closure(MergeBaseAt): Envelope $answer
+     * @param Closure(HoldsBaseAt): Envelope $answer
      */
     private function bus(Closure $answer): MessageBusInterface
     {

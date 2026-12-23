@@ -237,6 +237,19 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertSame(['1', '0'], [$this->onTheRemote('rev-list', '--count', '--merges', 'feat/10', '^'.$this->sentBack), $this->onTheRemote('rev-list', '--count', 'main', '^feat/10')]);
     }
 
+    public function testAMainThatMovesAfterTheForgeNamedItIsMergedFirstThoughTheHeadHoldsTheNamedCommit(): void
+    {
+        $this->pushedAfterAPassedCheck();
+        $this->bundleAMergeOfTheMovedMain();
+        new Filesystem()->dumpFile($this->folder.'/main', $this->main);
+
+        $tester = $this->rework(verbosity: OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN_FOR_RED_CI, $tester->getDisplay());
+        self::assertSame('0', $this->onTheRemote('rev-list', '--count', 'main', '^feat/10'));
+    }
+
     public function testARedHeadThatHoldsCurrentMainGetsAnOrdinaryRework(): void
     {
         $this->pushedAfterAPassedCheck();

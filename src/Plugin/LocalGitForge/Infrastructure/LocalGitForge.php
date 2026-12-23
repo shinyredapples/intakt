@@ -120,6 +120,14 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->mergeBase($head, $this->currentBaseTip($id, $head));
     }
 
+    // Both the tip the clone reads now and the commit the forge named, because either can be the older one; a named commit the clone lacks is not in the head, whose whole history the clone has.
+    public function holdsBaseAt(ChangeId $id, CommitId $head, CommitId $named): bool
+    {
+        $this->fetchIfMissing($id, $head);
+
+        return $this->isAncestor($this->currentBaseTip($id, $head), $head->hash) && $this->exists($named) && $this->isAncestor($named->hash, $head->hash);
+    }
+
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
     public function bringHeadIn(ChangeId $id, CommitId $head): void
     {

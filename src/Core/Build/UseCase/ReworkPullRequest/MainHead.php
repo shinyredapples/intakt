@@ -10,7 +10,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 
-// From the forge the project lives on, when a head is held, when the hold is checked and when a red head is compared with main, so the commits compared come from one source.
+// From the forge the project lives on, when a head is held and when the hold is checked, so the commits compared come from one source; a red head is compared in the clone, because only the clone can tell which commits a head holds.
 final readonly class MainHead
 {
     /**

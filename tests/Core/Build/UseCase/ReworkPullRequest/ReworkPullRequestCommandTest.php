@@ -95,7 +95,7 @@ use Intakt\Core\HandBack\Contract\MissingEvidenceItems;
 use Intakt\Core\HandBack\Contract\PullRequestTextOutcome;
 use Intakt\Core\HandBack\Contract\PullRequestTextRound;
 use Intakt\Core\HandBack\Contract\PullRequestTextVerdict;
-use Intakt\Core\Lanes\Contract\MergeBaseAt;
+use Intakt\Core\Lanes\Contract\HoldsBaseAt;
 use Intakt\Core\Lanes\Contract\PushedHeadScreening;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -1590,7 +1590,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertStringContainsString(DeveloperPrompt::MERGE_MAIN_FOR_RED_CI, $display);
     }
 
-    public function testAMergeBaseThatCannotBeReadLeavesTheReworkUndecidedAndCountsNoRun(): void
+    public function testACloneThatCannotBeReadLeavesTheReworkUndecidedAndCountsNoRun(): void
     {
         $this->redHeadBehindMain();
         $this->queries = self::createStub(MessageBusInterface::class);
@@ -1718,7 +1718,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $this->branches = [new ForgeBranch('main', new CommitId(str_repeat('f', 40)), true, true, false)];
-        $this->queries->method('dispatch')->willReturnCallback(static fn (MergeBaseAt $query): Envelope => new Envelope($query, [new HandledStamp(new CommitId(str_repeat('1', 40)), 'handler')]));
+        $this->queries->method('dispatch')->willReturnCallback(static fn (HoldsBaseAt $query): Envelope => new Envelope($query, [new HandledStamp(false, 'handler')]));
         $this->stepPassed(['step' => 'pre_push_check']);
         $this->stepPassed(['step' => 'push', 'branch' => 'feat/7', 'head' => self::HEAD]);
     }

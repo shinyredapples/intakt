@@ -7,7 +7,7 @@ namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\FailedCheck;
-use Intakt\Core\Lanes\Contract\MergeBaseAt;
+use Intakt\Core\Lanes\Contract\HoldsBaseAt;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -87,25 +87,25 @@ final readonly class RedHeadBehindMain
     {
         $main = $this->main->branchOf($project);
 
-        return $main instanceof ForgeBranch && !$this->mergeBaseWith($main, $project, $change)->equals($main->head);
+        return $main instanceof ForgeBranch && !$this->holds($main, $project, $change);
     }
 
     // Against main and not the watched base, because main is what the build merges; every failure as a failed read, because a head of unknown standing must not start a run that may be the wrong one.
     /**
      * @throws ForgeReadFailed
      */
-    private function mergeBaseWith(ForgeBranch $main, string $project, OpenChange $change): CommitId
+    private function holds(ForgeBranch $main, string $project, OpenChange $change): bool
     {
         $repository = $this->projects[$project]['repository'] ?? throw new ForgeReadFailed(sprintf('Whether the head holds current main could not be read: project "%s" has no watched clone.', $project));
 
         try {
-            $base = $this->queries->dispatch(new MergeBaseAt(new ChangeSource($repository, $main->name), $change->id, $change->head))->last(HandledStamp::class)?->getResult();
+            $holds = $this->queries->dispatch(new HoldsBaseAt(new ChangeSource($repository, $main->name), $change->id, $change->head, $main->head))->last(HandledStamp::class)?->getResult();
         } catch (HandlerFailedException $failed) {
             $cause = array_first($failed->getWrappedExceptions()) ?? $failed;
 
             throw new ForgeReadFailed('Whether the head holds current main could not be read: '.$cause->getMessage(), previous: $cause);
         }
 
-        return $base instanceof CommitId ? $base : throw new ForgeReadFailed('Whether the head holds current main could not be read: the clone named no merge base.');
+        return is_bool($holds) ? $holds : throw new ForgeReadFailed('Whether the head holds current main could not be read: the clone gave no answer.');
     }
 }
