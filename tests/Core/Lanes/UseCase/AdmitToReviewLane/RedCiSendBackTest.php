@@ -572,7 +572,7 @@ final class RedCiSendBackTest extends KernelTestCase
         self::assertSame([3, 1], [count($this->sendBacks()), $this->changeRequests()->completedCycles('widgets', self::CHANGE)]);
     }
 
-    // Over a real clone and the install's query bus: the recorded run started at 09:00, and main got one commit before it and one after it.
+    // Over a real clone and the install's query bus, because only real commit times show that main is read as of the recorded run's start at 09:00: main gets one commit before it and one after it.
     public function testRedHeadsBehindTheMainOfTheirRunUseNoCycleHoweverManyAndThreeThatHeldItUseOne(): void
     {
         $clone = $this->cloneWithMain();
@@ -766,13 +766,6 @@ final class RedCiSendBackTest extends KernelTestCase
         $this->heads()->queue(new PushedHead('widgets', new ChangeId(self::CHANGE), new CommitId($hash)), $this->clock->now());
     }
 
-    private function sentBackRed(string $hash): void
-    {
-        $this->pushCommit($hash);
-        self::assertSame([], $this->admit(self::RED, 1));
-        self::assertNull($this->queued());
-    }
-
     private function cloneWithMain(): TemporaryRepository
     {
         $this->clone = new TemporaryRepository();
@@ -783,7 +776,14 @@ final class RedCiSendBackTest extends KernelTestCase
 
     private function at(string $time): DateTimeImmutable
     {
-        return new DateTimeImmutable('2026-11-02T'.$time.':00Z');
+        return new DateTimeImmutable('2026-11-02T00:00:00Z')->modify($time);
+    }
+
+    private function sentBackRed(string $hash): void
+    {
+        $this->pushCommit($hash);
+        self::assertSame([], $this->admit(self::RED, 1));
+        self::assertNull($this->queued());
     }
 
     /**
@@ -792,33 +792,6 @@ final class RedCiSendBackTest extends KernelTestCase
     private function containedMain(): array
     {
         return array_column($this->sendBacks(), 'contained_main');
-    }
-
-    // The install's own bus once a test made a clone, otherwise the switch, because most cases need no git.
-    private function mainAtCiRun(): MainAtCiRun
-    {
-        $branches = self::createStub(ForgeBranches::class);
-        $branches->method('branches')->willReturn([new ForgeBranch('main', new CommitId($this->mainHead), true, true, false)]);
-        $forge = self::createStub(ProjectForgeBranches::class);
-        $forge->method('of')->willReturn($branches);
-
-        return new MainAtCiRun([$forge], $this->clone instanceof TemporaryRepository ? self::getContainer()->get('query.bus') : $this->switchedAnswers(), ['widgets' => ['repository' => $this->clone->path ?? '/clones/widgets', 'base' => 'main']]);
-    }
-
-    private function switchedAnswers(): MessageBusInterface
-    {
-        $bus = self::createStub(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturnCallback(function (HeldBaseWhen $query): Envelope {
-            if ($this->duringMainRead instanceof Closure) {
-                ($this->duringMainRead)();
-            }
-
-            return null === $this->heldMain
-                ? throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The base could not be brought current.')])
-                : new Envelope($query, [new HandledStamp($this->heldMain, 'handler')]);
-        });
-
-        return $bus;
     }
 
     // Recorded excerpts of a failed step in the shape the forge hands them over, because the lane sees a log only after the workflow scan cleared it.
@@ -844,7 +817,38 @@ final class RedCiSendBackTest extends KernelTestCase
 
     private function looking(string $runs): LookAtQueuedHead
     {
-        return new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger(), $this->retry(), $this->mainAtCiRun()), $this->listing(), NoBlockerDetection::create(), $this->holds(), NoMainConflicts::create($this->heads()));
+        $main = $this->mainAtCiRun();
+
+        return new LookAtQueuedHead($this->recorded($runs), $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->heads(), $this->ledger, new NullLogger()), new SendBackRedCi($this->jobs, $this->heads(), $this->ledger, $this->requestsSeen ?? $this->changeRequests(), $this->publications(), StoredSerializerFactory::create(), new NullLogger(), $this->retry(), $main), $this->listing(), NoBlockerDetection::create(), $this->holds(), NoMainConflicts::create($this->heads()));
+    }
+
+    // The install's own bus once a test made a clone, otherwise the switch, because most cases need no git.
+    private function mainAtCiRun(): MainAtCiRun
+    {
+        $branches = self::createStub(ForgeBranches::class);
+        $branches->method('branches')->willReturn([new ForgeBranch('main', new CommitId($this->mainHead), true, true, false)]);
+        $forge = self::createStub(ProjectForgeBranches::class);
+        $forge->method('of')->willReturn($branches);
+
+        return new MainAtCiRun([$forge], $this->clone instanceof TemporaryRepository ? self::getContainer()->get('query.bus') : $this->switchedAnswers(), ['widgets' => ['repository' => $this->clone->path ?? '/clones/widgets', 'base' => 'main']]);
+    }
+
+    private function switchedAnswers(): MessageBusInterface
+    {
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback(function (HeldBaseWhen $query): Envelope {
+            if ($this->duringMainRead instanceof Closure) {
+                ($this->duringMainRead)();
+            }
+
+            if (null === $this->heldMain) {
+                throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The base could not be brought current.')]);
+            }
+
+            return new Envelope($query, [new HandledStamp($this->heldMain, 'handler')]);
+        });
+
+        return $bus;
     }
 
     private function lookAtTheQueuedHead(string $runs): LookedHead

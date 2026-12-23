@@ -12,6 +12,7 @@ use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiState;
 use Intakt\Plugin\Forge\Contract\ForgeBranch;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -24,7 +25,7 @@ use Symfony\Component\Messenger\Stamp\HandledStamp;
 final readonly class MainAtCiRun
 {
     /**
-     * @param iterable<ProjectForgeBranches>                        $forges
+     * @param iterable<ProjectForgeBranches>                         $forges
      * @param array<string, array{repository: string, base: string}> $projects
      */
     public function __construct(
@@ -40,6 +41,7 @@ final readonly class MainAtCiRun
     // True without a main, because there is then nothing the head could be behind.
     /**
      * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
      */
     public function wasHeldBy(ReviewLaneHead $red, CiState $ci): bool
     {

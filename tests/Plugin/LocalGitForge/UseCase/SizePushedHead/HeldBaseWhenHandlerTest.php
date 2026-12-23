@@ -51,7 +51,6 @@ final class HeldBaseWhenHandlerTest extends KernelTestCase
         self::assertFalse($this->heldBaseAt('09:30'));
     }
 
-    // The merged branch's commit is older than the run, but the base got it only with the merge, which is newer.
     public function testAnOlderCommitMergedIntoTheBaseAfterTheRunIsNotTakenForTheBaseOfThatTime(): void
     {
         $this->repository->checkout('main');
@@ -70,7 +69,7 @@ final class HeldBaseWhenHandlerTest extends KernelTestCase
         self::assertTrue($this->heldBaseAt('08:00'));
     }
 
-    public function testANamedCommitTheCloneLacksFailsTheReadBecauseTheCloneMissesPartOfTheBase(): void
+    public function testANamedCommitTheCloneLacksFailsTheReadInsteadOfAnswering(): void
     {
         $this->main = str_repeat('e', 40);
 
@@ -80,7 +79,7 @@ final class HeldBaseWhenHandlerTest extends KernelTestCase
         } catch (HandlerFailedException $failed) {
             $cause = array_first($failed->getWrappedExceptions());
             self::assertInstanceOf(ForgeReadFailed::class, $cause);
-            self::assertSame('The base commit '.$this->main.' the forge names is not in the local repository yet.', $cause->getMessage());
+            self::assertStringContainsString($this->main, $cause->getMessage());
         }
     }
 
@@ -115,7 +114,7 @@ final class HeldBaseWhenHandlerTest extends KernelTestCase
 
     private function at(string $time): DateTimeImmutable
     {
-        return new DateTimeImmutable('2026-11-02T'.$time.':00Z');
+        return new DateTimeImmutable('2026-11-02T00:00:00Z')->modify($time);
     }
 
     private function heldBaseAt(string $time): mixed

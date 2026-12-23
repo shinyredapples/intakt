@@ -75,24 +75,21 @@ final class MainAtCiRunTest extends TestCase
     {
         $failing = static fn (HeldBaseWhen $query): Envelope => throw new HandlerFailedException(new Envelope($query), [new ForgeReadFailed('The base could not be brought current.')]);
 
-        $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('Whether the red head held main when its CI ran could not be read: The base could not be brought current.');
+        $this->expectExceptionObject(new ForgeReadFailed('Whether the red head held main when its CI ran could not be read: The base could not be brought current.'));
 
         new MainAtCiRun([$this->forge()], $this->bus($failing), self::CLONES)->wasHeldBy($this->red(), $this->failedCi());
     }
 
     public function testACloneThatGivesNoAnswerFailsTheRead(): void
     {
-        $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('the clone gave no answer');
+        $this->expectExceptionObject(new ForgeReadFailed('Whether the red head held main when its CI ran could not be read: the clone gave no answer.'));
 
         new MainAtCiRun([$this->forge()], $this->bus(static fn (HeldBaseWhen $query): Envelope => new Envelope($query)), self::CLONES)->wasHeldBy($this->red(), $this->failedCi());
     }
 
     public function testAProjectWithoutAWatchedCloneFailsTheRead(): void
     {
-        $this->expectException(ForgeReadFailed::class);
-        $this->expectExceptionMessage('project "widgets" has no watched clone');
+        $this->expectExceptionObject(new ForgeReadFailed('Whether the red head held main when its CI ran could not be read: project "widgets" has no watched clone.'));
 
         new MainAtCiRun([$this->forge()], $this->bus($this->answering(true)), [])->wasHeldBy($this->red(), $this->failedCi());
     }
@@ -108,17 +105,6 @@ final class MainAtCiRunTest extends TestCase
     }
 
     /**
-     * @param Closure(HeldBaseWhen): Envelope $answer
-     */
-    private function bus(Closure $answer): MessageBusInterface
-    {
-        $bus = self::createStub(MessageBusInterface::class);
-        $bus->method('dispatch')->willReturnCallback($answer);
-
-        return $bus;
-    }
-
-    /**
      * @return Closure(HeldBaseWhen): Envelope
      */
     private function answering(bool $held): Closure
@@ -128,6 +114,17 @@ final class MainAtCiRunTest extends TestCase
 
             return new Envelope($query, [new HandledStamp($held, 'handler')]);
         };
+    }
+
+    /**
+     * @param Closure(HeldBaseWhen): Envelope $answer
+     */
+    private function bus(Closure $answer): MessageBusInterface
+    {
+        $bus = self::createStub(MessageBusInterface::class);
+        $bus->method('dispatch')->willReturnCallback($answer);
+
+        return $bus;
     }
 
     private function red(): ReviewLaneHead
@@ -146,6 +143,6 @@ final class MainAtCiRunTest extends TestCase
 
     private function ciRun(string $workflow, CiRunState $state, string $startedAt): CiRun
     {
-        return new CiRun(new CiRunOrigin($workflow, 'pull_request', new ChangeId(self::CHANGE)), $state, new DateTimeImmutable('2026-12-01T'.$startedAt.':00Z'));
+        return new CiRun(new CiRunOrigin($workflow, 'pull_request', new ChangeId(self::CHANGE)), $state, new DateTimeImmutable('2026-12-01T00:00:00Z')->modify($startedAt));
     }
 }

@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Contract;
 
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Serializer\Attribute\Context;
 use Symfony\Component\Serializer\Normalizer\AbstractObjectNormalizer;
 
 // The review lane writes it and the cycle count and the rework read it, so its fields and its change matching live in one place.
+#[Exclude]
 final readonly class RedCiSentBack
 {
     // $requestsBefore is the change's published requests for changes when the row was written, because a publication's time and the row's time can be equal, and only this count places the send-back between them.

@@ -131,17 +131,13 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return array_all([$tip, $named], fn (CommitId $commit): bool => $this->holds($head, $commit));
     }
 
-    // Both commits again, as in holdsBaseAt(). A named commit the clone lacks fails the read, because the clone then cannot tell what the base held at that moment.
+    // Both commits again, as in holdsBaseAt(). A named commit the clone lacks fails git's read, because the clone then cannot tell what the base held at that moment.
     public function heldBaseWhen(HeldBaseWhen $asked): bool
     {
         $this->fetchIfMissing($asked->change, $asked->head);
-        $tip = new CommitId($this->currentBaseTip($asked->change, $asked->head));
+        $there = [...$this->newestAt($asked->at, $this->currentBaseTip($asked->change, $asked->head)), ...$this->newestAt($asked->at, $asked->named->hash)];
 
-        if (!$this->exists($asked->named)) {
-            throw new ForgeReadFailed(sprintf('The base commit %s the forge names is not in the local repository yet.', $asked->named->hash));
-        }
-
-        return array_all([$tip, $asked->named], fn (CommitId $commit): bool => $this->heldWhatWasThere($asked->head, $commit, $asked->at));
+        return array_all($there, fn (CommitId $commit): bool => $this->holds($asked->head, $commit));
     }
 
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
@@ -380,12 +376,15 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->exists($commit) && $this->isAncestor($commit->hash, $head->hash);
     }
 
-    // First parents only, because a commit of a merged branch can be older than the merge that brought it into the base. True when the base had no commit yet, because the head then lacked nothing.
-    private function heldWhatWasThere(CommitId $head, CommitId $tip, DateTimeImmutable $at): bool
+    // First parents only, because a commit of a merged branch can be older than the merge that brought it into the base. Empty when the base had no commit yet, because a head then lacks nothing.
+    /**
+     * @return list<CommitId>
+     */
+    private function newestAt(DateTimeImmutable $at, string $tip): array
     {
-        $newest = $this->read(['rev-list', '--first-parent', '--max-count=1', '--min-age='.$at->getTimestamp(), $tip->hash, '--']);
+        preg_match_all('/^[0-9a-f]+$/m', $this->read(['rev-list', '--first-parent', '--max-count=1', '--min-age='.$at->getTimestamp(), $tip, '--']), $newest);
 
-        return '' === $newest || $this->holds($head, $this->commitFrom($newest));
+        return array_map($this->commitFrom(...), $newest[0]);
     }
 
     private function mergeBase(CommitId $head, string $base): CommitId
