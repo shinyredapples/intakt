@@ -65,7 +65,7 @@ final class EnclosingLinesTest extends TestCase
         yield 'a sibling of a numbered item in a quote' => ["> 1. a\n> 2. b\n>    moved", ['> 1. a', '> 2. b']];
         yield 'a sibling of a numbered item that holds a quote' => ["1. > a\n2. b\n   moved", ['2. b']];
         yield 'a number of another list under an item that holds a quote' => ["1) > a\n2. moved", ['1) > a']];
-        yield 'a list in a quote in a list'=> ["- a\n  > - b\n  >   moved", ['- a', '  > - b']];
+        yield 'a list in a quote in a list' => ["- a\n  > - b\n  >   moved", ['- a', '  > - b']];
         yield 'the header row of a table' => ["| h | i |\n|---|:-:|\n| 1 | 2 |\n| moved | 3 |", ['| h | i |']];
         yield 'a table without outer pipes' => ["h | i\n- | -\nmoved | 3", ['h | i']];
         yield 'text after a table' => ["| h |\n|---|\n| 1 |\n\nmoved", []];

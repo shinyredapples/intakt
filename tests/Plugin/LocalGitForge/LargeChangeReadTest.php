@@ -43,9 +43,10 @@ final class LargeChangeReadTest extends TestCase
         $content = str_repeat("a line of the new file\n", 50);
         $head = $this->headOnABranch($path, $content);
         $patch = $this->read($read, $head, self::UNBOUNDED)->diff->patch;
-        // Counted by hand, because these are all that git prints: the patch, the new file's blob and the list of changed files; a page under docs/ comes in a second patch, and the whole read lists the head's own commit and the one it stands on.
+        // Counted by hand, because these are all that git prints: the patch, the new file's blob and the list of changed files; a page under docs/ comes in a second patch, and the whole read lists the head's own commit, the one it stands on and the one where the branch left main.
         $patches = 'changeWithWholeDocsAt' === $read && str_starts_with($path, 'docs/') ? 2 : 1;
-        $commits = 'changeWithWholeDocsAt' === $read ? strlen($head."\n-".$this->repository->objectAt('main')."\n") : 0;
+        $main = $this->repository->objectAt('main');
+        $commits = 'changeWithWholeDocsAt' === $read ? strlen($head."\n-".$main."\n".$main."\n") : 0;
         $bytes = $patches * strlen($patch) + strlen($content) + strlen("A\0".$path."\0") + $commits;
 
         self::assertSame($patch, $this->read($read, $head, $bytes)->diff->patch);

@@ -40,7 +40,7 @@ Both fetches run only when `origin` is an `https` address or a local path; an SS
 
 The [size screening](lanes.md#size-screening-of-a-pushed-head) reads the same way: `changeWithWholeDocsAt()` is `changeAt()` with each changed page under `docs/` whole in the patch, and `mergeBaseAt()` runs the same fetches and returns only the merge base.
 
-`changeWithWholeDocsAt()` returns a `WholeChange`: that `Change` and `mainsDocsPatch`, main's own diff under `docs/` from the oldest commit where the branch left main to the merge base. `git rev-list --boundary <head> --not <merge base>` lists the commits the head's own commits stand on, and `git merge-base --octopus` finds their common ancestor. A branch that never merged main has an empty one, and no diff runs for it.
+`changeWithWholeDocsAt()` returns a `WholeChange`: that `Change` and `mainsDocsPatch`, main's own diff under `docs/` from the oldest commit where the branch left main to the merge base. `git rev-list --boundary <head> --not <merge base>` lists the commits the head's own commits stand on, and `git merge-base --octopus` finds their common ancestor. For a branch that never merged main both ends are the same commit, so the diff is empty.
 
 After the base fetch, `fetchBase()` checks the tracking ref against the commit origin advertises for `refs/heads/<base>` (`git ls-remote`, same transports), because git exits 0 from a fetch whose ref update it rejected; a mismatch is `BaseNotCurrent`, the same `HeadNotFetched` wait.
 

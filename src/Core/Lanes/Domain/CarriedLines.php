@@ -9,7 +9,7 @@ use Intakt\Plugin\Forge\Contract\BinaryFiles;
 // The lines main added under docs/ after the branch left it, because a merge puts such a line on the old page and the branch carries it to the new one, where the pair would hide an edit as a move (docs/design/05-architecture/08-merge.md).
 final readonly class CarriedLines
 {
-    // How BinaryFiles::escaped() starts every byte of a page that is not UTF-8.
+    // The start of every escape BinaryFiles::escaped() writes, because the change shows a page that is not UTF-8 with them.
     private const string ESCAPE = "\u{FFFD}{";
 
     /**
@@ -30,14 +30,13 @@ final readonly class CarriedLines
         }
 
         $held = self::keysOf($files);
-        $showsEscapes = array_any(array_keys($held), static fn (string $key): bool => str_contains($key, self::ESCAPE));
+        // Only for a change that shows an escape, because escaping megabytes of images on main takes longer than the rest of the measure.
+        $shown = array_any(array_keys($held), static fn (string $key): bool => str_contains($key, self::ESCAPE)) ? new BinaryFiles()->escaped(...) : static fn (string $line): string => $line;
         $keys = [];
         foreach (self::linesAddedBy($mainsPatch) as $line) {
-            $isText = mb_check_encoding($line, 'UTF-8');
-            // Only for a change that shows an escape, because escaping megabytes of images on main takes longer than the rest of the measure.
-            if ($isText || $showsEscapes) {
-                $key = self::keyOf($isText ? $line : new BinaryFiles()->escaped($line));
-                $keys += isset($held[$key]) ? [$key => true] : [];
+            $key = self::keyOf($shown($line));
+            if (isset($held[$key])) {
+                $keys[$key] = true;
             }
         }
 

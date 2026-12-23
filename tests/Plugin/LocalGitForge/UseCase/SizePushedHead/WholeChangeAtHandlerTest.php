@@ -66,7 +66,7 @@ final class WholeChangeAtHandlerTest extends KernelTestCase
         $repository = new TemporaryRepository();
         $repository->commitFile('docs/page.md', "before the branch\n");
         $repository->checkoutNewBranch('feature');
-        $unmerged = $repository->commitFile('src/First.php', "first\n");
+        $unmerged = $merged = $repository->commitFile('src/First.php', "first\n");
         foreach (['first merge', 'second merge'] as $line) {
             $repository->checkout('main');
             $repository->commitFile('docs/'.str_replace(' ', '-', $line).'.md', $line."\n");
@@ -77,10 +77,19 @@ final class WholeChangeAtHandlerTest extends KernelTestCase
         $repository->checkout('main');
         $repository->commitFile('docs/page.md', "never merged\n");
 
-        self::assertSame(['', ['+first merge', '+second merge']], [
-            $this->wholeChange($repository, $unmerged)->mainsDocsPatch,
-            array_values(preg_grep('/^\+(?!\+\+ )/', explode("\n", $this->wholeChange($repository, $merged)->mainsDocsPatch)) ?: []),
-        ]);
+        $added = array_filter(explode("\n", $this->wholeChange($repository, $merged)->mainsDocsPatch), static fn (string $line): bool => str_starts_with($line, '+') && !str_starts_with($line, '+++ '));
+        self::assertSame(['', ['+first merge', '+second merge']], [$this->wholeChange($repository, $unmerged)->mainsDocsPatch, array_values($added)]);
+    }
+
+    public function testAHeadMainAlreadyHoldsHasAnEmptyChangeAndNothingCarried(): void
+    {
+        $repository = new TemporaryRepository();
+        $head = $repository->commitFile('docs/page.md', "on main\n");
+        $repository->commitFile('docs/page.md', "main goes on\n");
+
+        $whole = $this->wholeChange($repository, $head);
+
+        self::assertSame(['', ''], [$whole->change->diff->patch, $whole->mainsDocsPatch]);
     }
 
     public function testAFailedReadOfWhatMainAddedFailsTheWholeRead(): void

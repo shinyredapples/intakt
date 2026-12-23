@@ -91,7 +91,7 @@ final class SizePushedHeadTest extends KernelTestCase
     public function testAPushDuringTheDiffReadLeavesTheReadHeadUnreadAndTheNewHeadUntouched(): void
     {
         $this->queue(self::HEAD);
-        $bus = $this->answeringAfter(function (): WholeChange{
+        $bus = $this->answeringAfter(function (): WholeChange {
             $this->queue(self::NEXT);
 
             return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
@@ -105,7 +105,7 @@ final class SizePushedHeadTest extends KernelTestCase
     public function testAPushDuringAReadWithinTheLimitLeavesTheReplacedHeadUnreadAndUnrecorded(): void
     {
         $this->queue(self::HEAD);
-        $bus = $this->answeringAfter(function (): WholeChange{
+        $bus = $this->answeringAfter(function (): WholeChange {
             $this->queue(self::NEXT);
 
             return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT));
@@ -174,7 +174,7 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $this->queue(self::HEAD);
         $other = null;
-        $bus = $this->answeringAfter(function () use (&$other): WholeChange{
+        $bus = $this->answeringAfter(function () use (&$other): WholeChange {
             $other = $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
 
             return $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
@@ -233,7 +233,7 @@ final class SizePushedHeadTest extends KernelTestCase
 
         $this->expectExceptionObject(new ForgeReadFailed('the base could not be fetched'));
 
-        $this->screened($this->answeringAfter(static fn (): WholeChange=> throw new ForgeReadFailed('the base could not be fetched')));
+        $this->screened($this->answeringAfter(static fn (): WholeChange => throw new ForgeReadFailed('the base could not be fetched')));
     }
 
     public function testAChangeTooLargeToReadIsHandedOverWhateverTheLimitIsAndAgainWhenItIsReturnedUnchanged(): void
@@ -352,7 +352,7 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $this->queue(self::HEAD);
         $reads = 0;
-        $sizing = $this->sizing($this->answeringAfter(function () use (&$reads): WholeChange{
+        $sizing = $this->sizing($this->answeringAfter(function () use (&$reads): WholeChange {
             return 1 === ++$reads ? throw new ForgeReadFailed('the clone could not be read') : $this->changeAt(self::HEAD, str_repeat('a', self::LIMIT + 1));
         }));
 
@@ -493,7 +493,6 @@ final class SizePushedHeadTest extends KernelTestCase
         parent::tearDown();
     }
 
-    // On the branch "feature", which left main when the page still held the line.
     private function movedTo(string $page, string $line): TemporaryRepository
     {
         $repository = $this->repositoryWith($line);
@@ -512,17 +511,17 @@ final class SizePushedHeadTest extends KernelTestCase
         return $repository;
     }
 
-    // Without a heading, because one would enclose the moved line and count; with enough around it for git to follow a renamed page and to merge an edit of the last line cleanly.
-    private function pageWith(string $line): string
-    {
-        return "First line of the page.\n\nSecond line of the page.\n\n".$line."\n\nThird line of the page.\n\nFourth line of the page.\n\nLast line of the page.\n";
-    }
-
     private function editedOnMain(TemporaryRepository $repository, string $line): void
     {
         $repository->checkout('main');
         $repository->commitFile('docs/old.md', $this->pageWith($line));
         $repository->checkout('feature');
+    }
+
+    // Without a heading, because one would enclose the moved line and count; with enough around it for git to follow a renamed page and to merge an edit of the last line cleanly.
+    private function pageWith(string $line): string
+    {
+        return "First line of the page.\n\nSecond line of the page.\n\n".$line."\n\nThird line of the page.\n\nFourth line of the page.\n\nLast line of the page.\n";
     }
 
     /**
@@ -580,7 +579,7 @@ final class SizePushedHeadTest extends KernelTestCase
 
     private function answering(string $head, string $addedLine): MessageBusInterface
     {
-        return $this->answeringAfter(fn (): WholeChange=> $this->changeAt($head, $addedLine));
+        return $this->answeringAfter(fn (): WholeChange => $this->changeAt($head, $addedLine));
     }
 
     /**
@@ -601,7 +600,7 @@ final class SizePushedHeadTest extends KernelTestCase
     }
 
     /**
-     * @param Closure(): WholeChange$read
+     * @param Closure(): WholeChange $read
      */
     private function answeringAfter(Closure $read): MessageBusInterface
     {

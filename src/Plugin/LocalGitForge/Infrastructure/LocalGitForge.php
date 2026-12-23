@@ -371,7 +371,11 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->binaryFiles->named($patch, fn (string $id): string => $this->readWithin($allowance, 'blob '.$id, ['cat-file', 'blob', $id]));
     }
 
-    // One allowance for all that is read of the change, and the base's tip resolved once.
+    private function diffOf(string $patch, ReadAllowance $allowance): Diff
+    {
+        return new Diff($patch, $this->changedFiles($allowance->commits, $allowance));
+    }
+
     /**
      * @template T
      *
@@ -385,31 +389,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $tip = $this->currentBaseTip($id, $head);
 
         return $read(new CommitId($tip), $this->allowanceFor(new CommitRange($this->mergeBase($head, $tip), $head)));
-    }
-
-    private function diffOf(string $patch, ReadAllowance $allowance): Diff
-    {
-        return new Diff($patch, $this->changedFiles($allowance->commits, $allowance));
-    }
-
-    // Up to the merge base and not to main's tip, because a recorded size holds as long as the head and its merge base stay the same.
-    private function mainsDocsPatch(ReadAllowance $allowance): string
-    {
-        $base = $allowance->commits->base;
-        $left = $this->whereTheBranchLeft($allowance);
-
-        return $left->equals($base) ? '' : $this->patch(new CommitRange($left, $base), $allowance, ['--unified=0', '--', 'docs/']);
-    }
-
-    // The oldest such commit, because an older merge of main can have carried an edit as well as the newest; from the edge of the head's own commits, because the order of a merge's parents does not tell which side is main.
-    private function whereTheBranchLeft(ReadAllowance $allowance): CommitId
-    {
-        [$base, $head] = $this->range($allowance->commits);
-        $own = $this->readWithin($allowance, 'the own commits', ['rev-list', '--boundary', $head, '--not', $base, '--']);
-        preg_match_all('/^-([0-9a-f]+)$/m', $own, $edge);
-
-        // Without a merge of main the edge is the merge base alone, and without a commit of its own the head is the merge base.
-        return [] === array_diff($edge[1], [$base]) ? $allowance->commits->base : $this->commitFrom($this->readWithin($allowance, 'the commit where the branch left its base', ['merge-base', '--octopus', ...$edge[1]]));
     }
 
     private function allowanceFor(CommitRange $commits): ReadAllowance
@@ -426,6 +405,22 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
 
         return implode('', array_filter($files, static fn (string $file): bool => 1 !== preg_match('#^diff --git "?a/docs/#', $file)));
+    }
+
+    // Up to the merge base and not to main's tip, because a recorded size holds as long as the head and its merge base stay the same; empty without a merge of main, because the branch then left at the merge base.
+    private function mainsDocsPatch(ReadAllowance $allowance): string
+    {
+        return $this->patch(new CommitRange($this->whereTheBranchLeft($allowance), $allowance->commits->base), $allowance, ['--unified=0', '--', 'docs/']);
+    }
+
+    // The oldest such commit, because an older merge of main can have carried an edit as well as the newest; from the edge of the head's own commits, because the order of a merge's parents does not tell which side is main.
+    private function whereTheBranchLeft(ReadAllowance $allowance): CommitId
+    {
+        [$base, $head] = $this->range($allowance->commits);
+        preg_match_all('/^-([0-9a-f]+)$/m', $this->readWithin($allowance, 'the own commits', ['rev-list', '--boundary', $head, '--not', $base, '--']), $edge);
+
+        // With the merge base, because a head without a commit of its own has no edge; it changes no other answer, because every edge is an ancestor of it.
+        return $this->commitFrom($this->readWithin($allowance, 'the commit where the branch left its base', ['merge-base', '--octopus', $base, ...$edge[1]]));
     }
 
     private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles
