@@ -6,9 +6,9 @@ The build lane builds each new task that claims a slot; you can also hand Intakt
 php bin/console intakt:build:task <project> <issue number> --remote=<remote> --branch=<branch> --directory=<folder> --image=<image>
 ```
 
-`<remote>` is where the project's code lives, `<branch>` the branch the work goes on, `<folder>` a new folder for the work (it must not exist yet) and `<image>` the project's job image, the container the Developer works in. The exact rules for each are in the [user guide](../reference/user-manual.md#building-one-task).
+`<remote>` is where the project's code lives, `<branch>` the branch the work goes on, `<folder>` a new folder for the work (it must not exist yet) and `<image>` the project's job image, the container the Developer works in. The [user guide](../reference/user-manual.md#building-one-task) has the exact rules.
 
-For now every build stops at its build job step, before the Developer starts: the commands the Developer runs could read your Claude login ([#5877](https://github.com/shinyredapples/intakt/issues/5877)).
+For now every build stops at step 4, before the Developer starts ([why](../reference/user-manual.md#building-one-task)).
 
 ## Before you build: is the task ready?
 
@@ -76,7 +76,7 @@ Each line shows when it was written, its id, its kind and its details; the step 
 
 A passed push line also names its branch and the commit it pushed, as `branch` and `head`, and a passed pull request line its pull request, as `change`.
 
-To see how many full checks the step before the push ran for a task over all its runs, and how long they took together, run `php bin/console intakt:build:check-runs <project> <issue number>`. It prints `check runs <n>` and `check seconds <s>`.
+`php bin/console intakt:build:check-runs <project> <issue number>` prints how many full checks the step before the push ran over all the task's runs (`check runs <n>`) and their time (`check seconds <s>`).
 
 The `build_job` line also says what the session spent, read from the `usage.log` the build hands back, under `usage`: `reading` is `read`, with the counts `input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Otherwise the counts are empty and `reading` says why: `not_reported` (no counts, or no file), `malformed` (broken counts), `too_large` (a file over 4 MiB), `line_too_long` (a line over 1 MiB) or `reader_failed`.
 

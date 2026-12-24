@@ -105,9 +105,9 @@ Strings, YAML `run: |` blocks and shell here-documents do not count; a comment a
 
 A `TODO(#123): <reason>` comment naming an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
-`intakt:build:task` runs these steps, stopping at a failure: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. For now every build stops at the build job. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
+`intakt:build:task` runs these steps, stopping at a failure (for now always the build job): task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
 
-A second run for an issue with an open Intakt pull request, on any branch, stops at the task step.
+With an open Intakt pull request, an issue's second run stops at the task step, on any branch.
 
 The pre-push check refuses commits linking other projects ([reword them](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
 
@@ -119,7 +119,7 @@ The `ignored` check refuses a tracked file that `.gitignore` excludes. Untrack i
 
 It also fails on a tracked `.gitignore` you changed or deleted without staging: stage or revert that file. A file your checkout wrote differently from the commit is compared with what a clean checkout writes, so it usually passes ([exceptions](../reference/user-manual.md#when-the-ignored-gate-reports-a-tracked-file-that-gitignore-excludes)).
 
-For a project with a `github` entry, the `--remote` of `intakt:build:task` must be that configured GitHub repository's `https://github.com/<owner>/<name>` address, or the command refuses at once ([the `intakt:build:task` options](../reference/user-manual.md#building-one-task)).
+For a project with a `github` entry, the `--remote` of `intakt:build:task` must be that GitHub repository's `https://github.com/<owner>/<name>` address, or the command refuses it ([options](../reference/user-manual.md#building-one-task)).
 
 Before it hands a change back, the Developer can run Intakt's own check in the build job (`sh /input/precheck.sh`). It reports the refusals Intakt would otherwise give after the hand-back: no new commit on the task's branch, a branch that is not a fast-forward, a new merge commit, a commit git cannot write and a missing `PR.md`. The Developer fixes them in the same session. Intakt's own check after the hand-back still decides ([the builder's own check](../architecture/build-job.md#the-builders-own-check)).
 
