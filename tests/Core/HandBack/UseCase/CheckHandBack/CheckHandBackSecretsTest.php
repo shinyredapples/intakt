@@ -234,6 +234,23 @@ final class CheckHandBackSecretsTest extends TestCase
         self::assertEquals(new AcceptedHandBack(null, $head, 0), $result);
     }
 
+    public function testAPullRequestTextWithAMountedCredentialOrASecretIsRefusedAndOneWithoutEitherIsNot(): void
+    {
+        $credential = $this->mountedCredential();
+        $handBack = $this->handBack('unused.bundle', $credential);
+
+        self::assertSame(HandBackRefusal::TextHoldsCredential, $this->checker()->refusalOfText($handBack, "feat: x\n\nRead with {$credential}."));
+        self::assertSame(HandBackRefusal::TextHoldsSecret, $this->checker()->refusalOfText($handBack, "feat: x\n\nUse the key ".$this->fakeKey()));
+        self::assertNull($this->checker()->refusalOfText($handBack, "feat: x\n\nBuild it."));
+    }
+
+    public function testAPullRequestTextIsNeverPassedByAMissingScanner(): void
+    {
+        $this->expectException(HandBackNotChecked::class);
+
+        (void) $this->checker('intakt-missing-scanner')->refusalOfText($this->handBack('unused.bundle'), 'feat: x');
+    }
+
     public function testARemainderWithASecretIsRefusedWithoutItsValue(): void
     {
         $key = $this->fakeKey();

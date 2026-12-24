@@ -11,6 +11,7 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\NetworkGitFailed;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
+use Intakt\Core\Lanes\Contract\HeldBaseWhen;
 use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\BinaryFiles;
@@ -127,6 +128,18 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $tip = new CommitId($this->currentBaseTip($id, $head));
 
         return array_all([$tip, $named], fn (CommitId $commit): bool => $this->holds($head, $commit));
+    }
+
+    // Both commits again, as in holdsBaseAt(). A named commit the clone lacks fails git's read, because the clone then cannot tell what the base held at that moment.
+    public function heldBaseWhen(HeldBaseWhen $asked): bool
+    {
+        $this->fetchIfMissing($asked->change, $asked->head);
+        $base = new EarlierBase($this->read(...));
+        $there = [...$base->newestAt($asked->at, $this->currentBaseTip($asked->change, $asked->head)), ...$base->newestAt($asked->at, $asked->named->hash)];
+        $held = array_all($there, fn (string $commit): bool => $this->holds($asked->head, $this->commitFrom($commit)));
+        $base->refuseShallowHistory();
+
+        return $held;
     }
 
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
@@ -519,15 +532,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->read(['cat-file', 'blob', $id]);
     }
 
-    private function commitFrom(string $output): CommitId
-    {
-        try {
-            return new CommitId(trim($output));
-        } catch (CommitIdMalformed $invalid) {
-            throw new ForgeReadFailed('git printed something other than a commit hash.', $invalid->getCode(), previous: $invalid);
-        }
-    }
-
     // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md). The failure names the change's commits, for a blob too, because git says nothing when its time runs out, two changes can share a blob, and the same message for both would count as one failure of the whole install.
     /**
      * @param list<string> $arguments
@@ -595,6 +599,15 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
 
         return $process->getOutput();
+    }
+
+    private function commitFrom(string $output): CommitId
+    {
+        try {
+            return new CommitId(trim($output));
+        } catch (CommitIdMalformed $invalid) {
+            throw new ForgeReadFailed('git printed something other than a commit hash.', $invalid->getCode(), previous: $invalid);
+        }
     }
 
     /**

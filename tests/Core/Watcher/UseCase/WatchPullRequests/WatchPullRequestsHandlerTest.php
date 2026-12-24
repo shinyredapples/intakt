@@ -200,8 +200,10 @@ use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainToHold;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
+use Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead\QueuedSizeHandOvers;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
@@ -3854,7 +3856,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->startRoundOnGreenHead();
         $large = RecordedForge::change('7', self::NEXT_GREEN, '2026-11-02T10:05:00Z');
-        $this->sizing = new SizePushedHead(new OneChangeTooLargeToRead($large->head, new CommitId(str_repeat(self::MAIN, 40))), ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], new ReviewSizeLimits([]), $this->reviewLaneHeads(), $this->ledger, self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
+        $this->sizing = new SizePushedHead(new OneChangeTooLargeToRead($large->head, new CommitId(str_repeat(self::MAIN, 40))), ['alpha' => ['repository' => '/nonexistent/alpha', 'base' => 'main', 'task' => 'Review it.']], new ReviewSizeLimits([]), $this->reviewLaneHeads(), $this->ledger, self::createStub(IssueOfChange::class), new QueuedSizeHandOvers(), $this->clock, new NullLogger());
         $this->handler = $this->handler();
         $this->listing->opens('alpha', $large, RecordedForge::change('8', self::RED, '2026-11-02T10:05:00Z'));
         $this->clock->modify('+61 seconds');
@@ -4513,7 +4515,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger, NoTransientRetries::create($this->entities)), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->reviewLaneHeads()));
+        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger, NoTransientRetries::create($this->entities), NoMainToHold::create()), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->reviewLaneHeads()));
 
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);

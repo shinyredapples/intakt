@@ -98,6 +98,7 @@ final class BoardComingNextTemplateTest extends DashboardPageTestCase
             'waiting' => [],
             'handed_over' => [],
             'stalled_blockers' => [],
+            'advisory_alerts' => [],
             'columns' => $columns,
             'coming_next' => $comingNext,
             'infrastructure' => InfrastructureRow::refused('not read in this test'),

@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Infrastructure\ConfinedClaudeCodeClient;
 use Intakt\Core\Ai\Infrastructure\FinishedProcessResult;
 use Intakt\Core\Ai\Infrastructure\IsolatedClaudeCodeCli;
 use Intakt\Core\Ai\Infrastructure\ResumedRun;
+use Intakt\Core\Platform\Contract\Redactor;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\AI\Platform\Bridge\ClaudeCode\ClaudeCode;
@@ -180,7 +181,7 @@ final class ClaudeCodeSessionTest extends TestCase
      */
     private function runOf(array $options = []): array
     {
-        $client = new ConfinedClaudeCodeClient(new IsolatedClaudeCodeCli($this->home(), 'login'));
+        $client = new ConfinedClaudeCodeClient(new IsolatedClaudeCodeCli($this->home(), 'login'), self::createStub(Redactor::class));
         $data = $client->request(new ClaudeCode('sonnet'), ['prompt' => 'Review the change.', 'system_prompt' => 'You review.'], $options)->getData();
         $text = $data['result'] ?? null;
         self::assertIsString($text);

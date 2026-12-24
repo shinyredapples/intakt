@@ -10,11 +10,12 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlerts;
 use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Psr\Log\LoggerInterface;
 
 // The filed line is the raised alert, because a second record of it could be lost between the two and leave an issue nobody is told about.
-final readonly class LedgerAdvisoryAlerts
+final readonly class LedgerAdvisoryAlerts implements AdvisoryAlerts
 {
     public function __construct(
         private Ledger $ledger,

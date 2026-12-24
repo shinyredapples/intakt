@@ -35,6 +35,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's own reviewers; its verdicts count, and it writes to the forge only the verdict on each head, a split approval's open P2 section, the `status:` label (with a restoration comment) and, on a handed-over pull request, an owner ask (see [below](#reviewer-for-loop-mode))
 - Running a job in a fresh container of its own, with its own memory limit and a start check of its folders and allowed hosts, and cleaning up after a crash with `intakt:job:sweep` (also run at every Docker image start with `INTAKT_CONTAINER_ENGINE=docker`); build jobs and `intakt:check:run` run in one, and so does every `claude_code` review with `INTAKT_CONTAINER_ENGINE` set (see [Job containers](#job-containers))
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
+- Checking the head of main with `intakt:check:main`: the project's check in a fresh clone, without a build's bundle (see [The check of main's head](#the-check-of-mains-head))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
 - Building a project's job image with `intakt:job:build-image`, from its devcontainer, its Dockerfile or `composer.json`, and checking that it has the project's PHP and extensions, and with `--kind=review` the image of a review job, which a project names in its `review_job` section; with `INTAKT_CONTAINER_ENGINE` set the `claude_code` reviews run in that image (see [Job images](#job-images))
 - Taking tasks from GitHub issues: the code that chooses the next task feeds the build lane, which starts the build of each new task it claims (reworks come later; [Running a build](#running-a-build)). `intakt:queue:show` ([Showing the queue of tasks](#showing-the-queue-of-tasks)) and `intakt:umbrellas:close` ([Closing finished umbrellas](#closing-finished-umbrellas)) read it too.
@@ -53,6 +54,8 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 
   A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
 - Running builds on their own (the build lane) is partly in place: a new task that takes a build slot is built, and its slot takes the next task when that build ends; reworks get no build yet. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
+
+  For now every build stops at its build job step ([Building one task](#building-one-task)).
 
   Work that waits for CI, whose CI failed, that did not start, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work whose pull request closed or merged leaves the queue at the next listing. Work being reviewed leaves the queue when its review starts and does not count yet, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
@@ -73,14 +76,14 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A review frees its slot when it ends: its verdict is saved, its judging fails for good, a newer push replaces its head, its pull request closes or merges, its head is handed over, or it runs past its time limit (each reviewer's limit plus the judge's) (see [Review slots](../architecture/lanes.md#review-slots)).
 - The same queue's step for a missed CI start runs when that step looks at a head: a head with no CI run for 10 minutes has its pull request read once. A closed or merged one is handed over; an open one is closed and reopened once, and is handed over if still no run started 10 minutes later.
 - A pull request that step cannot read is read again on each look, and handed over once the head has had no run for 30 minutes. A head it hands over leaves the queue and the hand-over is written to the ledger.
-- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count cannot be read stays queued for the next look, and so does a head whose only failure is the dependency audit while a blocker is open (see [The blocker label](#the-blocker-label)).
+- The same step sends a head with red CI back to the builder before any reviewer, with one line giving its number of failed jobs; the ledger row `red_ci_sent_back` records it. A head whose count of failed jobs, or whose main, cannot be read stays queued for the next look, and so does a head whose only failure is the dependency audit while a blocker is open (see [The blocker label](#the-blocker-label)).
 - Before that, a head whose only failed job failed for a reason outside the code gets its failed jobs run once more and waits for them like pending CI, its 30 minutes counted again from the rerun. The reasons: a registry or GitHub that does not resolve, times out, resets the connection or answers a server error, or a runner that shut down or lost the server.
 - That rerun needs the failed job's log excerpt (below) and the GitHub App's `actions:write` permission. A second failure of the same head, a test or check finding, a cancelled run, or anything else goes back at once; a rerun GitHub refuses sends the head back too. A head an open blocker holds (above) gets no rerun.
 - Where another tool already reruns a project's failed CI, set `rerun_transient_ci: false` for that project in the project file (`true` when left out; anything but `true` or `false` stops Intakt from starting), so only one of them asks GitHub for a rerun. Intakt then asks for none: it waits while a rerun the other tool started is running, and sends a red head back as above.
 - Only when the check of the workflows finds every job on a forge-hosted runner with a read-only token and no secrets does that row also keep a redacted excerpt of the failed step's log, which the builder's next instructions carry; a workflow it cannot read, or a check that fails, gives the count alone.
 - When an unreplaced cancelled CI run made the head red (a job ran out of time, or someone stopped the run), that row has the cause `ci_cancelled` and the builder's line says the run was cancelled.
-- The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
-- In a `reviewer-for-loop` project, or on a pull request handed to Intakt, a head handed over at the cycle limit also gets the `error` status and the one-line comment described in [Reviewer-for-loop mode](#reviewer-for-loop-mode).
+- The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third counted red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
+- In a `reviewer-for-loop` project, or on a pull request handed to Intakt, a head handed over at the cycle limit or past the [review size limit](#the-review-size-limit) also gets the `error` status and the one-line comment described in [Reviewer-for-loop mode](#reviewer-for-loop-mode).
 - The count is taken again when the picked head's review starts, so a review that asked for changes in between and used the last cycle hands the head over instead of starting it.
 - `php bin/console intakt:lanes:handed-over` lists such heads, whichever step handed them over; `php bin/console intakt:ledger:events` shows why; once you started CI by hand, `php bin/console intakt:lanes:handed-over <project> <change>` puts the head back in the queue, unless its change has used its review cycles: then it fails and the head stays handed over. No notice tells you yet (planned with the other hand-overs, T67) (see [A missed CI start](../architecture/lanes.md#a-missed-ci-start)).
 - The same list also shows the heads handed back after a failed boot, with their reason ([Checking that an install boots](#checking-that-an-install-boots)).
@@ -119,7 +122,7 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage, a long drain or a stalled blocker), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage, a long drain, a stalled blocker or a filed advisory blocker), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
 
 The card also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
@@ -147,7 +150,7 @@ Each round keeps its own mark: a round started before its project was marked as 
 
 Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you.
 
-Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices, a long drain and stalled blockers are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices, a long drain, stalled blockers and filed advisory blockers are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -216,7 +219,8 @@ The project filter hides the banners of other projects. The board does not updat
 - tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request));
 - usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices));
 - a drain older than two hours;
-- stalled blockers: a pull request that fixes a gate failing on main and that a red check, an open finding or a missing approval holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
+- stalled blockers: a pull request that fixes a gate failing on main and that a red check, an open finding or a missing approval holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label));
+- filed advisory blockers: an open issue Intakt filed because packages main locks have security advisories (see [The blocker label](#the-blocker-label)).
 
 All of them count on the board's Needs you card and in the You badge.
 
@@ -266,13 +270,22 @@ The card leaves at the next check, at most a minute later, once the pull request
 
 With Home Assistant set up, a stalled blocker also pushes one notice to your phone with what holds it and the link, once per commit and hold (two findings are two holds).
 
+A filed advisory blocker is a card with the Security engineer (a hedgehog, with its name "Security engineer" written beside it), who owns such a blocker, and these parts:
+
+- A first line naming the issue and its project: "Advisory blocker #5 of alpha waits for a repair".
+- A line with the project's name and how long it has waited, counted from the first filing.
+- What happens meanwhile: the audit gate can fail on every pull request, and no build starts by itself. A repair you start yourself needs no free build slot.
+- One button, "Open the issue".
+
+There is one card per issue. It leaves once Intakt finds the issue closed (it looks at most every ten minutes) and is never listed under You handled today. An open page shows this card come and go without a reload.
+
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
 Beside the list, from 1500 pixels wide, or under it on a narrower window, the page shows two panels. **Meanwhile** lists the reviews running now, longest running first, each as "`<change>` of `<project>` is in review, round `<n>`" with a link to its review page and how long it has run ("No review is running now." when none runs); building tasks join it later.
 
 **You handled today** lists the outages that ended today (the UTC day), newest first, each as "Readings of account `<account>` came back" with the UTC time of the reading that ended it ("Nothing has left the list today." when none did). The items and both panels come from one read, so an outage that ends while the page loads is listed either as waiting or as handled, never as both.
 
-While the page is open, it updates itself when an outage starts or ends and when a review round opens, changes or is judged, without a reload. Without live updates (no hub running, or no `MERCURE_JWT_SECRET`) it shows what was true when it loaded, so reload it to see changes.
+While the page is open, it updates itself when an outage starts or ends, when the card of a stalled or an advisory blocker comes or goes, and when a review round opens, changes or is judged, without a reload. Without live updates (no hub running, or no `MERCURE_JWT_SECRET`) it shows what was true when it loaded, so reload it to see changes.
 
 Every page sits in the same frame. On the left, the menu shows the Intakt logo, which opens the dashboard's address, and one entry per page that is built. Today these are **Now** (the board), **You** (Waiting on you, with an amber count of what it lists when that is not zero), **History** (also highlighted on its Trends sub-tab) and **Projects**, **Team** and **Settings**, each highlighted while you are on it (the Status page keeps Now highlighted).
 
@@ -752,7 +765,7 @@ Each notice is sent at most once per item and state: a hand-over run again, or a
 
 Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
-For a hand-over or a stalled blocker, the Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task or pull request. A filed advisory blocker has no item there yet: after a failed push, find its issue on GitHub. With the variables empty, nothing is sent and each notice is recorded as not delivered.
+For each of the three, the Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task, pull request or issue. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
 ## Running the container image
 
@@ -813,7 +826,7 @@ Each start first removes what jobs of the last run left behind ([Job containers]
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
-- `var/prompts`: a review's or a build's prompt, the copy of a Codex login a review job reads, and the copy of the diff reader a Codex review job given a diff file runs
+- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review or a build job reads, and the copy of the diff reader a Codex review job given a diff file runs
 - `var/review-checkouts`: the checkout a review job reads
 - `var/boot-inputs`: the head snapshot and the harness of a boot job
 - `var/mirrors`: the project's mirror a check or regression job reads
@@ -1717,7 +1730,7 @@ A caller that already runs `bin/probe` without network access and in its own pro
 
 ## Configuring providers and API keys
 
-Intakt knows five providers: `anthropic`, `openai`, `openai_compatible` (any endpoint that speaks the OpenAI API), `claude_code` (a reviewer or the Code reviewers' verdict step on a Claude subscription, see below) and `codex` (a Codex subscription, which uses a login file instead of a variable, see [A Codex subscription login](#a-codex-subscription-login); the image does not ship `codex`, and a tier on it with a caller in Intakt's own process stops the start, see [Capability tiers per project](#capability-tiers-per-project)).
+Intakt knows five providers: `anthropic`, `openai`, `openai_compatible` (any endpoint that speaks the OpenAI API), `claude_code` (a reviewer, the Code reviewers' verdict step or a build on a Claude subscription, see below) and `codex` (a Codex subscription, which uses a login file instead of a variable, see [A Codex subscription login](#a-codex-subscription-login); the image does not ship `codex`, and a tier on it with a caller in Intakt's own process stops the start, see [Capability tiers per project](#capability-tiers-per-project)).
 
 Each of the first four reads its key from Symfony secrets (`php bin/console secrets:set ANTHROPIC_API_KEY`) or from the environment (`.env.local` or the real environment), never from a plain committed file; a non-empty environment value wins over the secret:
 
@@ -2012,7 +2025,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A new commit runs out of cycles too: the change goes to the Maintainer.
 
-  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, and a newer hand-over for a CI that never started publishes nothing.
+  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, a newer one for the head's size (below) shows that size instead, and a newer hand-over for a CI that never started publishes nothing.
 
   A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning).
 
@@ -2021,6 +2034,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   The same pass publishes the answer for a head handed over before answers were published, once and without a new push; it skips a head the pull request has moved from, a closed pull request and a head with a later verdict, and writes nothing when the comment and the status are already shown. A hand-over for a CI that never started keeps its own behavior.
 
   A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
+
+  A head handed over because its change is past the [review size limit](#the-review-size-limit) gets `error` and one comment of the same form, with the text `Change over the review size limit (216370 of 200000 characters); handed over to the Maintainer`: the measured size and the limit it was compared with. A change too large to read says `Change over the review size limit (too large to read); handed over to the Maintainer`.
+
+  A retry of it posts nothing twice either. Put back and reviewed, the head gets its verdict as usual, and the verdict's status replaces the `error`. The pass over the open pull requests does not look for a missing size answer: a head handed over for its size before an upgrade to this release gets none.
 
 - for a review decision (`success`, or `failure` when the panel asks for changes), first one pull request comment; a withdrawal publishes its `failure` without a comment. The comment is in the shape of the loop's own reviewer comments: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, one line `[P1] file:line: text` (or `[P2]`, `[P3]`) per finding on the act list, and a fenced `json` block `{"verdict":"approve"|"changes","head":"<the full head>","summary":"..."}`, followed only by an invisible marker `<!-- intakt-verdict: <round id> -->`, after the `json` block. An owner ask on a protected head of a pull request [handed to Intakt](#pull-requests-handed-to-intakt) is not part of this comment: each of its parts is a comment of its own. A finding without a line shows only its file, one without a file shows `(no file)`, and line breaks in a finding become spaces. A `<!--` in a finding is written as `&lt;!--`, so it opens no hidden HTML comment that would hide the rest of the comment.
 
@@ -2219,9 +2236,9 @@ When it finds advisories, Intakt files one issue, labelled `blocker` and named f
 
 Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked.
 
-With Home Assistant set up, the filed issue also pushes one notice to your phone with its link, so a person can start the repair without a free build slot. This also works at the limit of open pull requests and in an install that only reviews. The Waiting on you page does not list the issue yet.
+The filed issue is a card on the [Waiting on you page](#the-dashboard) until Intakt finds it closed. With Home Assistant set up, it also pushes one notice to your phone with its link. So a person can start the repair without a free build slot. Both also work at the limit of open pull requests and in an install that only reviews.
 
-Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
+Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, so its card shows that role. The Maintainer owns the stall check of every blocker.
 
 The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green and no review, build or CI run works on it, the [Waiting on you page](#the-dashboard) shows a card naming what holds it, with the pull request's link. A blocker that merges before that raises nothing. The card names the first of these that applies:
 
@@ -2397,7 +2414,7 @@ The `owner_asked` event also records the cause `protected_paths`.
 
 ## Job containers
 
-Intakt runs a build job and the check before a push ([below](#the-check-before-a-push)) in a container of its own; so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)). A build job holds no login for its model provider yet, so a real build cannot sign in.
+Intakt runs a build job and the check before a push ([below](#the-check-before-a-push)) in a container of its own; so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)). Intakt refuses every automated build for now ([why](#building-one-task)).
 
 Each job gets a fresh container that is thrown away afterwards: its system files cannot be changed, it works in a scratch area that is gone when it ends (its home folder and caches live there too, so every job starts clean), the inputs it is given are read-only, and the only thing it can hand back is what it leaves in its own output folder, which no other job can see.
 
@@ -2555,7 +2572,7 @@ The largest change the review lane takes, as a number of characters. A pushed he
 
 Every new head is measured again, always as the whole change against the base branch. So a rework can take a pull request past the limit, and a later push that makes it smaller gets its review. A merge of main that [landing](#landing-approved-heads) pushed is measured only when it does not land.
 
-`php bin/console intakt:lanes:handed-over` lists such a head, and the ledger records `head_split_requested` with its size and the limit. No build or review starts for it and it is not held. Split the pull request, or raise the limit and put the head back with `php bin/console intakt:lanes:handed-over <project> <change>`.
+`php bin/console intakt:lanes:handed-over` lists such a head, and the ledger records `head_split_requested` with its size and the limit. No build or review starts for it and it is not held. In [reviewer-for-loop mode](#reviewer-for-loop-mode), the pull request shows the size and the limit too. Split the pull request, or raise the limit and put the head back with `php bin/console intakt:lanes:handed-over <project> <change>`.
 
 Each project can set its own limit in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
 
@@ -2642,6 +2659,21 @@ Each outcome is recorded in the ledger (`pull_request_text_passed`, `pull_reques
 To run that round by hand, add the repository and the branch: `php bin/console intakt:check:pull-request-text task.md pull-request.md mirror.git task-branch`. It then prints `failed, sent back to the Developer:` or `failed, handed to the Code reviewers:` and records the outcome, so it counts toward the task's one go-back just like a build's check: a manual miss followed by the build's own miss sends the build's miss to the Code reviewers.
 
 A ledger that does not take the line or cannot be read, a lock that cannot be taken, a repository that does not exist, and a repository given without a branch are errors and exit with 1.
+
+### The check of main's head
+
+To learn whether main itself passes the project's check, run it on main's head in a job container:
+
+```
+php bin/console intakt:mirror:update my-project https://git.example.com/my-project.git
+php bin/console intakt:check:main var/mirrors/my-project.git intakt-job/my-project:main
+```
+
+The arguments are the project's mirror and its job image ([Job images](#job-images)). The command checks the commit the mirror's `HEAD` points to and uses the mirror as it is, so the first line fetches the latest main. That commit stays the one checked, also when main moves while the job starts.
+
+The job runs the same steps as [the check before a push](#the-check-before-a-push), with the same limits, network and saved dependency installs, and takes `--check-command` too. It needs no branch and no bundle, and it merges nothing.
+
+It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
 
 ## Measured use of subscription windows
 
@@ -2849,7 +2881,43 @@ Two probes check how Symfony AI behaves when a provider fails, and both still fa
 
 ## Asking a model for a verdict
 
-Inside Intakt, the vendor asks the model of a project's capability tier to review a change and gets back a verdict: an approve or changes decision with findings. The reviewer is asked for `approve` or `changes` only; a problem that must stop the change is a finding of severity P1, not a verdict of its own. A reviewer that still answers `blocked` and names at least one finding is recorded as `changes` with those findings (see [Reviewing a branch](#reviewing-a-branch)); `blocked` stays for the cases where Intakt itself holds a review back. The model is a reviewer agent: it gets a role prompt, the task, the diff of the change (what it adds, edits and deletes) and the rules of how code reads, and it may read the files of the head under review with the tools described below before it answers. Each finding names the rule it breaks. The task text, the diff and everything the tools return are marked as untrusted data in the prompt, so text in a task or in the code under review cannot give the reviewer orders. A fence ends only at a closing marker that repeats its own boundary, so a fake closing marker in a file stays data. A reviewer that keeps asking for tools without answering (30 rounds of requests, however many files one round asks for), that makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist), or that answers with something that is not a verdict (also a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`) gave an answer Intakt cannot read as a verdict. Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit; when the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict". When Intakt can say why in its own words without repeating the model's text (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1), the reason goes on after a colon, for example "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."; text from the model's answer is never shown, because it could hold a key. Such an answer never counts as changes or as approval, and it never reaches the judge. One that answers `changes` or `blocked` without naming a finding is asked once more at once, and fails when it does so again. A reviewer stopped from the dashboard still counts as stopped after a malformed request. Only the reviewer's final answer is read as its verdict: the text it writes before a tool request is not, and a final answer written beside the model's thinking (as Anthropic models answer, streamed or not, also after tool requests) is read like any other. A final answer split into two separate pieces of text cannot be read as a verdict, because which piece is the verdict would be a guess; neither can one with no text at all, unless it was streamed, which fails like an answer cut off. A task, a diff or a tool answer longer than 100000 bytes is cut to that size, with a note from Intakt after it that says how much was left out; when anything in a review was cut, an `approve` from the reviewer, or a `changes` with only P3 findings (which can count as approval), becomes `blocked` with the reason `cut-approval` (any other `changes` stays `changes`), so split a change that big or review it yourself. There is no command for it yet; the review loop will use it.
+Inside Intakt, the vendor asks the model of a project's capability tier to review a change and gets back a verdict: an approve or changes decision with findings. The reviewer is asked for `approve` or `changes` only; a problem that must stop the change is a finding of severity P1, not a verdict of its own.
+
+A reviewer that still answers `blocked` and names at least one finding is recorded as `changes` with those findings (see [Reviewing a branch](#reviewing-a-branch)); `blocked` stays for the cases where Intakt itself holds a review back.
+
+The model is a reviewer agent: it gets a role prompt, the task, the diff of the change (what it adds, edits and deletes) and the rules of how code reads, and it may read the files of the head under review with the tools described below before it answers. Each finding names the rule it breaks.
+
+The task text, the diff and everything the tools return are marked as untrusted data in the prompt, so text in a task or in the code under review cannot give the reviewer orders. A fence ends only at a closing marker that repeats its own boundary, so a fake closing marker in a file stays data.
+
+A reviewer gave an answer Intakt cannot read as a verdict when it does one of these:
+
+- It keeps asking for tools without answering (30 rounds of requests, however many files one round asks for).
+- It makes a malformed tool request (a missing argument, a path that is not text, or a tool that does not exist).
+- It answers with something that is not a verdict. That includes a verdict that names finding ids that were not open, marks one id both fixed and repeated, or gives a finding one of the ids Intakt keeps for its own failed reviews, such as `no-tools` or `reviewer-stopped`.
+
+Intakt asks it once more, in a new conversation with twice the output room, as it does for a call stopped by its output limit. When the second answer cannot be read either, the reviewer fails with the reason "the reviewer's answer could not be read as a verdict", then a colon and what was wrong.
+
+Intakt names the exact problem when it can do so in its own words (a malformed tool request, the limit of tool rounds, finding ids that look like Intakt's ids but were not open, finding ids kept for failed reviews, a blank field or a line number below 1). For example: "the reviewer's answer could not be read as a verdict: the verdict names ids that were not open: F9."
+
+Text from the model's answer is never shown, because it could hold a key. When the exact problem would repeat that text, one of these fixed texts follows the colon instead:
+
+- "the answer's verdict JSON did not parse": the model wrote prose, broken JSON or nothing;
+- "the answer was not a single text": the answer came in several pieces of text, or held none;
+- "a verdict field had the wrong type or an unknown value", for example a decision Intakt does not know;
+- "the verdict had an unknown field" or "the verdict left out a required field";
+- "the answer's JSON could not be mapped to a verdict": any other mismatch between the JSON and a verdict;
+- "a field failed validation (path withheld)": a value broke a rule, and naming the field would repeat the model's text;
+- "the verdict named ids that are not ledger ids": it named finding ids that do not look like Intakt's.
+
+Such an answer never counts as changes or as approval, and it never reaches the judge. One that answers `changes` or `blocked` without naming a finding is asked once more at once, and fails when it does so again. A reviewer stopped from the dashboard still counts as stopped after a malformed request.
+
+Only the reviewer's final answer is read as its verdict: the text it writes before a tool request is not, and a final answer written beside the model's thinking (as Anthropic models answer, streamed or not, also after tool requests) is read like any other.
+
+A final answer split into two separate pieces of text cannot be read as a verdict, because which piece is the verdict would be a guess; neither can one with no text at all, unless it was streamed, which fails like an answer cut off.
+
+A task, a diff or a tool answer longer than 100000 bytes is cut to that size, with a note from Intakt after it that says how much was left out.
+
+When anything in a review was cut, an `approve` from the reviewer, or a `changes` with only P3 findings (which can count as approval), becomes `blocked` with the reason `cut-approval` (any other `changes` stays `changes`), so split a change that big or review it yourself. There is no command for it yet; the review loop will use it.
 
 Two cut diffs are exceptions to that rule, when nothing else in the review was cut: one that a review job's reviewer read whole, and one whose `codex` reviewer read every changed file through the round's review server (see [Job images](#job-images)).
 
@@ -3017,7 +3085,21 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 - **A Codex reviewer in a review job that approves citing no changed line is asked once more.** It is asked the same way, told to cite one. A Codex reviewer in Intakt's own process is not asked again.
 - **A reviewer inside Intakt whose model endpoint cannot be reached is asked once more.** When its call cannot reach the endpoint (a failed name lookup, a refused or dropped connection, a timeout), it is asked once more at once; a second such call fails it with `the model endpoint could not be reached`. Each call counts against the budget with its own `usage_recorded` rows. A review job whose tool exits with status 1 after losing the provider fails at once.
 - **A reviewer whose answer breaks off is asked once more without streaming.** When the stream of a reviewer's answer ends before the answer is complete, the same reviewer is asked once more at once, from the start and without streaming, and its answer counts as usual. When that answer breaks off too, the reviewer is `blocked` with the reason of the first break, as it was before. A rate limit or a temporary provider error on the second try is handled as one. The second try is not asked again in turn: when it is stopped at its output limit, the reviewer fails at once with `stopped at its output limit` (there is no third try with more room), and when it gives no approval without naming a finding, or its answer cannot be read as a verdict, the reviewer fails at once with that reason. A rate limit or temporary error that itself breaks off the streamed answer is not asked again: the reviewer is `blocked` at once (see [More than one account of a provider](#more-than-one-account-of-a-provider)). Each try has its own pair of `usage_recorded` rows, so both are counted. A reviewer on a Claude or Codex subscription never streams, so it is not asked again.
-- **A failed review** never shows as `changes`: it shows as `blocked` with a finding such as `reviewer-stopped` or `cut-approval`, or as a failed reviewer with a `reason:` line, for example `reason: correctness reviewer failed, the reviewer's answer could not be read as a verdict` when the model's answer was not a valid verdict twice in a row (the JSON output has the same text in `reasons`). With a panel of one that makes the round `blocked`; with more reviewers the quorum policy decides, and the failed reviewer never counts as an approval. One exception comes from older rounds: a verdict stored as `changes` with such a reserved finding id before Intakt refused those ids still reads `changes` on its line, while the finding ledger skips that verdict's own findings and resolutions. When its round was judged after votes were counted, none of its findings can be on the act list, so it counts as a `blocked` vote: with a panel of one or under `all` the panel decides `blocked` (or `changes` when another reviewer's finding is on the act list), never `changes` with nothing to fix; under `majority` or `one-strong-plus-one` enough approvals beside it still make the panel decide `approve`. The findings of the other reviewers stay listed, and the published verdict follows the act list as for any round: an approving panel whose act list still holds a P1 from another reviewer is published as `changes` (see [Reviewer-for-loop mode](#reviewer-for-loop-mode)). A round judged before votes were counted has none stored, so there the verdict counts as the old `changes` vote. Fix the cause (a key, a tier, a change split in smaller parts) and start the next round. See [Asking a model for a verdict](#asking-a-model-for-a-verdict).
+- **A failed review** never shows as `changes`: it shows as `blocked` with a finding such as `reviewer-stopped` or `cut-approval`, or as a failed reviewer with a `reason:` line (the JSON output has the same text in `reasons`).
+
+  An answer that was not a valid verdict twice in a row reads, for example, `reason: correctness reviewer failed, the reviewer's answer could not be read as a verdict: the answer's verdict JSON did not parse` ([every text it can end with](#asking-a-model-for-a-verdict)).
+
+  When the `claude` command-line tool reports an error and gives no answer, for example `Not logged in · Please run /login`, the reviewer's `reason:` line does not repeat the tool's text. [Intakt's log](#the-log) holds it, in a `warning` line: under the exception's `message` when the review ran inside Intakt, or as `reason`, beside the `project` and the `reviewer`, when it ran in a review job.
+
+  With a panel of one a failed review makes the round `blocked`; with more reviewers the quorum policy decides, and the failed reviewer never counts as an approval.
+
+  One exception comes from older rounds: a verdict stored as `changes` with such a reserved finding id before Intakt refused those ids still reads `changes` on its line, while the finding ledger skips that verdict's own findings and resolutions.
+
+  When its round was judged after votes were counted, none of its findings can be on the act list, so it counts as a `blocked` vote: with a panel of one or under `all` the panel decides `blocked` (or `changes` when another reviewer's finding is on the act list), never `changes` with nothing to fix; under `majority` or `one-strong-plus-one` enough approvals beside it still make the panel decide `approve`.
+
+  The findings of the other reviewers stay listed, and the published verdict follows the act list as for any round: an approving panel whose act list still holds a P1 from another reviewer is published as `changes` (see [Reviewer-for-loop mode](#reviewer-for-loop-mode)). A round judged before votes were counted has none stored, so there the verdict counts as the old `changes` vote.
+
+  Fix the cause of a failed review (a key, a tier, a change split in smaller parts) and start the next round. See [Asking a model for a verdict](#asking-a-model-for-a-verdict).
 - **The review page** (`/reviews/<round id>` in the [dashboard](#the-dashboard)) shows every reviewer's state and verdict (a failed or blocked reviewer with the same plain words as the `reason:` line, in the Now box and in the round's Reviewers table), the round's decision once judged, every finding with the judge's call in plain words (`Fix now`, `Dropped: deferred to a follow-up issue` or `Dropped: rejected or not marked by the judge`; findings merged into one act list line are one card with that line's first number, `F1`, and the others below it, `Also reported as F2`) and the tokens used. Its main view shows, under the title, the task sentence, the owl's card with the answer once the latest round is judged or has ended, the path, and, while the latest round runs, a current state block that sums up its reviewers, the open (`act`) findings of the last judged round and the judge's call still to come, or else the open findings in their urgency groups, one row each; its Full record (`/reviews/<round id>/record`) shows a meta line naming the project, the change, the number of rounds, their tokens and cost, and the latest round's start, then the timeline, where the newest round of the review starts open, and only when it is judged (and the round the address names, too); every other judged round folds to one line, so while a newer round is still in review every judged round starts folded; a round that ended without the judge's call shows **Blocked** with its reason, as in the two blocked ends above.
 
 ### The cost of a round
@@ -3330,6 +3412,41 @@ The week is the seven days before `--until` (a moment with its offset; without i
 
 Otherwise a side asks for changes when any of its reviews does. Findings are matched by file and line (same file, lines at most 3 apart, a spot several reviewers of one side raised counts once); a finding Intakt files under `Follow-ups:` in an approval still counts as a finding. A finding line without a file and line is not read. An end that is not such a moment, a folder that cannot be read, or a file in it that is not a recorded pull request, stops the command with an error that names it.
 
+## The task report
+
+`php bin/console intakt:reviewer-for-loop:task-report <project>` prints what happened to the tasks Intakt built in a project (named as in the configuration) in one week. It reads Intakt's own records, asks GitHub when each pull request Intakt opened was merged, and changes nothing.
+
+The week is the seven days before `--until` (a moment with its offset, for example `2026-11-09T00:00:00Z`; without it, now). Something recorded or merged exactly at the end of the week belongs to the next week.
+
+It prints the week, then a table with one row per task and these columns, then the totals:
+
+- `task`: the issue number.
+- `builds`: runs that got as far as their build job, reworks included, also when that step then failed. A bug task parked because its issue lacks a part is not a build.
+- `send-backs`: reworks that were accepted. A merge of main after a blocker is not one. A head that was sent back and not reworked is not counted.
+- `hand-overs by cause`: how often the task was handed to a person, for example `review_cycles 1, review_budget 1`, or `none`. The same cause counts once until Intakt records a new build step for the task. A cause that is not a plain name shows as `unreadable`. A head that was handed over because watching it kept failing, or by the hand-back check, is not counted.
+- `cycles to merge`: for a task whose first merge falls in the week, the pull requests Intakt opened for it plus the reworks accepted on them until that merge, from any week. `1` means the first pull request was merged without a rework; a build that fails before it opens one is no cycle. `-` means the task was not merged in this week.
+- `tokens`: for the same tasks, all tokens of their builds, sizing and reviews up to the end of the week, cached tokens included. `at least` before the number means that the usage of a build or model call is not known, or only a part of it.
+
+The last line of the totals gives the number of merged tasks, and the cycles and tokens per merged task.
+
+A pull request that no build of this install opened is left out, so your other loop's work does not show without `--loop`. The report shows no limits, reset times or recorded failure texts.
+
+**Beside another loop.** Add `--loop=<account>` with the account that opens that loop's pull requests, as GitHub shows their author, for example `--loop='my-loop[bot]'`. The report then also lists that loop's tasks, and ends with a table of both sides' totals.
+
+A task of the other loop is an issue that one of its pull requests closes (`Closes #12`). A pull request that closes no issue is left out and counted in a last line. The columns mean:
+
+- `builds`: pull requests opened in the week plus send-backs, always `at least`, because a run that pushed nothing leaves no trace.
+- `send-backs`: heads that Intakt's review or a failed CI run sent back and that a newer head followed. Intakt's review counts only in a project with the mode `reviewer-for-loop`. What the loop's own reviewers sent back is not recorded.
+- `cycles to merge`: as above, from the loop's pull requests and send-backs.
+
+`not recorded` means that neither Intakt's records nor GitHub holds the figure. The report never estimates one. Hand-overs and tokens of the other loop are not shown.
+
+The table of both sides counts each pull request and each send-back once, also when it closes two issues. The report reads that project's newest 5000 pull requests. When there are more, it says so, shows send-backs as `at least`, and shows merged tasks and their cycles as `not recorded`.
+
+A week with nothing recorded, or a project Intakt knows nothing about, says so and exits with 0. An `--until` that is not such a moment, or a blank `--loop`, is refused with exit code 2. When GitHub cannot be read, accepts no more reads for now, or does not find a pull request in the project's own repository, the command says so, prints no report and exits with 1.
+
+A pull request whose address names another repository, for example from before the project moved, adds no merge, cycle or review tokens. The last line says how many there were.
+
 ## The sample repository
 
 `fixtures/sample-repository/` holds a small shop project to try a review on. `base/` is the base commit and `pull-request/` holds the files the pull request branch adds or changes. The branch carries three deliberate issues (a bug, a new function without a test, and a command built from input), listed in `issues.json` so a later check can tell whether a review found them. The folder's `README.md` has the git commands that turn it into a repository with a `main` branch and a `sample-change` branch. The demo builds that repository for you (see below). The same folder holds `bench/`, eight small changes (three of them without any defect) with the defects planted in them, which measure how well reviewers find defects. `php bin/console intakt:bench:review <change> --project=<project>` reviews one of them (a folder name under `bench/`, for example `free-shipping`) with the project's Code reviewers and prints, for each reviewer, the planted defects it caught or missed, its false alarms on a change without defects, the tokens and the time it used, and the judge's act list, with the Intakt version and a hash of the review prompts and of the bench files. **It calls your paid models**, so it runs only when you ask: nothing in `bin/check` or CI runs it. Start the workers first, as for `intakt:review`. It builds its own temporary repository for the run in the system's temporary folder and removes it afterwards. A reviewer that failed is shown with its harness failure, and its missed defects are not counted against it.
@@ -3518,13 +3635,21 @@ Right before the build job, after the mirror and the clone, Intakt checks the fo
 
 Nothing posts the question to the issue yet. A complete bug task's Developer prompt tells the Developer to write the failing regression test first, commit it on its own and only then fix the bug; a bug that no test can reproduce belongs in an issue without the `bug` label, which keeps the usual Evidence rules, because a labeled head with no new test fails the pre-push check.
 
+The build job signs in with your Claude subscription. It gets a read-only copy of the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and no other key or token. With no such account, or with every one cooling down, the build job step fails and names the reason.
+
+**This command starts no build yet**, and neither do `intakt:build:rework` and the build lane, which run the same steps. The build job step fails and says why, because the commands the model runs in the job could read the login, and the checks below find only an unchanged copy of it. The protection is [#5877](https://github.com/shinyredapples/intakt/issues/5877).
+
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
 A valid question parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
 
 If the database does not store the question, the step fails with `Issue <n> of project "<project>" was not parked: the database did not store its question`. A later run of the same issue whose build job passes removes the stored question; if the database does not remove it, the step fails with `Issue <n> of project "<project>" is still parked: the database did not remove its question`. A question that breaks the question rule fails the step.
 
-Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`). A project without a `build:` section also fails this step. Then it checks the bundle the build handed back against the project's mirror, as `intakt:hand-back:check` does for the bundle (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without the pull request text and without sending a refusal back to the Developer.
+Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`). A project without a `build:` section also fails this step.
+
+Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
+
+The login the job held is taken out of commit messages. In a file, a file name, the pull request text or the work the build left out, it fails this step, and nothing is pushed.
 
 A refused bundle fails this step with the refusal's reason (for example `the bundle cannot be read as a git bundle`); an accepted one moves the branch of the build clone in `<folder>` to the checked commits, because the build job commits in a copy of its own inside the container (if the clone cannot take them, this step fails too).
 
@@ -3608,6 +3733,8 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 
 `php bin/console intakt:build:rework <project> <pull request number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request may be reworked, and records the decision in the ledger. When it may, the command builds again on the pull request's own branch and pushes the new head to it, so the same pull request shows it. Nothing runs it on its own yet. It opens no pull request and merges and reviews nothing; at the run limit it hands the task over (below).
 
+For now that build stops at its build job step ([Building one task](#building-one-task)), so nothing is pushed.
+
 The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records no decision (only a stopped hand-over it finishes first, below, may add its rows). A remote that is not the project's configured GitHub repository is refused the same way, with `rework not built: <reason>`, before anything is decided or counted.
 
 It accepts only an open pull request that this install's own push created, as its ledger records; the forge's author is not enough, since another install of the same App shares it. A pull request that was already open under the App when this install's push wrote to it (recorded as `updated_own`) does not count, also when this install's own earlier push stopped before it recorded the creation.
@@ -3623,6 +3750,8 @@ The review is the latest one the loop published for that head: a newer verdict s
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
 
 The review lane's red-CI send-backs of the change count too: two in a row are free, the third counts as one cycle, and after every counted cycle two are free again.
+
+Only a head that held main when its CI run started counts. CI checks the head merged with main, so a head behind main can fail for what main got since: its send-back neither counts nor breaks a row. A shallow watched clone cannot tell, so the head stays queued.
 
 The review lane's queue hands a change at its review cycle limit to the Maintainer with this count ([the review cycle limit](../architecture/lanes.md#the-review-cycle-limit)); whether a rework runs is still decided by the run limit above. `intakt:lanes:handed-over` refuses to put back the head of such a change, since its count stays and the queue would hand it over again.
 
@@ -3850,7 +3979,7 @@ To read a kept `usage.log` yourself, run `php bin/console intakt:build:usage <lo
 
 No result text, argument or path leaves the job. The file is the Developer's to write, so Intakt accepts only its exact form and records `"reading":"malformed"` otherwise; a line without `context` comes from a job that handed back none (an older build, or one killed during its session). See [Build context](../architecture/build-context.md).
 
-It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). The container does not get your Claude login yet, so a real build cannot sign in; running one is not possible until that part is built.
+It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). A container started with this command does not get your Claude login, so its build cannot sign in.
 
 ## Landing approved heads
 

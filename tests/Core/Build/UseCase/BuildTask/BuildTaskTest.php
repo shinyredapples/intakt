@@ -8,10 +8,15 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\AccountLogins;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\EveryKeyRejected;
+use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
@@ -48,6 +53,8 @@ use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
+use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
+use Intakt\Core\Build\UseCase\BuildTask\BuildLoginUnprotected;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -76,9 +83,11 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
+use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
@@ -156,6 +165,7 @@ use Intakt\Core\HandBack\UseCase\CheckPullRequestText\RoutePullRequestText;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\ChangedFile;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckDependencies;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedLockFiles;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckHeadInJob;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\DependencyJobs;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\LostContentCheck;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
@@ -176,6 +186,7 @@ use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PathGlob;
 use Intakt\Core\Review\Contract\PromptCut;
@@ -197,6 +208,7 @@ use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Build\OneLogin;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
@@ -349,6 +361,11 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ReadBackLedger::class)]
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
+#[UsesClass(BuildLoginFile::class)]
+#[UsesClass(BuildLogin::class)]
+#[UsesClass(BuildLoginUnprotected::class)]
+#[UsesClass(OneLogin::class)]
+#[UsesClass(DeveloperNotOnClaudeCode::class)]
 #[UsesClass(BuildJobEndFailed::class)]
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildJobObserver::class)]
@@ -460,6 +477,10 @@ final class BuildTaskTest extends TestCase
     private RecordedBuildStops $stops;
 
     private UmbrellaTasks $umbrellas;
+
+    private AccountLogins $logins;
+
+    private AutomatedBuilds $automatedBuilds = AutomatedBuilds::WithADummyLogin;
 
     /** @var list<string> */
     private array $openPullRequests = [];
@@ -960,6 +981,39 @@ final class BuildTaskTest extends TestCase
         self::assertSame(1, $this->changes->opened);
     }
 
+    public function testABuildWithoutAUsableLoginFailsTheBuildJobStepAndStartsNoJob(): void
+    {
+        $refusals = [new NoAccountEnabled(Provider::ClaudeCode), new EveryAccountCoolingDown(Provider::ClaudeCode, 60), new EveryKeyRejected(Provider::ClaudeCode)];
+        $this->runner = $this->createMock(JobRunner::class);
+        $this->runner->expects(self::never())->method('run');
+
+        foreach ($refusals as $refusal) {
+            $logins = self::createStub(AccountLogins::class);
+            $logins->method('claudeCode')->willThrowException($refusal);
+            $this->logins = $logins;
+            $ledger = new InMemoryLedger();
+
+            $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+            new Filesystem()->remove($this->clone);
+
+            self::assertSame([BuildStep::BuildJob, $refusal->getMessage()], [$outcome->last, $outcome->failure]);
+            self::assertSame($refusal->getMessage(), array_last($this->stepsIn($ledger))['failure'] ?? null);
+        }
+    }
+
+    // The commit message is the login, so the pushed head shows whether the job's value reached the checks.
+    public function testAReworkRedactsTheLoginItsJobHeldInTheHeadItPushes(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $this->logins = new OneLogin('Rework task 7');
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Push, null], [$outcome->last, $outcome->failure]);
+        self::assertSame(Redaction::MARKER."\n", $this->git(['log', '-1', '--format=%s', 'feat/task'], $this->remote->path));
+    }
+
     public function testAPullRequestTextWithoutATitleEndsAtThePushStepAndPushesNothing(): void
     {
         $this->runner = $this->committingRunner(text: "\n\nThe body.\n");
@@ -1455,6 +1509,38 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
     }
 
+    public function testATierOnAnotherProviderWithoutAClaudeCodeAccountNamesTheProviderAndPicksNoLogin(): void
+    {
+        $tiers = self::createStub(TierResolver::class);
+        $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::Anthropic, 'claude-sonnet-5-5'));
+        $this->tiers = $tiers;
+        $logins = $this->createMock(AccountLogins::class);
+        $logins->expects(self::never())->method('claudeCode')->willThrowException(new NoAccountEnabled(Provider::ClaudeCode));
+        $this->logins = $logins;
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        $refusal = new DeveloperNotOnClaudeCode('alpha', Tier::Standard, Provider::Anthropic)->getMessage();
+        self::assertSame([BuildStep::BuildJob, $refusal], [$outcome->last, $outcome->failure]);
+        self::assertSame($refusal, $ledger->payloads()[3]['failure']);
+    }
+
+    public function testABuildWhoseLoginWouldBeUnprotectedPicksNoLoginAndStartsNoJob(): void
+    {
+        $logins = $this->createMock(AccountLogins::class);
+        $logins->expects(self::never())->method('claudeCode');
+        $this->logins = $logins;
+        $this->automatedBuilds = AutomatedBuilds::Refused;
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        $refusal = new BuildLoginUnprotected()->getMessage();
+        self::assertSame([BuildStep::BuildJob, $refusal], [$outcome->last, $outcome->failure]);
+        self::assertSame(['passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
+    }
+
     public function testACloneThatIsNoFolderAnymoreEndsAtTheBuildJobStepAndNoJobRuns(): void
     {
         $clone = $this->clone;
@@ -1602,7 +1688,7 @@ final class BuildTaskTest extends TestCase
     public function testATierLabelOfTheIssueChoosesTheBuildsTier(): void
     {
         $tiers = $this->createMock(TierResolver::class);
-        $tiers->expects(self::once())->method('resolve')->with('alpha', Tier::Strong)->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-opus-5-5'));
+        $tiers->expects(self::atLeastOnce())->method('resolve')->with('alpha', Tier::Strong)->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-opus-5-5'));
         $this->tiers = $tiers;
 
         $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7, ['intakt', 'model:strong'])])->run($this->request(7, $this->remote->path));
@@ -2164,6 +2250,7 @@ final class BuildTaskTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
         $this->tiers = $tiers;
+        $this->logins = new OneLogin();
         $this->runner = new ScriptedJobRunner($this->output);
         $this->checkClock = new MockClock();
         $this->checkRunner = $this->checkLeaving([RunCheckJob::RESULT => "passed\n", RunCheckJob::LOG => "ok\n"]);
@@ -2450,12 +2537,13 @@ final class BuildTaskTest extends TestCase
     {
         $configured = self::createStub(ConfiguredRepositories::class);
         $configured->method('nameOf')->willReturn($this->configuredRepository);
-        $builds = new RunBuildJob($this->tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $this->runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->mirrors.'-prompts', $this->stops, new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
+        $builds = new RunBuildJob($this->tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $this->runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->mirrors.'-prompts', $this->stops, new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()), new BuildLoginFile(new Filesystem(), new MockClock(), $this->mirrors.'-prompts'));
         $git = new RepositoryGit(new HardenedGit());
         $checks = new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan($this->scanner));
         $files = new HandBackFile($checkout, $this->handBackFiles, $this->mirrors.'-hand-backs');
         $dependencies = new CheckJobsFor($this->mirrors.'-checks')->dependencies($this->checkRunner, new PhpGate());
-        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), $this->checkClock, new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
+        $heads = new CheckHeadInJob($dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), $this->checkClock, new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
+        $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $heads);
 
         // The parked-task table alone, because a parking that works is proven on the install's own database in BuildTaskParksOnSqliteTest.
         $parked = new ParkedTasks($this->parkedRows ??= ParkedTaskTable::inMemory(), $ledger, self::createStub(ManagerRegistry::class), new MockClock());
@@ -2469,7 +2557,7 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())));
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->automatedBuilds));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

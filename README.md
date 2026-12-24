@@ -45,7 +45,7 @@ How each was measured, the full tables and how to run the bench yourself: [docs/
 
 ## Found and fixed upstream
 
-Building Intakt led to 11 pull requests of its own, fixing 12 bugs, merged upstream in Symfony, Symfony AI and Doctrine, with more open or reported. Every reproduction and its upstream status: [`upstream/`](upstream/README.md#found-and-fixed-upstream).
+Building Intakt led to 15 pull requests of its own, fixing 16 bugs, merged upstream in Symfony, Symfony AI and Doctrine, with more open or reported. Every reproduction and its upstream status: [`upstream/`](upstream/README.md#found-and-fixed-upstream).
 
 ## The team
 

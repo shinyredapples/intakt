@@ -7,6 +7,7 @@ namespace Intakt\Core\Dashboard\Domain;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\DrainNotice;
 use Intakt\Core\Budget\Contract\OutageNotice;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
 use Intakt\Core\Maintainer\Contract\HeldBy;
 use Intakt\Core\Maintainer\Contract\StalledBlocker;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -92,6 +93,21 @@ final readonly class WaitingItem
             $outcome.' This card leaves when the pull request merges or closes, when work on it goes on, or once nothing holds it any more.',
             Character::Maintainer,
             $stalled->project,
+        );
+    }
+
+    // The Security engineer, because it owns an advisory blocker from the audit finding to the merge; it waits from the first filing.
+    public static function ofAdvisoryBlocker(AdvisoryAlert $alert): self
+    {
+        return new self(
+            sprintf('Advisory blocker #%d of %s waits for a repair', $alert->issue, $alert->project),
+            'Packages that main locks have security advisories, so the audit gate can fail on every pull request. No build starts by itself. A repair you start yourself needs no free build slot.',
+            $alert->since,
+            'Open the issue',
+            $alert->address,
+            'Shows the packages to update and their advisories. This card leaves once Intakt sees that the issue is closed.',
+            Character::SecurityEngineer,
+            $alert->project,
         );
     }
 

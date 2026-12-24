@@ -3,12 +3,16 @@ parameters:
     env(BUILD_RECORDING): ''
     # Empty unless a run of intakt:build:task names the folder the scripted build job hands back.
     env(BUILD_JOB_OUTPUT): ''
+    # Empty unless a run of intakt:build:task names the folder of a scripted `claude`.
+    env(BUILD_JOB_CLI): ''
     # Empty unless a run of intakt:build:rework names a recording of pull requests.
     env(REWORK_RECORDING): ''
     # Empty unless a run of intakt:build:rework names a recording of a pull request's text and reviews.
     env(REWORK_THREAD): ''
     # Empty unless a run of intakt:build:rework names the file that holds main's commit.
     env(REWORK_MAIN): ''
+    # On for the tests alone, because every login they hold is a dummy.
+    !php/const Intakt\Core\Build\Contract\BuildServices::AUTOMATED_BUILDS: !php/enum Intakt\Core\Build\Contract\AutomatedBuilds::WithADummyLogin
 
 services:
     Intakt\Tests\Core\Build\RecordedMainBranch:
@@ -48,11 +52,13 @@ services:
         arguments:
             $checks: '@Intakt\Tests\Core\Build\RecordedCiRuns'
     # Only the build and check jobs' runner, because the review jobs keep the container runner their own tests use; the check job reads check-result from the same folder.
+    Intakt\Tests\Core\Build\ScriptedCliJobRunner:
+        autowire: true
     Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob:
         autowire: true
         arguments:
-            $jobs: '@Intakt\Tests\Core\Build\ScriptedJobRunner'
-    Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob:
+            $jobs: '@Intakt\Tests\Core\Build\ScriptedCliJobRunner'
+    Intakt\Core\HandBack\UseCase\RunCheckJob\CheckHeadInJob:
         autowire: true
         arguments:
             $jobs: '@Intakt\Tests\Core\Build\ScriptedJobRunner'

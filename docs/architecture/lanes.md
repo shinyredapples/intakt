@@ -6,7 +6,7 @@ Each task in the build lane is a `lane_task` row moved by the Workflow state mac
 
 A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit.
 
-Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). When that build ends, its task moves on and its slot takes the next task ([The slot after the build](#the-slot-after-the-build)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). Until #5877 that build fails at its [build job step](build-task.md#the-steps). When that build ends, its task moves on and its slot takes the next task ([The slot after the build](#the-slot-after-the-build)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
@@ -18,7 +18,7 @@ An admission step chooses heads under one lane lock (a confirmed blocker first, 
 
 Other modules reach the step per project through `Contract\ReviewLaneAdmission`; the watcher's tick asks it with the install's free review slots, and starts a round only on a head it admits, on finished CI or by age ([The review lane's queue](#the-review-lanes-queue)). A round holds its slot until it ends: a verdict, a failed judging, a newer push, a close, a hand-over or a stall at its wait ceiling ([Review slots](#review-slots)).
 
-A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen, or instead of started when its round start counts again; where Intakt publishes its reviews, that head gets an `error` `intakt/review` status and a one-line comment naming the hand-over.
+A head whose change used its review cycles (`intakt.lanes.review_cycle_limit`, 4 by default) is handed to the Maintainer instead of chosen, or instead of started when its round start counts again. A head past the review size limit is handed over before its CI is read. Where Intakt publishes its reviews, each gets an `error` `intakt/review` status and a one-line comment naming the hand-over.
 
 The `Core/Lanes` module holds the state machine of a task in the build lane (plan T56, issue #4166, part 1 of #1568) and the two admission rules of the build lane: the review cap (issue #2573) and the limit on all heads in flight (issue #2574).
 
@@ -871,7 +871,9 @@ It is routed to the `async` transport (`config/packages/messenger.yaml`), so it 
 
 `Review/UseCase/PublishVerdict/PublishReviewCyclesHandOverHandler` publishes only where a verdict would be published (`PublishedReviews::arePublishedFor()`: a `reviewer-for-loop` project or a pull request handed to Intakt). It holds the change's publication lock (`ChangePublications::whileHeld()`, refused for Messenger to retry while busy).
 
-**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::claimToPublish()` reads `review_cycles_handed_over` and `ci_start_handed_over` rows mentioning the full head (`Ledger::readOfKindsMentioning()`) and keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`). A missed CI start as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
+**The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::claimToPublish()` reads the `review_cycles_handed_over`, `ci_start_handed_over` and, since issue #5933, `head_split_requested` rows mentioning the full head (`Ledger::readOfKindsMentioning()`). It keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`).
+
+A missed CI start or a [hand-over for the head's size](#the-published-size-hand-over) as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
 
 A cycle claim publishes the `limit` it recorded, not the message's, the setting now or the completed `cycles`.
 
@@ -903,7 +905,7 @@ It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round strand
 
 It asks `ReviewCycleHandOvers::claimToCatchUp()`, the same decision the delivery takes through `claimToPublish()`, only without the info logs, since it asks for every open change.
 
-That decision reads the newest `review_cycles_handed_over` or `ci_start_handed_over` row of the change's current head. It returns nothing when that row is a missed CI start, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`ReviewRounds::publishedSince()`).
+That decision reads the newest `review_cycles_handed_over`, `ci_start_handed_over` or `head_split_requested` row of the change's current head. It returns nothing when that row is a missed CI start or a hand-over for the head's size, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`ReviewRounds::publishedSince()`).
 
 Otherwise it builds the answer (`ReviewCycleAnswer`, the same wording and token the delivery uses). The token hashes the project, the head and the change as the hand-over row spells it, so a listing that spells the pull request otherwise still finds the comment.
 
@@ -925,6 +927,12 @@ The forge gives null whenever the scan refuses a workflow, cannot read one or fa
 
 For a `CiFailed` cause it first asks `RetryTransientCi` whether the head gets its one rerun instead ([Rerunning a transient failure once](#rerunning-a-transient-failure-once)). Only `RerunDecision::GoesBack` goes on below; `Waits` makes the look `Pending`, and `Undecided` leaves the head queued and due.
 
+Then `MainAtCiRun` asks whether the head held main when its CI ran, because CI checks the head merged with main (#5862). It reads main with `ForgeBranch::mainOf()` and asks the query `Lanes/Contract/HeldBaseWhen` about the start of the first run in the deciding state (`CiState::decidingSince()`). The question may fetch, so it comes before the lock and the transaction. Without a main, the head counts as holding it.
+
+`HeldBaseWhenHandler` brings the base current as `HoldsBaseAt` does. Of that base and of the commit the forge named, it takes the newest first-parent commit not later than that start, by committer date (`rev-list --first-parent --max-count=1 --min-age=`). The head must hold both. A commit fast-forwarded onto main after its date reads as there earlier, so such a head reads as behind.
+
+A shallow clone, a named commit the clone lacks, a project without a watched clone or an unreadable main fails the question. The step logs a warning, records nothing and leaves the head queued and due.
+
 Then it tries the change's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock every publication of the change holds) without waiting. While a publication holds it, the step logs that and the head stays queued and due, so the next turn counts that request for changes.
 
 Held from the count read through the commit, the lock keeps a request for changes from being published between the read and the send-back's row, so the row's place among the requests is the place it took.
@@ -933,11 +941,13 @@ In one transaction (`atomically()`) under that lock, `ReviewLaneHeads::sendBack(
 
 A cleared head's row also holds `excerpt`, the failed step's name and its lines as the forge redacted them; a count-only row leaves the key out, as rows written before #4788 do.
 
+`contained_main` holds `MainAtCiRun`'s answer, recorded then because main moves on. A row written before #5862 has none and reads as true.
+
 A later look that started during the count read (a rerun found green or running), a replacement or a hand-over refuses the delete and nothing is recorded; a refused append is logged and rolls the delete back, so the next turn sends the head back once.
 
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, `Rework::$redCiCause` and, when the row holds an excerpt, `Rework::$ciExcerpt`. `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced, and the excerpt under its own `ci log` fence ([Build rework](build-rework.md)).
 
-The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
+The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)), without those whose `contained_main` is false: two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. A skipped send-back neither counts nor breaks a row. The step runs inside the admission step's looks, which the watcher's tick calls.
 
 ### Rerunning a transient failure once
 
@@ -1124,6 +1134,7 @@ Tests, on SQLite:
 - Also there: an unreplaced cancelled run is sent back with the cause `ci_cancelled`, its pull request read after its CI; a head a push moved on, or whose pull request cannot be read, is not.
 - Also there: a newer look that marks the head green during the count read keeps it queued with no record; a refused record leaves it queued and the next turn records one send-back; a rate-limited count leaves it due; a count of 0 is still a send-back; a result with an excerpt records it beside the count, and one without leaves the row's `excerpt` key out.
 - Also in `RedCiSendBackTest.php`, with the real publication lock: a head whose verdict publication holds the lock stays queued with no record, and the next turn sends it back; a publication tried while the step reads the published requests is refused.
+- The main question: `HeldBaseWhenHandlerTest.php`, `MainAtCiRunTest.php`, and `RedCiSendBackTest.php` (heads behind main use no cycle, and an unreadable main leaves the head queued).
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php` (`persistence`) covers the tally: two send-backs count none, the third one, five count one, a published request for changes gives two free ones again, and another change or project counts none. With every row in one frozen instant, two send-backs before a published request for changes and one after it count one cycle, three before it count two, and a red-CI row that does not read counts none.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
@@ -1153,6 +1164,7 @@ Tests, on SQLite:
 - `tests/Core/Review/UseCase/PublishVerdict/RecoverReviewCyclesHandOverTest.php` (issue #5294), counting comments and status writes apart: a hand-over with nothing published gets one comment and one status on the first pass and nothing on the second; six cycles under 4 with the setting at 7 publish `4 of 4`; a publication cut off after its comment gets only the status.
 - Also there: a row without `limit` uses its verified limit, and one without schedules and writes nothing and logs the event to confirm; a missed CI start, another head, a live project and a later verdict schedule nothing; a head moved, a change closed or a verdict published between the pass and the delivery gets nothing; a second claim at 7 gets its own comment and status, then nothing more.
 - Also there: a listing or a redelivery that spells the pull request otherwise than the hand-over schedules or posts no second comment.
+- In both files (issue #5933): a newer size hand-over of the head keeps the cycle answer from being published or scheduled.
 - `GitHubPublishedAnswersTest.php` covers the read, `WatchPullRequestsHandlerTest::testEveryOpenPullRequestIsAskedForItsReviewCycleHandOverWhetherOrNotItHasARound` and `testWhenTheHandOverReadOfTheFirstOfTwoPullRequestsFailsTheSecondIsStillAskedAndTheTickReportsTheFailure` the watcher's call, and `AdmitToReviewLaneTest.php` the catch-up after 4, 7 and 5 (comment, status and record at 5, nothing scheduled).
 - Also in `AdmitToReviewLaneTest.php`, on the install's SQLite ledger: a hand-over whose publication never ran gets one comment and one status from the next pass and nothing from the pass after it.
 - In the watcher's tick, `WatchPullRequestsHandlerTest::testAVerdictPublishedAfterTheAdmissionHandsTheHeadOverWhenItUsesTheLastCycle` forces that order: no round is queued or stored; `testAnAdmittedHeadStillBelowTheCycleLimitStartsItsRound` and `testAnAdmittedHeadWhoseVerdictIsBeingPublishedWaitsAndStartsOnALaterTick` cover the other two sides.
@@ -1221,7 +1233,7 @@ A line that moved to another page with only a link target rewritten counts as mo
 
 The same holds for a line of more than 10,000 bytes: `MovedLineMatch` looks for no link on it, because a line full of backtick runs could take over a minute.
 
-A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request.
+A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request and queue one [published answer](#the-published-size-hand-over).
 
 A head that waits for its split is not read at all until the Maintainer returns it. For any other measured head the clone is asked only for its merge base (`MergeBaseAt`, after a fetch of the base).
 
@@ -1243,9 +1255,26 @@ The entry is checked and `head_sized` recorded in one transaction that first tak
 
 `DecideRework` asks the same question under its decision lock. It leaves a head that cannot be measured undecided and refuses one past the limit as `past_split_tier` without spending a run, and `intakt:build:rework` hands the task over ([Hand-overs](hand-overs.md#the-caller)).
 
+### The published size hand-over
+
+Built in issue #5933. In the transaction that hands the head over and appends `head_split_requested`, `SizePushedHead` dispatches `Review/Contract/PublishSizeHandOver` (project, change, head) to the `async` transport. When the ledger or the queue refuses its write, all of it rolls back.
+
+`PublishSizeHandOverHandler` publishes where [the cycle hand-over](#the-published-hand-over) does and through the same path, under the change's publication lock: one comment, then the `intakt/review` status `error`. The comment is `**Review by Intakt** (head <first 12 hex of the head>) ` and the status's description, and the forge appends its marker. The description is one of:
+
+- `Change over the review size limit (216370 of 200000 characters); handed over to the Maintainer`, with the recorded size and limit;
+- `Change over the review size limit (too large to read); handed over to the Maintainer`, for a row with `characters: null`.
+
+`SizeHandOvers::claimToPublish()` reads the head's newest `head_split_requested`, `head_sized`, `review_cycles_handed_over` or `ci_start_handed_over` row. It publishes only a `head_split_requested` row, and only when no round of the head was published after it. So a head put back and approved keeps its verdict's status. A row whose size or limit is missing or malformed, or whose size does not exceed its limit, is logged as a warning and not published.
+
+A redelivery writes only what the head does not show yet, and a head the pull request moved from gets nothing (`withoutRepeatingItsStatus()`, `onlyWhileCurrent()`). The token is `size-hand-over-` and the SHA-256 of the JSON list of project, change and full head. A later hand-over of the head with other numbers gets a comment of its own.
+
+[The catch-up pass](#catching-up-a-missing-publication) covers cycle hand-overs only. So a head handed over for its size before issue #5933, or whose publication used up Messenger's retries, gets no answer by itself.
+
 Tests:
 
+- `tests/Core/Review/UseCase/PublishVerdict/PublishSizeHandOverTest.php`: both texts, a redelivery, a refused status, another limit, a project outside the mode, a verdict before and after the hand-over, a newer decision, unusable rows, a moved head, a local branch and the lock. `PublishVerdictTest.php` beside it: a head handed over and then approved ends with `success`.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`:
+  - one queued publication per hand-over, delivered as one comment and one `error` status, and none for a head within the limit, a replaced head or a refused write;
   - the limit boundary, a changed limit, a moved merge base, a head without an entry, a returned head, one hand-over and one read for a head seen twice;
   - a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, and two screenings at once;
   - a change too large to read, handed over at the highest limit and again after an unchanged return;

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use Closure;
+use Intakt\Core\Lanes\Domain\JudgedRedRun;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -41,10 +42,11 @@ final readonly class SendBackRedCi
         private SerializerInterface $serializer,
         private LoggerInterface $logger,
         private RetryTransientCi $retry,
+        private MainAtCiRun $main,
     ) {
     }
 
-    // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back. True when the head waits on a rerun of its failed jobs instead.
+    // The head leaves the queue and its record is appended in one transaction, so a send-back is never half done; a head whose count or whose main could not be read, or whose record the ledger refused, stays queued and due, and the next turn sends it back. True when the head waits on a rerun of its failed jobs instead.
     public function __invoke(ReviewLaneHead $red, int $look, CiState $ci): bool
     {
         $cause = CiRunState::Cancelled === $ci->decidingState() ? RedCiCause::CiCancelled : RedCiCause::CiFailed;
@@ -59,7 +61,11 @@ final readonly class SendBackRedCi
             return RerunDecision::Waits === $rerun;
         }
 
-        $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, fn (): RedCiSentBack => $this->recordOf($red, $failedJobs, $cause)));
+        $containedMain = $this->containedMain($red, $ci);
+        if (null !== $containedMain) {
+            $run = new JudgedRedRun($cause, $failedJobs, $containedMain);
+            $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, fn (): RedCiSentBack => $this->recordOf($red, $run)));
+        }
 
         return false;
     }
@@ -75,9 +81,21 @@ final readonly class SendBackRedCi
         }
     }
 
-    private function recordOf(ReviewLaneHead $red, FailedJobsResult $failedJobs, RedCiCause $cause): RedCiSentBack
+    // Null when it cannot be read, because either guess would decide the review cycle count.
+    private function containedMain(ReviewLaneHead $red, CiState $ci): ?bool
     {
-        return new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $cause, $failedJobs->excerpt);
+        try {
+            return $this->main->wasHeldBy($red, $ci);
+        } catch (ForgeReadFailed|ForgeRateLimited $failure) {
+            $this->logger->warning('Could not tell whether a red head contained main when its CI ran, so it stays queued and the next turn sends it back.', ['project' => $red->project, 'change' => $red->change, 'head' => $red->head, 'reason' => $failure->getMessage()]);
+
+            return null;
+        }
+    }
+
+    private function recordOf(ReviewLaneHead $red, JudgedRedRun $run): RedCiSentBack
+    {
+        return new RedCiSentBack($red->project, $red->change, $red->head, $run->failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $run->cause, $run->failedJobs->excerpt, $run->containedMain);
     }
 
     /** @param Closure(): RedCiSentBack $record */

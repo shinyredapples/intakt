@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
+use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundNotNext;
 use Intakt\Core\Review\Contract\VerdictIdentity;
@@ -178,7 +179,7 @@ final readonly class ReviewRounds
     }
 
     // Across every spelling of the change, because a round left under an old spelling still published a verdict on the head.
-    public function publishedSince(PublishReviewCyclesHandOver $handOver, DateTimeImmutable $since): bool
+    public function publishedSince(PublishReviewCyclesHandOver|PublishSizeHandOver $handOver, DateTimeImmutable $since): bool
     {
         return array_any($this->ofEverySpelling($handOver->project, $handOver->change), static fn (ReviewRound $round): bool => $round->headHash() === $handOver->head && ($round->publishedAt() ?? $since) > $since);
     }
