@@ -191,7 +191,7 @@ final class LedgerMergedTasksTest extends TestCase
     private function call(string $call, array $about, int $tokens): void
     {
         $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'started', ...$about]);
-        $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'settled','usages' => [['prompt' => $tokens - 1, 'completion' => 1]]]);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'settled', 'usages' => [['prompt' => $tokens - 1, 'completion' => 1]]]);
     }
 
     /**
