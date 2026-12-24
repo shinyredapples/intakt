@@ -177,6 +177,8 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
 
     PHP_WRAP;
 
+    private ?LoggerInterface $logger = null;
+
     public function testACompleteRecordedStreamYieldsATypedVerdict(): void
     {
         $verdict = $this->vendor(RecordedClaudeCodeCli::replaying('complete'))->review('alpha', Tier::Strong, $this->request())->verdict;
@@ -551,9 +553,10 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
     public function testAFailureTheCliCallsASuccessLogsTheReasonInItsResultText(): void
     {
         $logger = new BufferingLogger();
+        $this->logger = $logger;
 
         try {
-            $this->vendorOn($this->claudeCodePlatform(RecordedClaudeCodeCli::exitingAfter('failed-as-success', 1)), logger: $logger)->review('alpha', Tier::Strong, $this->request());
+            $this->vendor(RecordedClaudeCodeCli::exitingAfter('failed-as-success', 1))->review('alpha', Tier::Strong, $this->request());
             self::fail('A failed CLI run gave a verdict.');
         } catch (RuntimeException) {
         }
@@ -726,7 +729,7 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         return new Finding($id, Severity::P2, null, null, null, 'Earlier.', FixableBy::Developer, false, null, null);
     }
 
-    private function vendorOn(PlatformInterface $platform, InMemoryLedger $ledger = new InMemoryLedger(), ?ReviewServerAccesses $servers = null, LoggerInterface $logger = new NullLogger()): SymfonyAiVendor
+    private function vendorOn(PlatformInterface $platform, InMemoryLedger $ledger = new InMemoryLedger(), ?ReviewServerAccesses $servers = null): SymfonyAiVendor
     {
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => 'claude_code', 'model' => 'sonnet']]]], []);
         $platforms = new ServiceLocator([Provider::ClaudeCode->value => static fn (): PlatformInterface => $platform]);
@@ -734,6 +737,6 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
 
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
-        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock(self::NOW)), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), $logger, StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), $servers ?? $this->servers());
+        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock(self::NOW)), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), $this->logger ?? new NullLogger(), StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), $servers ?? $this->servers());
     }
 }

@@ -36,6 +36,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\ReviewJobStage;
+use Intakt\Core\Review\Infrastructure\ReviewJobWarnings;
 use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Tests\Core\Job\OutputFiles;
@@ -60,6 +61,7 @@ use Throwable;
 
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
+#[CoversClass(ReviewJobWarnings::class)]
 #[CoversClass(CodexTokenExpired::class)]
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ReviewJobAnswer::class)]
@@ -94,7 +96,7 @@ final class ReviewJobTest extends TestCase
 
     private const string CLAUDE_ERROR = '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}';
 
-    private const string CODEX_ANSWER ="{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
+    private const string CODEX_ANSWER = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
 
     private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
 

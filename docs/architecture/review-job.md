@@ -107,7 +107,7 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
      Each failure also has fixed words, `ReviewJobFailure::keySafeInWords()` (from `Review/Contract/ReviewJobFailed`), such as `the review job ran out of time` or `the review job refused to run the reviewer`, which name no project, exit code or log text. The review flow records only these words as the reviewer's failure, also while offline, and runs no second job ([Review flow](review-flow.md#where-a-reviewer-runs)).
 
-**Claude Code errors.** When a `claude_code` job ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, and the last `result` event of `answer` has `is_error: true` and a `result` text that is not blank, `ReviewJob` logs that text at warning level: `reason`, with the `project`, the `reviewer` and the failure (`ReviewJobAnswer::claudeCodeErrorIn()`, the login redacted). The failure's message and recorded words stay as they are, so only the log tells a missing login from an outage.
+**Claude Code errors.** When a `claude_code` job ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, and the last `result` event of `answer` has `is_error: true` and a `result` text that is not blank, `ReviewJobWarnings` logs that text at warning level: `reason`, with the `project`, the `reviewer` and the failure (`ReviewJobAnswer::claudeCodeErrorIn()`, the login redacted). The failure's message and recorded words stay as they are, so only the log tells a missing login from an outage.
 
 As for Codex below, a line that is no event is skipped, and a logger that throws is ignored.
 

@@ -298,7 +298,7 @@ final readonly class ReviewJob
                 JobCause::Exited => 0 === $result->end->exitCode ? $this->answered($request, $result->output) : throw $this->endedWith($request, $result->output, $result->end->exitCode),
             };
         } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
-            $this->logTheErrorOfClaudeCode($request, $result->output, $failure);
+            new ReviewJobWarnings($this->logger)->ofAClaudeCodeError($request, $result->output, $failure);
 
             throw $this->afterAnAccountError($request, $result, $failure);
         }
@@ -374,36 +374,6 @@ final readonly class ReviewJob
         return $lines[1];
     }
 
-    // Logged only, because the failure is recorded in fixed words that hold none of the CLI's text, so nothing else would tell an account limit from an outage.
-    private function logTheErrorOfClaudeCode(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, ReviewJobFailure|UnreadableJobAnswer $failure): void
-    {
-        if (Provider::ClaudeCode !== $request->model->provider) {
-            return;
-        }
-
-        $reason = ReviewJobAnswer::claudeCodeErrorIn($output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
-
-        if (null !== $reason) {
-            $this->warned('The reviewer\'s Claude Code CLI in the review job of {project} reported an error: {reason}', ['project' => $request->project, 'reviewer' => $request->reviewer, 'reason' => $reason, 'exception' => $failure]);
-        }
-    }
-
-    // False when the logger throws: its exception is dropped, because it would replace the job's failure, with which the caller settles the call by its usage and stage, and nothing is left to report it with.
-    /**
-     * @param array<string, mixed> $context
-     */
-    private function warned(string $message, array $context): bool
-    {
-        try {
-            $this->logger->warning($message, $context);
-            // Boundary: the job's failure, which a logger that cannot write must not replace.
-        } catch (Throwable) {
-            return false;
-        }
-
-        return true;
-    }
-
     // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more; the CLI's refresh refused by the job's egress counts as that expiry before any message, because only the orchestrator may refresh.
     private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobResult $result, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
     {
@@ -436,7 +406,7 @@ final readonly class ReviewJob
             }
             // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
         } catch (Throwable $unwritten) {
-            $this->warned('The cooldown of account {account} after a review job failed was not written.', ['account' => $account->key(), 'exception' => $unwritten]);
+            new ReviewJobWarnings($this->logger)->ofAnUnwrittenCooldown($account, $unwritten);
         }
 
         return $failure;
