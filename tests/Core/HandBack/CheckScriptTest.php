@@ -1182,8 +1182,8 @@ final class CheckScriptTest extends TestCase
      */
     private function environment(): array
     {
-        // As the container sets them, and without the host's git variables, which would point git at another repository.
-        $environment = ['HOME' => $this->work, 'XDG_CONFIG_HOME' => false, 'TMPDIR' => $this->work, 'INTAKT_JOB_OUTPUT' => $this->output];
+        // As the container sets them: without the gates cache of the bin/check that runs this test, and without the host's git variables, which would point git at another repository.
+        $environment = ['HOME' => $this->work, 'XDG_CONFIG_HOME' => false, 'TMPDIR' => $this->work, 'INTAKT_JOB_OUTPUT' => $this->output, 'INTAKT_GATES_CACHE' => false];
         foreach (array_keys([...getenv(), ...$_ENV]) as $name) {
             if (is_string($name) && str_starts_with($name, 'GIT_')) {
                 $environment[$name] = false;
