@@ -30,7 +30,7 @@ final class VerdictUnreadableTest extends TestCase
 
     public function testEitherReasonStaysInTheMessage(): void
     {
-        $messages = [VerdictUnreadable::because('Syntax error', VerdictUnreadableStage::BrokenJson)->getMessage(),VerdictUnreadable::becauseKeySafe('the reviewer made a malformed tool call.')->getMessage()];
+        $messages = [VerdictUnreadable::because('Syntax error', VerdictUnreadableStage::BrokenJson)->getMessage(), VerdictUnreadable::becauseKeySafe('the reviewer made a malformed tool call.')->getMessage()];
 
         self::assertSame(['The reviewer\'s answer could not be read as a verdict: Syntax error', 'The reviewer\'s answer could not be read as a verdict: the reviewer made a malformed tool call.'], $messages);
     }
