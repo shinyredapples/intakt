@@ -11,14 +11,16 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerBuildTokens;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerCallTokens;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerMergeCycles;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerMergedTasks;
+use Intakt\Core\ReviewerForLoop\Infrastructure\RecordedMoment;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Tests\Support\StoredSerializerFactory;
+use LogicException;
 use Override;
 
-// The recorded forge: the merge moment of each pull request it holds, null for one not merged; any other is not found.
+// The recorded forge. Holds null for a pull request that is not merged, because one it does not hold at all must answer as not found.
 final readonly class RecordedMerges implements PullRequestStates
 {
     /**
@@ -43,7 +45,7 @@ final readonly class RecordedMerges implements PullRequestStates
 
         $moment = $this->merges[$change->value];
 
-        return null === $moment ? null : new DateTimeImmutable($moment);
+        return null === $moment ? null : RecordedMoment::parse($moment) ?? throw new LogicException(sprintf('The recorded merge moment "%s" is no moment.', $moment));
     }
 
     public function over(Ledger $ledger): LedgerMergedTasks

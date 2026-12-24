@@ -21,6 +21,7 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerCallTokens;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerMergeCycles;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerMergedTasks;
 use Intakt\Core\ReviewerForLoop\Infrastructure\OpenedPullRequest;
+use Intakt\Core\ReviewerForLoop\Infrastructure\RecordedMoment;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -37,6 +38,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(MergedTask::class)]
 #[UsesClass(TaskTokens::class)]
 #[UsesClass(Week::class)]
+#[UsesClass(RecordedMoment::class)]
 final class LedgerMergedTasksTest extends TestCase
 {
     private const string CHANGE = 'https://github.com/acme/alpha/pull/7';
@@ -139,7 +141,8 @@ final class LedgerMergedTasksTest extends TestCase
     public function testACallThatDidNotSettleCountsWhatWasReadAsAMinimum(): void
     {
         $this->opened(self::CHANGE);
-        $this->call('sizing', ['task' => '42'], 200, 'unsettled');
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'started', 'task' => '42']);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'unsettled', 'usages' => [['prompt' => 150, 'completion' => 50]]]);
 
         self::assertEquals(TaskTokens::atLeast(200), $this->merged()->of(42)?->tokens);
     }
@@ -185,10 +188,10 @@ final class LedgerMergedTasksTest extends TestCase
     /**
      * @param array<string, mixed> $about
      */
-    private function call(string $call, array $about, int $tokens, string $phase = 'settled'): void
+    private function call(string $call, array $about, int $tokens): void
     {
         $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'started', ...$about]);
-        $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => $phase, 'usages' => [['prompt' => $tokens - 1, 'completion' => 1]]]);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'settled','usages' => [['prompt' => $tokens - 1, 'completion' => 1]]]);
     }
 
     /**
@@ -196,7 +199,9 @@ final class LedgerMergedTasksTest extends TestCase
      */
     private function row(LedgerEventKind $kind, array $fields, string $at = self::OPENED): void
     {
-        $this->rows[] = new RecordedEvent(Uuid::v4(), new LedgerEvent($kind, json_encode(['project' => 'alpha', ...$fields], JSON_THROW_ON_ERROR)), new DateTimeImmutable($at));
+        $recordedAt = RecordedMoment::parse($at);
+        self::assertNotNull($recordedAt);
+        $this->rows[] = new RecordedEvent(Uuid::v4(), new LedgerEvent($kind, json_encode(['project' => 'alpha', ...$fields], JSON_THROW_ON_ERROR)), $recordedAt);
     }
 
     /**

@@ -7,7 +7,7 @@ namespace Intakt\Core\ReviewerForLoop\Infrastructure;
 use DateTimeImmutable;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// A pull request a build of this install opened, by its canonical address.
+// By its canonical address, because rows can spell the address of one pull request differently.
 #[Exclude]
 final readonly class OpenedPullRequest
 {

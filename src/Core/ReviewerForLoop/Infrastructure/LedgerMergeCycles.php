@@ -10,7 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Review\Contract\ChangeAddress;
 
-// A cycle is one pull request opened for the task or one accepted rework of it, up to the task's merge (docs/architecture/task-report.md).
+// A cycle is one pull request opened for the task or one accepted rework of it, up to the task's merge, because each of them is a head that had to pass the review (docs/architecture/task-report.md).
 final readonly class LedgerMergeCycles
 {
     public function __construct(

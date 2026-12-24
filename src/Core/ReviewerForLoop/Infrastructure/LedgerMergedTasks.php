@@ -43,12 +43,17 @@ final readonly class LedgerMergedTasks
         $opened = $this->openedBefore($project, $week);
         $found = $this->readFromTheForge($project, $opened);
         $merges = array_filter($this->firstMerges($found), $week->holds(...));
-        $ofMergedTasks = array_values(array_filter($opened, static fn (OpenedPullRequest $pull): bool => isset($merges[$pull->task])));
+        $notFound = count($opened) - count($found);
 
-        return new MergedTasks(
-            [] === $merges ? [] : $this->mergedTasks($project, $ofMergedTasks, $merges, $week),
-            count($opened) - count($found),
-        );
+        if ([] === $merges) {
+            return new MergedTasks([], $notFound);
+        }
+
+        $pulls = array_values(array_filter($opened, static fn (OpenedPullRequest $pull): bool => isset($merges[$pull->task])));
+        $cycles = $this->cycles->of($project, $pulls, $merges);
+        $tokens = $this->tokensOf($project, $pulls, $week);
+
+        return new MergedTasks(array_map(static fn (int $task): MergedTask => new MergedTask($task, $cycles[$task], $tokens[$task]), array_keys($merges)), $notFound);
     }
 
     // Only pull requests a build here opened, because the lane also holds the loop's; the newest row names the task, as TaskOfChange reads it.
@@ -117,17 +122,20 @@ final readonly class LedgerMergedTasks
     }
 
     /**
-     * @param list<OpenedPullRequest>       $pulls
-     * @param array<int, DateTimeImmutable> $merges
+     * @param list<OpenedPullRequest> $pulls
      *
-     * @return list<MergedTask>
+     * @return array<int, TaskTokens>
      */
-    private function mergedTasks(string $project, array $pulls, array $merges, Week $week): array
+    private function tokensOf(string $project, array $pulls, Week $week): array
     {
-        $cycles = $this->cycles->of($project, $pulls, $merges);
-        $builds = $this->buildTokens->of($project, array_keys($merges), $week);
-        $calls = $this->callTokens->of($project, array_column($pulls, 'task', 'change'), $week);
+        $taskOfChange = array_column($pulls, 'task', 'change');
+        $calls = $this->callTokens->of($project, $taskOfChange, $week);
+        $spent = [];
 
-        return array_map(static fn (int $task): MergedTask => new MergedTask($task, $cycles[$task], TaskTokens::sumOf($builds[$task], $calls[$task])), array_keys($merges));
+        foreach ($this->buildTokens->of($project, array_values(array_unique($taskOfChange)), $week) as $task => $tokens) {
+            $spent[$task] = $tokens->plus($calls[$task]);
+        }
+
+        return $spent;
     }
 }

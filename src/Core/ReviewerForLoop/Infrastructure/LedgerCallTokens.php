@@ -112,7 +112,7 @@ final readonly class LedgerCallTokens
         $tokens = [];
 
         foreach ($this->ledger->readOfKindsMentioning(new Mentions(...array_map(static fn (string $call): string => json_encode($call, JSON_THROW_ON_ERROR), $calls)), LedgerEventKind::UsageRecorded) as $recorded) {
-            // An unsettled row reads into the same class, and its phase tells the two apart.
+            // Read into this class for an unsettled row too, because both hold the usages and tokensOf() tells them apart by their phase.
             $ended = $this->payloads->of($recorded, UsageSettled::class);
 
             if ($ended instanceof UsageSettled && in_array($ended->call, $calls, true) && $week->endsAfter($recorded->recordedAt)) {

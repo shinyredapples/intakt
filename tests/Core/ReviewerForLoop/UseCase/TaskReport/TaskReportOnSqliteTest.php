@@ -193,14 +193,6 @@ final class TaskReportOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @return array<string, int|string>
-     */
-    private function usage(int $tokens): array
-    {
-        return ['reading' => 'read', 'input_tokens' => $tokens, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0];
-    }
-
-    /**
      * @param array<string, string> $about
      * @param array<string, int>    $usage
      */
@@ -216,6 +208,14 @@ final class TaskReportOnSqliteTest extends KernelTestCase
     private function step(array $fields): void
     {
         $this->row(LedgerEventKind::BuildStepEnded, ['outcome' => 'passed', ...$fields]);
+    }
+
+    /**
+     * @return array<string, int|string>
+     */
+    private function usage(int $tokens): array
+    {
+        return ['reading' => 'read', 'input_tokens' => $tokens, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0];
     }
 
     /**

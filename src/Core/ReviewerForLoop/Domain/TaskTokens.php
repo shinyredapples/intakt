@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\ReviewerForLoop\Domain;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // Whether the count is complete travels with it, because a build or call whose usage was never read would otherwise pass as one that spent nothing.
+#[Exclude]
 final readonly class TaskTokens
 {
     private function __construct(
