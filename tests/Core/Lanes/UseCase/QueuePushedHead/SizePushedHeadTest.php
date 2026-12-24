@@ -33,14 +33,10 @@ use Intakt\Core\Review\Contract\ProjectSizeLimit;
 use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
-use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishSizeHandOverHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOverAnswer;
 use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOvers;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
-use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
-use Intakt\Core\Watcher\Contract\HandedOverChanges;
-use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -53,6 +49,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Review\UseCase\PublishVerdict\SizeHandOverDelivery;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -61,8 +58,6 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\Exception\TransportException;
@@ -757,11 +752,9 @@ final class SizePushedHeadTest extends KernelTestCase
     // As a worker takes them from the queue, over the install's ledger and rounds, because the publication reads the recorded size there.
     private function deliverTo(ScriptedGitHub $github): void
     {
-        $ledger = self::getContainer()->get(Ledger::class);
-        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($ledger));
-        $handler = new PublishSizeHandOverHandler($published, $github->forge(), new ChangePublications(new LockFactory(new InMemoryStore())), new SizeHandOvers($ledger, self::getContainer()->get(ReviewRounds::class), new NullLogger()), new SizeHandOverAnswer(), new NullLogger());
+        $delivery = new SizeHandOverDelivery($github, self::getContainer()->get(Ledger::class), self::getContainer()->get(ReviewRounds::class));
         foreach ($this->handOvers->queued as $handOver) {
-            $handler($handOver);
+            $delivery->deliver($handOver);
         }
     }
 }

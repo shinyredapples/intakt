@@ -1614,10 +1614,7 @@ final class PublishVerdictTest extends KernelTestCase
 
     private function deliverSizeHandOver(): void
     {
-        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($this->fixture->ledger()));
-        $handler = new PublishSizeHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), new SizeHandOvers($this->fixture->ledger(), $this->fixture->transactions(), $this->fixture->log), new SizeHandOverAnswer(), $this->fixture->log);
-
-        $handler(new PublishSizeHandOver('alpha', self::PULL, SampleIdentity::HEAD));
+        new SizeHandOverDelivery($this->github, $this->fixture->ledger(), $this->fixture->transactions(), $this->locks, $this->fixture->log)->deliver(new PublishSizeHandOver('alpha', self::PULL, SampleIdentity::HEAD));
     }
 
     // The application's command bus, so the publication the mark queues lands on the application's queue.
