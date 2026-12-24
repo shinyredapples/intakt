@@ -7,6 +7,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use Intakt\Core\Review\Contract\ReviewCycleRecovery;
 use Intakt\Core\Review\Contract\ReviewRoundRecovery;
+use Intakt\Core\Review\Contract\SizeHandOverRecovery;
 use Intakt\Core\Review\Contract\VerdictPublicationRecovery;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -23,6 +24,7 @@ final readonly class StatusMirrors
         private RoundStatusMirror $mirror,
         private OwnerApprovedHeads $approvals,
         private ReviewCycleRecovery $recovery,
+        private SizeHandOverRecovery $sizeRecovery,
         private VerdictPublicationRecovery $publication,
         private ReviewRoundRecovery $roundRecovery,
         private LoggerInterface $logger,
@@ -83,10 +85,11 @@ final readonly class StatusMirrors
         $approval = $this->recordOwnerApprovalOf($project, $change);
         $label = $this->reconcileLabelOf($project, $change);
         $recovery = $this->recoverHandOverOf($project, $change);
+        $size = $this->recoverSizeHandOverOf($project, $change);
         $verdict = $this->recoverVerdictOf($project, $change);
         $round = $this->recoverRoundOf($project, $change);
 
-        return $approval ?? $label ?? $recovery ?? $verdict ?? $round;
+        return $approval ?? $label ?? $recovery ?? $size ?? $verdict ?? $round;
     }
 
     private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
@@ -129,6 +132,21 @@ final readonly class StatusMirrors
             // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
         } catch (Throwable $failure) {
             $this->logger->error('The review cycle hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // Apart from the cycle hand-over, because a failed read of one answer must not keep the other from being caught up.
+    private function recoverSizeHandOverOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->sizeRecovery->recoverFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The size hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }
