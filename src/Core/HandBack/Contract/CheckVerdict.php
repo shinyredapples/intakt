@@ -23,7 +23,7 @@ enum CheckVerdict: string
             self::Passed => 'the check command passed',
             self::Failed => 'the check command failed',
             self::LostContent => 'a file lost most of its content, and the task\'s plan names it neither removed nor rewritten',
-            self::NotApplied => 'the bundle could not be applied in a fresh clone of the mirror',
+            self::NotApplied => 'the commit to check could not be checked out in a fresh clone of the mirror',
             self::ConflictsWithMain => 'the branch conflicts with current main, so the check ran no step',
             self::NotMerged => 'git refused to merge the branch with current main without a conflict, so the check ran no step',
             self::NoResult => 'the job left no well-formed result in its output directory',

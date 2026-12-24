@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\MergeMainCause;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
@@ -245,7 +246,7 @@ final readonly class ReworkPullRequestCommand
             (string) $input->directory,
             (string) $input->image,
             $assembled->sentBack,
-            mergeMain: $assembled->rework->mergeMain,
+            mergeMain: $assembled->rework->mergeMain instanceof MergeMainCause,
             mustContain: $assembled->blockerMerge?->hash,
         );
 

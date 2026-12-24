@@ -2,7 +2,7 @@
 
 In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
-It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result and files a blocker issue for what it found ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -108,7 +108,7 @@ Built in issue #5487 (part 3 of #5417). A push to main can reuse a pull request'
 
 It answers the latest `audit` failure once at least two distinct heads show one, where each head and the base its run tested hold the audit's inputs as main's pinned head does. One such head alone, or a head or base that changes an input, starts nothing. `FindUntouchedGateFailures` implements it, so this rule is the one that marks a fix ([Review lane](lanes.md), "From other heads").
 
-The heads only start the audit. Its result alone decides what is recorded and filed, whatever their logs name. A failed read of one head ends the look with a warning. While main's CI shows no audit failure, a look costs one listing and up to three reads for each open pull request whose CI did not fail; a failed one adds its jobs and logs.
+The heads only start the audit. Its result alone decides what is recorded and filed, whatever their logs name. A failed read of one head ends the look with a warning. While main's CI shows no audit failure, a look costs one listing and up to three reads for each open pull request whose CI did not fail; a failed one adds its jobs and logs. Every look also reads each standing advisory blocker issue once ([The alert](#the-alert)).
 
 The look lists the pull requests through `OpenChangesAboveReserve` ([Forge contract](forge-contract.md#open-pull-request-listing)). Below the forge's reserve that listing is refused before any request, however long the tick's head step took, and takes no slot, so the heads keep the tick's one listing. No head is read, a warning is logged, and a later look tries again. The reserve is asked once, before the listing, so a look that started above it finishes.
 
@@ -118,10 +118,24 @@ Built in issue #5486 (part 2 of #5417). At the end of each look, `FileAdvisoryBl
 
 - **The issue:** `AdvisoryBlockerText` names the packages in the title (as many as fit in 200 characters, then "and N more") and lists at most 100 advisories in the body. `AdvisoryBlockers::fileOnce()` finds or files it ([Forge contract](forge-contract.md#filing-an-advisory-blocker)).
 - **One per set:** the set is a hash of the sorted, unique advisory ids, so another commit of main or another order is the same set. A changed set is another issue, and the older one stays open.
-- **The record:** `FiledAdvisoryBlockers` appends one `advisory_blocker_filed` line per finding ([Ledger](ledger.md)). A finding with a line asks the forge nothing more; a later audit failure, on main or on two open heads, does, so an issue closed too early is filed again then.
+- **The record:** `FiledAdvisoryBlockers` appends one `advisory_blocker_filed` line per finding ([Ledger](ledger.md)). For filing, a finding with a line asks the forge nothing more (each later look still [reads its standing issue](#the-alert)); a later audit failure, on main or on two open heads, does ask, so an issue closed too early is filed again then.
 - **A failure:** a refused filing is logged, and the next look tries again from the record, without a second audit. When only the ledger refused, the next look finds the issue on the forge. The lock is renewed before the forge is asked, and a lost lock files nothing.
 
-Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)). The alert is a later part of #5417.
+Filing starts no build. The issue carries only the label `blocker`, so it is no task until someone adds the project's eligibility label. Marking the fix keeps its own rules ([Review lane](lanes.md)).
+
+### The alert
+
+Built in issue #5488 (part 4 of #5417). The `advisory_blocker_filed` line is the raised alert: it stands while its issue is open, once per issue, since the first filing. `LedgerAdvisoryAlerts` reads the standing ones and skips a project that is watched no more.
+
+- **Raised:** right after the record, `AdvisoryAlertsOfMain` sends one owner notice with the issue's link ([Notifier](notifier.md#callers)). It starts no build, so it is the same at the open pull-request limit and in an install that only reviews.
+- **Kept:** each later look first asks the forge whether the issue is closed (`AdvisoryBlockers::isClosed()`). An open one sends the notice again, for a tick that died after the record; the notice's key keeps it to one push. A failed read is logged, changes nothing and does not stop the filing.
+- **The lock:** it is renewed before a notice is sent or the end is recorded, after the issue was filed or read. A tick that lost it does neither.
+- **Ended:** a closed issue, or one no longer in the repository, appends `advisory_blocker_closed`. This happens before main's CI is asked, because the merged fix also turns main green. An issue reopened and found again stands again without a second push.
+- **Announced (#5866):** each `advisory_blocker_filed` and `advisory_blocker_closed` line, once the ledger holds it, dispatches `Contract/AdvisoryAlertsChanged`, so an open Waiting on you page changes ([Live updates](live-updates.md)). A raise is announced before the lock is renewed, because a later look at the same failure raises nothing. A refused line and a look that finds the issue still open announce nothing.
+
+`Contract/AdvisoryAlerts::standingOldestFirst()` is the same read for other modules (#5865). The dashboard uses it for the card on Waiting on you, the You badge and the Needs you card ([Dashboard](dashboard.md)).
+
+The card names the Security engineer, who owns an advisory blocker. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`, which also reads the card and the published page after the filing and after the end.
 
 Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, a slow tick below the forge's reserve, and a project at its open pull-request limit).
 

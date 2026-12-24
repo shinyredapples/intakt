@@ -435,9 +435,10 @@ Tests: `TestsGateLineTest`, `GitHubCheckTestReportsTest`, `SlowCheckDetailsTest`
 - **GitHub:** `GitHubAdvisoryBlockers` looks as the slow-check alert does, through the shared `MarkedIssues`: the recorded issue first, then this App's open issues (at most 10 reads of 100). It returns an open one of this App with the marker `<!-- intakt:advisory-blocker:<sha256> -->` untouched, and files one with that label otherwise.
 - **The marker:** the hash covers the project's length, its name and the set. A closed issue, a pull request and a person's copy do not count.
 - **Failures:** a failed or incomplete search is `ForgeReadFailed` and files nothing.
+- **Closed or not:** `isClosed(project, issue)` (issue #5488) reads one issue, whatever its marker, so [the alert](maintainer.md#the-alert) can end. A 301, 404 or 410 counts as closed, because the issue left the repository. Any other failed or unreadable answer is `ForgeReadFailed`.
 - **Permission:** the label needs the installation's `issues:write`. Without it GitHub may file the issue without its label, which is logged once and not filed again, or refuse it, and then each look logs a warning.
 
-Tests: `tests/Plugin/GitHubForge/GitHubAdvisoryBlockersTest.php` for the filing, and for the marks `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+Tests: `tests/Plugin/GitHubForge/GitHubAdvisoryBlockersTest.php` for the filing and the closed read, and for the marks `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
 
 ### Open blockers
 
@@ -620,7 +621,7 @@ An answer with 100 or more runs or suites for one head, a completed entry withou
 
 The watcher's own tests use `RecordedChecks` (`tests/Core/Watcher/UseCase/AdmitHeads/`), which maps recorded GitHub responses (`recorded/*.json`) and keeps the runs of the asked sha; `failed-dependabot-suite.json` holds green Actions runs and suites next to a failed `dependabot` suite, and `AdmitHeadsTest` expects that head to be `Red`.
 
-`CiState::decidingState()` folds a state into the one `CiRunState` that decides the head, the rule the watcher and the lanes share.
+`CiState::decidingState()` folds a state into the one `CiRunState` that decides the head, the rule the watcher and the lanes share. `CiState::decidingSince()` gives the start of the first run in that state, at which the red-CI count asks whether the head held main ([Sending red CI back](lanes.md#sending-red-ci-back)).
 
 It first drops a cancelled or queued run when the head has a run of the same origin (same workflow or check, event and pull request) that was created later, or in the same second with a higher run number when both runs carry one (`CiRun::isNewerRunOf`; a rerun replaced it); an older run, or one of another workflow, event or pull request, does not.
 

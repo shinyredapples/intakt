@@ -24,7 +24,10 @@ use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Dashboard\UseCase\ListWaiting\ListWaitingController;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
 use Intakt\Core\Maintainer\Contract\HeldBy;
+use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -47,6 +50,8 @@ use Symfony\Component\DomCrawler\Crawler;
 #[UsesClass(Elapsed::class)]
 #[UsesClass(EndedOutageNotice::class)]
 #[UsesClass(OwnerNoticesOfTheDay::class)]
+#[UsesClass(AdvisoryAlert::class)]
+#[UsesClass(LedgerAdvisoryAlerts::class)]
 final class ListWaitingControllerTest extends DashboardPageTestCase
 {
     public function testTheWaitingPageListsEachOwnerNoticeWithItsRoleLeadMetaConsequenceAndOneTap(): void
@@ -208,6 +213,57 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         $this->ledger->endBlockerStall();
 
         self::assertCount(0, $this->browser->request('GET', '/waiting')->filter('.wait-item'));
+    }
+
+    public function testAFiledAdvisoryBlockerIsAWaitingItemThatNamesItsProjectAndIssueAndLinksToTheIssue(): void
+    {
+        $this->noticesAre();
+        $this->alphaIsWatched();
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
+
+        $page = $this->browser->request('GET', '/waiting');
+
+        $item = $page->filter('.wait-item');
+        self::assertCount(1, $item);
+        self::assertSame('Advisory blocker #5 of alpha waits for a repair', $item->filter('h2.wait-lead')->text());
+        self::assertSame(['Security engineer', 'alpha'], [$item->filter('.meta span')->first()->text(), $item->filter('.meta span')->eq(1)->text()]);
+        self::assertStringContainsString('No build starts by itself', $item->filter('.conseq')->text());
+        self::assertSame(['Open the issue', 'https://github.com/acme/widget/issues/5'], [$item->filter('a.wait-act.primary b')->text(), $item->filter('a.wait-act.primary')->attr('href')]);
+        self::assertSame('1', $page->filter('.rail a.nav[data-k="waiting"] .count')->text());
+    }
+
+    public function testAnAdvisoryBlockerFiledTwiceIsOneWaitingItem(): void
+    {
+        $this->noticesAre();
+        $this->alphaIsWatched();
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:40:00+00:00'));
+
+        self::assertCount(1, $this->browser->request('GET', '/waiting')->filter('.wait-item'));
+    }
+
+    public function testAnAdvisoryBlockerLeavesThePageWhenItsAlertEnds(): void
+    {
+        $this->noticesAre();
+        $this->alphaIsWatched();
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
+        $this->ledger->fileAdvisoryBlocker('alpha', 6, new DateTimeImmutable('2026-10-28T11:35:00+00:00'));
+        $this->ledger->closeAdvisoryBlocker('alpha', 5);
+
+        self::assertSame(['Advisory blocker #6 of alpha waits for a repair'], $this->browser->request('GET', '/waiting')->filter('h2.wait-lead')->each(static fn (Crawler $lead): string => $lead->text()));
+    }
+
+    public function testAnAdvisoryBlockerOlderThanAStalledOneComesFirst(): void
+    {
+        $this->noticesAre();
+        $this->alphaIsWatched();
+        $this->ledger->stallBlocker('2026-10-28T11:30:00+00:00');
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:20:00+00:00'));
+
+        $leads = $this->browser->request('GET', '/waiting')->filter('h2.wait-lead');
+
+        self::assertCount(2, $leads);
+        self::assertSame('Advisory blocker #5 of alpha waits for a repair', $leads->first()->text());
     }
 
     public function testTheOldestNoticeComesFirst(): void
@@ -373,6 +429,12 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
 
         self::assertCount(0, $page->filter('.wait-item'));
         self::assertSame(['Readings of account claude_code.main came back'], $page->filter('#waiting-side section[aria-labelledby="handled-h"] li span:first-child')->each(static fn (Crawler $text): string => $text->text()));
+    }
+
+    // Because the alert of a project without a watched repository is left out, as no look at its main would ever end it.
+    private function alphaIsWatched(): void
+    {
+        self::getContainer()->set(WatchedRepositories::class, new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
     }
 
     private function noticesEndedAre(EndedOutageNotice ...$ended): void

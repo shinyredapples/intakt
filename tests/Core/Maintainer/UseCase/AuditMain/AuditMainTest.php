@@ -10,6 +10,8 @@ use Intakt\Core\Maintainer\Domain\Advisory;
 use Intakt\Core\Maintainer\Domain\FailingAudit;
 use Intakt\Core\Maintainer\Domain\MainAudit;
 use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
+use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AdvisoryAlertsOfMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditFailureOnMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\FileAdvisoryBlocker;
@@ -36,15 +38,18 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAdvisoryBlockers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedIssueTracker;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\Exception\LockConflictedException;
@@ -68,6 +73,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(Advisory::class)]
 #[CoversClass(ForgeBranch::class)]
 #[CoversClass(FailedCiGate::class)]
+#[UsesClass(AdvisoryAlertsOfMain::class)]
+#[UsesClass(LedgerAdvisoryAlerts::class)]
 final class AuditMainTest extends TestCase
 {
     private const string FOUND = '{"advisories":{"twig/twig":[{"advisoryId":"PKSA-aaaa"},{"advisoryId":"PKSA-bbbb"}]},"abandoned":[]}';
@@ -535,9 +542,12 @@ final class AuditMainTest extends TestCase
         });
 
         $records = new MainAuditRecords($this->ledger);
-        $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $this->blockers(), $this->logger);
+        $blockers = $this->blockers();
+        // Without a standing alert, because this ledger answers no read of several kinds; AdvisoryAlertsOfMainTest and AuditMainOnSqliteTest cover them.
+        $alerts = new AdvisoryAlertsOfMain(new LedgerAdvisoryAlerts($this->ledger, new WatchedRepositories([]), $this->logger), $blockers, self::createStub(Notices::class), $this->logger, new EventDispatcher());
+        $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $blockers, $alerts, $this->logger);
 
-        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence, $openHeads), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, $this->auditSeconds)), $records, $blocker, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence, $openHeads), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, $this->auditSeconds)), $records, $blocker, $alerts, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
     }
 
     private function blockers(): AdvisoryBlockers

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\Domain;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\FailedCheck;
+use Intakt\Core\Build\Contract\MergeMainCause;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BuildQuestion;
@@ -124,6 +125,33 @@ final class DeveloperPromptTest extends TestCase
         $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31))));
 
         self::assertStringNotContainsString('sent this head back for red CI', $prompt);
+    }
+
+    public function testARedCiReworkBehindMainIsAskedToMergeMainFirstAndToldThatCiChecksTheMerge(): void
+    {
+        $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31), [new FailedCheck('ci')], mergeMain: MergeMainCause::RedCiBehindMain)));
+
+        self::assertStringContainsString("\n\n".DeveloperPrompt::MERGE_MAIN_FOR_RED_CI."\n\n", $prompt);
+        self::assertStringContainsString('CI checks the head merged with main', DeveloperPrompt::MERGE_MAIN_FOR_RED_CI);
+        self::assertStringContainsString('Merge main into the branch first with "git merge main" (never a rebase)', DeveloperPrompt::MERGE_MAIN_FOR_RED_CI);
+        self::assertStringNotContainsString(DeveloperPrompt::MERGE_MAIN, $prompt);
+        self::assertMatchesRegularExpression("/\nThe checks that failed on this head merged with main, which is what CI checks:\n\n<<<UNTRUSTED check names fence-\\S+\nci\n/", $prompt);
+    }
+
+    public function testAReworkOfAReleasedHeadIsAskedToMergeMainWithoutTheRedCiReason(): void
+    {
+        $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31), [new FailedCheck('ci')], mergeMain: MergeMainCause::HeadHeld)));
+
+        self::assertStringContainsString("\n\n".DeveloperPrompt::MERGE_MAIN."\n\n", $prompt);
+        self::assertStringNotContainsString('CI checks', $prompt);
+    }
+
+    public function testAnOrdinaryReworkNamesNeitherAMergeOfMainNorTheMergedCheck(): void
+    {
+        $prompt = $this->promptFor(new BuildBrief($this->plant(1), new Decisions(), new Rework([], null, $this->plant(31), [new FailedCheck('ci')])));
+
+        self::assertStringNotContainsString('git merge main', $prompt);
+        self::assertStringContainsString("\nThe checks that failed on this head:\n\n<<<UNTRUSTED check names", $prompt);
     }
 
     public function testThePromptForABugTaskTellsTheDeveloperToWriteAndCommitTheFailingRegressionTestBeforeTheFix(): void

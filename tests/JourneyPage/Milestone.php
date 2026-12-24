@@ -11,7 +11,6 @@ final readonly class Milestone
     public function __construct(
         public int $number,
         public string $title,
-        public string $goal,
         public ?DateTimeImmutable $due,
     ) {
     }

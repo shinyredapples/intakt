@@ -6,6 +6,13 @@ namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Dashboard\Contract\DashboardTopics;
+use Intakt\Core\Dashboard\Contract\LiveEvent;
+use Intakt\Core\Dashboard\Contract\LiveUpdates;
+use Intakt\Core\Dashboard\Domain\WaitingItem;
+use Intakt\Core\Dashboard\Infrastructure\LiveWaitingPage;
+use Intakt\Core\Dashboard\Infrastructure\MercureLiveUpdates;
+use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
@@ -20,7 +27,10 @@ use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\FindUntouchedGateFailures;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
 use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
+use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AdvisoryAlertsOfMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditFailureOnMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
@@ -41,27 +51,35 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubProjectBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\HomeAssistantNotifier\Infrastructure\HomeAssistantNotifier;
+use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Dashboard\Infrastructure\PublishedLiveEvents;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\GitHubForge\AppKey;
 use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
+use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Mercure\Jwt\StaticTokenProvider;
+use Symfony\Component\Mercure\MockHub;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 use Uri\Rfc3986\Uri;
 
@@ -74,6 +92,15 @@ use Uri\Rfc3986\Uri;
 #[CoversClass(ComposerAudit::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
 #[CoversClass(FindUntouchedGateFailures::class)]
+#[CoversClass(AdvisoryAlertsOfMain::class)]
+#[CoversClass(LedgerAdvisoryAlerts::class)]
+#[UsesClass(AdvisoryAlert::class)]
+#[UsesClass(LedgerNotices::class)]
+#[UsesClass(LiveWaitingPage::class)]
+#[UsesClass(MercureLiveUpdates::class)]
+#[UsesClass(LiveEvent::class)]
+#[UsesClass(WaitingPageReading::class)]
+#[UsesClass(WaitingItem::class)]
 #[UsesClass(GitHubForge::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
 #[UsesClass(GitHubProjectBranches::class)]
@@ -100,6 +127,8 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     private const string REPORT = '{"advisories":{"twig/twig":[{"advisoryId":"PKSA-aaaa"},{"advisoryId":"PKSA-bbbb"}]},"abandoned":[]}';
     private const string LOCK = '{"packages":[{"name":"twig/twig","version":"3.0.0"}]}';
     private const string LOG_ADDRESS = 'https://logs.example.test/job/9802';
+    private const string PUSHED = 'Main of widget has security advisories, and no build starts by itself. Blocker #1 waits for a repair: https://github.com/acme/widget/issues/1';
+    private const array CARD = ['Advisory blocker #1 of widget waits for a repair', 'https://github.com/acme/widget/issues/1'];
     private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
 
     private string $folder;
@@ -121,6 +150,15 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     private array $issues = [];
 
     private bool $mainIsGreen = false;
+
+    private string $auditFailedAt = '2026-12-11T09:09:00Z';
+
+    private ScriptedNotifier $phone;
+
+    private PublishedLiveEvents $published;
+
+    // The recording above unless a test puts a hub that is down in its place.
+    private LiveUpdates $live;
 
     // By range; any other range lists a source file, because a head holds the inputs as main does unless a test says otherwise.
     /** @var array<string, string> */
@@ -149,7 +187,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     }
 
     // The limit's own log line proves the free slot was offered the filed issue, so the empty claims are the limit's doing.
-    public function testATickOfAProjectAtItsOpenPullRequestLimitFilesTheIssueAndNoBuildStarts(): void
+    public function testATickOfAProjectAtItsOpenPullRequestLimitFilesTheIssueRaisesTheAlertAndNoBuildStarts(): void
     {
         $this->composer('echo \''.self::REPORT.'\'; exit 1');
 
@@ -157,18 +195,111 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         [$builds, $logger] = $this->fillAFreeSlotOfAProjectAtItsLimit();
 
         self::assertCount(1, $this->issues);
+        self::assertSame([[['widget', 1]], [self::PUSHED]], [$this->alerts(), array_column($this->phone->pushed, 'message')]);
+        self::assertSame([self::CARD], $this->cards());
         self::assertSame([], $builds->messages);
         self::assertSame(0, self::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM build_start'));
         self::assertSame(['No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.'], array_column($logger->cleanLogs(), 1));
     }
 
-    public function testATickWhoseAuditCannotRunFilesNoIssue(): void
+    // The other half, that the fix is not marked from its text, is BlockerMarkingOnSqliteTest's, because marking is the review lane's.
+    public function testAnInstallThatOnlyReviewsFilesTheIssueAndRaisesTheAlert(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+
+        $this->tick();
+
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertSame([], iterator_to_array($ledger->readOfKind(LedgerEventKind::BuildStepEnded), false), 'No build of this install ran.');
+        self::assertSame([[['widget', 1]], [self::PUSHED]], [$this->alerts(), array_column($this->phone->pushed, 'message')]);
+        self::assertSame([self::CARD], $this->cards());
+    }
+
+    // On one kept ledger and with a later failure, so the second look audits again and only the records keep it from another issue or notice.
+    public function testTwoUnchangedHeadsRaiseOneAlertAndASecondDetectionOnTheSameLedgerAddsNothing(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+        $this->tick();
+        self::assertSame([[['widget', 1]], [self::PUSHED]], [$this->alerts(), array_column($this->phone->pushed, 'message')]);
+
+        $this->auditFailedAt = '2026-12-11T09:19:00Z';
+        $this->nextLook();
+
+        self::assertCount(2, $this->recorded());
+        self::assertSame([1, [['widget', 1]], 1], [count($this->issues), $this->alerts(), count($this->phone->pushed)]);
+        self::assertSame([self::CARD], $this->cards());
+    }
+
+    public function testAClosedIssueEndsItsAlertAlsoOnceMainAndEveryHeadAreGreenAgain(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->tick();
+        self::assertSame([1, [self::CARD]], [count($this->alerts()), $this->cards()]);
+
+        $this->issues[0]['state'] = 'closed';
+        $this->mainIsGreen = true;
+        $this->nextLook();
+
+        self::assertSame([[], [], 1], [$this->alerts(), $this->cards(), count($this->phone->pushed)]);
+    }
+
+    public function testTwoUnchangedHeadsPublishTheOpenPageWithOneCardAndASecondDetectionAddsNoSecondItem(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->mainIsGreenAndTheAuditFailsOn(5406, 5413);
+        $this->tick();
+        self::assertSame([[self::CARD[0]]], $this->publishedCards());
+
+        $this->auditFailedAt = '2026-12-11T09:19:00Z';
+        $this->nextLook();
+
+        self::assertCount(2, $this->recorded());
+        self::assertSame([[self::CARD[0]], [self::CARD[0]]], $this->publishedCards());
+    }
+
+    public function testAClosedIssuePublishesTheOpenPageWithoutItsCard(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->tick();
+
+        $this->issues[0]['state'] = 'closed';
+        $this->mainIsGreen = true;
+        $this->nextLook();
+
+        self::assertSame([[self::CARD[0]], []], $this->publishedCards());
+    }
+
+    public function testALookThatChangesNoAlertPublishesNothing(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $this->tick();
+
+        $this->mainIsGreen = true;
+        $this->nextLook();
+
+        self::assertSame([[self::CARD[0]]], $this->publishedCards());
+    }
+
+    public function testAHubThatIsDownLeavesTheIssueTheAlertAndTheNoticeOfTheTickInPlace(): void
+    {
+        $this->composer('echo \''.self::REPORT.'\'; exit 1');
+        $log = new BufferingLogger();
+        $this->live = new MercureLiveUpdates(new MockHub('http://localhost/.well-known/mercure', new StaticTokenProvider('token'), static fn (): string => throw new RuntimeException('Connection refused')), $log);
+
+        $this->tick();
+
+        self::assertContains(DashboardTopics::WAITING, array_column(array_column($log->cleanLogs(), 2), 'topic'));
+        self::assertSame([1, [['widget', 1]], [self::PUSHED]], [count($this->issues), $this->alerts(), array_column($this->phone->pushed, 'message')]);
+    }
+
+    public function testATickWhoseAuditCannotRunFilesNoIssueAndRaisesNoAlert(): void
     {
         $this->composer('echo "curl error 7" >&2; exit 100');
 
         $this->tick();
 
-        self::assertSame([], $this->issues);
+        self::assertSame([[], [], []], [$this->issues, $this->alerts(), $this->phone->pushed]);
         self::assertLoggedError('warning', self::COULD_NOT_RUN);
     }
 
@@ -298,6 +429,8 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        $this->phone = new ScriptedNotifier();
+        $this->live = $this->published = new PublishedLiveEvents();
         $this->folder = sys_get_temp_dir().'/intakt-audit-main-on-sqlite-'.bin2hex(random_bytes(6));
         new Filesystem()->dumpFile($this->folder.'/recording.json', '{"pulls":[],"workflow_runs":[]}');
         $this->path = (string) getenv('PATH');
@@ -356,6 +489,8 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $container->set(RecordedPullRequests::class, $recorded);
         // Before anything else is read, because a service the container already made cannot be replaced.
         $container->set(WatchedProjects::class, new WatchedProjects(['widget' => ['repository' => $this->folder, 'base' => 'main', 'task' => 'Review the change against its title.', 'github' => 'acme/widget']], $recorded, $recorded));
+        $container->set(HomeAssistantNotifier::class, $this->phone);
+        $container->set(LiveUpdates::class, $this->live);
         EmptyDatabase::rowsIn($container);
         $this->trust = new RecordedTrust($container->get(ClockInterface::class));
         $github = new MockHttpClient($this->github(...), 'https://api.github.com');
@@ -389,6 +524,44 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     }
 
     /**
+     * @return list<array{string, int}>
+     */
+    private function alerts(): array
+    {
+        return array_map(static fn (AdvisoryAlert $alert): array => [$alert->project, $alert->issue], self::getContainer()->get(LedgerAdvisoryAlerts::class)->standingOldestFirst());
+    }
+
+    // What Waiting on you lists, so the way from the filing to the owner's card is proven in one install.
+    /**
+     * @return list<array{string, ?string}>
+     */
+    private function cards(): array
+    {
+        return array_map(static fn (WaitingItem $item): array => [$item->lead, $item->link], self::getContainer()->get(WaitingPageReading::class)->read()->items);
+    }
+
+    // The leads of the cards in each update the Waiting on you topic got, because that is what an open page shows after it.
+    /**
+     * @return list<list<string>>
+     */
+    private function publishedCards(): array
+    {
+        $updates = array_filter($this->published->events, static fn (LiveEvent $event): bool => DashboardTopics::WAITING === $event->topic);
+
+        return array_map(static fn (LiveEvent $event): array => new Crawler($event->turboStream)->filter('.wait-item h2')->each(static fn (Crawler $lead): string => $lead->text()), array_values($updates));
+    }
+
+    // In the install the last tick left, because a new one would start on an empty ledger; the clock passes the wait between two looks.
+    private function nextLook(): void
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt($clock->now()->modify('+'.(MainLooks::SECONDS + 1).' seconds')->format('c'));
+
+        self::getContainer()->get(WatchPullRequestsHandler::class)(new WatchPullRequests('widget'));
+    }
+
+    /**
      * @param array<mixed> $options
      */
     private function github(string $method, string $url, array $options): ResponseInterface
@@ -409,6 +582,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
             1 === preg_match('#^/repos/acme/widget/actions/jobs/\d+/logs$#', $path) => new MockResponse('', ['http_code' => 302, 'response_headers' => ['Location' => self::LOG_ADDRESS]]),
             'GET /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues),
             'POST /repos/acme/widget/issues' === $method.' '.$path => $this->json($this->issues[] = [...(array) json_decode(is_string($options['body'] ?? null) ? $options['body'] : '', true, flags: JSON_THROW_ON_ERROR), 'number' => count($this->issues) + 1, 'state' => 'open', 'user' => ['login' => RecordedTrust::OWN_IDENTITY, 'type' => 'Bot'], 'performed_via_github_app' => null]),
+            1 === preg_match('#^GET /repos/acme/widget/issues/(\d+)$#', $method.' '.$path, $issue) => $this->json($this->issues[(int) $issue[1] - 1]),
             str_starts_with($path, '/repos/acme/widget/contents/') => $this->fileOfMain($path, (string) $address->getQuery()),
             default => ($this->trust ?? throw new LogicException('No trust was scripted.'))->answer($url, $options),
         };
@@ -482,7 +656,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
      */
     private function failedJob(int $run): array
     {
-        $gateStep = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => '2026-12-11T09:09:00Z'];
+        $gateStep = ['name' => 'Run the gates', 'number' => 12, 'status' => 'completed', 'conclusion' => 'failure', 'started_at' => '2026-12-11T08:59:00Z', 'completed_at' => $this->auditFailedAt];
 
         return ['id' => $run + 9000, 'run_id' => $run, 'run_attempt' => 1, 'name' => 'check', 'status' => 'completed', 'conclusion' => 'failure', 'steps' => [$gateStep]];
     }
