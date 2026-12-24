@@ -132,7 +132,7 @@ final readonly class AdvanceMain implements MainAdvance
         // Never landed after a rejection or an up-to-date main, because main that holds the head all the same was moved by somebody else; and refused only when main was read, because one that cannot be read may have moved.
         return match (true) {
             1 === preg_match(self::UP_TO_DATE, $statuses) => MainStanding::Moved,
-            null === $standing => MainStanding::Unsettled,
+            !$standing instanceof MainStanding => MainStanding::Unsettled,
             1 !== preg_match(self::REJECTED, $statuses) => $standing,
             MainStanding::Unsettled === $standing => MainStanding::PushRefused,
             default => MainStanding::Moved,
