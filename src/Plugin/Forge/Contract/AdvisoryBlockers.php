@@ -14,4 +14,11 @@ interface AdvisoryBlockers
      * @throws ForgeRateLimited
      */
     public function fileOnce(string $project, AdvisoryBlocker $blocker, ?int $recorded): int;
+
+    // True also for an issue that is no longer in the repository, because nobody can close it there any more.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function isClosed(string $project, int $issue): bool;
 }

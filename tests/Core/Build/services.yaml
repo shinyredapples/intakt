@@ -52,7 +52,7 @@ services:
         autowire: true
         arguments:
             $jobs: '@Intakt\Tests\Core\Build\ScriptedJobRunner'
-    Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob:
+    Intakt\Core\HandBack\UseCase\RunCheckJob\CheckHeadInJob:
         autowire: true
         arguments:
             $jobs: '@Intakt\Tests\Core\Build\ScriptedJobRunner'

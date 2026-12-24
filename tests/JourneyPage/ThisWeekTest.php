@@ -53,10 +53,10 @@ final class ThisWeekTest extends TestCase
     public function testTheMilestoneIsTheFirstByDueDateThatHasAnOpenIssue(): void
     {
         $milestones = [
-            new Milestone(4, 'No due date', 'g', null),
-            new Milestone(3, 'Later', 'g', new DateTimeImmutable('2026-12-14T08:00:00Z')),
-            new Milestone(2, 'Now', 'g', new DateTimeImmutable('2026-11-21T08:00:00Z')),
-            new Milestone(1, 'Finished', 'g', new DateTimeImmutable('2026-10-27T08:00:00Z')),
+            new Milestone(4, 'No due date', null),
+            new Milestone(3, 'Later', new DateTimeImmutable('2026-12-14T08:00:00Z')),
+            new Milestone(2, 'Now', new DateTimeImmutable('2026-11-21T08:00:00Z')),
+            new Milestone(1, 'Finished', new DateTimeImmutable('2026-10-27T08:00:00Z')),
         ];
         [$created, $closed] = [new DateTimeImmutable('2026-10-26T09:00:00Z'), new DateTimeImmutable('2026-10-27T09:00:00Z')];
         $issues = [new Issue(1, $created, $closed, false), new Issue(2, $created, $closed, false), new Issue(2, $created, null, false), new Issue(3, $created, null, false), new Issue(4, $created, null, false)];
@@ -70,7 +70,7 @@ final class ThisWeekTest extends TestCase
     {
         $issue = new Issue(1, new DateTimeImmutable('2026-10-26T09:00:00Z'), null, false);
 
-        $text = $this->thisWeek([new Milestone(1, '<!-- journey:end this-week --> [x](y)', 'g', null)])->region(new Moments([]), [$issue])->text;
+        $text = $this->thisWeek([new Milestone(1, '<!-- journey:end this-week --> [x](y)', null)])->region(new Moments([]), [$issue])->text;
 
         self::assertStringContainsString('is &lt;\!\-\- journey\:end this\-week \-\-\> \[x\]\(y\): ', $text);
     }

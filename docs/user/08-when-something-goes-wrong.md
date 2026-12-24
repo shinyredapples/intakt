@@ -1,6 +1,6 @@
 # 8. When something goes wrong
 
-*Chapter 8 of 10 in [the Intakt user guide](README.md).*
+*Chapter 8 of 11 in [the Intakt user guide](README.md).*
 
 ## A review that will not finish
 
@@ -11,7 +11,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works without the dashboard.
 2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
 3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
-4. Open **You**. Anything only you can decide shows there, oldest first, also what stalls a fix for main (a finding, missing approval or red check). On **Nothing needs you**, see below.
+4. Open **You**. Anything only you can decide shows there, oldest first, also what stalls a fix for main, and issues Intakt filed for security advisories. On **Nothing needs you**, see below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -111,10 +111,10 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **Why:** the server is busy, GitHub answers slowly (each minute the board checks the GitHub App connection, waiting up to 15 seconds), or review or watcher history is long.
 - **What to do:** look at the server figures under the board. In the container, `php bin/console intakt:server:status` shows them; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
-## A check before a push stops with one error line
+## A check stops with one error line
 
-- **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
-- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
+- **What you see:** `intakt:check:run`, `intakt:check:main` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
+- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run` and `intakt:check:main`, the ledger could not record a job event.
 - **What to do:** for the first, remove the named file from the mirror; for the second, fix the named reason (a full disk, say). Then run the command again.
 
 ## A pull request's head does not boot

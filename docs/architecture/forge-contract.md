@@ -433,9 +433,10 @@ Tests: `TestsGateLineTest`, `GitHubCheckTestReportsTest`, `SlowCheckDetailsTest`
 - **GitHub:** `GitHubAdvisoryBlockers` looks as the slow-check alert does, through the shared `MarkedIssues`: the recorded issue first, then this App's open issues (at most 10 reads of 100). It returns an open one of this App with the marker `<!-- intakt:advisory-blocker:<sha256> -->` untouched, and files one with that label otherwise.
 - **The marker:** the hash covers the project's length, its name and the set. A closed issue, a pull request and a person's copy do not count.
 - **Failures:** a failed or incomplete search is `ForgeReadFailed` and files nothing.
+- **Closed or not:** `isClosed(project, issue)` (issue #5488) reads one issue, whatever its marker, so [the alert](maintainer.md#the-alert) can end. A 301, 404 or 410 counts as closed, because the issue left the repository. Any other failed or unreadable answer is `ForgeReadFailed`.
 - **Permission:** the label needs the installation's `issues:write`. Without it GitHub may file the issue without its label, which is logged once and not filed again, or refuse it, and then each look logs a warning.
 
-Tests: `tests/Plugin/GitHubForge/GitHubAdvisoryBlockersTest.php` for the filing, and for the marks `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
+Tests: `tests/Plugin/GitHubForge/GitHubAdvisoryBlockersTest.php` for the filing and the closed read, and for the marks `tests/Plugin/GitHubForge/BlockerMarksOnSqliteTest.php`, on the SQLite test install's container with GitHub scripted in `MockHttpClient` that keeps each object's labels (#4870 the issue, #4871 and #4872 its pull requests, #4873 unrelated).
 
 ### Open blockers
 

@@ -31,6 +31,7 @@ use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStep;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Core\Review\Contract\VerdictUnreadableStage;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -225,7 +226,7 @@ final class JobReviewVendorTest extends TestCase
 
     public function testAnUnreadableVerdictWithReportedUsageSettlesTheCallWithIt(): void
     {
-        self::assertInstanceOf(VerdictUnreadable::class, $this->failureOf(new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], new Account(Provider::ClaudeCode, 'team'))));
+        self::assertInstanceOf(VerdictUnreadable::class, $this->failureOf(new JobVerdict(VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson), false, [$this->spent()], new Account(Provider::ClaudeCode, 'team'))));
         $row = $this->settledRow();
         self::assertSame(['claude_code.team', 10, 2], [$row['account'], $row['prompt'], $row['completion']]);
     }
@@ -264,7 +265,7 @@ final class JobReviewVendorTest extends TestCase
     public function testAnUnreadableJobVerdictIsTriedAgainInANewJobWhileOneStillFitsTheCeiling(): void
     {
         $jobs = $this->createMock(JobReviewer::class);
-        $answers = [new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)];
+        $answers = [new JobVerdict(VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson), false, [$this->spent()], null), new JobVerdict($this->approve(), true, [$this->spent()], null)];
         $call = 0;
         $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function () use ($answers, &$call): JobVerdict {
             $this->clock->sleep(60);
@@ -294,7 +295,7 @@ final class JobReviewVendorTest extends TestCase
             $limits[] = $job->seconds;
             $this->clock->sleep(1 === count($limits) ? $firstJob : $job->seconds);
 
-            return 1 === count($limits) ? new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null) : new JobVerdict($this->approve(), true, [$this->spent()], null);
+            return 1 === count($limits) ? new JobVerdict(VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson), false, [$this->spent()], null) : new JobVerdict($this->approve(), true, [$this->spent()], null);
         });
 
         self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
@@ -308,7 +309,7 @@ final class JobReviewVendorTest extends TestCase
         $jobs->expects(self::once())->method('review')->willReturnCallback(function (): JobVerdict {
             $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS);
 
-            return new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null);
+            return new JobVerdict(VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson), false, [$this->spent()], null);
         });
 
         try {
@@ -327,7 +328,7 @@ final class JobReviewVendorTest extends TestCase
             if (1 === count($limits)) {
                 $this->clock->sleep(ReviewCeiling::SECONDS - self::SETUP_SECONDS - 1);
 
-                return new JobVerdict(VerdictUnreadable::because('no verdict'), false, [$this->spent()], null);
+                return new JobVerdict(VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson), false, [$this->spent()], null);
             }
 
             return new JobVerdict($this->approve(), true, [$this->spent()], null);
@@ -341,7 +342,7 @@ final class JobReviewVendorTest extends TestCase
     public function testARetryWhoseReservationTakesTheLastSecondStartsNoJobAndKeepsTheFirstFailure(): void
     {
         $limits = [];
-        $first = VerdictUnreadable::because('no verdict');
+        $first = VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson);
         $jobs = $this->createMock(JobReviewer::class);
         $jobs->expects(self::once())->method('review')->willReturnCallback(function (ReviewRequest $request, JobReview $job) use (&$limits, $first): JobVerdict {
             $limits[] = $job->seconds;

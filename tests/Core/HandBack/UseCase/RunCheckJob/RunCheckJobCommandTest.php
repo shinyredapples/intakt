@@ -33,6 +33,7 @@ use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckDependencies;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedLockFiles;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\DependencyJobs;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\LostContentCheck;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\OutcomeReport;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJobCommand;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJobInput;
@@ -293,7 +294,7 @@ final class RunCheckJobCommandTest extends TestCase
     {
         $checks = new CheckJobsFor($this->history->folder)->runCheckJob($runner);
         $application = new Application();
-        $application->addCommand(new RunCheckJobCommand($checks));
+        $application->addCommand(new RunCheckJobCommand($checks, new OutcomeReport()));
         $tester = new CommandTester($application->find('intakt:check:run'));
         $tester->execute([
             'repository' => $this->history->mirror,

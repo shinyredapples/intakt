@@ -346,19 +346,21 @@ Once they come, a card here and a notification on your phone are the same thing:
 
 Anything Intakt or its Maintainer can settle never shows here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks, usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours), a drain older than two hours (check whether its update stalled) and stalled blockers, not as column cards.
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks, usage outages (Intakt has not read an AI account's usage for 3 hours), a drain older than two hours (check whether its update stalled), stalled blockers and advisory blockers, not as column cards.
 
 A task is handed over once its rework runs are used up. Its card shows the Developer, issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented, or, until confirmed, that it is not finished. It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 
 An outage card shows the Maintainer (the tortoise, named beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap, saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 
-Readings usually come back by themselves; the card says it leaves when they do. On a wide screen the button sits beside the words, else last. A newer reading of the account removes the item from the open page; without live updates, from the next load.
+Readings usually come back by themselves. A newer reading of the account removes the item from the open page; without live updates, from the next load.
 
 A stalled blocker is a fix for main everyone waits for. If nobody works on it 30 minutes after its checks passed, its card names the holdup (a finding, missing approval or red check) and opens the pull request.
 
+An advisory blocker is an issue Intakt files when packages main uses have known security holes. No build starts by itself. Reload to see its card come or go.
+
 When nothing waits, the page says **Nothing needs you**. Cards of the other kinds above, and answering an item on the page, come later.
 
-Two short panels sit beside the list (under it on a small screen). **Meanwhile** shows what Intakt does while it waits: each review running now, with how long it has run and a link to watch it. Builds join later. **You handled today** lists what left the list today, with the time it left.
+Two panels sit beside the list (under it on a small screen). **Meanwhile** shows what Intakt does while it waits: each review running now, with how long it has run and a link to watch it. Builds join later. **You handled today** lists what left the list today, with the time it left.
 
 Without the live connection, reload to see newer changes in the panels.
 
@@ -368,7 +370,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. Most of the diagram is planned; today a hand-over or a stalled blocker also notifies your phone, and other alerts stay on the dashboard.
+Every event is sorted by who can act on it. Most of the diagram is planned; today only a hand-over, a stalled blocker and an issue filed for a security advisory also notify your phone.
 
 ```mermaid
 flowchart TD

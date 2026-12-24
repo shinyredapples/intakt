@@ -15,6 +15,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\OwnMark;
 use Intakt\Plugin\GitHubForge\Infrastructure\PartIssueCalls;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -97,6 +98,67 @@ final class GitHubAdvisoryBlockersTest extends TestCase
         }
 
         self::assertSame([], $this->tracker->filed());
+    }
+
+    public function testOnlyAnIssueGitHubAnswersAsClosedReadsAsClosed(): void
+    {
+        $this->file('widget', 'set-a');
+        self::assertFalse($this->blockers()->isClosed('widget', 1));
+
+        $this->tracker->changed(0, ['state' => 'closed']);
+
+        self::assertTrue($this->blockers()->isClosed('widget', 1));
+    }
+
+    public function testAnOpenIssueWhoseMarkerAPersonRemovedIsNotClosed(): void
+    {
+        $this->file('widget', 'set-a');
+        $this->tracker->changed(0, ['body' => 'Rewritten by a person.']);
+
+        self::assertFalse($this->blockers()->isClosed('widget', 1));
+    }
+
+    #[DataProvider('answersOfAnIssueThatLeft')]
+    public function testAnIssueThatLeftTheRepositoryReadsAsClosed(int $status): void
+    {
+        $this->tracker->answerToOneRead = $status;
+
+        self::assertTrue($this->blockers()->isClosed('widget', 1));
+    }
+
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function answersOfAnIssueThatLeft(): iterable
+    {
+        yield 'moved to another repository' => [301];
+        yield 'not found' => [404];
+        yield 'deleted' => [410];
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    #[DataProvider('unreadableAnswers')]
+    public function testAnUnreadableAnswerIsAFailedReadAndNeverAClosedIssue(?int $status, array $fields): void
+    {
+        $this->file('widget', 'set-a');
+        $this->tracker->answerToOneRead = $status;
+        $this->tracker->changed(0, $fields);
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->blockers()->isClosed('widget', 1);
+    }
+
+    /**
+     * @return iterable<string, array{?int, array<string, mixed>}>
+     */
+    public static function unreadableAnswers(): iterable
+    {
+        yield 'a server error' => [502, []];
+        yield 'an unknown state' => [null, ['state' => 'locked']];
+        yield 'another issue, closed' => [null, ['number' => 2, 'state' => 'closed']];
     }
 
     protected function setUp(): void

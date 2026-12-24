@@ -20,6 +20,7 @@ use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageRoundUpdates;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlerts;
 use Intakt\Core\Maintainer\Contract\StalledBlockers;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
@@ -135,7 +136,7 @@ final class WaitingPageRoundUpdatesTest extends KernelTestCase
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturn(new OwnerNoticesOfTheDay([], []));
         $pages = new LedgerReviewPages($clock, $this->ledger, new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
-        $page = new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, $clock, [], self::createStub(StalledBlockers::class)), $twig, $this->live, new LockFactory(new InMemoryStore()), $clock, new NullLogger(), new ArrayAdapter(), self::createStub(MessageBusInterface::class));
+        $page = new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, $clock, [], self::createStub(StalledBlockers::class), self::createStub(AdvisoryAlerts::class)), $twig, $this->live, new LockFactory(new InMemoryStore()), $clock, new NullLogger(), new ArrayAdapter(), self::createStub(MessageBusInterface::class));
 
         return new WaitingPageRoundUpdates($this->round, $page);
     }

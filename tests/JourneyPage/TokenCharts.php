@@ -11,8 +11,8 @@ use Intakt\Core\Platform\Contract\FigureKind;
 final readonly class TokenCharts
 {
     public const string PER_MERGE = 'tokens-per-merge';
-    public const string USAGE = "the providers' usage answers, summed per day from the `tokens` field of `docs/journey/usage.jsonl`";
-    public const string RESERVED = 'the reservations of steps that were killed before they reported usage, from the `reserved` field of `docs/journey/usage.jsonl` and never added to the measured tokens';
+    public const string USAGE = "the providers' usage answers in `docs/journey/usage.jsonl`";
+    public const string RESERVED = 'the reservations in the same file, never added to the measured tokens';
 
     /**
      * @param array<string, int> $mergesPerDay
@@ -23,7 +23,7 @@ final readonly class TokenCharts
     {
         $recorded = array_map(static fn (TokenUsage $row): DateTimeImmutable => $row->day, $usage->rows);
         $weeks = [] === $recorded ? [] : JourneyDates::weekEnds(min($recorded), max($recorded));
-        $perMerge = new FigureSource(FigureKind::Measured, "the week's tokens from ".self::USAGE.', divided by the pull requests merged in the same days, counted from the GitHub API, in weeks from Monday to Sunday (UTC), each named by its last day; the first and the last one hold only the days the file covers');
+        $perMerge = new FigureSource(FigureKind::Measured, "the week's tokens from ".self::USAGE.', divided by the counted merges of the same days');
 
         return [
             new DailyChart(self::PER_MERGE, 'Tokens per merged pull request, per week', ChartForm::Line, $weeks, [$this->perMerge($usage, $mergesPerDay, $weeks)], $perMerge),

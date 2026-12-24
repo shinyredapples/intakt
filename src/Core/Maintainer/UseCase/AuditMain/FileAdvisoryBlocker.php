@@ -15,13 +15,14 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockInterface;
 
-// Files only what Intakt's own audit recorded about the commit main stands on now, and starts nothing itself, so it is the same in an install that only reviews and at the limit of open pull requests.
+// Files only what Intakt's own audit recorded about the commit main stands on now, and only tells the owner, starting nothing itself, so it is the same in an install that only reviews and at the limit of open pull requests.
 final readonly class FileAdvisoryBlocker
 {
     public function __construct(
         private MainAuditRecords $audits,
         private FiledAdvisoryBlockers $filed,
         private AdvisoryBlockers $blockers,
+        private AdvisoryAlertsOfMain $alerts,
         private LoggerInterface $logger,
     ) {
     }
@@ -46,5 +47,6 @@ final readonly class FileAdvisoryBlocker
         $issue = $this->blockers->fileOnce($finding->project, AdvisoryBlockerText::of($finding), $this->filed->issueOf($finding));
         $this->filed->record($finding, $issue);
         $this->logger->info('Issue #{issue} of {project} is the blocker for the advisories Intakt found on {main}.', ['issue' => $issue, 'project' => $finding->project, 'main' => $finding->main->hash]);
+        $this->alerts->raise($finding->project, $issue, $lock);
     }
 }

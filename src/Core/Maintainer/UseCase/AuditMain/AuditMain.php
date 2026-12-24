@@ -28,6 +28,7 @@ final readonly class AuditMain implements MainAudits
         private TrustedAudit $audit,
         private MainAuditRecords $records,
         private FileAdvisoryBlocker $blocker,
+        private AdvisoryAlertsOfMain $alerts,
         private LockFactory $locks,
         private LoggerInterface $logger,
     ) {
@@ -76,6 +77,8 @@ final readonly class AuditMain implements MainAudits
      */
     private function lookAt(string $project, LockInterface $lock): void
     {
+        // Before main's CI is asked, because the merged fix that closes the issue also turns main green, and its alert must end then too.
+        $this->alerts->bringUpToDate($project, $lock);
         $failing = $this->ci->of($project);
 
         if (!$failing instanceof FailingAudit) {
