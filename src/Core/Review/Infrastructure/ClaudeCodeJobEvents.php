@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\ClaudeCodeErrorReason;
 use Symfony\AI\Platform\Bridge\ClaudeCode\TokenUsageExtractor;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 
@@ -37,13 +38,12 @@ final readonly class ClaudeCodeJobEvents
         return is_string($result['result'] ?? null) ? $result['result'] : null;
     }
 
-    // The text of a last result marked as an error, because the CLI gives such a result the subtype "success" and tells why it failed only there.
+    // Of the last result, because the stream ends on it.
     public function reportedError(): ?string
     {
         $result = $this->lastResult();
-        $reason = true === ($result['is_error'] ?? null) ? $result['result'] ?? null : null;
 
-        return is_string($reason) && '' !== trim($reason) ? $reason : null;
+        return ClaudeCodeErrorReason::in($result['is_error'] ?? null, $result['result'] ?? null);
     }
 
     // A Read call of a file of the checkout that the CLI answered without a tool error, because a call that failed or read elsewhere (git's own metadata included) showed the reviewer nothing of the change.
