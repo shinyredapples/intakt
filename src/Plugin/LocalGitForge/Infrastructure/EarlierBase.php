@@ -9,12 +9,12 @@ use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// What a base held at an earlier moment, which only a whole history can tell.
+// Apart from the forge, because what a base held at an earlier moment can be told from a whole history only, and both of that question's steps belong together.
 #[Exclude]
 final readonly class EarlierBase
 {
     /**
-     * @param Closure(list<string>): string $read runs one git command in the clone
+     * @param Closure(list<string>): string $read
      */
     public function __construct(private Closure $read)
     {
