@@ -111,10 +111,10 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **Why:** the server is busy, GitHub answers slowly (each minute the board checks the GitHub App connection, waiting up to 15 seconds), or review or watcher history is long.
 - **What to do:** look at the server figures under the board. In the container, `php bin/console intakt:server:status` shows them; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
-## A check before a push stops with one error line
+## A check stops with one error line
 
-- **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
-- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
+- **What you see:** `intakt:check:run`, `intakt:check:main` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
+- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run` and `intakt:check:main`, the ledger could not record a job event.
 - **What to do:** for the first, remove the named file from the mirror; for the second, fix the named reason (a full disk, say). Then run the command again.
 
 ## A pull request's head does not boot
