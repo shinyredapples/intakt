@@ -455,7 +455,9 @@ It then returns to the page with a short notice floating at the bottom of the wi
 
 The button asks for the number after the latest round the page knows, so pressing it twice, or pressing it on a page opened before another round started, starts nothing and says that another round took the number. The repository is recorded as an absolute path, so a round started with `--repository=.` restarts from the same repository. Rounds started before Intakt recorded the repository, base and task show a note instead of the button.
 
-The round runs in the workers; the new round's page shows its progress live, and a reload always shows what the ledger holds. Its reviewers read a snapshot of the head in `var/data/kept-review-snapshots` (`intakt-kept-review-*`), on the data volume, so a restart, an update or a reboot leaves it for the round that is still open. Intakt removes it once the round is judged; a round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
+The round runs in the workers; the new round's page shows its progress live, and a reload always shows what the ledger holds. Its reviewers read a snapshot of the head in `var/data/kept-review-snapshots` (`intakt-kept-review-*`), on the data volume, so a restart, an update or a reboot leaves it for the round that is still open.
+
+Intakt removes the snapshot once the round is judged, or once every Code reviewer of a round ended by a newer push is done. Any other round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
 
 The dashboard has no login: anyone who can reach the dashboard's address on the computer can press the button. Each reviewer that is still running in a round that is neither judged nor blocked has a "Stop this reviewer" button in its row. Pressing it records a stop request in the ledger (`reviewer_stop_requested`, naming the round and the reviewer) and returns to the page with a line saying so.
 
@@ -1925,6 +1927,8 @@ A head that failed Intakt's start-up check is not read again until the pull requ
 A head gets one round, however often it is seen, also when two ticks run at once, except that a head that returns after its round was reported stale (the pull request moved to another head and back) gets a fresh round, because the old verdicts no longer count. The ledger records `round_queued` for each round; when the ledger cannot take that line, the round still starts, the tick reports the failure, and a later tick writes the line once.
 
 When a pull request gets a new head while an earlier round's verdicts exist, the ledger records `verdicts_stale` for that round once, also when a round was still starting as the head moved, unless the change cannot affect them (for example documentation only); when the ledger cannot take that line, a later tick checks the round again and records it.
+
+A Code reviewer of such a round that has not started yet, or whose worker stopped, then makes no model call. It ends as blocked with the reason `a newer push replaced the head under review`, and the round publishes no comment and no status. A call already running goes on. A round whose reviewers had all finished before the push is still judged and published.
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 

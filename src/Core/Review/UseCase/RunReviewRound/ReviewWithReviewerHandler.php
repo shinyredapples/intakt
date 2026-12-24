@@ -60,6 +60,7 @@ final readonly class ReviewWithReviewerHandler
         private HeadCheckOfRound $checks,
         private ScopedReReviews $reReviews,
         private ReviewerVerdicts $verdicts,
+        private ReplacedHeadReviews $replacedHeads,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -76,7 +77,13 @@ final readonly class ReviewWithReviewerHandler
         // Before the start gate and the lease, because the reviewer already finished: storing its verdict, failure or block calls no model and starts no attempt.
         if ($pending instanceof PendingVerdict) {
             $this->verdicts->storeAgain($command->reviewerId, $pending);
+            $this->replacedHeads->discardCheckoutOnceDone($command->reviewerId);
 
+            return;
+        }
+
+        // Before the start gate, because a refused start would queue a reviewer again that must not run any more.
+        if ($this->replacedHeads->endedBeforeItsStart($command->reviewerId)) {
             return;
         }
 
@@ -110,6 +117,7 @@ final readonly class ReviewWithReviewerHandler
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
+        $this->replacedHeads->discardCheckoutOnceDone($command->reviewerId);
     }
 
     /**
@@ -121,7 +129,7 @@ final readonly class ReviewWithReviewerHandler
         $lane = ReviewLane::ofRole($reviewer->roleName());
         $request = $this->requestOrFailure($reviewer, $lane);
 
-        if (!$request instanceof ReviewRequest) {
+        if (!$request instanceof ReviewRequest || $this->replacedHeads->endedInItsAttempt($reviewer)) {
             return;
         }
 

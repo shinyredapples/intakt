@@ -21,6 +21,9 @@ final class RoundReviewer implements HasPlace
     public const int REVIEW_CEILING_SECONDS = ReviewCeiling::SECONDS;
     public const string REVIEW_CEILING = 'PT'.self::REVIEW_CEILING_SECONDS.'S';
 
+    // Stored as the blocked reviewer's reason and not as a state of its own, because an earlier release could not read a new state after a rollback.
+    public const string HEAD_REPLACED = 'a newer push replaced the head under review';
+
     private const int FAILURE_LENGTH = 255;
     private const string CUT_MARK = '...';
 
@@ -210,6 +213,11 @@ final class RoundReviewer implements HasPlace
     public function isFinished(): bool
     {
         return $this->state->isFinished();
+    }
+
+    public function endedWithReplacedHead(): bool
+    {
+        return ReviewerState::Blocked === $this->state && self::HEAD_REPLACED === $this->failure;
     }
 
     // Null unless running, because only a reviewer a worker is reviewing is held by one; a hold a recovery ended is over from then on. An end stored beside another conversation belongs to an attempt before: an earlier-release consumer starts a new attempt without knowing the column, and its hold must keep the full ceiling. Told apart by the conversation and not by comparing the end with the start, because a clock that steps back between the take and the recovery stores an end before the start of the very attempt it ended.

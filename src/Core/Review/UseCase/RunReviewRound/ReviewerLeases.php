@@ -107,13 +107,30 @@ final readonly class ReviewerLeases
         }, $row);
     }
 
-    // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around.
+    // Blocked with the reason, because no provider is left to review and a retry would only wait for one the owner named a way around, or because the head under review was replaced.
     /**
      * @throws VerdictStoreLocked
      */
     public function recordOutage(RoundReviewer $reviewer, string $reason): void
     {
         $this->recordEnd($reviewer, PendingReviewerEnd::blocked($reason));
+    }
+
+    // Decided on the locked row, so a finished reviewer keeps its verdict and one another worker runs inside its hold keeps running; true when the reviewer ended with its replaced head, now or on an earlier delivery.
+    public function endWithReplacedHead(string $reviewerId): bool
+    {
+        $row = Uuid::fromString($reviewerId);
+
+        return $this->inOneTransaction(function () use ($row): bool {
+            $this->takeTheWriteLockFirstOnSqlite();
+            $reviewer = $this->lockedRow($row);
+
+            if (!$reviewer->isFinished() && !$this->withinTheHold($reviewer, $this->clock->now())) {
+                $this->moves->block($reviewer, RoundReviewer::HEAD_REPLACED);
+            }
+
+            return $reviewer->endedWithReplacedHead();
+        }, $row);
     }
 
     // Called for a message that will not be tried again, so the reviewer is neither left waiting in the queue nor running for a worker that is gone.
