@@ -12,16 +12,17 @@ use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
+use LogicException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Runs the build job's own command on this machine with a scripted `claude` first on its path, so an install without a container engine shows what the real build script hands the CLI; without such a CLI it serves the scripted output.
+// Runs the build job's own command on this machine with a scripted `claude` first on its path, so it needs no container engine; with no folder set it serves the scripted output.
 final readonly class ScriptedCliJobRunner implements JobRunner
 {
     public function __construct(
         private ScriptedJobRunner $scripted,
-        // A folder holding an executable `claude`; `job.json` and `received/` beside it keep what the job was given, because the caller removes its inputs once the job ended.
+        // A folder with an executable `claude`; it keeps what the job was given, because the caller removes its inputs once the job ended.
         #[Autowire('%env(BUILD_JOB_CLI)%')]
         private string $cli,
     ) {
@@ -31,6 +32,11 @@ final readonly class ScriptedCliJobRunner implements JobRunner
     {
         if ('' === $this->cli) {
             return $this->scripted->run($spec, $watcher);
+        }
+
+        // Because an installed CLI, next on the path, would run outside any container.
+        if (!is_file($this->cli.'/claude') || !is_executable($this->cli.'/claude')) {
+            throw new LogicException('BUILD_JOB_CLI holds no executable claude.');
         }
 
         $files = new Filesystem();
@@ -44,7 +50,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
 
     private function keep(JobSpec $spec, Filesystem $files): void
     {
-        // Without the script's text, because it is the project's own file and would hide the arguments that matter.
+        // Without the script's text, because it would hide the arguments that matter.
         $given = ['arguments' => array_slice([...$spec->command], 3), 'inputs' => array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs)];
         $files->dumpFile($this->cli.'/job.json', json_encode($given, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");
 
@@ -66,7 +72,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
         return array_map(static fn (string $argument): string => $hostPaths[$argument] ?? $argument, [...$spec->command]);
     }
 
-    // Only what a job container sets, because a variable of the orchestrator's own environment would pass for one the job was given.
+    // Only what a job container sets, because any other variable would pass for one the job was given.
     /**
      * @return array<string, string|false>
      */

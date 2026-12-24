@@ -28,6 +28,7 @@ use Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -39,7 +40,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 use Symfony\Component\Process\Process;
 
-// The whole command on the container with SQLite and the real build script around a scripted `claude`, so the login the orchestrator holds is followed from its variable to the CLI and back through the checks.
+// The whole command with SQLite and the real build script, so the login is followed from its variable to the CLI and back through the checks.
 #[Group('persistence')]
 #[CoversClass(BuildTaskCommand::class)]
 #[CoversClass(BuildTask::class)]
@@ -58,7 +59,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     // No known shape, so only the comparison with the mounted login can find it, never the secret scan.
     private const string LOGIN = 'dummy build login for a scripted cli';
 
-    // Held by the orchestrator beside the login, so a job that got more than its login would show one of them.
+    // Held beside the login, so a job that got more would show one of them.
     private const array OTHER_CREDENTIALS = ['ANTHROPIC_API_KEY' => 'PLANT-api-key', 'GITHUB_APP_PRIVATE_KEY' => 'PLANT-forge-key'];
 
     private const string PROJECTS = "projects:\n    acme:\n        tiers:\n            strong: { provider: claude_code, model: claude-opus-5-5 }\n            standard: { provider: claude_code, model: claude-sonnet-5-5 }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
@@ -117,6 +118,13 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().implode("\n", $this->recordedPayloads()));
     }
 
+    public function testWithoutTheScriptedCliNoInstalledOneRuns(): void
+    {
+        $this->expectExceptionObject(new LogicException('BUILD_JOB_CLI holds no executable claude.'));
+
+        $this->build();
+    }
+
     public static function tearDownAfterClass(): void
     {
         self::compiledContainers()->remove();
@@ -139,7 +147,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         $this->setVariables(['BUILD_RECORDING' => dirname(__DIR__, 2).'/Fixtures/rework-issues.json', 'BUILD_JOB_OUTPUT' => $this->folder.'/output', 'BUILD_JOB_CLI' => $this->folder.'/cli', 'CLAUDE_CODE_OAUTH_TOKEN' => self::LOGIN, 'INTAKT_CONFIG' => $this->folder.'/intakt.yaml', ...self::OTHER_CREDENTIALS]);
         self::ensureKernelShutdown();
         $this->containers = self::compiledContainers();
-        // Keyed by the project file's text alone, because its path changes per test and the container is built from the text.
+        // Keyed by the project file's text, because its path changes per test.
         $this->containers->useFor([self::PROJECTS]);
         self::bootKernel();
         EmptyDatabase::rowsIn(self::getContainer());
@@ -172,7 +180,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'build-login');
     }
 
-    // Keeps what the CLI was started with before the session's own steps, because the job's work folder and its inputs are gone once the build ends.
+    // Keeps what the CLI was started with, because the job's work folder is gone once the build ends.
     private function scriptTheCli(string ...$session): void
     {
         $cli = $this->folder.'/cli';
@@ -226,7 +234,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return trim(new Process(['git', ...array_values($arguments)], $this->remote->path)->mustRun()->getOutput());
     }
 
-    // The console wraps an error block, so its words are read with every run of spaces, line ends and block margins made one space.
+    // The console wraps an error block, so spaces, line ends and margins are read as one space.
     private function oneLine(string $display): string
     {
         return (string) preg_replace('/[\s\[\]!]+(?:ERROR)?\s*/', ' ', $display);

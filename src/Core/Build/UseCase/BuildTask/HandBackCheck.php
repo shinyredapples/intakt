@@ -75,7 +75,7 @@ final readonly class HandBackCheck
         return $result;
     }
 
-    // The pull request text and the remainder with the bundle, because the build wrote all three and a secret in any must stop the run before anything reaches the forge.
+    // The pull request text and the remainder with the bundle, because the build wrote all three and a secret in any must stop the run before anything reaches the forge; a missing text is scanned as an empty one.
     private function resultOf(HandBack $handBack, BuildJobOutcome $built): AcceptedHandBack|RefusedHandBack
     {
         $result = $this->checks->check($handBack);

@@ -419,7 +419,7 @@ final readonly class BuildTask
         // No paths and no setback, because a build has no file forecast and the rework, the only earlier round it knows, goes into the brief.
         $labels = new Labels(...$task->labels);
         $choice = $this->routing->tierFor($request->project, BuildFacts::fromLabels($labels, new Paths()));
-        // Before the login is picked, because a project without a Claude Code account must read that its tier is on another provider, not that the account is missing.
+        // Before the login is picked, because a project without a Claude Code account must read that its tier is on another provider.
         $this->builds->refuseAnotherProvider($request->project, $choice->tier);
         $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), $run->rework, TaskKind::fromLabels($labels));
 

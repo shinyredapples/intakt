@@ -61,7 +61,7 @@ final readonly class BuildLoginFile
     // Because a killed worker never reaches the finally that removes its login; past the job's time limit and only once its lock is free, so no login a job still needs is removed.
     private function removeLeftBehind(): void
     {
-        // A folder that cannot be listed is left as it is, because Finder would fail the build for a cleanup that only has to happen some time.
+        // A folder that cannot be listed is left as it is, because Finder would fail the build for a mere cleanup.
         if (!is_dir($this->folder) || !is_readable($this->folder)) {
             return;
         }
@@ -70,7 +70,7 @@ final readonly class BuildLoginFile
             $leftBehind = new Finder()->files()->in($this->folder)->depth('== 0')->name(self::PREFIX.'*')->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
             $this->filesystem->remove($leftBehind);
         } catch (IOException|AccessDeniedException) {
-            // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next build.
+            // Ignored, because another worker may be removing it, and a file that stays is tried again before the next build.
         }
     }
 
@@ -89,7 +89,7 @@ final readonly class BuildLoginFile
         return $free;
     }
 
-    // Locked until the returned file is let go, because a lock dies with its process and so tells a login in use from one a killed worker left.
+    // Locked until the returned file is let go, because a lock dies with its process.
     private function written(AccountLogin $login): SplFileObject
     {
         $this->filesystem->mkdir($this->folder, 0o700);

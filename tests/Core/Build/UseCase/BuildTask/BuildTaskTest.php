@@ -1001,7 +1001,7 @@ final class BuildTaskTest extends TestCase
         }
     }
 
-    // The commit message the scripted rework writes is the login here, so the pushed head shows whether the value the job held reached the checks.
+    // The scripted commit message is the login here, so the pushed head shows whether the job's value reached the checks.
     public function testAReworkRedactsTheLoginItsJobHeldInTheHeadItPushes(): void
     {
         $ledger = new InMemoryLedger();
