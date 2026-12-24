@@ -1029,7 +1029,7 @@ Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and 
 
 A round opening holds the change's lock until it commits, so a round of the same head opened after the first read is seen there and the older round is left alone.
 
-A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
+A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging), unless one ended with its replaced head ([Review rounds](review-rounds.md)). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
 The read is `Platform\Contract\QueuedMessages` (`AsyncQueuedMessages`), which the [check for stranded build claims](lanes.md#stranded-claims) uses too.
 

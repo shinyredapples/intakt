@@ -941,7 +941,7 @@ A review round sends one message per reviewer to a queue, and workers take them 
 php bin/console messenger:consume async
 ```
 
-The state of a round and of each reviewer is stored in the database, and so are the waiting messages. If a worker stops, start it again: the reviewers still waiting run, and a round whose last reviewer has finished is completed.
+The state of a round and of each reviewer is stored in the database, and so are the waiting messages. If a worker stops, start it again: the reviewers still waiting run, and a round whose last reviewer has finished is completed, unless a newer push ended one of its reviewers.
 
 Each worker marks each message it handles with a lock file in `var/data/locks/async-deliveries`, beside the database, and a second file holding when it took the message or last kept it alive. That file is empty when taking the message or a keepalive took 10 seconds or more. The lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks after a restart, so a stopped worker's message waits the ninety minutes below.
 
