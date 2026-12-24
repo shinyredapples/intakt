@@ -184,7 +184,7 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
 
     PHP_WRAP;
 
-    // Fails with a provider's error that repeats the login the CLI was started with.
+    // Reads the login from its own environment, because a provider's error can only echo the one the CLI was started with.
     private const string ECHOING_CLI = <<<'SH_WRAP'
     #!/bin/sh
     printf '{"type":"result","subtype":"success","is_error":true,"result":"API Error: 401 %s was refused"}\n' "$CLAUDE_CODE_OAUTH_TOKEN"
@@ -728,13 +728,15 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         $files = new Filesystem();
         $files->dumpFile($root.'/bin/claude', self::ECHOING_CLI);
         $files->chmod($root.'/bin/claude', 0o700);
+        // Before the login is set, because a kernel booted with it would compile a claude_code account into the container the other tests share.
+        $vendor = $this->vendor(new IsolatedClaudeCodeCli($root.'/home', self::LOGIN));
         $path = (string) getenv('PATH');
         $login = getenv(self::LOGIN_VARIABLE);
         putenv('PATH='.$root.'/bin:'.$path);
         putenv(self::LOGIN_VARIABLE.'='.self::LOGIN);
 
         try {
-            $this->vendor(new IsolatedClaudeCodeCli($root.'/home', self::LOGIN))->review('alpha', Tier::Strong, $this->request());
+            $vendor->review('alpha', Tier::Strong, $this->request());
         } catch (RuntimeException $failure) {
             return $failure;
         } finally {
