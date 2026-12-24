@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack\UseCase\CheckMainHead;
 
-use Intakt\Core\Job\Contract\JobKeptFolder;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Domain\FinishedGates;
@@ -20,6 +19,7 @@ use Intakt\Core\HandBack\UseCase\RunCheckJob\MainGatesCache;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobKeptFolder;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -359,7 +359,11 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
     private function verdictWithRunLocksOn(PersistingStoreInterface $store): CheckVerdict
     {
-        $jobs = new CheckJobsFor($this->history->folder, logger: $this->logger, gatesCacheRunLocks: new LockFactory($store));
+        $jobs = new CheckJobsFor(
+            $this->history->folder,
+            logger: $this->logger,
+            gatesCacheRunLocks: new LockFactory($store),
+        );
 
         return new CheckMainHead(new RepositoryGit(new HardenedGit()), $jobs->headInJob($this->passingRunner()))->run($this->history->mirror, 'job-image', null)->verdict;
     }

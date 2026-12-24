@@ -129,7 +129,11 @@ final readonly class MainGatesCache
     private function started(GatesCacheStep $step, GatesCacheOrigin $origin): ?GatesCacheRun
     {
         // Never released by the lock's destructor, because a release that fails there would throw past the check's verdict.
-        $lock = $this->locks->createLock(self::RUN_LOCK.$origin->commit, ttl: null, autoRelease: false);
+        $lock = $this->locks->createLock(
+            self::RUN_LOCK.$origin->commit,
+            ttl: null,
+            autoRelease: false,
+        );
         $run = new GatesCacheRun($step, $origin, new JobKeptFolder($this->runs.'/'.$origin->commit), $lock);
 
         try {
