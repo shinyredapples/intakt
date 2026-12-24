@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git;
 
+use DateTimeImmutable;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
@@ -96,6 +97,11 @@ final readonly class TemporaryRepository
         $this->git(...self::IDENTITY, ...['-c', 'gpg.format=ssh', '-c', 'user.signingkey='.$keyFile, 'commit', '--quiet', '--allow-empty', '-S', '-m', $subject]);
 
         return $this->git('rev-parse', 'HEAD');
+    }
+
+    public function commitFileAt(DateTimeImmutable $at, string $path, string $content): string
+    {
+        return $this->committedAt($at, $this->commitFile($path, $content));
     }
 
     // Untrimmed, because a signature covers every byte of the object, its final newline too.
@@ -205,6 +211,11 @@ final readonly class TemporaryRepository
         return $this->git('rev-parse', 'HEAD');
     }
 
+    public function mergeAt(DateTimeImmutable $at, string $branch): string
+    {
+        return $this->committedAt($at, $this->merge($branch));
+    }
+
     // Conflicts resolve to this side, so the same helper writes a resolved conflict and an edit hidden in a merge.
     public function mergeChanging(string $branch, string $path, string $content): string
     {
@@ -280,6 +291,12 @@ final readonly class TemporaryRepository
     public function remove(): void
     {
         new Filesystem()->remove($this->path);
+    }
+
+    // Rewritten as an object, because git takes a committer date from the environment only, which every other call here leaves out.
+    private function committedAt(DateTimeImmutable $at, string $hash): string
+    {
+        return $this->commitObject((string) preg_replace('/^(committer .*>) \d+ [+-]\d{4}$/m', '$1 '.$at->getTimestamp().' +0000', $this->rawCommit($hash), 1));
     }
 
     private function commit(string $message): string
