@@ -55,6 +55,10 @@ A `claude_code` reviewer's first unread approval is asked once more, told to rea
 
 `FinishedProcessResult` turns a run without its final result event into `IncompleteStreamException`, whether the CLI exited, was killed or timed out (a run that wrote its final result and failed stays a failure). It also drops the `tool_calls` the bridge collects from the tools the CLI ran itself, so the agent never runs them again (both in `upstream/`).
 
+When the CLI fails and its last result event has `is_error: true`, the failure's message holds that event's `result` text (`Claude Code CLI process failed: "<result>"`), with the bridge's exception as its previous one. The bridge alone names the event's `subtype`, which is `success` for an error such as a missing login (`upstream/ai-claude-code-platform-failure-reason/`). The bridge's exception stays when its message holds the text already or the event has no text.
+
+The class stays the platform's `RuntimeException`, so the text cools no account down. `UsageLedger` logs the exception with the call's id (`Token usage of a round could not be read.`); the ledger keeps only its class.
+
 `SymfonyAiVendor` catches that one exception, leaves the call unsettled once and returns `Verdict::incompleteStream()`, a `blocked` verdict. Every other failure keeps its mapping.
 
 Without a structured output the CLI answers in prose around one fenced `json` block, so `StrictVerdictListener` has `StrictVerdictConverter` read that block for `claude_code` and `codex` models ([review verdicts](review-verdicts.md)). `FencedVerdictTest` covers the cases and the recordings `fenced`, `two-blocks`, `prose-only` and `not-a-verdict` cover them end to end.

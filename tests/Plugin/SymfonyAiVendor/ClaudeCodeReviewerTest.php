@@ -85,9 +85,11 @@ use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\AI\Platform\Bridge\ClaudeCode\ClaudeCode;
+use Symfony\AI\Platform\Bridge\ClaudeCode\RawProcessResult;
 use Symfony\AI\Platform\Exception\IncompleteStreamException;
 use Symfony\AI\Platform\Exception\InvalidArgumentException;
 use Symfony\AI\Platform\Exception\RuntimeException;
@@ -104,6 +106,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
 use Symfony\Component\Uid\UuidV7;
@@ -532,6 +535,59 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         self::fail('A failed CLI run gave a verdict.');
     }
 
+    public function testAFailureTheCliCallsASuccessNamesTheReasonInItsResultText(): void
+    {
+        try {
+            $this->vendor(RecordedClaudeCodeCli::exitingAfter('failed-as-success', 1))->review('alpha', Tier::Strong, $this->request());
+            self::fail('A failed CLI run gave a verdict.');
+        } catch (RuntimeException $failure) {
+            self::assertNotInstanceOf(IncompleteStreamException::class, $failure);
+            self::assertSame('Claude Code CLI process failed: "Not logged in · Please run /login"', $failure->getMessage());
+            self::assertSame('Claude Code CLI process failed: "success"', $failure->getPrevious()?->getMessage());
+        }
+    }
+
+    // The ledger keeps only a failure's class, so the log is the one place that tells why the call failed.
+    public function testAFailureTheCliCallsASuccessLogsTheReasonInItsResultText(): void
+    {
+        $logger = new BufferingLogger();
+
+        try {
+            $this->vendorOn($this->claudeCodePlatform(RecordedClaudeCodeCli::exitingAfter('failed-as-success', 1)), logger: $logger)->review('alpha', Tier::Strong, $this->request());
+            self::fail('A failed CLI run gave a verdict.');
+        } catch (RuntimeException) {
+        }
+
+        $logged = array_filter(array_column(array_column($logger->cleanLogs(), 2), 'exception'), static fn (mixed $exception): bool => $exception instanceof RuntimeException);
+        self::assertSame(['Claude Code CLI process failed: "Not logged in · Please run /login"'], array_values(array_map(static fn (RuntimeException $exception): string => $exception->getMessage(), $logged)));
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     */
+    #[DataProvider('resultsWithoutAReason')]
+    public function testAFailureWhoseResultGivesNoReasonKeepsTheBridgesMessage(array $event): void
+    {
+        $process = new Process(['sh', '-c', 'printf "%s\n" "$0"; exit 1', json_encode(['type' => 'result', 'subtype' => 'error_during_execution', ...$event], JSON_THROW_ON_ERROR)]);
+        $process->start();
+
+        $this->expectExceptionObject(new RuntimeException('Claude Code CLI process failed: "error_during_execution"'));
+
+        new FinishedProcessResult(new RawProcessResult($process))->getData();
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function resultsWithoutAReason(): iterable
+    {
+        yield 'no result text' => [['is_error' => true]];
+        yield 'a blank result text' => [['is_error' => true, 'result' => " \n"]];
+        yield 'a result that is no text' => [['is_error' => true, 'result' => ['text' => 'Not logged in']]];
+        yield 'an answer not marked as an error' => [['is_error' => false, 'result' => 'The answer.']];
+        yield 'an error flag that is no boolean' => [['is_error' => 'true', 'result' => 'The answer.']];
+    }
+
     public function testATruncatedRecordedStreamMakesTheBridgeRaiseIncompleteStream(): void
     {
         $platform = $this->claudeCodePlatform(RecordedClaudeCodeCli::replaying('truncated'));
@@ -670,7 +726,7 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         return new Finding($id, Severity::P2, null, null, null, 'Earlier.', FixableBy::Developer, false, null, null);
     }
 
-    private function vendorOn(PlatformInterface $platform, InMemoryLedger $ledger = new InMemoryLedger(), ?ReviewServerAccesses $servers = null): SymfonyAiVendor
+    private function vendorOn(PlatformInterface $platform, InMemoryLedger $ledger = new InMemoryLedger(), ?ReviewServerAccesses $servers = null, LoggerInterface $logger = new NullLogger()): SymfonyAiVendor
     {
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => 'claude_code', 'model' => 'sonnet']]]], []);
         $platforms = new ServiceLocator([Provider::ClaudeCode->value => static fn (): PlatformInterface => $platform]);
@@ -678,6 +734,6 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
 
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
-        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock(self::NOW)), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), $servers ?? $this->servers());
+        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock(self::NOW)), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), $logger, StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), $servers ?? $this->servers());
     }
 }

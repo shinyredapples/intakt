@@ -3083,6 +3083,8 @@ cost: 0.0567 USD estimated, prices of 2026-11-13
 
   An answer that was not a valid verdict twice in a row reads, for example, `reason: correctness reviewer failed, the reviewer's answer could not be read as a verdict: the answer's verdict JSON did not parse` ([every text it can end with](#asking-a-model-for-a-verdict)).
 
+  When the `claude` command-line tool reports an error and gives no answer, for example `Not logged in · Please run /login`, the reviewer's `reason:` line does not repeat the tool's text. [Intakt's log](#the-log) holds it, in a `warning` line: under the exception's `message` when the review ran inside Intakt, or as `reason`, beside the `project` and the `reviewer`, when it ran in a review job.
+
   With a panel of one a failed review makes the round `blocked`; with more reviewers the quorum policy decides, and the failed reviewer never counts as an approval.
 
   One exception comes from older rounds: a verdict stored as `changes` with such a reserved finding id before Intakt refused those ids still reads `changes` on its line, while the finding ledger skips that verdict's own findings and resolutions.

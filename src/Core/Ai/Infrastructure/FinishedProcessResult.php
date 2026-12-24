@@ -44,7 +44,7 @@ final readonly class FinishedProcessResult implements RawResultInterface, Review
         } catch (ProcessSignaledException $killed) {
             throw $this->cutOffUnlessFinished($killed, sprintf('the CLI was stopped by signal %d', $killed->getSignal()));
         } catch (RuntimeException $failed) {
-            throw $this->cutOffUnlessFinished($failed, $failed->getMessage());
+            throw $this->cutOffUnlessFinished($this->withItsReason($failed), $failed->getMessage());
         }
 
         if ([] === $data) {
@@ -106,6 +106,22 @@ final readonly class FinishedProcessResult implements RawResultInterface, Review
     private function endedWithResult(): bool
     {
         return array_any($this->events(), static fn (array $event): bool => 'result' === ($event[self::TYPE] ?? null));
+    }
+
+    // The bridge names the result's subtype, which is "success" for an account or API error too, so whoever logs the failure would not learn why (upstream/ai-claude-code-platform-failure-reason); the same exception class, because the CLI's text alone must not cool an account down.
+    private function withItsReason(RuntimeException $failed): RuntimeException
+    {
+        $reason = $this->reportedError();
+
+        return null === $reason || str_contains($failed->getMessage(), $reason) ? $failed : new RuntimeException(sprintf('Claude Code CLI process failed: "%s"', $reason), 0, $failed);
+    }
+
+    private function reportedError(): ?string
+    {
+        $result = array_last(array_filter($this->events(), static fn (array $event): bool => self::RESULT === ($event[self::TYPE] ?? null)));
+        $reason = true === ($result['is_error'] ?? null) ? $result[self::RESULT] ?? null : null;
+
+        return is_string($reason) && '' !== trim($reason) ? $reason : null;
     }
 
     /**

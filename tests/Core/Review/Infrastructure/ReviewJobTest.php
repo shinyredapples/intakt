@@ -43,6 +43,7 @@ use InvalidArgumentException;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
@@ -51,6 +52,7 @@ use RuntimeException;
 use SensitiveParameter;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\MessageBus;
@@ -90,7 +92,9 @@ final class ReviewJobTest extends TestCase
 
     private const string CLAUDE_ANSWER = '{"type":"result","subtype":"success","is_error":false,"result":"{\"verdict\":\"approve\"}"}';
 
-    private const string CODEX_ANSWER = "{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
+    private const string CLAUDE_ERROR = '{"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}';
+
+    private const string CODEX_ANSWER ="{\"type\":\"item.completed\",\"item\":{\"type\":\"agent_message\",\"text\":\"done\"}}\n{\"type\":\"turn.completed\",\"usage\":{}}\n";
 
     private const string CODEX_LOGIN = '{"OPENAI_API_KEY":null,"tokens":{"id_token":"PLANT-codex-id","access_token":"PLANT-codex-access","refresh_token":"PLANT-codex-refresh","account_id":"acc-1"},"last_refresh":"2026-12-01T00:00:00Z"}';
 
@@ -949,6 +953,69 @@ final class ReviewJobTest extends TestCase
         }
     }
 
+    // The line beside the events is a diagnostic, which must hide no reason.
+    public function testAClaudeCodeJobWhoseCliFailedLogsTheReasonOfItsResultEvent(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob("not an event\n".self::CLAUDE_ERROR), $this->request());
+
+        self::assertSame([['warning', 'The reviewer\'s Claude Code CLI in the review job of {project} reported an error: {reason}', ['project' => 'demo', 'reviewer' => 'correctness', 'reason' => 'Not logged in · Please run /login', 'exception' => $failure]]], $logger->cleanLogs());
+        self::assertSame(['The reviewer\'s CLI claude_code exited with 1.', 'the reviewer\'s CLI in the review job failed'], [$failure->getMessage(), $failure->keySafeInWords()]);
+    }
+
+    public function testAClaudeCodeJobWhoseCliReportedAnErrorAndExitedCleanlyLogsItsReasonToo(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        try {
+            (void) $this->reviews($this->answered(self::CLAUDE_ERROR))->run($this->request());
+            self::fail('An error of the CLI was taken as an answer.');
+        } catch (UnreadableJobAnswer) {
+        }
+
+        self::assertSame(['Not logged in · Please run /login'], array_column(array_column($logger->cleanLogs(), 2), 'reason'));
+    }
+
+    public function testTheLoggedReasonOfAFailedClaudeCodeJobHoldsNoLogin(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $this->failureOf($this->failedClaudeCodeJob('{"type":"result","is_error":true,"result":"PLANT-login-token and PLANT-login-token were refused"}'), $this->requestWithLogin());
+
+        self::assertSame(['[redacted] and [redacted] were refused'], array_column(array_column($logger->cleanLogs(), 2), 'reason'));
+    }
+
+    #[TestWith(['{"type":"result","is_error":false,"result":"fine"}'], 'an answer')]
+    #[TestWith(['{"type":"result","is_error":"true","result":"fine"}'], 'an error flag that is no boolean')]
+    #[TestWith(['{"type":"result","is_error":true,"result":" "}'], 'a blank reason')]
+    #[TestWith(['{"type":"result","is_error":true,"result":{"text":"no"}}'], 'a reason that is no text')]
+    #[TestWith(['{"type":"assistant","is_error":true,"result":"no"}'], 'another event')]
+    #[TestWith(["{\"type\":\"result\",\"is_error\":true,\"result\":\"no\"}\n{\"type\":\"result\",\"is_error\":false,\"result\":\"fine\"}"], 'an error before the last result')]
+    #[TestWith([''], 'no event')]
+    public function testAFailedClaudeCodeJobWithoutAReportedErrorLogsNothing(string $answer): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $this->failureOf($this->failedClaudeCodeJob($answer), $this->request());
+
+        self::assertSame([], $logger->cleanLogs());
+    }
+
+    public function testAClaudeCodeJobsFailureKeepsItsUsageAndStageWhenItsReasonCannotBeLogged(): void
+    {
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::once())->method('warning')->willThrowException(new RuntimeException('The log storage is full.'));
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob('{"type":"result","is_error":true,"result":"API Error: 529","usage":{"input_tokens":100,"output_tokens":20}}'), $this->request());
+
+        self::assertSame([100, 20, ReviewJobStage::AfterTheCli], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens(), $failure->stage]);
+    }
+
     public function testACliLineTheCliForgedBeforeTheScriptsOwnDoesNotCount(): void
     {
         $output = OutputFiles::of([ReviewJob::LOG => "claude_code exited with 1\nclaude_code exited with 0\n", ReviewJob::ANSWER => self::CLAUDE_ANSWER]);
@@ -1043,6 +1110,22 @@ final class ReviewJobTest extends TestCase
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->folder);
+    }
+
+    private function failedClaudeCodeJob(string $answer): JobResult
+    {
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer."\n", ReviewJob::LOG => "claude_code started\nclaude_code exited with 1\n"]));
+    }
+
+    private function failureOf(JobResult $result, ReviewJobRequest $request): ReviewJobFailure
+    {
+        try {
+            (void) $this->reviews($result)->run($request);
+        } catch (ReviewJobFailure $failure) {
+            return $failure;
+        }
+
+        self::fail('A failed CLI was taken as an answer.');
     }
 
     private function expiredCodexJob(): JobResult
