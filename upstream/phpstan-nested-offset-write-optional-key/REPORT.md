@@ -18,7 +18,7 @@ No error, as on 2.3.7: writing `events` leaves `when` as it was.
 
 ## Effect in Intakt
 
-`tests/JourneyPage/MermaidTimeline.php` writes the whole period again (`when` and `events`) instead of its `events` alone. Once this passes, the single nested write comes back.
+None today: the code that met it, the journey page's timeline reader, is gone (#5845). It wrote the whole period again (`when` and `events`) instead of its `events` alone.
 
 ## Upstream status
 

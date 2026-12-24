@@ -1,6 +1,6 @@
 # 8. When something goes wrong
 
-*Chapter 8 of 10 in [the Intakt user guide](README.md).*
+*Chapter 8 of 11 in [the Intakt user guide](README.md).*
 
 ## A review that will not finish
 

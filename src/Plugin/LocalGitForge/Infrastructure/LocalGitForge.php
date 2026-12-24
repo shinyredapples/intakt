@@ -120,6 +120,15 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->mergeBase($head, $this->currentBaseTip($id, $head));
     }
 
+    // Both the tip the clone reads now and the commit the forge named, because either can be the older one.
+    public function holdsBaseAt(ChangeId $id, CommitId $head, CommitId $named): bool
+    {
+        $this->fetchIfMissing($id, $head);
+        $tip = new CommitId($this->currentBaseTip($id, $head));
+
+        return array_all([$tip, $named], fn (CommitId $commit): bool => $this->holds($head, $commit));
+    }
+
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
     public function bringHeadIn(ChangeId $id, CommitId $head): void
     {
@@ -216,7 +225,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
             return new HeadMove(HeadMoveKind::Unmoved, new Paths());
         }
 
-        if (!$this->exists($earlier) || !$this->isAncestor($earlier->hash, $head->hash)) {
+        if (!$this->holds($head, $earlier)) {
             return new HeadMove(HeadMoveKind::Rewritten, new Paths());
         }
 
@@ -293,16 +302,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->commitFrom($this->read(['show-ref', '--verify', '--hash', $reference]));
     }
 
-    // Impure, because a fetch between two calls brings the commit in.
-    /**
-     * @phpstan-impure
-     */
-    private function exists(CommitId $commit): bool
-    {
-        // Checked first, because a head rewritten and collected away leaves no object behind, and that is a rewrite rather than a failed read.
-        return $this->git(['cat-file', '-e', $commit->hash.'^{commit}'])->isSuccessful();
-    }
-
     // Fetched in the same attempt, so a head the forge listed before the clone had it is reviewed now; one still missing is a wait for the head, never a failed change (#4724).
     private function fetchIfMissing(ChangeId $id, CommitId $head): void
     {
@@ -319,6 +318,15 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         if (!$this->exists($head)) {
             throw $this->notFetched($id, $head);
         }
+    }
+
+    // Impure, because a fetch between two calls brings the commit in.
+    /**
+     * @phpstan-impure
+     */
+    private function exists(CommitId $commit): bool
+    {
+        return $this->git(['cat-file', '-e', $commit->hash.'^{commit}'])->isSuccessful();
     }
 
     private function notFetched(ChangeId $id, CommitId $head, ?Throwable $fetchFailure = null): ForgeReadFailed
@@ -349,6 +357,12 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         $base = null !== $tracking && $this->git(['show-ref', '--verify', '--quiet', $tracking])->isSuccessful() ? $tracking : 'refs/heads/'.$this->repository->baseBranch;
 
         return $this->commitFrom($this->read(['rev-parse', '--verify', '--end-of-options', $base.'^{commit}']))->hash;
+    }
+
+    // Its existence first, because a commit rewritten and collected away, or one the clone never fetched, leaves no object behind, and the head then lacks it rather than the read failing.
+    private function holds(CommitId $head, CommitId $commit): bool
+    {
+        return $this->exists($commit) && $this->isAncestor($commit->hash, $head->hash);
     }
 
     private function mergeBase(CommitId $head, string $base): CommitId

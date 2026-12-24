@@ -54,17 +54,9 @@ final readonly class CheckDurations
     {
         return array_map(fn (array $pull): array => [
             'project' => $project,
-            'scope' => $this->scopeOf($pull['change']),
+            'scope' => ChangeAddress::shortName($pull['change']),
             'durations' => $this->durationsOf($pull['checks']),
         ], $this->pullRequests[$project] ?? []);
-    }
-
-    // The number alone for a GitHub pull request, because the project already names its repository and the line has little room; any other address as recorded, because it has no shorter name.
-    private function scopeOf(string $change): string
-    {
-        $number = ChangeAddress::pullRequestNumber($change);
-
-        return null === $number ? $change : '#'.$number;
     }
 
     /**

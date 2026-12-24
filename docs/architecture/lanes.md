@@ -402,13 +402,17 @@ It does nothing while the message will be retried, when the release was queued a
 
 **No retry.** `failed` is an end place and nothing resumes a parked task yet, so the lane picks neither again. A project without a repository or an image therefore parks its waiting tasks one after the other, each with the reason `the build could not start`.
 
-**Slots that stay held.** A claimed rework (#4688) and a task no longer eligible (#4689) keep their slot until `intakt:lanes:release` frees it.
+**Slots that stay held.** A claimed rework (#4688) and a task no longer eligible (#4689) keep their slot until `intakt:lanes:release` frees it. A worker killed after its build opened the pull request, but before the release was queued, leaves such a task: the copy of its message that comes back finds the open pull request and builds nothing.
 
 **Rolling back.** The release before this one cannot decode a `ReleaseBuildSlot` written by this one, because its class has no `end` and no `claimedAt`: the message fails there and the slot stays held, as that release leaves every built slot. Read the other way, a message without them parks its task, whichever claim holds it.
 
 Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a missing setting's failure handled after another delivery built the task, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
 
-`EndedBuildFreesItsSlotOnSqliteTest` joins the two modules (issue #5506): from the claim a real fill queued, through the build handler to each `BuildEnd`, or through a message that failed for good, to the next task in the slot.
+`EndedBuildFreesItsSlotOnSqliteTest` joins the two modules (issue #5506): from the claim a real fill queued, through the build handler to each `BuildEnd`, through a message that failed for good, or through the copy that comes back after a worker died (issue #5852), to the next task in the slot.
+
+`LabelledShareOnSqliteTest` is the scripted run of a labelled share (issue #4492): `intakt:queue:show`, `intakt:lanes:fill` and a queue worker on the container and SQLite, with recorded issues, a scripted build job and a local repository in place of GitHub. `LocalRemoteKernel` decorates the two git steps, because the lane builds from the project's GitHub address.
+
+It checks the eight step rows, the pushed branch, the opened change and the free slot, that an issue without the label is left alone, and that another fill starts no second build.
 
 ## Weekly shares and the build-start ledger
 

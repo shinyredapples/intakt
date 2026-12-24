@@ -24,7 +24,7 @@ final readonly class WeeklyMerges
             ChartForm::GroupedBars,
             $weeks,
             [new ChartSeries('Pull requests merged', array_map(static fn (DateTimeImmutable $end): int => $merges->inWeekFrom(JourneyDates::monday($end)), $weeks))],
-            new FigureSource(FigureKind::Counted, 'from the pull requests the GitHub API lists, by the UTC day of their merge, in weeks from Monday to Sunday, each named by its last day; the last one runs to the day the page was generated'),
+            new FigureSource(FigureKind::Counted, 'the pull requests merged in each week, from the GitHub API'),
         );
     }
 }
