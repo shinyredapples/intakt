@@ -431,7 +431,7 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         self::assertSame(['Readings of account claude_code.main came back'], $page->filter('#waiting-side section[aria-labelledby="handled-h"] li span:first-child')->each(static fn (Crawler $text): string => $text->text()));
     }
 
-    // An alert links to its issue in the project's repository, and one of a project without a repository is not shown.
+    // Because the alert of a project without a watched repository is left out, as no look at its main would ever end it.
     private function alphaIsWatched(): void
     {
         self::getContainer()->set(WatchedRepositories::class, new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
