@@ -341,7 +341,7 @@ final class AdvanceMainTest extends TestCase
         $this->scenario->rewriteTheRemoteInTheMirror();
 
         $this->expectException(BranchNotPushed::class);
-        $this->expectExceptionMessage('rewrites the remote\'s address');
+        $this->expectExceptionMessageIsOrContains('rewrites the remote\'s address');
 
         $this->standing($landing);
     }
