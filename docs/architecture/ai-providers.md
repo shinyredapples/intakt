@@ -55,7 +55,9 @@ A `claude_code` reviewer's first unread approval is asked once more, told to rea
 
 `FinishedProcessResult` turns a run without its final result event into `IncompleteStreamException`, whether the CLI exited, was killed or timed out (a run that wrote its final result and failed stays a failure). It also drops the `tool_calls` the bridge collects from the tools the CLI ran itself, so the agent never runs them again (both in `upstream/`).
 
-When the CLI fails and its last result event has `is_error: true`, the failure's message holds that event's `result` text (`Claude Code CLI process failed: "<result>"`), with the bridge's exception as its previous one. The bridge alone names the event's `subtype`, which is `success` for an error such as a missing login (`upstream/ai-claude-code-platform-failure-reason/`). The bridge's exception stays when its message holds the text already or the event has no text. `Contract\ClaudeCodeErrorReason` decides what counts as such a text, for this path and for a [review job](review-job.md).
+When the CLI fails and its last result event has `is_error: true`, the failure's message holds that event's `result` text (`Claude Code CLI process failed: "<result>"`), with the bridge's exception as its previous one. The bridge alone names the event's `subtype`, which is `success` for an error such as a missing login (`upstream/ai-claude-code-platform-failure-reason/`).
+
+The bridge's exception stays when its message holds the text already or the event has no text. `Contract\ClaudeCodeErrorReason` decides what counts as such a text, for this path and for a [review job](review-job.md).
 
 A provider's error can echo the login. So `FinishedProcessResult` passes the message through the platform's `Redactor` before it builds the exception, also when the message is the bridge's own or that of a cut-off stream. A bridge exception whose own message holds a credential is not kept as the previous one.
 
