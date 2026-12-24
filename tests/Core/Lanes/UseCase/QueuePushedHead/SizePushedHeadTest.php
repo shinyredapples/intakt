@@ -665,17 +665,6 @@ final class SizePushedHeadTest extends KernelTestCase
         return new SizePushedHead($bus, $watched, $limits, $this->heads(), $this->ledger ?? self::getContainer()->get(Ledger::class), $this->issues ?? self::createStub(IssueOfChange::class), $this->commands ?? $this->handOvers, $this->clock, new NullLogger());
     }
 
-    // As a worker takes them from the queue, over the install's ledger and rounds, because the publication reads the recorded size there.
-    private function deliverTo(ScriptedGitHub $github): void
-    {
-        $ledger = self::getContainer()->get(Ledger::class);
-        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($ledger));
-        $handler = new PublishSizeHandOverHandler($published, $github->forge(), new ChangePublications(new LockFactory(new InMemoryStore())), new SizeHandOvers($ledger, self::getContainer()->get(ReviewRounds::class), new NullLogger()), new SizeHandOverAnswer(), new NullLogger());
-        foreach ($this->handOvers->queued as $handOver) {
-            $handler($handOver);
-        }
-    }
-
     private function changeAt(string $head, string $addedLine, string $base = self::BASE): WholeChange
     {
         $patch = sprintf("diff --git a/src/Thing.php b/src/Thing.php\nindex 1111111..2222222 100644\n--- a/src/Thing.php\n+++ b/src/Thing.php\n@@ -0,0 +1,1 @@\n+%s\n", $addedLine);
@@ -763,5 +752,16 @@ final class SizePushedHeadTest extends KernelTestCase
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads(self::getContainer()->get(EntityManagerInterface::class));
+    }
+
+    // As a worker takes them from the queue, over the install's ledger and rounds, because the publication reads the recorded size there.
+    private function deliverTo(ScriptedGitHub $github): void
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($ledger));
+        $handler = new PublishSizeHandOverHandler($published, $github->forge(), new ChangePublications(new LockFactory(new InMemoryStore())), new SizeHandOvers($ledger, self::getContainer()->get(ReviewRounds::class), new NullLogger()), new SizeHandOverAnswer(), new NullLogger());
+        foreach ($this->handOvers->queued as $handOver) {
+            $handler($handOver);
+        }
     }
 }

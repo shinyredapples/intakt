@@ -276,6 +276,11 @@ final class PublishSizeHandOverTest extends KernelTestCase
         $this->rounds = new RoundFixture(self::getContainer());
     }
 
+    private function splitRequested(?int $characters, int $limit): void
+    {
+        $this->record(LedgerEventKind::HeadSplitRequested, ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'characters' => $characters, 'limit' => $limit]);
+    }
+
     /**
      * @param array<string, string> $modes
      */
@@ -285,11 +290,6 @@ final class PublishSizeHandOverTest extends KernelTestCase
         $handler = new PublishSizeHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), new SizeHandOvers($this->ledger, $this->rounds->transactions(), $this->log), new SizeHandOverAnswer(), $this->log);
 
         $handler(new PublishSizeHandOver('alpha', $change, self::HEAD));
-    }
-
-    private function splitRequested(?int $characters, int $limit): void
-    {
-        $this->record(LedgerEventKind::HeadSplitRequested, ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, 'characters' => $characters, 'limit' => $limit]);
     }
 
     /**
