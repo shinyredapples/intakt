@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
+use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
@@ -17,8 +18,8 @@ final readonly class BuildLogin
 {
     public function __construct(
         private AccountLogins $logins,
-        #[Autowire(param: BuildServices::UNPROTECTED_LOGIN)]
-        private bool $unprotectedLoginAllowed,
+        #[Autowire(param: BuildServices::AUTOMATED_BUILDS)]
+        private AutomatedBuilds $builds,
     ) {
     }
 
@@ -31,6 +32,9 @@ final readonly class BuildLogin
      */
     public function pick(): AccountLogin
     {
-        return $this->unprotectedLoginAllowed ? $this->logins->claudeCode() : throw new BuildLoginUnprotected();
+        return match ($this->builds) {
+            AutomatedBuilds::Refused => throw new BuildLoginUnprotected(),
+            AutomatedBuilds::WithADummyLogin => $this->logins->claudeCode(),
+        };
     }
 }

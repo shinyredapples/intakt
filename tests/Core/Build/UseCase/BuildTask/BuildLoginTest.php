@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
+use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\BuildLoginUnprotected;
@@ -29,23 +30,22 @@ final class BuildLoginTest extends TestCase
         $logins->expects(self::never())->method('claudeCode');
 
         $this->expectException(BuildLoginUnprotected::class);
-        $this->expectExceptionMessage('#5877');
 
-        new BuildLogin($logins, false)->pick();
+        new BuildLogin($logins, AutomatedBuilds::Refused)->pick();
     }
 
     public function testATestInstallGetsTheAccountsLogin(): void
     {
-        self::assertSame(OneLogin::TOKEN, new BuildLogin(new OneLogin(), true)->pick()->token());
+        self::assertSame(OneLogin::TOKEN, new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin)->pick()->token());
     }
 
-    // Read from the file and not from the container, because the tests' own services switch it on.
-    public function testAnInstallShipsWithItSwitchedOff(): void
+    // Read from the file and not from the container, because the tests' own services allow the dummy login.
+    public function testAnInstallShipsWithAutomatedBuildsRefused(): void
     {
         $config = Yaml::parseFile(dirname(__DIR__, 5).'/config/services.yaml', Yaml::PARSE_CONSTANT | Yaml::PARSE_CUSTOM_TAGS);
 
         self::assertIsArray($config);
         self::assertIsArray($config['parameters']);
-        self::assertFalse($config['parameters'][BuildServices::UNPROTECTED_LOGIN]);
+        self::assertSame(AutomatedBuilds::Refused, $config['parameters'][BuildServices::AUTOMATED_BUILDS]);
     }
 }

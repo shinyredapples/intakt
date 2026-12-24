@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BlockerMerge;
 use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\Contract\BuildBrief;
@@ -2004,7 +2005,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $this->ledger, self::createStub(ManagerRegistry::class), new MockClock());
         $branches = $this->branchPush();
 
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger), new FileBuildRemainder(self::createStub(TaskParts::class)), new BuildLogin(new OneLogin(), true));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger), new FileBuildRemainder(self::createStub(TaskParts::class)), new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin));
     }
 
     // Keeps the branch each push names and fails a test that opens a pull request, because a rework pushes to the one that is open.

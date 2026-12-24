@@ -16,6 +16,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
@@ -478,7 +479,7 @@ final class BuildTaskTest extends TestCase
 
     private AccountLogins $logins;
 
-    private bool $loginAllowed = true;
+    private AutomatedBuilds $automatedBuilds = AutomatedBuilds::WithADummyLogin;
 
     /** @var list<string> */
     private array $openPullRequests = [];
@@ -1529,7 +1530,7 @@ final class BuildTaskTest extends TestCase
         $logins = $this->createMock(AccountLogins::class);
         $logins->expects(self::never())->method('claudeCode');
         $this->logins = $logins;
-        $this->loginAllowed = false;
+        $this->automatedBuilds = AutomatedBuilds::Refused;
         $ledger = new InMemoryLedger();
 
         $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
@@ -2554,7 +2555,7 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->loginAllowed));
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->automatedBuilds));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.
