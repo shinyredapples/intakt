@@ -4,17 +4,15 @@ The [journey page](../journey.md) tells how Intakt is being built, as a story in
 
 ## Two kinds of text on one page
 
-The story comes first and the numbers follow. The story is written by hand, and so are the timeline of key days, the lessons and the notes about the numbers. Each chapter tells one moment worth remembering, such as a first, a mistake or a decision, and names the member of [the team](https://shinyredapples.github.io/intakt/team.html) it belongs to.
+The story comes first and the numbers follow. The story is written by hand, and so are the lessons and the notes about the numbers. Each chapter tells one moment worth remembering, such as a first, a mistake or a decision, and names the member of [the team](https://shinyredapples.github.io/intakt/team.html) it belongs to.
 
 Each chapter opens with one picture, chosen by hand: a member of the team, the octopus, or a screenshot of the dashboard from that time. Every picture comes in a light and a dark version, and your browser shows the one that fits your settings.
 
 These parts are not typed by hand:
 
 - the line "Where we are this week" near the top;
-- the figures at a glance;
-- the token totals, and the sentences that say when the paid API key and GPT's building were first and last used;
-- how many issues were opened so far, and how many of them are done, dropped or still open (an issue closed as a duplicate is not counted);
-- the milestone table and the three picture charts.
+- the figures at a glance (an issue closed as a duplicate is not counted);
+- the three picture charts.
 
 The dates in those parts are worked out too, so the words and the numbers cannot disagree. The tokens per merged pull request use the merges of the same days as the tokens. A small program, `bin/journey`, works all of this out again from two sources:
 
@@ -29,9 +27,9 @@ The story grows with events, not with the calendar. A new chapter is written whe
 flowchart LR
   gh[GitHub: milestones,<br/>issues, pull requests] --> j[bin/journey]
   u[The usage file:<br/>tokens per day] --> j
-  j --> parts[Its marked parts of the page:<br/>figures, milestones, charts]
+  j --> parts[Its marked parts of the page:<br/>week line, figures, charts]
   j --> svg[The charts as pictures<br/>in docs/journey/]
-  hand[Hand-written text<br/>and the timeline] -. left as it is .-> page[The journey page]
+  hand[Hand-written text] -. left as it is .-> page[The journey page]
   parts --> page
 ```
 
@@ -40,12 +38,12 @@ flowchart LR
 The page ends with a part called "About these numbers". It is folded, so it does not stand in the way of the story: click its line to open it. It says in plain words:
 
 - what counted, measured and estimated numbers are;
-- how tokens are counted, and which AI account they belong to;
-- which issues are left out, and why one milestone is so large;
+- how tokens are counted;
+- when a week starts and ends, and which issues are left out;
 - which numbers were written by hand, and on which day they were true;
 - how the page is made.
 
-Between the charts and tables stand only a few short sentences. The list "What we learned" comes just before the folded part.
+The page has no timeline and no list of milestones: the chapters name the days that mattered. The list "What we learned" comes just before the folded part.
 
 ## The charts
 
@@ -57,7 +55,7 @@ The page has three picture charts, each with one step per week:
 
 A week runs from Monday to Sunday and is named by its last day. The newest week may not be over yet; then it is named by the last day it counts.
 
-Each picture chart comes with a short line saying where its numbers come from, and under it a table with the same numbers, so you can read them without seeing the colors.
+Each picture chart comes with a short line saying where its numbers come from, and under it a folded table with the same numbers, so you can read them without seeing the colors.
 
 Each figure carries a word saying how it came to be: **counted** (Intakt counted it from GitHub), **measured** (the AI companies reported it) or **estimated** (worked out, such as tokens reserved for steps that were stopped before they reported their use).
 
@@ -75,4 +73,4 @@ You approve that entry, and a pull request adds it to the project's `docs/journe
 
 ## Where you can read it
 
-On GitHub the page shows as it is. The project's published site carries a copy beside the highlights page, with the same chapter pictures and charts, and with the timeline drawn as a picture, because the site cannot draw the timeline itself.
+On GitHub the page shows as it is. The project's published site carries a copy beside the highlights page, with the same chapter pictures and charts.

@@ -8,12 +8,4 @@ enum UsageLane: string
 {
     case Build = 'build';
     case Review = 'review';
-
-    public function label(): string
-    {
-        return match ($this) {
-            self::Build => 'building',
-            self::Review => 'reviewing',
-        };
-    }
 }

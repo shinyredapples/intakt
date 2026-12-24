@@ -50,8 +50,6 @@ final readonly class GlanceTable
             ...array_map(static fn (array $row): string => '| '.$row[0].' | '.$row[1].' |', $rows),
             '',
             implode(' ', array_map(static fn (FigureSource $source): string => $source->line(), $sources)),
-            '',
-            $this->days($usage),
         ]));
     }
 
@@ -77,14 +75,5 @@ final readonly class GlanceTable
         $apart = $usage->reserved() > 0 ? '; not included: '.$this->reading->estimated($usage->reserved()).' tokens reserved for killed steps' : '';
 
         return $this->reading->measured(intdiv($usage->total(), $this->mergesOnUsageDays)).' ('.$this->reading->measured($usage->total()).' tokens over '.$this->counted($this->mergesOnUsageDays).' merges, both from '.$usage->period().$apart.')';
-    }
-
-    private function days(Usage $usage): string
-    {
-        $today = $this->today->format('Y-m-d').', the day the page was generated.';
-
-        return [] === $usage->rows
-            ? 'All counts run to '.$today
-            : 'The token figures and the merges they are divided by run from '.$usage->period().', the days in `docs/journey/usage.jsonl`; all other counts run to '.$today;
     }
 }

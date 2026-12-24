@@ -40,7 +40,7 @@ Planned, not built yet: a compose file and an image you supply as sources, image
 
 ## A check before every job
 
-This part is built. The check before a push is built to run in a job container, but it has not yet run on a live container engine, and no build runs in one yet. A review runs in one only when you set `INTAKT_CONTAINER_ENGINE=docker` (see below).
+This part is built. The check before a push and builds are made for job containers, but neither has run on a live engine yet. A review runs in one only when you set `INTAKT_CONTAINER_ENGINE=docker` (see below).
 
 Before a job starts its real work, it checks that its box works as promised: it writes a small file into the folder it hands its results back in and into its scratch area and reads it back, makes sure it can read every input it was given, and tries each internet address it is allowed to reach.
 

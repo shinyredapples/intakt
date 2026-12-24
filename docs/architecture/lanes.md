@@ -410,6 +410,10 @@ Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies afte
 
 `EndedBuildFreesItsSlotOnSqliteTest` joins the two modules (issue #5506): from the claim a real fill queued, through the build handler to each `BuildEnd`, through a message that failed for good, or through the copy that comes back after a worker died (issue #5852), to the next task in the slot.
 
+`LabelledShareOnSqliteTest` is the scripted run of a labelled share (issue #4492): `intakt:queue:show`, `intakt:lanes:fill` and a queue worker on the container and SQLite, with recorded issues, a scripted build job and a local repository in place of GitHub. `LocalRemoteKernel` decorates the two git steps, because the lane builds from the project's GitHub address.
+
+It checks the eight step rows, the pushed branch, the opened change and the free slot, that an issue without the label is left alone, and that another fill starts no second build.
+
 ## Weekly shares and the build-start ledger
 
 The weekly shares, the ledger of build starts and the share standing are built (issue #4326, part 1 of #4296), and the fill orders projects by them (issue #4327, part 2 of #4296, see [Build slots](#build-slots)). Reviews do not read them yet. A rework of an open pull request is a task the fill picks like any other, so its start counts toward its project's share.
