@@ -4,7 +4,7 @@ One folder per likely bug in a library Intakt uses (Symfony AI, the PHP MCP SDK,
 
 ## Found and fixed upstream
 
-Building Intakt led to 14 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 15 of the bugs below (`symfony/ai#2875` fixes two); three more, `symfony/ai#2851` (checked on GitHub on 2026-11-29), `symfony/symfony#69995` (checked 2026-12-23) and `phpstan/phpstan-src` commit 9009ca679 (checked 2026-12-24), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
+Building Intakt led to 15 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 16 of the bugs below (`symfony/ai#2875` fixes two); three more, `symfony/ai#2851` (checked on GitHub on 2026-11-29), `symfony/symfony#69995` (checked 2026-12-23) and `phpstan/phpstan-src` commit 9009ca679 (checked 2026-12-24), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
 
 | Project | Bug | Upstream |
 | --- | --- | --- |
