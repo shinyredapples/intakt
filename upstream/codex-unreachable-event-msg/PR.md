@@ -1,4 +1,4 @@
-Filed as symfony/ai#3111 (https://github.com/symfony/ai/pull/3111) on 2026-12-08 against `main`. The description below is the one filed, read on 2026-12-23. `fix.patch` holds the filed commit d6c09354 with its diff unchanged and two differences: the author line is the builder identity (as `upstream/README.md` asks), and the commit message, here and in the patch, names the session files' folder in words ("in the user's home directory") where the filed message gives its path.
+Filed as [symfony/ai#3111](https://github.com/symfony/ai/pull/3111) on 2026-12-08 against `main`. The description below is the one filed, read on 2026-12-23. `fix.patch` holds the filed commit d6c09354 with its diff unchanged and two differences: the author line is the builder identity (as `upstream/README.md` asks), and the commit message, here and in the patch, names the session files' folder in words ("in the user's home directory") where the filed message gives its path. <!-- upstream-link: the record of the filed pull request points to it -->
 
 Commit:
 
