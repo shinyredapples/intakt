@@ -1,0 +1,672 @@
+From: Intakt builder <builder@intakt.invalid>
+Date: Tue, 15 Dec 2026 22:21:40 +0100
+Subject: [PATCH] [Messenger] Release the fetched messages a stopped worker did not start handling in the Redis transport
+
+Combined diff of the 9 commits of symfony/symfony#69519 as filed,
+ab2cad50804 to fee32688fb6 on 8.3 4eed4982205. This header was added in
+Intakt: the subject is the title of the pull request and the date is the
+author date of the last commit. The diff below is unchanged.
+---
+
+diff --git a/UPGRADE-8.3.md b/UPGRADE-8.3.md
+index 144c7820f418b..b323e6e9f835e 100644
+--- a/UPGRADE-8.3.md
++++ b/UPGRADE-8.3.md
+@@ -195,6 +195,8 @@ Messenger
+  * Deprecate setting the `serializer` option of the Redis transport to another value than `0` (`\Redis::SERIALIZER_NONE`).
+    The transport now ignores the value `1` (`\Redis::SERIALIZER_PHP`) and still consumes the messages queued with it.
+    With another value, consume the queued messages before removing the option, or they will fail to decode.
++ * The Redis transport now runs a Lua script with `EVAL` in `keepalive()` and in the new `release()` method, where `keepalive()` sent `XCLAIM` before.
++   If the transport connects as a Redis ACL user, that user needs the `@scripting` category (or at least the `EVAL` command), otherwise `keepalive()` throws a `TransportException`.
+ 
+ Process
+ -------
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/CHANGELOG.md b/src/Symfony/Component/Messenger/Bridge/Redis/CHANGELOG.md
+index 109259eb2214b..1a22ec5930e60 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/CHANGELOG.md
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/CHANGELOG.md
+@@ -6,6 +6,8 @@ CHANGELOG
+ 
+  * Ignore the `serializer` option when it is set to `1` (`\Redis::SERIALIZER_PHP`)
+  * Deprecate setting the `serializer` option to another value than `0` (`\Redis::SERIALIZER_NONE`)
++ * Make `RedisReceiver` and `RedisTransport` implement `ReleasableReceiverInterface`
++ * Run a Lua script with `EVAL` in `keepalive()` and `release()`: a Redis ACL user needs the `@scripting` category or at least the `EVAL` command
+ 
+ 8.2
+ ---
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/ConnectionTest.php b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/ConnectionTest.php
+index 2e46e6eb25cd4..52887895457e5 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/ConnectionTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/ConnectionTest.php
+@@ -412,7 +412,7 @@ public function testRedisClusterExceptionsAreWrapped()
+     {
+         $exception = new \RedisClusterException('Unable to send command to the specified node');
+         $redis = $this->createStub(\RedisCluster::class);
+-        foreach (['xgroup', 'xreadgroup', 'xack', 'xclaim', 'xadd', 'xRange', 'xRevRange', 'rawCommand'] as $method) {
++        foreach (['xgroup', 'xreadgroup', 'xack', 'xclaim', 'eval', 'xadd', 'xRange', 'xRevRange', 'rawCommand'] as $method) {
+             $redis->method($method)->willThrowException($exception);
+         }
+ 
+@@ -1271,8 +1271,8 @@ public function testKeepalive()
+     {
+         $redis = $this->createRedisMock();
+ 
+-        $redis->expects($this->exactly(1))->method('xclaim')
+-            ->with('queue', 'symfony', 'consumer', 0, [$id = 'redisid-123'], ['JUSTID'])
++        $redis->expects($this->once())->method('eval')
++            ->with($this->stringContains('XCLAIM'), ['queue', 'symfony', 'consumer', $id = 'redisid-123', 'JUSTID'], 1)
+             ->willReturn([]);
+ 
+         $connection = Connection::fromDsn('redis://localhost/queue', [], $redis);
+@@ -1283,8 +1283,8 @@ public function testKeepaliveWhenARedisExceptionOccurs()
+     {
+         $redis = $this->createRedisMock();
+ 
+-        $redis->expects($this->exactly(1))->method('xclaim')
+-            ->with('queue', 'symfony', 'consumer', 0, [$id = 'redisid-123'], ['JUSTID'])
++        $redis->expects($this->once())->method('eval')
++            ->with($this->stringContains('XCLAIM'), ['queue', 'symfony', 'consumer', $id = 'redisid-123', 'JUSTID'], 1)
+             ->willThrowException($exception = new \RedisException('Something went wrong '.time()));
+ 
+         $connection = Connection::fromDsn('redis://localhost/queue', [], $redis);
+@@ -1293,11 +1293,26 @@ public function testKeepaliveWhenARedisExceptionOccurs()
+         $connection->keepalive($id);
+     }
+ 
++    public function testKeepaliveWhenTheScriptFails()
++    {
++        $redis = $this->createRedisMock();
++
++        $redis->expects($this->once())->method('eval')->willReturn(false);
++        $redis->method('getLastError')->willReturn('ERR Error running script');
++        $redis->expects($this->once())->method('clearLastError');
++
++        $connection = Connection::fromDsn('redis://localhost/queue', [], $redis);
++
++        $this->expectException(TransportException::class);
++        $this->expectExceptionMessage('ERR Error running script');
++        $connection->keepalive('redisid-123');
++    }
++
+     public function testKeepaliveWithTooSmallTtl()
+     {
+         $redis = $this->createRedisMock();
+ 
+-        $redis->expects($this->never())->method('xclaim');
++        $redis->expects($this->never())->method('eval');
+ 
+         $connection = Connection::fromDsn('redis://localhost/queue?redeliver_timeout=1', [], $redis);
+ 
+@@ -1310,14 +1325,66 @@ public function testKeepaliveWithIntervalEqualToTtl()
+     {
+         $redis = $this->createRedisMock();
+ 
+-        $redis->expects($this->once())->method('xclaim')
+-            ->with('queue', 'symfony', 'consumer', 0, [$id = 'redisid-123'], ['JUSTID'])
++        $redis->expects($this->once())->method('eval')
++            ->with($this->stringContains('XCLAIM'), ['queue', 'symfony', 'consumer', $id = 'redisid-123', 'JUSTID'], 1)
+             ->willReturn([]);
+ 
+         $connection = Connection::fromDsn('redis://localhost/queue?redeliver_timeout=5', [], $redis);
+         $connection->keepalive($id, 5);
+     }
+ 
++    public function testReleaseOnlyReleasesTheMessagesThisConnectionDelivered()
++    {
++        $redis = $this->createRedisMock();
++
++        $redis->expects($this->once())->method('xreadgroup')
++            ->with('symfony', 'consumer', ['queue' => '0'], 1, 1)
++            ->willReturn(['queue' => ['redisid-123' => ['message' => '{"body":"1","headers":[]}']]]);
++        $redis->expects($this->once())->method('eval')
++            ->with($this->stringContains('XCLAIM'), ['queue', 'symfony', 'consumer', 'redisid-123', 'TIME', '0', 'JUSTID'], 1)
++            ->willReturn(['redisid-123']);
++
++        $connection = Connection::fromDsn('redis://localhost/queue', [], $redis);
++        $connection->get();
++
++        $connection->release('redisid-123');
++        $connection->release('redisid-123');
++        $connection->release('redisid-456');
++    }
++
++    public function testReleaseWhenARedisExceptionOccurs()
++    {
++        $redis = $this->createRedisMock();
++
++        $redis->expects($this->once())->method('xreadgroup')
++            ->willReturn(['queue' => ['redisid-123' => ['message' => '{"body":"1","headers":[]}']]]);
++        $redis->expects($this->once())->method('eval')
++            ->willThrowException($exception = new \RedisException('Something went wrong '.time()));
++
++        $connection = Connection::fromDsn('redis://localhost/queue', [], $redis);
++        $connection->get();
++
++        $this->expectExceptionObject(new TransportException($exception->getMessage(), 0, $exception));
++        $connection->release('redisid-123');
++    }
++
++    public function testReleaseWhenTheScriptFails()
++    {
++        $redis = $this->createRedisMock();
++
++        $redis->expects($this->once())->method('xreadgroup')
++            ->willReturn(['queue' => ['redisid-123' => ['message' => '{"body":"1","headers":[]}']]]);
++        $redis->expects($this->once())->method('eval')->willReturn(false);
++        $redis->method('getLastError')->willReturn('ERR Error running script');
++
++        $connection = Connection::fromDsn('redis://localhost/queue', [], $redis);
++        $connection->get();
++
++        $this->expectException(TransportException::class);
++        $this->expectExceptionMessage('ERR Error running script');
++        $connection->release('redisid-123');
++    }
++
+     public function testSkipAlreadyInflightPendingMessage()
+     {
+         $redis = $this->createRedisMock();
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisExtIntegrationTest.php b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisExtIntegrationTest.php
+index 154c98fe4ba28..ba5155558ccdb 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisExtIntegrationTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisExtIntegrationTest.php
+@@ -17,17 +17,21 @@
+ use PHPUnit\Framework\Attributes\RequiresPhpExtension;
+ use PHPUnit\Framework\TestCase;
+ use Relay\Relay;
++use Symfony\Component\EventDispatcher\EventDispatcher;
+ use Symfony\Component\Messenger\Bridge\Redis\Tests\Fixtures\DummyMessage;
+ use Symfony\Component\Messenger\Bridge\Redis\Transport\Connection;
+ use Symfony\Component\Messenger\Bridge\Redis\Transport\RedisReceivedStamp;
+ use Symfony\Component\Messenger\Bridge\Redis\Transport\RedisReceiver;
+ use Symfony\Component\Messenger\Bridge\Redis\Transport\RedisTransport;
+ use Symfony\Component\Messenger\Envelope;
++use Symfony\Component\Messenger\EventListener\StopWorkerOnMessageLimitListener;
+ use Symfony\Component\Messenger\Exception\BatchSendFailedException;
+ use Symfony\Component\Messenger\Exception\TransportException;
++use Symfony\Component\Messenger\MessageBus;
+ use Symfony\Component\Messenger\Stamp\DelayStamp;
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
+ use Symfony\Component\Messenger\Transport\Serialization\Serializer;
++use Symfony\Component\Messenger\Worker;
+ 
+ #[RequiresPhpExtension('redis')]
+ #[Group('time-sensitive')]
+@@ -795,6 +799,227 @@ public function testPendingMessagesAreReadAgainAfterClosing()
+         $this->assertEquals(new DummyMessage('Hi'), $received[0]->getMessage());
+     }
+ 
++    public function testReleasedMessageIsClaimedAtOnceByAnotherConsumer()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $this->connection->add('{"message": "2"}', ['type' => DummyMessage::class]);
++        [$first, $second] = $this->connection->get(2);
++        $this->connection->ack($first['id']);
++
++        $this->assertNull($this->createConsumer('other')->get(), 'The message is hidden until it is released');
++
++        $this->connection->release($second['id']);
++
++        $other = $this->createConsumer('other');
++        $message = $other->get();
++        $this->assertSame($second['id'], $message[0]['id']);
++        $this->assertSame($second['data'], $message[0]['data']);
++        $this->assertSame([[$second['id'], $this->getConnectionConsumer($other)]], array_map(static fn (array $pending) => [$pending[0], $pending[1]], $this->redis->xpending($this->getConnectionStream($this->connection), $this->getConnectionGroup($this->connection), '-', '+', 10)));
++    }
++
++    public function testReleasedMessageIsDeliveredOnce()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $id = $this->connection->get()[0]['id'];
++
++        $this->connection->release($id);
++
++        $this->assertSame($id, $this->createConsumer('1')->get()[0]['id']);
++        $this->assertNull($this->createConsumer('2')->get());
++        $this->assertNull($this->connection->get(), 'The released message is not read again from the pending list of the consumer that released it');
++    }
++
++    public function testReleasedMessageIsReadAgainByTheConsumerThatReleasedIt()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $id = $this->connection->get()[0]['id'];
++
++        $this->connection->release($id);
++
++        $this->assertSame($id, $this->connection->get()[0]['id']);
++        $this->assertNull($this->createConsumer('other')->get(), 'Another consumer does not claim a message that was delivered again');
++    }
++
++    public function testReleaseDoesNotUndoTheClaimOfAnotherConsumer()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $id = $this->connection->get()[0]['id'];
++        // after the redeliver timeout, another consumer claims the message
++        $claiming = $this->createConsumer('claiming', redeliverTimeout: 0);
++        $this->assertSame($id, $claiming->get()[0]['id']);
++
++        $this->connection->release($id);
++
++        $this->assertNull($this->createConsumer('other')->get());
++        $pending = $this->redis->xpending($this->getConnectionStream($this->connection), $this->getConnectionGroup($this->connection), '-', '+', 10);
++        $this->assertSame([$id, $this->getConnectionConsumer($claiming)], [$pending[0][0], $pending[0][1]]);
++        $this->assertLessThan(60000, $pending[0][2]);
++    }
++
++    public function testALateKeepaliveDoesNotTakeBackAMessageThatAnotherConsumerClaimed()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $id = $this->connection->get()[0]['id'];
++        // after the redeliver timeout, another consumer claims the message
++        $claiming = $this->createConsumer('claiming', redeliverTimeout: 0);
++        $this->assertSame($id, $claiming->get()[0]['id']);
++
++        $this->connection->keepalive($id);
++        $this->connection->release($id);
++
++        $pending = $this->redis->xpending($this->getConnectionStream($this->connection), $this->getConnectionGroup($this->connection), '-', '+', 10);
++        $this->assertSame([$id, $this->getConnectionConsumer($claiming)], [$pending[0][0], $pending[0][1]]);
++        $this->assertNull($this->createConsumer('other')->get());
++    }
++
++    public function testKeepaliveRenewsTheMessagesOfTheConsumer()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $id = $this->connection->get()[0]['id'];
++        $consumer = $this->getConnectionConsumer($this->connection);
++        $this->redis->xclaim($this->getConnectionStream($this->connection), $this->getConnectionGroup($this->connection), $consumer, 0, [$id], ['IDLE' => 1000000, 'JUSTID']);
++
++        $this->connection->keepalive($id);
++
++        $pending = $this->redis->xpending($this->getConnectionStream($this->connection), $this->getConnectionGroup($this->connection), '-', '+', 10);
++        $this->assertSame([$id, $consumer, 1], [$pending[0][0], $pending[0][1], $pending[0][3]]);
++        $this->assertLessThan(60000, $pending[0][2]);
++    }
++
++    public function testAMessageThatWasKeptAliveIsReleasedToAnotherConsumer()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $id = $this->connection->get()[0]['id'];
++
++        $this->connection->keepalive($id);
++        $this->assertNull($this->createConsumer('other')->get(), 'The message is hidden while it is kept alive');
++
++        $this->connection->release($id);
++
++        $this->assertSame($id, $this->createConsumer('other')->get()[0]['id']);
++    }
++
++    public function testAReleasedMessageWaitsBehindAnOlderMessageThatIsStillHandled()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $this->connection->add('{"message": "2"}', ['type' => DummyMessage::class]);
++        $busy = $this->createConsumer('busy');
++        $older = $busy->get()[0]['id'];
++        $released = $this->connection->get()[0]['id'];
++
++        $this->connection->release($released);
++
++        // a consumer looks only at the oldest pending message of the group, which is still handled
++        $other = $this->createConsumer('other', claimInterval: 0);
++        $this->assertNull($other->get());
++
++        $busy->ack($older);
++
++        $this->assertSame($released, $other->get()[0]['id']);
++    }
++
++    public function testReleaseIgnoresMessagesThatWereNotDeliveredByThisConnection()
++    {
++        $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++        $id = Connection::fromDsn(getenv('MESSENGER_REDIS_DSN'), [], $this->createRedisClient())->get()[0]['id'];
++
++        // same consumer name, but this connection did not deliver the message
++        $this->connection->release($id);
++
++        $this->assertNull($this->createConsumer('other')->get());
++    }
++
++    public function testAWorkerThatStopsInTheMiddleOfABatchLeavesTheRestToTheOtherConsumers()
++    {
++        $transport = new RedisTransport($this->connection, new Serializer());
++        $ids = [];
++        foreach (['first', 'second', 'third'] as $message) {
++            $ids[] = $transport->send(new Envelope(new DummyMessage($message)))->last(TransportMessageIdStamp::class)->getId();
++        }
++        $dispatcher = new EventDispatcher();
++        $dispatcher->addSubscriber(new StopWorkerOnMessageLimitListener(1));
++
++        (new Worker(['redis' => $transport], new MessageBus(), $dispatcher))->run(['sleep' => 0, 'fetch_size' => 3]);
++
++        // the worker fetched the three messages, and released the two it did not handle: they look idle since the Unix epoch
++        $pending = $this->redis->xpending($this->getConnectionStream($this->connection), $this->getConnectionGroup($this->connection), '-', '+', 10);
++        $this->assertSame([[$ids[1], $this->getConnectionConsumer($this->connection), 1], [$ids[2], $this->getConnectionConsumer($this->connection), 1]], array_map(static fn (array $pending) => [$pending[0], $pending[1], $pending[3]], $pending));
++        $this->assertGreaterThan(3600000, $pending[0][2], 'Idle for longer than the default redeliver timeout');
++        $this->assertGreaterThan(3600000, $pending[1][2], 'Idle for longer than the default redeliver timeout');
++
++        // a consumer looks for abandoned messages when its own pending list is empty, and claims the oldest pending message of the group
++        $received = [];
++        foreach (['1', '2', '3'] as $consumer) {
++            $other = new RedisTransport($this->createConsumer($consumer), new Serializer());
++            foreach ($other->get(3) as $envelope) {
++                $received[] = $envelope->getMessage()->getMessage();
++                $other->ack($envelope);
++            }
++        }
++        $this->assertSame(['second', 'third'], $received);
++    }
++
++    public function testKeepaliveAndReleaseWorkWhenRedisReplicatesScriptsVerbatim()
++    {
++        // before 7.0, Redis can replicate a script instead of its effects, and then refuses a write after a nondeterministic command like XPENDING
++        try {
++            $config = $this->redis->config('GET', 'lua-replicate-commands');
++        } catch (\Exception) {
++            $config = false;
++        }
++        if (!\is_array($config)) {
++            $this->markTestSkipped('The Redis server does not allow CONFIG GET.');
++        }
++        if (!$replicateCommands = $config['lua-replicate-commands'] ?? null) {
++            $this->markTestSkipped('Redis 7.0 removed the "lua-replicate-commands" option.');
++        }
++        try {
++            $changed = $this->redis->config('SET', 'lua-replicate-commands', 'no');
++        } catch (\Exception) {
++            $changed = false;
++        }
++        if (true !== $changed) {
++            $this->markTestSkipped('The Redis server does not allow CONFIG SET.');
++        }
++
++        try {
++            $this->connection->add('{"message": "1"}', ['type' => DummyMessage::class]);
++            $id = $this->connection->get()[0]['id'];
++
++            $this->connection->keepalive($id);
++            $this->connection->release($id);
++
++            $this->assertSame($id, $this->createConsumer('other')->get()[0]['id']);
++        } finally {
++            $this->assertTrue($this->redis->config('SET', 'lua-replicate-commands', $replicateCommands), 'The "lua-replicate-commands" option is restored.');
++        }
++    }
++
++    /**
++     * Creates a consumer of the same stream and group, named after the consumer of $this->connection so that the names cannot collide.
++     */
++    private function createConsumer(string $suffix, int $redeliverTimeout = 3600, int $claimInterval = 60000): Connection
++    {
++        // the consumer name in the path of the DSN and the options in its query win over the options: set the properties instead, also the defaults of $this->connection
++        $this->setClaimOptions($this->connection, 3600, 60000);
++        $connection = Connection::fromDsn(getenv('MESSENGER_REDIS_DSN'), [], $this->createRedisClient());
++        (new \ReflectionProperty(Connection::class, 'consumer'))->setValue($connection, $this->getConnectionConsumer($this->connection).'-'.$suffix);
++        $this->setClaimOptions($connection, $redeliverTimeout, $claimInterval);
++
++        return $connection;
++    }
++
++    private function setClaimOptions(Connection $connection, int $redeliverTimeout, int $claimInterval): void
++    {
++        (new \ReflectionProperty(Connection::class, 'redeliverTimeout'))->setValue($connection, $redeliverTimeout * 1000);
++        (new \ReflectionProperty(Connection::class, 'claimInterval'))->setValue($connection, $claimInterval / 1000);
++    }
++
++    private function getConnectionConsumer(Connection $connection): string
++    {
++        return (new \ReflectionProperty(Connection::class, 'consumer'))->getValue($connection);
++    }
++
+     private function getConnectionGroup(Connection $connection): string
+     {
+         $property = (new \ReflectionClass(Connection::class))->getProperty('group');
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisReceiverTest.php b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisReceiverTest.php
+index e9fd667d237d7..27e9db36c3747 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisReceiverTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisReceiverTest.php
+@@ -23,6 +23,7 @@
+ use Symfony\Component\Messenger\Exception\MessageDecodingFailedException;
+ use Symfony\Component\Messenger\Exception\TransportException;
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+ use Symfony\Component\Messenger\Transport\Serialization\Serializer;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+@@ -353,6 +354,18 @@ public function testKeepalive()
+         $receiver->keepalive(new Envelope(new DummyMessage('foo'), [new RedisReceivedStamp('redisid-123')]));
+     }
+ 
++    public function testRelease()
++    {
++        $connection = $this->createMock(Connection::class);
++        $connection->expects($this->once())->method('release')->with('redisid-123');
++
++        $receiver = new RedisReceiver($connection, new Serializer(
++            new SerializerComponent\Serializer([new ObjectNormalizer()], ['json' => new JsonEncoder()])
++        ));
++        $this->assertInstanceOf(ReleasableReceiverInterface::class, $receiver);
++        $receiver->release(new Envelope(new DummyMessage('foo'), [new RedisReceivedStamp('redisid-123')]));
++    }
++
+     public function testAllReturnsAllMessages()
+     {
+         $messages = [
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisTransportTest.php b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisTransportTest.php
+index c6fd854fddaf3..7292ac92e685b 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisTransportTest.php
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/Tests/Transport/RedisTransportTest.php
+@@ -18,6 +18,7 @@
+ use Symfony\Component\Messenger\Bridge\Redis\Transport\RedisTransport;
+ use Symfony\Component\Messenger\Envelope;
+ use Symfony\Component\Messenger\Stamp\TransportMessageIdStamp;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Sender\BatchSenderInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\Serializer;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+@@ -32,6 +33,7 @@ public function testItIsATransport()
+ 
+         $this->assertInstanceOf(TransportInterface::class, $transport);
+         $this->assertInstanceOf(BatchSenderInterface::class, $transport);
++        $this->assertInstanceOf(ReleasableReceiverInterface::class, $transport);
+     }
+ 
+     public function testReceivesMessages()
+@@ -101,6 +103,18 @@ public function testKeepalive()
+         $transport->keepalive(new Envelope(new DummyMessage('foo'), [new RedisReceivedStamp('redisid-123')]));
+     }
+ 
++    public function testRelease()
++    {
++        $transport = $this->getTransport(
++            null,
++            $connection = $this->createMock(Connection::class),
++        );
++
++        $connection->expects($this->once())->method('release')->with('redisid-123');
++
++        $transport->release(new Envelope(new DummyMessage('foo'), [new RedisReceivedStamp('redisid-123')]));
++    }
++
+     public function testSendBatch()
+     {
+         $serializer = $this->createStub(SerializerInterface::class);
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/Transport/Connection.php b/src/Symfony/Component/Messenger/Bridge/Redis/Transport/Connection.php
+index a1620dbb8aa82..97132ffea9667 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/Transport/Connection.php
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/Transport/Connection.php
+@@ -68,6 +68,16 @@ class Connection
+         return message
+         LUA;
+ 
++    // claims a pending message again with the given options, only if the consumer still holds it: another consumer may have claimed it after the redeliver timeout
++    // before 7.0, Redis with "lua-replicate-commands no" refuses a write after XPENDING unless the script replicates its effects
++    private const CLAIM_HELD_MESSAGE_SCRIPT = <<<'LUA'
++        redis.replicate_commands()
++        if redis.call('XPENDING', KEYS[1], ARGV[1], ARGV[3], ARGV[3], 1, ARGV[2])[1] then
++            return redis.call('XCLAIM', KEYS[1], ARGV[1], ARGV[2], 0, ARGV[3], unpack(ARGV, 4))
++        end
++        return {}
++        LUA;
++
+     private \Redis|Relay|\RedisCluster|null $redis = null;
+     private \Closure $redisInitializer;
+     private string $stream;
+@@ -699,6 +709,26 @@ public function reject(string $id): void
+         unset($this->inflightIds[$id]);
+     }
+ 
++    /**
++     * Makes a message that get() returned eligible for claiming again, unless another consumer claimed it since.
++     *
++     * The message stays in the pending list of the consumer and looks idle since the Unix epoch: this connection reads it again,
++     * and the other consumers can claim it when they look for abandoned messages, subject to the existing scan order
++     * (the oldest pending message of the group first), claim_interval and redeliver_timeout.
++     */
++    public function release(string $id): void
++    {
++        if (!isset($this->inflightIds[$id])) {
++            return;
++        }
++
++        unset($this->inflightIds[$id]);
++        $this->lastPendingMessageId = '0';
++
++        // a message that was delivered at the Unix epoch is older than any redeliver timeout
++        $this->claimHeldMessage($id, 'TIME', '0', 'JUSTID');
++    }
++
+     public function add(string $body, array $headers, int $delayInMs = 0): string
+     {
+         if ($this->autoSetup) {
+@@ -856,20 +886,8 @@ public function keepalive(string $id, ?int $seconds = null): void
+             throw new TransportException(\sprintf('Redis redeliver_timeout (%ds) cannot be smaller than the keepalive interval (%ds).', $this->redeliverTimeout / 1000, $seconds));
+         }
+ 
+-        try {
+-            $this->getRedis()->xclaim(
+-                $this->stream,
+-                $this->group,
+-                $this->consumer,
+-                0,
+-                [$id],
+-                ['JUSTID']
+-            );
+-        } catch (\RedisException|\RedisClusterException|\Relay\Exception $e) {
+-            $this->redis = null;
+-
+-            throw new TransportException($e->getMessage(), 0, $e);
+-        }
++        // a late keepalive must not take back a message that another consumer claimed after the redeliver timeout
++        $this->claimHeldMessage($id, 'JUSTID');
+     }
+ 
+     public function cleanup(): void
+@@ -1051,6 +1069,26 @@ public function close(): void
+         $this->inflightIds = [];
+     }
+ 
++    private function claimHeldMessage(string $id, string ...$options): void
++    {
++        try {
++            $redis = $this->getRedis();
++            $claimed = $redis->eval(self::CLAIM_HELD_MESSAGE_SCRIPT, [$this->stream, $this->group, $this->consumer, $id, ...$options], 1);
++        } catch (\RedisException|\RedisClusterException|\Relay\Exception $e) {
++            $this->redis = null;
++
++            throw new TransportException($e->getMessage(), 0, $e);
++        }
++
++        // an empty array means that another consumer holds the message: there is nothing to claim
++        if (false === $claimed) {
++            if ($error = $redis->getLastError() ?: null) {
++                $redis->clearLastError();
++            }
++            throw new TransportException($error ?? \sprintf('Could not claim redis message "%s".', $id));
++        }
++    }
++
+     /**
+      * @return array{?string, string, ?string} The id of a delayed message, the message, and the score of a delayed message
+      */
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisReceiver.php b/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisReceiver.php
+index 022e3234ecd9b..87d3b85ece7e7 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisReceiver.php
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisReceiver.php
+@@ -19,6 +19,7 @@
+ use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+ 
+@@ -26,7 +27,7 @@
+  * @author Alexander Schranz <alexander@sulu.io>
+  * @author Antoine Bluchet <soyuka@gmail.com>
+  */
+-class RedisReceiver implements KeepaliveReceiverInterface, MessageCountAwareInterface, ListableReceiverInterface
++class RedisReceiver implements KeepaliveReceiverInterface, MessageCountAwareInterface, ListableReceiverInterface, ReleasableReceiverInterface
+ {
+     private SerializerInterface $serializer;
+ 
+@@ -132,6 +133,11 @@ public function keepalive(Envelope $envelope, ?int $seconds = null): void
+         $this->connection->keepalive($this->findRedisReceivedStampId($envelope), $seconds);
+     }
+ 
++    public function release(Envelope $envelope): void
++    {
++        $this->connection->release($this->findRedisReceivedStampId($envelope));
++    }
++
+     public function getMessageCount(): int
+     {
+         return $this->connection->getMessageCount();
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisTransport.php b/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisTransport.php
+index fcf95f6c08cb5..f2d80c255fab0 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisTransport.php
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/Transport/RedisTransport.php
+@@ -16,6 +16,7 @@
+ use Symfony\Component\Messenger\Transport\Receiver\KeepaliveReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\ListableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Receiver\MessageCountAwareInterface;
++use Symfony\Component\Messenger\Transport\Receiver\ReleasableReceiverInterface;
+ use Symfony\Component\Messenger\Transport\Sender\BatchSenderInterface;
+ use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+ use Symfony\Component\Messenger\Transport\Serialization\SerializerInterface;
+@@ -26,7 +27,7 @@
+  * @author Alexander Schranz <alexander@sulu.io>
+  * @author Antoine Bluchet <soyuka@gmail.com>
+  */
+-class RedisTransport implements TransportInterface, BatchSenderInterface, KeepaliveReceiverInterface, SetupableTransportInterface, CloseableTransportInterface, MessageCountAwareInterface, ListableReceiverInterface
++class RedisTransport implements TransportInterface, BatchSenderInterface, KeepaliveReceiverInterface, SetupableTransportInterface, CloseableTransportInterface, MessageCountAwareInterface, ListableReceiverInterface, ReleasableReceiverInterface
+ {
+     private SerializerInterface $serializer;
+     private RedisReceiver $receiver;
+@@ -64,6 +65,11 @@ public function keepalive(Envelope $envelope, ?int $seconds = null): void
+         $this->getReceiver()->keepalive($envelope, $seconds);
+     }
+ 
++    public function release(Envelope $envelope): void
++    {
++        $this->getReceiver()->release($envelope);
++    }
++
+     public function send(Envelope $envelope): Envelope
+     {
+         return $this->getSender()->send($envelope);
+diff --git a/src/Symfony/Component/Messenger/Bridge/Redis/composer.json b/src/Symfony/Component/Messenger/Bridge/Redis/composer.json
+index f0e862cf0fab6..b3cf7d824c4e6 100644
+--- a/src/Symfony/Component/Messenger/Bridge/Redis/composer.json
++++ b/src/Symfony/Component/Messenger/Bridge/Redis/composer.json
+@@ -18,9 +18,10 @@
+     "require": {
+         "php": ">=8.4.1",
+         "symfony/deprecation-contracts": "^2.5|^3",
+-        "symfony/messenger": "^8.2"
++        "symfony/messenger": "^8.3"
+     },
+     "require-dev": {
++        "symfony/event-dispatcher": "^7.4|^8.0",
+         "symfony/property-access": "^7.4|^8.0",
+         "symfony/serializer": "^7.4|^8.0",
+         "symfony/var-dumper": "^7.4|^8.0"
