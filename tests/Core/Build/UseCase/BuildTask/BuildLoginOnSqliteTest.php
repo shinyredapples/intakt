@@ -28,6 +28,7 @@ use Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
+use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -118,8 +119,8 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     }
 
     #[TestWith(['%s/none'], 'without a CLI')]
-    #[TestWith(['%s/cli:1'], 'split by the path')]
-    #[TestWith(['%s/crlf'], 'without a usable interpreter')]
+    #[TestWith(['%s/cli:1'], 'with a colon')]
+    #[TestWith(['%s/crlf'], 'unusable interpreter')]
     #[TestWith(['../../../../../../../../..%s/cli'], 'relative')]
     public function testAFolderThatCouldStartAnInstalledCliIsRefused(string $cli): void
     {
@@ -128,7 +129,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         new Filesystem()->dumpFile($this->folder.'/crlf/claude', "#!/bin/sh\r\n");
         new Filesystem()->chmod($this->folder.'/crlf/claude', 0o755);
         $this->setVariables(['BUILD_JOB_CLI' => sprintf($cli, $this->folder)]);
-        $this->expectExceptionMessage('BUILD_JOB_CLI is no');
+        $this->expectExceptionObject(new LogicException('BUILD_JOB_CLI names no usable claude.'));
 
         $this->build();
     }
@@ -188,7 +189,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'build-login');
     }
 
-    // Keeps what the CLI was started with, because the job's work folder is gone once the build ends.
+    // Keeps what the CLI was started with, because the job's work folder is gone after the build.
     private function scriptTheCli(string ...$session): void
     {
         $cli = $this->folder.'/cli';

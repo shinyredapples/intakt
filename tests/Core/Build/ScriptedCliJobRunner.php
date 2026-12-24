@@ -36,9 +36,9 @@ final readonly class ScriptedCliJobRunner implements JobRunner
 
         $claude = $this->cli.'/claude';
 
-        // Because the path search passes over a CLI it cannot name or start, and an installed one would run outside any container.
+        // Because the path search passes over a CLI it cannot name or start, and an installed one runs outside any container.
         if (!str_starts_with($claude, '/') || str_contains($claude, ':') || !is_file($claude) || !is_executable($claude) || !str_starts_with((string) file_get_contents($claude), "#!/bin/sh\n")) {
-            throw new LogicException('BUILD_JOB_CLI is no absolute folder, free of colons, with a claude script.');
+            throw new LogicException('BUILD_JOB_CLI names no usable claude.');
         }
 
         $files = new Filesystem();
