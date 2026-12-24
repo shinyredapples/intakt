@@ -14,6 +14,8 @@ final readonly class TaskOutcomes
         public int $builds,
         public int $sendBacks,
         public array $handOversByCause,
+        // Null when the task was not merged in the week.
+        public ?MergedTask $merged = null,
     ) {
     }
 }

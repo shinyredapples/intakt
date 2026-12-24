@@ -13,6 +13,8 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\ReviewerForLoop\Domain\TaskHandOver;
 use Intakt\Core\ReviewerForLoop\Domain\TaskReport;
 use Intakt\Core\ReviewerForLoop\Domain\Week;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 
 final readonly class LedgerTaskReport
 {
@@ -21,9 +23,14 @@ final readonly class LedgerTaskReport
 
     public function __construct(
         private LedgerTaskEvents $events,
+        private LedgerMergedTasks $merged,
     ) {
     }
 
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
     public function of(string $project, Week $week): TaskReport
     {
         $events = $this->events->of($project, $week);
@@ -36,6 +43,7 @@ final readonly class LedgerTaskReport
             $this->tasksOf(array_filter($inTheWeek, fn (TaskEvent $event): bool => $this->isBuild($event, $parked))),
             $this->tasksOf(array_filter($inTheWeek, $this->isSendBack(...))),
             $this->handOversIn($events, $week),
+            $this->merged->of($project, $week),
         );
     }
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\ReviewerForLoop\UseCase\TaskReport;
 
+use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -16,7 +17,11 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerTaskReport;
 use Intakt\Core\ReviewerForLoop\Infrastructure\RecordedMoment;
 use Intakt\Core\ReviewerForLoop\Infrastructure\TaskEvent;
 use Intakt\Core\ReviewerForLoop\UseCase\TaskReport\TaskReportCommand;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\ReviewerForLoop\Infrastructure\RecordedMerges;
 use Intakt\Tests\Support\ConsoleDisplay;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -45,15 +50,20 @@ final class TaskReportOnSqliteTest extends KernelTestCase
 
     private const string CHANGE = 'https://github.com/acme/alpha/pull/7';
 
-    public function testTheRecordedLedgerPrintsBuildsSendBacksAndHandOversByCausePerTask(): void
+    public function testTheRecordedLedgerAndForgePrintEachMeasurePerTask(): void
     {
+        $this->forge(new RecordedMerges([self::CHANGE => '2026-12-16T10:00:00Z']));
         $this->at('2026-12-10T10:00:00Z');
-        $this->step(['task' => '42', 'step' => 'clone']);
-        $this->step(['task' => '42', 'step' => 'pull_request', 'change' => self::CHANGE]);
+        $this->call('call-1', ['task' => '42'], ['prompt' => 90, 'completion' => 10]);
+        $this->step(['task' => '42', 'run' => 'run-1', 'step' => 'clone']);
+        $this->step(['task' => '42', 'run' => 'run-1', 'step' => 'build_job', 'usage' => $this->usage(500)]);
+        $this->step(['task' => '42', 'run' => 'run-1', 'step' => 'pull_request', 'change' => self::CHANGE]);
+        $this->row(LedgerEventKind::ReviewStarted, ['round' => 'round-1', 'change' => self::CHANGE]);
+        $this->call('call-2', ['round' => 'round-1'], ['prompt' => 1000, 'completion' => 200, 'remaining' => 98765, 'remaining_minute' => 4321]);
         $this->at('2026-12-15T10:00:00Z');
         $this->row(LedgerEventKind::ReworkAccepted, ['change' => self::CHANGE, 'run' => '1']);
-        $this->step(['task' => '42', 'step' => 'clone']);
-        $this->step(['task' => '42', 'step' => 'build_job', 'outcome' => 'failed', 'failure' => 'usage limit reached, resets at 18:00']);
+        $this->step(['task' => '42', 'run' => 'run-2', 'step' => 'clone']);
+        $this->step(['task' => '42', 'run' => 'run-2', 'step' => 'build_job', 'outcome' => 'failed', 'failure' => 'usage limit reached, resets at 18:00', 'usage' => $this->usage(200)]);
         $this->row(LedgerEventKind::ReviewCyclesHandedOver, ['change' => self::CHANGE, 'cause' => 'review_cycles', 'cycles' => 5, 'limit' => 5]);
         $this->step(['task' => '51', 'step' => 'clone']);
         $this->row(LedgerEventKind::TaskHandedOver, ['task' => '51', 'cause' => 'review_budget']);
@@ -62,20 +72,64 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         $tester = $this->report(['--until' => '2026-12-21T00:00:00Z']);
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+        // The whole output, so no limit, remaining count, reset time or failure text of the rows above can be in it.
         self::assertSame(<<<'TEXT'
             Tasks of project alpha, week from 2026-12-14T00:00:00Z to 2026-12-21T00:00:00Z
-             ------ -------- ------------ ---------------------
-              task   builds   send-backs   hand-overs by cause
-             ------ -------- ------------ ---------------------
-              #42    1        1            review_cycles 1
-              #51    1        0            review_budget 1
-              #60    0        0            review_budget 1
-             ------ -------- ------------ ---------------------
+             ------ -------- ------------ --------------------- ----------------- --------
+              task   builds   send-backs   hand-overs by cause   cycles to merge   tokens
+             ------ -------- ------------ --------------------- ----------------- --------
+              #42    1        1            review_cycles 1       2                 2000
+              #51    1        0            review_budget 1       -                 -
+              #60    0        0            review_budget 1       -                 -
+             ------ -------- ------------ --------------------- ----------------- --------
 
             tasks: 3; builds: 2; send-backs: 1; hand-overs: 3
             hand-overs by cause: review_budget 2, review_cycles 1
+            merged tasks: 1; cycles to merge per merged task: 2.0; tokens per merged task: 2000
 
             TEXT, implode("\n", array_map(rtrim(...), explode("\n", $tester->getDisplay()))));
+    }
+
+    public function testATokenCountThatIsAMinimumSaysSo(): void
+    {
+        $this->forge(new RecordedMerges([self::CHANGE => '2026-12-16T10:00:00Z']));
+        $this->at('2026-12-15T10:00:00Z');
+        $this->step(['task' => '42', 'step' => 'build_job', 'usage' => $this->usage(500)]);
+        $this->step(['task' => '42', 'step' => 'build_job', 'usage' => ['reading' => 'malformed']]);
+        $this->step(['task' => '42', 'step' => 'pull_request', 'change' => self::CHANGE]);
+
+        self::assertStringContainsString('cycles to merge per merged task: 1.0; tokens per merged task: at least 500', $this->report(['--until' => '2026-12-21T00:00:00Z'])->getDisplay());
+    }
+
+    public function testARateLimitedForgeFailsTheReportWithoutTheResetTime(): void
+    {
+        $this->failingForge(new ForgeRateLimited(new DateTimeImmutable('2026-12-21T18:47:00Z')));
+
+        $tester = $this->report();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows('GitHub accepts no more reads for now, so the merges cannot be read. Run the report again later.'));
+        self::assertStringNotContainsString('18:47', $tester->getDisplay());
+    }
+
+    public function testAFailedForgeReadFailsTheReportInsteadOfPrintingAPartOfIt(): void
+    {
+        $this->failingForge(new ForgeReadFailed('GitHub could not be reached.'));
+
+        $tester = $this->report();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertThat($tester->getDisplay(), ConsoleDisplay::shows('Cannot read which pull requests were merged: GitHub could not be reached.'));
+        self::assertStringNotContainsString('Tasks of project', $tester->getDisplay());
+    }
+
+    public function testAPullRequestTheRepositoryDoesNotHoldIsNamedAsNotCounted(): void
+    {
+        $this->forge(new RecordedMerges());
+        $this->at('2026-12-10T10:00:00Z');
+        $this->step(['task' => '42', 'step' => 'pull_request', 'change' => self::CHANGE]);
+
+        self::assertStringContainsString("pull requests not found in the project's repository, their merges not counted: 1", $this->report(['--until' => '2026-12-21T00:00:00Z'])->getDisplay());
     }
 
     public function testWithoutAnEndTheWeekIsTheSevenDaysBeforeNow(): void
@@ -92,6 +146,7 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('week from 2026-12-14T00:00:00Z to 2026-12-21T00:00:00Z', $display);
         self::assertStringContainsString('tasks: 1; builds: 1; send-backs: 0; hand-overs: 0', $display);
         self::assertStringContainsString('hand-overs by cause: none', $display);
+        self::assertStringContainsString('merged tasks: 0; cycles to merge per merged task: -; tokens per merged task: -', $display);
         self::assertStringContainsString('#42', $display);
     }
 
@@ -100,7 +155,7 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         $tester = $this->report(['--until' => '2026-12-21T00:00:00Z']);
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
-        self::assertStringContainsString('No build, send-back or hand-over of a task is recorded in this week.', $tester->getDisplay());
+        self::assertStringContainsString('No build, send-back, hand-over or merge of a task falls in this week.', $tester->getDisplay());
     }
 
     public function testAnEndOfTheWeekThatIsNoMomentIsRefused(): void
@@ -117,13 +172,46 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
     }
 
+    private function forge(PullRequestStates $forge): void
+    {
+        self::getContainer()->set(PullRequestStates::class, $forge);
+    }
+
+    private function failingForge(ForgeRateLimited|ForgeReadFailed $failure): void
+    {
+        $forge = self::createStub(PullRequestStates::class);
+        $forge->method('mergedAt')->willThrowException($failure);
+        $this->forge($forge);
+        $this->at('2026-12-15T10:00:00Z');
+        $this->step(['task' => '42', 'step' => 'pull_request', 'change' => self::CHANGE]);
+        $this->at('2026-12-21T00:00:00Z');
+    }
+
     private function at(string $moment): void
     {
         self::mockTime($moment);
     }
 
     /**
-     * @param array<string, string> $fields
+     * @return array<string, int|string>
+     */
+    private function usage(int $tokens): array
+    {
+        return ['reading' => 'read', 'input_tokens' => $tokens, 'output_tokens' => 0, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0];
+    }
+
+    /**
+     * @param array<string, string> $about
+     * @param array<string, int>    $usage
+     */
+    private function call(string $call, array $about, array $usage): void
+    {
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'started', ...$about]);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => $call, 'phase' => 'settled', 'usages' => [$usage]]);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
      */
     private function step(array $fields): void
     {
@@ -131,7 +219,7 @@ final class TaskReportOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, int|string> $fields
+     * @param array<string, mixed> $fields
      */
     private function row(LedgerEventKind $kind, array $fields): void
     {
