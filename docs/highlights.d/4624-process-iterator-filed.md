@@ -1,0 +1,2 @@
+## Found in the beta
+| Process: `getIterator()` hands on pieces as large as the whole output when the process prints faster than it is read | in progress | #4239 (filed in #4624), `upstream/process-iterator-unbounded-pieces/` | filed as pull request `symfony/symfony#68974` on 2026-12-08 and merged into 7.4 the same day, in v7.4.26, v8.1.14 and v8.2.1; Intakt pins v8.2.2, where the longest piece is 1.0 MiB (checked 2026-12-24): `fix.patch`, `PR.md` |

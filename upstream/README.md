@@ -4,7 +4,7 @@ One folder per likely bug in a library Intakt uses (Symfony AI, the PHP MCP SDK,
 
 ## Found and fixed upstream
 
-Building Intakt led to 11 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 12 of the bugs below (`symfony/ai#2875` fixes two); two more, `symfony/ai#2851` (checked on GitHub on 2026-11-29) and `symfony/symfony#69995` (checked 2026-12-23), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
+Building Intakt led to 12 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 13 of the bugs below (`symfony/ai#2875` fixes two); two more, `symfony/ai#2851` (checked on GitHub on 2026-11-29) and `symfony/symfony#69995` (checked 2026-12-23), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
 
 | Project | Bug | Upstream |
 | --- | --- | --- |
@@ -20,11 +20,12 @@ Building Intakt led to 11 pull requests of this project merged upstream in Symfo
 | symfony/ai | [Codex: earlier user messages dropped](ai-codex-platform-last-user-message/) | [#2891](https://github.com/symfony/ai/pull/2891) Intakt's, merged |
 | symfony/ai | [Claude Code: cache token split lost](ai-claude-code-platform-cache-token-split/) | [#2963](https://github.com/symfony/ai/pull/2963) Intakt's, merged |
 | symfony/symfony | [`debug:config` fails when the cached container is stale](framework-debug-config-stale-container/) | [#68310](https://github.com/symfony/symfony/pull/68310) Intakt's, merged (7.4, released in 8.2.0-RC1) |
+| symfony/symfony | [`Process::getIterator()` hands on unbounded pieces](process-iterator-unbounded-pieces/) | [#68974](https://github.com/symfony/symfony/pull/68974) Intakt's, merged (7.4, released in 8.2.1) <!-- upstream-link: the index links each pull request this project sent --> |
 | symfony/ai | [`Provider` keeps a resolved model](ai-platform-provider-keeps-resolved-model/) | [#2851](https://github.com/symfony/ai/pull/2851) fixed upstream, merged |
 | symfony/symfony | [`WordCount` counts punctuation marks as words](validator-word-count-counts-punctuation/) | `symfony/symfony#69995` fixed upstream, merged (7.4, not released, checked 2026-12-23) |
 | symfony/ai | [Failover retries a failed platform](ai-failover-platform-retries-a-failed-platform/) | [#2890](https://github.com/symfony/ai/pull/2890) Intakt's, open |
 | symfony/ai | [Codex: unreachable `event_msg` tool call parsing](codex-unreachable-event-msg/) | [#3111](https://github.com/symfony/ai/pull/3111) Intakt's, open <!-- upstream-link: the index links each pull request this project sent --> |
-| symfony/symfony | [Messenger: a stopped worker hides the rest of its fetched batch](messenger-concurrency-limit-hides-fetched-message/) fixed upstream on `8.3.x-dev`, not released (checked 2026-12-21; the issue draft is not filed); before, [#68358](https://github.com/symfony/symfony/pull/68358) Intakt's, open (replaces [#68307](https://github.com/symfony/symfony/pull/68307), closed without merging) |
+| symfony/symfony | [Messenger: a stopped worker hides the rest of its fetched batch](messenger-concurrency-limit-hides-fetched-message/) | [#68358](https://github.com/symfony/symfony/pull/68358) Intakt's, approved on 2026-12-06 (replaces [#68307](https://github.com/symfony/symfony/pull/68307), closed without merging); the drafted issue is not filed, superseded by it; fixed on `8.3.x-dev`, not released (checked 2026-12-21) <!-- upstream-link: this table is the index of what this project sent upstream --> |
 | symfony/ai | [Typed answer of a multi-part reply missed](ai-structured-output-multi-part-answers/) | [#2945](https://github.com/symfony/ai/issues/2945) Intakt's, reported |
 | symfony/ai | [Failover misses a deferred 429](ai-failover-platform-deferred-rate-limit/) | [#2944](https://github.com/symfony/ai/issues/2944) Intakt's, reported |
 | symfony/ai | [Claude Code: response format passed as `Array`](ai-claude-code-platform-structured-output/) | [#2962](https://github.com/symfony/ai/issues/2962) Intakt's, reported |
@@ -32,7 +33,6 @@ Building Intakt led to 11 pull requests of this project merged upstream in Symfo
 | PHPStan | [Trait alias and visibility change in one `use`](phpstan-trait-alias-drops-visibility/) | [phpstan#16010](https://github.com/phpstan/phpstan/issues/16010) Intakt's, reported |
 | symfony/ai | [`#[NotNull]` leaves `null` in a promoted property's type](ai-platform-not-null-promoted-property/) | [#3034](https://github.com/symfony/ai/issues/3034) already reported, fix open in [#3053](https://github.com/symfony/ai/pull/3053) |
 | symfony/ai | [Claude Code: a failed run is reported as "success"](ai-claude-code-platform-failure-reason/) | draft, not filed: fix pull request ready (no duplicate found, checked 2026-12-24) |
-| symfony/symfony | [`Process::getIterator()` hands on unbounded pieces](process-iterator-unbounded-pieces/) | draft, not filed (no duplicate found, checked 2026-11-29) |
 | symfony/symfony | [Messenger: a parallel worker drops the stamps of a failed dispatch](messenger-parallel-worker-drops-failure-stamps/) | draft, not filed (no duplicate found, checked 2026-12-22) |
 | PHPStan | [Template argument inferred as its union bound](phpstan-template-union-bound-inference/) | draft, not filed (fails at 2.4.0, checked 2026-12-09) |
 | PHPStan | [Nested offset write makes a sibling key optional](phpstan-nested-offset-write-optional-key/) | draft, not filed, related to [phpstan#15906](https://github.com/phpstan/phpstan/issues/15906) (checked 2026-12-09) |
