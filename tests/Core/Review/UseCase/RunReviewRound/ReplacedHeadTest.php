@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Doctrine\DBAL\Exception\InvalidArgumentException;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Git\Contract\Paths;
@@ -408,11 +409,61 @@ final class ReplacedHeadTest extends KernelTestCase
         self::assertSame(array_fill(0, 4, 'warning'), array_column($this->fixture->log->cleanLogs(), 0), 'Each of the two reviewers is asked before its start and before its call.');
     }
 
+    public function testAReviewerBesideAnEndedOneCallsNoVendorWhenTheWatcherCannotBeRead(): void
+    {
+        $readable = true;
+        $this->watcherAnswers(static function () use (&$readable): bool {
+            return $readable ?: throw new InvalidArgumentException('The watcher table cannot be read.');
+        });
+        $old = $this->startAt(SampleIdentity::HEAD);
+        [$first, $second] = $this->messagesOf($old);
+        $vendor = new VerdictPerRole();
+        $this->fixture->deliver($first, $vendor);
+        $readable = false;
+
+        $this->fixture->deliver($second, $vendor);
+
+        self::assertSame(0, $vendor->calls);
+        self::assertSame([ReviewerState::Blocked, ReviewerState::Blocked], array_column($this->endsOf($old), 0));
+    }
+
+    public function testAReviewerCallsNoVendorWhenAnotherEndsWhileTheWatcherCannotBeRead(): void
+    {
+        $vendor = new VerdictPerRole();
+        $asked = 0;
+        $old = '';
+        $this->watcherAnswers(function () use (&$asked, &$old, $vendor): bool {
+            $question = ++$asked;
+            // The second question is the one right before the call, so the other reviewer, whose own question is the third, ends between this worker's two reads.
+            if (2 === $question) {
+                $this->fixture->deliver($this->messagesOf($old)[0], $vendor);
+            }
+
+            return $question > 2 ?: throw new InvalidArgumentException('The watcher table cannot be read.');
+        });
+        $old = $this->startAt(SampleIdentity::HEAD);
+
+        $this->fixture->deliver($this->messagesOf($old)[1], $vendor);
+
+        self::assertSame(0, $vendor->calls);
+        self::assertSame([ReviewerState::Blocked, ReviewerState::Blocked], array_column($this->endsOf($old), 0));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
         $this->watched = $this->service(StartedRounds::class);
         $this->forge = new RecordingForgeWrites();
+    }
+
+    /**
+     * @param Closure(): bool $answer
+     */
+    private function watcherAnswers(Closure $answer): void
+    {
+        $watcher = self::createStub(ReplacedHeads::class);
+        $watcher->method('wasReplaced')->willReturnCallback($answer);
+        $this->fixture = new RoundFixture(self::getContainer(), replacedHeads: $watcher);
     }
 
     // Through the watcher's own start, so a head that returns replaces the record of its earlier round as it does on an install.

@@ -54,9 +54,9 @@ final readonly class ReplacedHeadReviews
     private function replacedRoundOf(string $reviewerId): ?Uuid
     {
         try {
-            $roundId = $this->panels->of($reviewerId)?->roundId;
+            $panel = $this->panels->of($reviewerId);
 
-            return $roundId instanceof Uuid && $this->isProved($roundId, $reviewerId) ? $roundId : null;
+            return $panel instanceof PanelState && $this->isProved($panel, $reviewerId) ? $panel->roundId : null;
         } catch (Exception $unreadable) {
             $this->logger->warning('Whether the head under review of reviewer {reviewer} was replaced could not be read; the reviewer runs.', ['reviewer' => $reviewerId, 'exception' => $unreadable]);
 
@@ -64,12 +64,24 @@ final readonly class ReplacedHeadReviews
         }
     }
 
-    // The reviewers are read after the watcher's answer, because a head that returns replaces the watcher's record, and only a reviewer that already ended with this head still proves the move then; read before it, both could miss a move that was proved all along.
+    // A reviewer that already ended with this head is proof enough, because nothing takes that end back. Without one the reviewers are read again after the watcher's answer, because a head that returns replaces the watcher's record, and only a reviewer that ended meanwhile still proves the move then.
     /**
      * @throws Exception
      */
-    private function isProved(Uuid $roundId, string $reviewerId): bool
+    private function isProved(PanelState $panel, string $reviewerId): bool
     {
-        return $this->heads->wasReplaced($roundId->toRfc4122()) || true === $this->panels->of($reviewerId)?->endedWithReplacedHead;
+        return $panel->endedWithReplacedHead || $this->watcherProves($panel->roundId) || true === $this->panels->of($reviewerId)?->endedWithReplacedHead;
+    }
+
+    // A failed read is caught here and not with the reviewers' own, because it must not hide what they prove.
+    private function watcherProves(Uuid $roundId): bool
+    {
+        try {
+            return $this->heads->wasReplaced($roundId->toRfc4122());
+        } catch (Exception $unreadable) {
+            $this->logger->warning('Whether the watcher saw the head of round {round} replaced could not be read; only a reviewer that ended with it can prove it now.', ['round' => $roundId->toRfc4122(), 'exception' => $unreadable]);
+
+            return false;
+        }
     }
 }
