@@ -23,4 +23,10 @@ final readonly class OpenedPullRequest
     {
         return clone($this, ['mergedAt' => $moment]);
     }
+
+    // Its own merge proves the opening too, because the forge's clock can put a quick merge before the row that recorded it.
+    public function wasOpenedBy(DateTimeImmutable $moment): bool
+    {
+        return min($this->openedAt, $this->mergedAt ?? $this->openedAt) <= $moment;
+    }
 }

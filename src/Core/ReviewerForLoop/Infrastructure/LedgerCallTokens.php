@@ -126,8 +126,28 @@ final readonly class LedgerCallTokens
     // Complete only when the call settled with a usage, because an unsettled call keeps just the answers that could be read and a vendor may report none.
     private function tokensOf(UsageSettled $ended): TaskTokens
     {
-        $count = array_sum(array_map(static fn (TokenUsageRow $usage): int => $usage->figures()->total(), $ended->usages));
+        $spent = TaskTokens::sumOf(...array_map($this->tokensIn(...), $ended->usages));
 
-        return 'settled' === $ended->phase && [] !== $ended->usages ? TaskTokens::counted($count) : TaskTokens::atLeast($count);
+        return 'settled' === $ended->phase && [] !== $ended->usages ? $spent : TaskTokens::atLeast($spent->count);
+    }
+
+    // A minimum without a prompt or completion count, because the row keeps null for a value the vendor did not report.
+    private function tokensIn(TokenUsageRow $usage): TaskTokens
+    {
+        $reported = $this->sumOf($usage->prompt, $usage->completion);
+
+        // Read before figures(), because its sums are plain integers and a vendor's counts can be larger than they hold.
+        if (!$this->sumOf($usage->prompt, $usage->completion, $usage->cached, $usage->cacheRead, $usage->cacheCreation)->complete) {
+            return TaskTokens::atLeast($reported->count);
+        }
+
+        $total = $usage->figures()->total();
+
+        return null === $usage->prompt || null === $usage->completion ? TaskTokens::atLeast($total) : TaskTokens::counted($total);
+    }
+
+    private function sumOf(?int ...$counts): TaskTokens
+    {
+        return TaskTokens::sumOf(...array_map(static fn (?int $count): TaskTokens => TaskTokens::counted($count ?? 0), $counts));
     }
 }

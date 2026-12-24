@@ -78,7 +78,7 @@ final readonly class TaskReportCommand
         }
 
         if (0 < $report->merged->pullRequestsNotFound) {
-            $io->writeln(sprintf('pull requests not found in the project\'s repository, their merges not counted: %d', $report->merged->pullRequestsNotFound));
+            $io->writeln(sprintf('pull requests not found in the project\'s repository, left out of the merges, cycles and review tokens: %d', $report->merged->pullRequestsNotFound));
         }
     }
 

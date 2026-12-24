@@ -129,7 +129,7 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         $this->at('2026-12-10T10:00:00Z');
         $this->step(['task' => '42', 'step' => 'pull_request', 'change' => self::CHANGE]);
 
-        self::assertStringContainsString("pull requests not found in the project's repository, their merges not counted: 1", $this->report(['--until' => '2026-12-21T00:00:00Z'])->getDisplay());
+        self::assertStringContainsString("pull requests not found in the project's repository, left out of the merges, cycles and review tokens: 1", $this->report(['--until' => '2026-12-21T00:00:00Z'])->getDisplay());
     }
 
     public function testWithoutAnEndTheWeekIsTheSevenDaysBeforeNow(): void

@@ -49,7 +49,7 @@ final readonly class LedgerMergedTasks
             return new MergedTasks([], $notFound);
         }
 
-        $pulls = array_values(array_filter($opened, static fn (OpenedPullRequest $pull): bool => isset($merges[$pull->task])));
+        $pulls = array_values(array_filter($found,static fn (OpenedPullRequest $pull): bool => isset($merges[$pull->task])));
         $cycles = $this->cycles->of($project, $pulls, $merges);
         $tokens = $this->tokensOf($project, $pulls, $week);
 

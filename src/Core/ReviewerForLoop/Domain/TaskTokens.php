@@ -28,11 +28,22 @@ final readonly class TaskTokens
 
     public static function sumOf(self ...$parts): self
     {
-        return new self(array_sum(array_column($parts, 'count')), array_all($parts, static fn (self $part): bool => $part->complete));
+        return array_reduce($parts, static fn (self $sum, self $part): self => $sum->plus($part), self::counted(0));
     }
 
+    // Held at PHP's largest integer and then a minimum, because a sum past it would turn into a float.
     public function plus(self $other): self
     {
-        return self::sumOf($this, $other);
+        $fits = $other->count <= PHP_INT_MAX - $this->count;
+
+        return new self($fits ? $this->count + $other->count : PHP_INT_MAX, $fits && $this->complete && $other->complete);
+    }
+
+    // To the nearest token, but down for a minimum, because rounding up would promise more than is known; in whole numbers, because a float cannot hold every count.
+    public function averageOver(int $tasks): self
+    {
+        $roundsUp = $this->complete && 2 * ($this->count % $tasks) >= $tasks;
+
+        return new self(intdiv($this->count, $tasks) + ($roundsUp ? 1 : 0), $this->complete);
     }
 }

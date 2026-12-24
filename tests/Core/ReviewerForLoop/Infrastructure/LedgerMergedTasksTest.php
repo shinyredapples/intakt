@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\ReviewerForLoop\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Build\Contract\BuildJobTokens;
+use Intakt\Core\Build\Contract\BuildRows;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -34,6 +35,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(LedgerCallTokens::class)]
 #[CoversClass(OpenedPullRequest::class)]
 #[CoversClass(BuildJobTokens::class)]
+#[UsesClass(BuildRows::class)]
 #[UsesClass(MergedTasks::class)]
 #[UsesClass(MergedTask::class)]
 #[UsesClass(TaskTokens::class)]
@@ -97,13 +99,33 @@ final class LedgerMergedTasksTest extends TestCase
         self::assertSame(1, $this->merged()->of(42)?->cycles);
     }
 
-    public function testAPullRequestTheRepositoryDoesNotHoldIsLeftOutAndCounted(): void
+    public function testAnOpeningRowAfterTheMergeStillCountsNextToAnEarlierPullRequest(): void
+    {
+        $this->opened(self::SECOND_CHANGE);
+        $this->opened(self::CHANGE, '2026-12-16T10:00:01Z');
+
+        self::assertSame(2, $this->merged([self::CHANGE => self::MERGED, self::SECOND_CHANGE => null])->of(42)?->cycles);
+    }
+
+    public function testAPullRequestOpenedAfterTheFirstMergeIsNoCycleOfIt(): void
+    {
+        $this->opened(self::CHANGE);
+        $this->opened(self::SECOND_CHANGE, '2026-12-17T10:00:00Z');
+
+        self::assertSame(1, $this->merged([self::CHANGE => self::MERGED, self::SECOND_CHANGE => '2026-12-18T10:00:00Z'])->of(42)?->cycles);
+    }
+
+    public function testAPullRequestTheRepositoryDoesNotHoldIsLeftOutOfEveryMeasureAndCounted(): void
     {
         $this->opened(self::CHANGE);
         $this->opened(self::SECOND_CHANGE);
-        $merged = $this->merged([self::CHANGE => self::MERGED]);
+        $this->row(LedgerEventKind::ReworkAccepted, ['change' => self::SECOND_CHANGE], self::OPENED);
+        $this->row(LedgerEventKind::ReviewStarted, ['round' => 'round-1', 'change' => self::CHANGE]);
+        $this->call('found', ['round' => 'round-1'], 200);
+        $this->row(LedgerEventKind::ReviewStarted, ['round' => 'round-2', 'change' => self::SECOND_CHANGE]);
+        $this->call('missing', ['round' => 'round-2'], 3000);
 
-        self::assertSame([1, 1], [$merged->count(), $merged->pullRequestsNotFound]);
+        self::assertEquals(new MergedTasks([new MergedTask(42, 1, TaskTokens::counted(200))], 1), $this->merged([self::CHANGE => self::MERGED]));
     }
 
     public function testOnlyAPassedPullRequestStepOfTheProjectOpensOne(): void
@@ -145,6 +167,35 @@ final class LedgerMergedTasksTest extends TestCase
         $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'unsettled', 'usages' => [['prompt' => 150, 'completion' => 50]]]);
 
         self::assertEquals(TaskTokens::atLeast(200), $this->merged()->of(42)?->tokens);
+    }
+
+    /**
+     * @param array<string, ?int> $usage
+     */
+    #[TestWith([['prompt' => 150, 'completion' => null], 150])]
+    #[TestWith([['prompt' => null, 'completion' => 50], 50])]
+    #[TestWith([['prompt' => null, 'completion' => null], 0])]
+    public function testASettledCallWhoseVendorLeftACountOutIsAMinimum(array $usage, int $atLeast): void
+    {
+        $this->opened(self::CHANGE);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'started', 'task' => '42']);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'settled', 'usages' => [$usage]]);
+
+        self::assertEquals(TaskTokens::atLeast($atLeast), $this->merged()->of(42)?->tokens);
+    }
+
+    /**
+     * @param array<string, int|string> $usage
+     */
+    #[TestWith([['prompt' => PHP_INT_MAX, 'completion' => 1]])]
+    #[TestWith([['account' => 'anthropic.main', 'prompt' => PHP_INT_MAX, 'completion' => 0, 'cache_read' => 1]])]
+    public function testCountsWhoseSumNoIntegerHoldsAreAMinimum(array $usage): void
+    {
+        $this->opened(self::CHANGE);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'started', 'task' => '42']);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'settled', 'usages' => [$usage]]);
+
+        self::assertEquals(TaskTokens::atLeast(PHP_INT_MAX), $this->merged()->of(42)?->tokens);
     }
 
     public function testACallWithoutAnEndingRowMakesTheCountAMinimum(): void

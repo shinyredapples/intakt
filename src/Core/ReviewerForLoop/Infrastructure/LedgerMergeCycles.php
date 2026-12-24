@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\ReviewerForLoop\Infrastructure;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BuildRows;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -29,11 +30,8 @@ final readonly class LedgerMergeCycles
         $cycles = array_fill_keys(array_keys($merges), 0);
 
         foreach ($pulls as $pull) {
-            $cycles[$pull->task] += $pull->openedAt <= $merges[$pull->task] ? 1 : 0;
+            $cycles[$pull->task] += $pull->wasOpenedBy($merges[$pull->task]) ? 1 : 0;
         }
-
-        // At least the merged pull request's own, because the forge's clock can put a quick merge before the row that recorded the opening.
-        $cycles = array_map(static fn (int $opened): int => max(1, $opened), $cycles);
 
         foreach ($this->reworksOf($project, array_column($pulls, 'task', 'change')) as [$task, $acceptedAt]) {
             $cycles[$task] += $acceptedAt <= $merges[$task] ? 1 : 0;
@@ -42,7 +40,6 @@ final readonly class LedgerMergeCycles
         return $cycles;
     }
 
-    // Without a merge of main after a blocker, because nothing sent that head back.
     /**
      * @param array<string, int> $taskOfChange
      *
@@ -56,7 +53,7 @@ final readonly class LedgerMergeCycles
             $fields = PayloadFields::of($recorded);
             $task = $taskOfChange[ChangeAddress::canonical($fields->text('change') ?? '')] ?? null;
 
-            if (null !== $task && $project === $fields->text('project') && null === $fields->text('blocker_merge')) {
+            if (null !== $task && $project === $fields->text('project') && BuildRows::isSendBack($recorded)) {
                 $reworks[] = [$task, $recorded->recordedAt];
             }
         }

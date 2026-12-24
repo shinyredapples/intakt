@@ -76,6 +76,32 @@ final class TaskReportTest extends TestCase
         self::assertEquals(TaskTokens::atLeast(75), $merged->tokensPerTask());
     }
 
+    public function testAFractionalAverageOfAnIncompleteCountIsRoundedDown(): void
+    {
+        $merged = $this->reportOfMerged([], new MergedTask(7, 1, TaskTokens::counted(100)), new MergedTask(42, 1, TaskTokens::atLeast(51)))->merged;
+
+        self::assertEquals(TaskTokens::atLeast(75), $merged->tokensPerTask());
+    }
+
+    public function testASumAtTheLargestIntegerIsStillExact(): void
+    {
+        $merged = $this->reportOfMerged([], new MergedTask(7, 1, TaskTokens::counted(PHP_INT_MAX - 1)), new MergedTask(42, 1, TaskTokens::counted(1)))->merged;
+
+        self::assertEquals(TaskTokens::counted(intdiv(PHP_INT_MAX, 2) + 1), $merged->tokensPerTask());
+    }
+
+    public function testASumPastTheLargestIntegerIsAMinimum(): void
+    {
+        $merged = $this->reportOfMerged([], new MergedTask(7, 1, TaskTokens::counted(PHP_INT_MAX)), new MergedTask(42, 1, TaskTokens::counted(1)))->merged;
+
+        self::assertEquals(TaskTokens::atLeast(intdiv(PHP_INT_MAX, 2)), $merged->tokensPerTask());
+    }
+
+    public function testTheAverageOfOneTaskIsItsExactCount(): void
+    {
+        self::assertEquals(TaskTokens::counted(PHP_INT_MAX), $this->reportOfMerged([], new MergedTask(7, 1, TaskTokens::counted(PHP_INT_MAX)))->merged->tokensPerTask());
+    }
+
     public function testAWeekWithoutMergesHasNoAverage(): void
     {
         $merged = $this->reportOfMerged([42])->merged;

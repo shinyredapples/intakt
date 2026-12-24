@@ -34,13 +34,6 @@ final readonly class MergedTasks
 
     public function tokensPerTask(): ?TaskTokens
     {
-        if ([] === $this->tasks) {
-            return null;
-        }
-
-        $all = TaskTokens::sumOf(...array_column($this->tasks, 'tokens'));
-        $average = (int) round($all->count / count($this->tasks));
-
-        return $all->complete ? TaskTokens::counted($average) : TaskTokens::atLeast($average);
+        return [] === $this->tasks ? null : TaskTokens::sumOf(...array_column($this->tasks, 'tokens'))->averageOver(count($this->tasks));
     }
 }
