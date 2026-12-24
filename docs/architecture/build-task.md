@@ -48,6 +48,8 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    The tier's provider is checked (`RunBuildJob::refuseAnotherProvider()`) before a login is picked. So a tier on another provider fails with `DeveloperNotOnClaudeCode` also when no Claude Code account is configured, and no login is picked for a job that never starts.
 
+   Then `BuildLogin` refuses the build with `BuildLoginUnprotected`, before it picks an account, because the model's commands could read the login (#5877). The container parameter `intakt.build.unprotected_login` (`BuildServices::UNPROTECTED_LOGIN`) is `false` in every install; only the tests' services set it, for a dummy login.
+
    A failing engine (`DockerEngineFailed`) or a job event the ledger did not record (`JobEventNotRecorded`) after the runner was called reaches `BuildTask` as `BuildJobEndFailed`, which fails it with the original's unchanged message and the job's stop cause.
 
    What the job hands back (the bundle, the pull request text, the log and `usage.log`) is untrusted: only the verdict reaches the ledger, beside the job's stop cause, which Intakt's own stop record gives and the step's row names whether the step passed, failed or asked, and the session's usage parsed from `usage.log` in a separate process (`BuildJobOutcome::$usage`, recorded for the allowance only; see [The ledger](#the-ledger) and [Build usage](build-usage.md)).

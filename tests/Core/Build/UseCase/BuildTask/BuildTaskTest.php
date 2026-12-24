@@ -52,6 +52,8 @@ use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
+use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
+use Intakt\Core\Build\UseCase\BuildTask\BuildLoginUnprotected;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -358,6 +360,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
 #[UsesClass(BuildLoginFile::class)]
+#[UsesClass(BuildLogin::class)]
+#[UsesClass(BuildLoginUnprotected::class)]
 #[UsesClass(OneLogin::class)]
 #[UsesClass(DeveloperNotOnClaudeCode::class)]
 #[UsesClass(BuildJobEndFailed::class)]
@@ -473,6 +477,8 @@ final class BuildTaskTest extends TestCase
     private UmbrellaTasks $umbrellas;
 
     private AccountLogins $logins;
+
+    private bool $loginAllowed = true;
 
     /** @var list<string> */
     private array $openPullRequests = [];
@@ -1518,6 +1524,21 @@ final class BuildTaskTest extends TestCase
         self::assertSame($refusal, $ledger->payloads()[3]['failure']);
     }
 
+    public function testABuildWhoseLoginWouldBeUnprotectedPicksNoLoginAndStartsNoJob(): void
+    {
+        $logins = $this->createMock(AccountLogins::class);
+        $logins->expects(self::never())->method('claudeCode');
+        $this->logins = $logins;
+        $this->loginAllowed = false;
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        $refusal = new BuildLoginUnprotected()->getMessage();
+        self::assertSame([BuildStep::BuildJob, $refusal], [$outcome->last, $outcome->failure]);
+        self::assertSame(['passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
+    }
+
     public function testACloneThatIsNoFolderAnymoreEndsAtTheBuildJobStepAndNoJobRuns(): void
     {
         $clone = $this->clone;
@@ -2533,7 +2554,7 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), $this->logins);
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->loginAllowed));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

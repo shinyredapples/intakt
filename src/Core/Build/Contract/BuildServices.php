@@ -26,4 +26,6 @@ final readonly class BuildServices
     public const string TASK_TOTAL_TOKENS = 'intakt.build.task_total_tokens';
 
     public const string TASK_TOTAL_SECONDS = 'intakt.build.task_total_seconds';
+
+    public const string UNPROTECTED_LOGIN = 'intakt.build.unprotected_login';
 }
