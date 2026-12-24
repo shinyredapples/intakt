@@ -40,6 +40,8 @@ parameters:
     !php/const Intakt\Core\Build\Contract\BuildServices::CEILING_TOKENS: 20000000
     !php/const Intakt\Core\Build\Contract\BuildServices::TASK_TOTAL_TOKENS: 50000000
     !php/const Intakt\Core\Build\Contract\BuildServices::TASK_TOTAL_SECONDS: 9000
+    # Refused until #5877 keeps the login from a build's commands: an automated build is refused before it picks an account. Only the tests switch it on, for their dummy login.
+    !php/const Intakt\Core\Build\Contract\BuildServices::AUTOMATED_BUILDS: !php/enum Intakt\Core\Build\Contract\AutomatedBuilds::Refused
     # Trusted dependency installs live here, written only by the orchestrator's own process and never mounted into a build job (docs/architecture/check-job.md#the-dependency-snapshot-store).
     !php/const Intakt\Core\HandBack\Contract\HandBackServices::DEPENDENCY_SNAPSHOTS_DIRECTORY: '%kernel.project_dir%/var/dependency-snapshots'
     # The snapshots the store keeps (at least 1); the least recently used one past the count is evicted unless a check holds it.

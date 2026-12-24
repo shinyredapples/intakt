@@ -34,9 +34,11 @@ use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishSizeHandOverHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\RecoverSizeHandOver;
 use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOverAnswer;
 use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOvers;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -44,6 +46,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\Diff;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\LocalGitForge\Contract\LocalRepository;
 use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
@@ -68,6 +71,7 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 #[Group('persistence')]
 #[CoversClass(SizePushedHead::class)]
 #[UsesClass(PublishSizeHandOverHandler::class)]
+#[UsesClass(RecoverSizeHandOver::class)]
 #[UsesClass(SizeHandOvers::class)]
 #[UsesClass(SizeHandOverAnswer::class)]
 final class SizePushedHeadTest extends KernelTestCase
@@ -120,6 +124,27 @@ final class SizePushedHeadTest extends KernelTestCase
         self::assertSame(['POST https://api.github.com/repos/acme/widgets/issues/7/comments', 'POST https://api.github.com/repos/acme/widgets/statuses/'.self::HEAD], $github->stored);
         self::assertSame(['state' => 'error', 'context' => 'intakt/review', 'description' => $line], $github->writes[1][1]);
         self::assertStringStartsWith('**Review by Intakt** (head 111111111111) '.$line."\n\n<!-- ", is_string($github->writes[0][1]['body'] ?? null) ? $github->writes[0][1]['body'] : '');
+    }
+
+    // The queued publication is dropped, because an upgrade finds only the row and the hand-over of such a head in the install's database.
+    public function testAHandedOverHeadWhosePublicationNeverRanIsCaughtUpOnceByThePassOverTheOpenChanges(): void
+    {
+        $pushed = new PushedHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
+        $this->heads()->queue($pushed, $this->clock->now());
+        $this->sizing($this->answering(self::HEAD, str_repeat('a', 216370)), 200000)->screen('alpha', $pushed->change, $pushed->head);
+        $this->handOvers = new QueuedSizeHandOvers();
+        $github = new ScriptedGitHub();
+        $github->pullHead = self::HEAD;
+        $recovery = new RecoverSizeHandOver(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new SizeHandOvers(self::getContainer()->get(Ledger::class), self::getContainer()->get(ReviewRounds::class), new NullLogger()), new SizeHandOverAnswer(), $github->publishedAnswers(), $this->handOvers);
+        $open = new OpenChange($pushed->change, $pushed->head, $this->clock->now());
+
+        $recovery->recoverFor('alpha', $open);
+        $this->deliverTo($github);
+        $recovery->recoverFor('alpha', $open);
+
+        self::assertCount(1, $this->handOvers->queued);
+        self::assertSame(['POST https://api.github.com/repos/acme/widgets/issues/7/comments', 'POST https://api.github.com/repos/acme/widgets/statuses/'.self::HEAD], $github->stored);
+        self::assertSame(['state' => 'error', 'context' => 'intakt/review', 'description' => 'Change over the review size limit (216370 of 200000 characters); handed over to the Maintainer'], $github->writes[1][1]);
     }
 
     public function testTheInstallsCommandBusQueuesThePublicationForAWorker(): void

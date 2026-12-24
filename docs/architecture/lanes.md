@@ -6,7 +6,7 @@ Each task in the build lane is a `lane_task` row moved by the Workflow state mac
 
 A queue worker asks those projects for their next task and gives a free slot to an urgent task first, otherwise to the project furthest behind its share in builds started this week, never two slots on one branch. A slot is given out only when a project has eligible work and, for a new task, room under its in-flight limit.
 
-Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). When that build ends, its task moves on and its slot takes the next task ([The slot after the build](#the-slot-after-the-build)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
+Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). Until #5877 that build fails at its [build job step](build-task.md#the-steps). When that build ends, its task moves on and its slot takes the next task ([The slot after the build](#the-slot-after-the-build)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
@@ -901,9 +901,9 @@ Built in issue #5294 (part 4 of #5262). Every watcher pass over a project calls 
 
 The same pass calls `VerdictPublicationRecovery::recoverFor()` for each open change, which retries a judged round whose verdict is not published (see [Review flow](review-flow.md)).
 
-It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)).
+It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)), and `SizeHandOverRecovery::recoverFor()`, which catches up [a hand-over for the head's size](#the-published-size-hand-over). The rest of this section is about the cycle hand-over.
 
-It asks `ReviewCycleHandOvers::claimToCatchUp()`, the same decision the delivery takes through `claimToPublish()`, only without the info logs, since it asks for every open change.
+`RecoverReviewCyclesHandOver` asks `ReviewCycleHandOvers::claimToCatchUp()`, the same decision the delivery takes through `claimToPublish()`, only without the info logs, since it asks for every open change.
 
 That decision reads the newest `review_cycles_handed_over`, `ci_start_handed_over` or `head_split_requested` row of the change's current head. It returns nothing when that row is a missed CI start or a hand-over for the head's size, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`ReviewRounds::publishedSince()`).
 
@@ -1268,11 +1268,20 @@ Built in issue #5933. In the transaction that hands the head over and appends `h
 
 A redelivery writes only what the head does not show yet, and a head the pull request moved from gets nothing (`withoutRepeatingItsStatus()`, `onlyWhileCurrent()`). The token is `size-hand-over-` and the SHA-256 of the JSON list of project, change and full head. A later hand-over of the head with other numbers gets a comment of its own.
 
-[The catch-up pass](#catching-up-a-missing-publication) covers cycle hand-overs only. So a head handed over for its size before issue #5933, or whose publication used up Messenger's retries, gets no answer by itself.
+**Catching up.** Built in issue #5939. A head handed over for its size before issue #5933, or whose publication used up Messenger's retries, gets its answer from [the watcher's pass](#catching-up-a-missing-publication), without a new push. For each open change that pass calls `Review/Contract/SizeHandOverRecovery::recoverFor()`, implemented by `RecoverSizeHandOver`, which acts only in `reviewer-for-loop` mode.
+
+It asks `SizeHandOvers::claimToCatchUp()`, the delivery's own decision without its log lines, also without the warning for an unusable row. For a claim it builds the same `SizeHandOverAnswer` and asks `PublishedAnswers::arePublished()`. Only when the comment or the status is missing it dispatches `PublishSizeHandOver`.
+
+So a head that shows both costs reads and queues nothing. The delivery decides again under the publication lock, so a verdict, a push or a close after the pass keeps it from posting. Each pass that runs before a queued answer is delivered queues it again, and the extra deliveries then write nothing.
 
 Tests:
 
 - `tests/Core/Review/UseCase/PublishVerdict/PublishSizeHandOverTest.php`: both texts, a redelivery, a refused status, another limit, a project outside the mode, a verdict before and after the hand-over, a newer decision, unusable rows, a moved head, a local branch and the lock. `PublishVerdictTest.php` beside it: a head handed over and then approved ends with `success`.
+- `tests/Core/Review/UseCase/PublishVerdict/RecoverSizeHandOverTest.php` (issue #5939):
+  - one comment and one status for a hand-over with nothing published, also for a change too large to read, and nothing from a later pass; only the status after a publication cut off behind its comment;
+  - nothing queued for a newer decision, a later verdict, another head, another mode, an unusable row or a listing that spells the change otherwise;
+  - nothing posted for a verdict, a push or a close between the pass and the delivery.
+- `SizePushedHeadTest.php` (below) catches up a hand-over in the install's database whose publication never ran. `WatchPullRequestsHandlerTest.php` covers the watcher's call: every open change on every pass, and a failed read that stops neither the other retries nor the next change.
 - `tests/Core/Lanes/UseCase/QueuePushedHead/SizePushedHeadTest.php`:
   - one queued publication per hand-over, delivered as one comment and one `error` status, and none for a head within the limit, a replaced head or a refused write;
   - the limit boundary, a changed limit, a moved merge base, a head without an entry, a returned head, one hand-over and one read for a head seen twice;

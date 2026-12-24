@@ -380,6 +380,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ReviewLaneQueue $requeue = null;
     private ?ReviewLaneAdmission $admission = null;
     private RecordingReviewCycleRecovery $recovery;
+    private RecordingSizeHandOverRecovery $sizeRecovery;
 
     private RecordingVerdictPublicationRecovery $publication;
     private RecordingReviewRoundRecovery $roundRecovery;
@@ -1398,6 +1399,37 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $logged = array_find($this->logger->logged, static fn (array $line): bool => 'The review cycle hand-over of {change} of {project} was not looked at: {reason}' === $line[0]);
         self::assertSame([['alpha#7', 'alpha#8'], '7'], [$recovery->asked, $logged[1]['change'] ?? null]);
+    }
+
+    public function testEveryOpenPullRequestOnEveryPassIsAskedForItsSizeHandOverAlsoWhenItsListingDidNotChange(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
+
+        self::assertSame(['alpha#7', 'alpha#8', 'alpha#7', 'alpha#8'], $this->sizeRecovery->asked);
+    }
+
+    public function testWhenTheSizeHandOverReadOfTheFirstPullRequestFailsItsOtherRetriesAndTheSecondAreStillAskedAndTheTickReportsTheFailure(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->sizeRecovery->failing = ['7'];
+
+        $this->tickFailingWith('The size hand-over of 7 could not be read.');
+
+        $logged = array_find($this->logger->logged, static fn (array $line): bool => 'The size hand-over of {change} of {project} was not looked at: {reason}' === $line[0]);
+        self::assertSame([['alpha#7', 'alpha#8'], ['alpha#7', 'alpha#8'], '7'], [$this->sizeRecovery->asked, $this->publication->asked, $logged[1]['change'] ?? null]);
+    }
+
+    public function testAFailedReadOfACycleHandOverLeavesTheSizeHandOverOfTheSamePullRequestAsked(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->recovery->failing = ['7'];
+
+        $this->tickFailingWith('The hand-over of 7 could not be read.');
+
+        self::assertSame(['alpha#7'], $this->sizeRecovery->asked);
     }
 
     public function testWhenTheLabelsReadOfAPullRequestFailsItsApprovalIsStillRecordedAndTheTickReportsTheLabelFailure(): void
@@ -4231,6 +4263,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $this->sizing = new WithinTheSizeLimit();
         $this->recovery = new RecordingReviewCycleRecovery();
+        $this->sizeRecovery = new RecordingSizeHandOverRecovery();
         $this->publication = new RecordingVerdictPublicationRecovery();
         $this->roundRecovery = new RecordingReviewRoundRecovery();
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -4765,7 +4798,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
-        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->publication, $this->roundRecovery, $logger);
+        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->sizeRecovery, $this->publication, $this->roundRecovery, $logger);
 
         $slowChecks = new SlowCheckLedger($this->ledger);
         $slowCheckIssue = new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $slowChecks, new LockFactory(new InMemoryStore()), $logger);
