@@ -45,7 +45,7 @@ final readonly class ReviewCycleHandOvers
         return $this->publishableClaimOf($command, new NullLogger());
     }
 
-    // Null for a newest hand-over that is a missed CI start, for none, for an unknown limit and for a head with a verdict published since, because publishing a guessed or stale limit, or over a later answer, would tell the caller a wrong final answer. A limit nobody confirmed is logged on each call, so the operator keeps seeing what to confirm while a pass retries it.
+    // Null for a newest hand-over that is a missed CI start or one for the head's size, for none, for an unknown limit and for a head with a verdict published since, because publishing a guessed or stale limit, or over a later answer, would tell the caller a wrong final answer. A limit nobody confirmed is logged on each call, so the operator keeps seeing what to confirm while a pass retries it.
     private function publishableClaimOf(PublishReviewCyclesHandOver $command, LoggerInterface $explained): ?ReviewCycleClaim
     {
         $claim = $this->newestClaimOf($command);
@@ -71,7 +71,7 @@ final readonly class ReviewCycleHandOvers
 
     private function newestClaimOf(PublishReviewCyclesHandOver $command): ?RecordedEvent
     {
-        $claims = $this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver);
+        $claims = $this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver, LedgerEventKind::HeadSplitRequested);
 
         return array_last(array_values(array_filter([...$claims], static fn (RecordedEvent $claim): bool => self::names($claim, $command))));
     }
