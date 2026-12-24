@@ -42,9 +42,11 @@ final class AdvanceMainTest extends TestCase
     public function testMainMovesToExactlyTheSignedHeadAndGitVerifiesItsSignature(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
+        $updates = $this->scenario->updatesOf('main');
 
         self::assertSame(MainStanding::Landed, $this->advance($landing));
         self::assertSame($landing->head, $this->scenario->tipOf('main'));
+        self::assertSame($updates + 1, $this->scenario->updatesOf('main'));
         self::assertStringContainsString('Good "git" signature for orchestrator', $this->scenario->verifiedSignatureOf('main'));
     }
 
@@ -201,6 +203,16 @@ final class AdvanceMainTest extends TestCase
         self::assertSame($landing->main, $this->scenario->tipOf('main'));
     }
 
+    // Up to date on purpose, because git's answer tells where main was before the read and not where it is now.
+    public function testAnUpToDatePushWhoseReadBackFailsIsUnsettled(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->moveDuringThePushAndFailTheReadsAfterIt('main', $landing->head);
+
+        self::assertSame(MainStanding::Unsettled, $this->advance($landing));
+        self::assertSame($landing->head, $this->scenario->tipOf('main'));
+    }
+
     public function testAPushWhoseResponseWasLostCountsOnceMainIsReadBackAtTheHead(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
@@ -227,6 +239,10 @@ final class AdvanceMainTest extends TestCase
 
         self::assertSame(MainStanding::Unsettled, $this->advance($landing));
         self::assertSame($landing->head, $this->scenario->tipOf('main'));
+
+        $this->scenario->letReadsWorkAgain();
+
+        self::assertSame(MainStanding::Landed, $this->standing($landing));
     }
 
     public function testMainThatMovedOnAfterTheLandingStillHoldsIt(): void
@@ -303,6 +319,31 @@ final class AdvanceMainTest extends TestCase
         $this->expectException(BranchNotPushed::class);
 
         $this->advance(new BranchMerge($landing->project, $landing->branch, $landing->head, 'main..x', $landing->main));
+    }
+
+    public function testAMirrorThatRewritesTheRemotesAddressIsNeverPushedFrom(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->rewriteTheRemoteInTheMirror();
+
+        try {
+            self::fail('A rewritten remote was pushed to: '.$this->advance($landing)->value);
+        } catch (BranchNotPushed $refused) {
+            self::assertStringContainsString('rewrites the remote\'s address', $refused->getMessage());
+        }
+
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    public function testAMirrorThatRewritesTheRemotesAddressTellsNothingAboutMain(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->rewriteTheRemoteInTheMirror();
+
+        $this->expectException(BranchNotPushed::class);
+        $this->expectExceptionMessage('rewrites the remote\'s address');
+
+        $this->standing($landing);
     }
 
     protected function setUp(): void

@@ -129,21 +129,21 @@ Main is read back after the push, whatever git answered, and the result is a `Ma
 
 | Standing | Meaning |
 |---|---|
-| `landed` | main is at the head, or holds it below later commits |
-| `unsettled` | main still holds the recorded commit and the push gave no answer, so it may still arrive; or main cannot be read after the push, also after a rejected one |
-| `moved` | main moved without this push, also when somebody else moved it onto the head, so the push can no longer succeed |
+| `landed` | main is at the head, or holds it below later commits; after a lost answer this does not tell who moved main |
+| `unsettled` | main still holds the recorded commit and the push was not rejected, so it may still arrive; or main cannot be read after the push, whatever git answered |
+| `moved` | main was read and moved without this push, so the push can no longer succeed; also when git answered that somebody else had already moved main onto the head |
 | `branch_moved` | the remote branch is gone or not at the head; nothing is pushed |
-| `push_refused` | the remote rejected the push, and main was read at the recorded commit |
+| `push_refused` | the push was rejected, by the remote or by git's own lease check before it sent anything, and main was read at the recorded commit |
 | `not_fast_forward` | the head does not build on the recorded commit; nothing is pushed |
 | `unsigned` | a commit new to main lacks the push key's signature; nothing is pushed |
 
 Main is judged by one read. For a commit that is neither the recorded one nor the head, `AdvanceMain` fetches main and looks for the head below that commit, even if main has moved on since. When the mirror lacks the commit after the fetch, because main was rewritten, main counts as not readable.
 
-`standingOf()` pushes nothing and only reads main back, for a push whose answer was lost. It cannot tell who moved main: a head that reached main by another account's merge also reads as `landed`.
+`standingOf()` pushes nothing and only reads main back, for a push whose answer was lost. It cannot tell who moved main: a head that reached main by another account's merge also reads as `landed`. The same holds for `advance()` when the push's answer was lost.
 
 `LandingBranches::moveMain()` and `standingOnMain()` are the forge's side of both. `GitHubLandingBranches` sends them to the project's push address with the App's token and reports a call that could not run as `ForgeWriteFailed`.
 
-`AdvanceMainTest` runs each standing against a temporary bare remote, moves main between the last check and the push, moves the branch before the landing, during the fetch and during the push, moves main again after the read-back's fetch, loses the push's answer, and has `git verify-commit` check main's signature.
+`AdvanceMainTest` runs each standing against a temporary bare remote, moves main between the last check and the push, moves the branch before the landing, during the fetch and during the push, moves main again after the read-back's fetch, loses the push's answer, fails the read after a push that was accepted, rejected or up to date, rewrites the remote's address in the mirror's config, and has `git verify-commit` check main's signature.
 
 ## The timed check
 

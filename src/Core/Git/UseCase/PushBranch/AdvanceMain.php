@@ -24,7 +24,7 @@ final readonly class AdvanceMain implements MainAdvance
 {
     private const string BRANCHES = 'refs/heads/';
 
-    // The remote's own "no" to a ref, because "[remote failure]" only says that its report never came.
+    // The remote's own "no" to a ref, or git's when its lease check already sees another main and sends nothing; without "[remote failure]", because that only says the remote's report never came.
     private const string REJECTED = '/^!\t[^\t]*\t\[(?:remote )?rejected\]/m';
 
     // Main was already at the head when git looked, because somebody moved it there after the check; git then exits with 0 although it pushed nothing.
@@ -129,10 +129,10 @@ final readonly class AdvanceMain implements MainAdvance
 
         $standing = $this->standingAfterThePush($git, $landing, $remote);
 
-        // Never landed after a rejection or an up-to-date main, because main that holds the head all the same was moved by somebody else; and refused only when main was read, because one that cannot be read may have moved.
+        // An unread main comes first, because whatever git answered, nobody saw where main stands now. Never landed after a rejection or an up-to-date main, because main that holds the head all the same was moved by somebody else.
         return match (true) {
-            1 === preg_match(self::UP_TO_DATE, $statuses) => MainStanding::Moved,
             !$standing instanceof MainStanding => MainStanding::Unsettled,
+            1 === preg_match(self::UP_TO_DATE, $statuses) => MainStanding::Moved,
             1 !== preg_match(self::REJECTED, $statuses) => $standing,
             MainStanding::Unsettled === $standing => MainStanding::PushRefused,
             default => MainStanding::Moved,
