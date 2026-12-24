@@ -64,4 +64,4 @@ The other loop's hand-overs by cause and its tokens are not shown.
 
 Only a pull request whose address names another repository (`ChangeNotFound`) is left out: it adds no merge, cycle or review tokens, and a last line says how many there were.
 
-Tests: `TaskReportTest` (the totals), `LedgerTaskReportTest` (the counting rules), `LedgerMergedTasksTest` (merges, cycles and tokens), `LoopTasksTest` (the other loop's tasks and measures), `TaskReportOnSqliteTest` (the command over a recorded ledger on SQLite and a recorded forge, both sides included).
+Tests: `TaskReportTest` (the totals), `LedgerTaskReportTest` (the counting rules), `LedgerMergedTasksTest` (merges, cycles and tokens), `LoopTasksTest` (the other loop's tasks and measures), `TaskReportOnSqliteTest` (the command over a recorded ledger on SQLite and a recorded forge, both sides included, also for an incomplete listing, a week without a loop task and an average that is only a minimum).

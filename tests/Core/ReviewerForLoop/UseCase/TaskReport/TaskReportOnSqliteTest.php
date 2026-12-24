@@ -234,6 +234,50 @@ final class TaskReportOnSqliteTest extends KernelTestCase
             TEXT, implode("\n", array_map(rtrim(...), explode("\n", $tester->getDisplay()))));
     }
 
+    public function testAnIncompleteListingPrintsTheMergedTasksAndCyclesAsNotRecorded(): void
+    {
+        $this->listing(new PastPullRequests([$this->pastPull(9, new IssueNumbers(81), ['merged' => '2026-12-17T10:00:00Z'])], false));
+
+        $rows = $this->rowsOfTheLoopReport();
+
+        self::assertStringContainsString(' #81 at least 1 not recorded not recorded', $rows);
+        self::assertStringContainsString(' merged tasks 0 not recorded', $rows);
+        self::assertStringContainsString(' cycles to merge per merged task - not recorded', $rows);
+        self::assertThat($rows, ConsoleDisplay::shows('GitHub lists more pull requests than this report reads, so the oldest ones are missing and the merged tasks cannot be told.'));
+    }
+
+    public function testAWeekWithoutALoopTaskSaysSoAndStillPrintsBothSides(): void
+    {
+        $this->history();
+
+        $rows = $this->rowsOfTheLoopReport();
+
+        self::assertStringContainsString('No pull request of a task was opened, sent back or merged in this week.', $rows);
+        self::assertStringContainsString(' tasks 0 0', $rows);
+        self::assertStringContainsString(' builds 0 not recorded', $rows);
+        self::assertStringContainsString(' send-backs 0 0', $rows);
+        self::assertStringContainsString(' merged tasks 0 0', $rows);
+        self::assertStringContainsString(' cycles to merge per merged task - -', $rows);
+    }
+
+    public function testAnAverageOfCyclesThatIsOnlyAMinimumIsRoundedDown(): void
+    {
+        $merged = ['merged' => '2026-12-17T10:00:00Z'];
+        $this->history(
+            $this->pastPull(15, new IssueNumbers(83), $merged),
+            $this->pastPull(14, new IssueNumbers(82), $merged),
+            $this->pastPull(13, new IssueNumbers(82)),
+            $this->pastPull(12, new IssueNumbers(81), $merged),
+            $this->pastPull(11, new IssueNumbers(81)),
+        );
+
+        $rows = $this->rowsOfTheLoopReport();
+
+        self::assertStringContainsString(' merged tasks 0 3', $rows);
+        // Five cycles of three tasks are 1.67 each, and 1.7 would promise more than is known.
+        self::assertStringContainsString(' cycles to merge per merged task - at least 1.6', $rows);
+    }
+
     public function testARateLimitedListingFailsTheReportWithoutTheResetTime(): void
     {
         $history = self::createStub(PullRequestHistory::class);
@@ -280,9 +324,23 @@ final class TaskReportOnSqliteTest extends KernelTestCase
 
     private function history(PastPullRequest ...$pulls): void
     {
+        $this->listing(new PastPullRequests(array_values($pulls), true));
+    }
+
+    private function listing(PastPullRequests $listed): void
+    {
         $history = self::createStub(PullRequestHistory::class);
-        $history->method('of')->willReturn(new PastPullRequests(array_values($pulls), true));
+        $history->method('of')->willReturn($listed);
         self::getContainer()->set(PullRequestHistory::class, $history);
+    }
+
+    // With single spaces, because the padding of a table follows its longest cell and says nothing about a figure.
+    private function rowsOfTheLoopReport(): string
+    {
+        $tester = $this->report(['--until' => '2026-12-21T00:00:00Z', '--loop' => 'loop[bot]']);
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode());
+
+        return (string) preg_replace('/ +/', ' ', $tester->getDisplay());
     }
 
     private function round(string $head, string $decision): void
