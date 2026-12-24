@@ -226,6 +226,34 @@ final class LedgerMergedTasksTest extends TestCase
         self::assertEquals(TaskTokens::atLeast(0), $this->merged()->of(42)?->tokens);
     }
 
+    public function testASettledCallWithAnEmptyUsageListMakesTheCountAMinimum(): void
+    {
+        $this->opened(self::CHANGE);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'started', 'task' => '42']);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'settled', 'usages' => []]);
+
+        self::assertEquals(TaskTokens::atLeast(0), $this->merged()->of(42)?->tokens);
+    }
+
+    public function testACallRecordedAfterTheEndOfTheWeekIsNotCounted(): void
+    {
+        $this->opened(self::CHANGE);
+        $this->call('inside', ['task' => '42'], 200);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'late', 'phase' => 'started', 'task' => '42'], '2026-12-21T00:00:00Z');
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'late', 'phase' => 'settled', 'usages' => [['prompt' => 150, 'completion' => 50]]], '2026-12-21T00:00:00Z');
+
+        self::assertEquals(TaskTokens::counted(200), $this->merged()->of(42)?->tokens);
+    }
+
+    public function testAReviewRoundOfAnotherProjectIsNotCounted(): void
+    {
+        $this->opened(self::CHANGE);
+        $this->row(LedgerEventKind::ReviewStarted, ['round' => 'round-1', 'change' => self::CHANGE, 'project' => 'beta']);
+        $this->call('review', ['round' => 'round-1'], 3000);
+
+        self::assertEquals(TaskTokens::counted(0), $this->merged()->of(42)?->tokens);
+    }
+
     /**
      * @param array<string, mixed> $job
      */
