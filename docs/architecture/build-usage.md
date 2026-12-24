@@ -51,7 +51,10 @@ The key holds `reading` and the four counts; a reading without counts (`not_repo
 
 The whole key is null when nothing was read: on every row of another step, on the row of a job that never ran or whose end failed, on the row of a job whose output the runner refused, and on an `asked` row without a job outcome.
 
-`EarlierBuildJobs` reads the key of a task's earlier build job rows and adds their counts into `TaskSoFar`; the watch of a running build does not use that total yet (#3965, planned).
+`Contract/BuildJobTokens::in()` reads the key of a `build_job` row and gives the sum of its counts, or null when the usage is missing or was not read. Two readers use it, so both count the same tokens:
+
+- `EarlierBuildJobs` adds the counts of a task's earlier build jobs into `TaskSoFar`, an unknown one as none; the watch of a running build does not use that total yet (#3965, planned).
+- The [task report](task-report.md) adds up the tokens of a merged task, and marks the sum as a minimum when one is unknown.
 
 ## The console door
 

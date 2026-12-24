@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ReworkPullRequest;
 
+use Intakt\Core\Build\Contract\BuildRows;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -36,8 +37,7 @@ final readonly class ReworkRuns
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::ReworkAccepted, self::subjectOf($change)) as $recorded) {
             $counted = PayloadFields::of($recorded)->text('change');
 
-            // A merge of main after a blocker is no rework run, because nothing sent the head back.
-            if (null !== $counted && ChangeAddress::sameChange($counted, $change->id->value) && null === PayloadFields::of($recorded)->text('blocker_merge')) {
+            if (null !== $counted && ChangeAddress::sameChange($counted, $change->id->value) && BuildRows::isSendBack($recorded)) {
                 ++$runs;
             }
         }
