@@ -238,26 +238,26 @@ final class TaskReportOnSqliteTest extends KernelTestCase
     {
         $this->listing(new PastPullRequests([$this->pastPull(9, new IssueNumbers(81), ['merged' => '2026-12-17T10:00:00Z'])], false));
 
-        $rows = $this->rowsOfTheLoopReport();
+        $lines = $this->linesOfTheLoopReport();
 
-        self::assertStringContainsString(' #81 at least 1 not recorded not recorded', $rows);
-        self::assertStringContainsString(' merged tasks 0 not recorded', $rows);
-        self::assertStringContainsString(' cycles to merge per merged task - not recorded', $rows);
-        self::assertThat($rows, ConsoleDisplay::shows('GitHub lists more pull requests than this report reads, so the oldest ones are missing and the merged tasks cannot be told.'));
+        self::assertContains('#81 at least 1 not recorded not recorded', $lines);
+        self::assertContains('merged tasks 0 not recorded', $lines);
+        self::assertContains('cycles to merge per merged task - not recorded', $lines);
+        self::assertContains('GitHub lists more pull requests than this report reads, so the oldest ones are missing and the merged tasks cannot be told.', $lines);
     }
 
     public function testAWeekWithoutALoopTaskSaysSoAndStillPrintsBothSides(): void
     {
         $this->history();
 
-        $rows = $this->rowsOfTheLoopReport();
+        $lines = $this->linesOfTheLoopReport();
 
-        self::assertStringContainsString('No pull request of a task was opened, sent back or merged in this week.', $rows);
-        self::assertStringContainsString(' tasks 0 0', $rows);
-        self::assertStringContainsString(' builds 0 not recorded', $rows);
-        self::assertStringContainsString(' send-backs 0 0', $rows);
-        self::assertStringContainsString(' merged tasks 0 0', $rows);
-        self::assertStringContainsString(' cycles to merge per merged task - -', $rows);
+        self::assertContains('No pull request of a task was opened, sent back or merged in this week.', $lines);
+        self::assertContains('tasks 0 0', $lines);
+        self::assertContains('builds 0 not recorded', $lines);
+        self::assertContains('send-backs 0 0', $lines);
+        self::assertContains('merged tasks 0 0', $lines);
+        self::assertContains('cycles to merge per merged task - -', $lines);
     }
 
     public function testAnAverageOfCyclesThatIsOnlyAMinimumIsRoundedDown(): void
@@ -271,11 +271,11 @@ final class TaskReportOnSqliteTest extends KernelTestCase
             $this->pastPull(11, new IssueNumbers(81)),
         );
 
-        $rows = $this->rowsOfTheLoopReport();
+        $lines = $this->linesOfTheLoopReport();
 
-        self::assertStringContainsString(' merged tasks 0 3', $rows);
+        self::assertContains('merged tasks 0 3', $lines);
         // Five cycles of three tasks are 1.67 each, and 1.7 would promise more than is known.
-        self::assertStringContainsString(' cycles to merge per merged task - at least 1.6', $rows);
+        self::assertContains('cycles to merge per merged task - at least 1.6', $lines);
     }
 
     public function testARateLimitedListingFailsTheReportWithoutTheResetTime(): void
@@ -334,13 +334,19 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         self::getContainer()->set(PullRequestHistory::class, $history);
     }
 
-    // With single spaces, because the padding of a table follows its longest cell and says nothing about a figure.
-    private function rowsOfTheLoopReport(): string
+    // Whole lines, so one row is not found inside another, with single spaces, because the padding of a table says nothing about a figure.
+    /**
+     * @return list<string>
+     */
+    private function linesOfTheLoopReport(): array
     {
         $tester = $this->report(['--until' => '2026-12-21T00:00:00Z', '--loop' => 'loop[bot]']);
         self::assertSame(Command::SUCCESS, $tester->getStatusCode());
 
-        return (string) preg_replace('/ +/', ' ', $tester->getDisplay());
+        return array_map(
+            static fn (string $line): string => trim((string) preg_replace('/ +/', ' ', $line)),
+            explode("\n", $tester->getDisplay()),
+        );
     }
 
     private function round(string $head, string $decision): void
