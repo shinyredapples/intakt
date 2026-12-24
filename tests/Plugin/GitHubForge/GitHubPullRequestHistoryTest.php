@@ -94,6 +94,19 @@ final class GitHubPullRequestHistoryTest extends TestCase
         $this->historyOver([$body]);
     }
 
+    #[TestWith(['loop[bot]'])]
+    #[TestWith([true])]
+    #[TestWith([[]])]
+    #[TestWith([['id' => 7]])]
+    #[TestWith([['login' => '']])]
+    #[TestWith([['login' => 7]])]
+    public function testAnAuthorThatNamesNoAccountIsAFailedRead(mixed $user): void
+    {
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->historyOver([$this->bodyOf([...self::PULL, 'user' => $user])]);
+    }
+
     /**
      * @param array<string, mixed> ...$pulls
      */

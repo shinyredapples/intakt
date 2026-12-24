@@ -60,7 +60,7 @@ final readonly class LoopSection
             ['tasks', count($intakt->tasks()), count($loop->tasks())],
             ['builds', $intakt->builds(), $this->inWords($loop->builds())],
             ['send-backs', $intakt->sendBacks(), $this->inWords($loop->sendBacks())],
-            ['merged tasks', $intakt->merged->count(), $loop->mergedTasks()],
+            ['merged tasks', $intakt->merged->count(), $loop->mergedTasks() ?? self::NOT_RECORDED],
             ['cycles to merge per merged task', $this->cyclesPerTask($intakt->merged), $this->cyclesPerLoopTask($loop)],
         ]);
     }
@@ -80,7 +80,7 @@ final readonly class LoopSection
 
         return match (true) {
             0 === $merged => '-',
-            null === $cycles->count => self::NOT_RECORDED,
+            null === $merged || null === $cycles->count => self::NOT_RECORDED,
             $cycles->complete => sprintf('%.1f', $cycles->count / $merged),
             default => sprintf('at least %.1f', intdiv(10 * $cycles->count, $merged) / 10),
         };
@@ -95,7 +95,7 @@ final readonly class LoopSection
         }
 
         if (!$loop->complete) {
-            $io->writeln('GitHub lists more pull requests than this report reads, so the oldest ones are missing.');
+            $io->writeln('GitHub lists more pull requests than this report reads, so the oldest ones are missing and the merged tasks cannot be told.');
         }
     }
 }

@@ -41,18 +41,20 @@ The averages divide by the merged tasks only. The token average is rounded to th
 
 **Whose task it is.** A pull request is the other loop's when the forge names that account as its author and no `change_handed_to_intakt` row names it (`HandedOverChanges`). Its tasks are the issues its text closes (`GitHubForge/Contract/ClosingReferences`), and it counts for each of them. One that closes no issue is left out, and a last line counts those opened or merged in the week. Other authors are ignored.
 
-**Send-back:** a head that went back and that a newer head of the pull request followed, in the week of the newer head's first row. `Infrastructure/LoopHeadHistory` reads the heads from `head_pending`, `head_red`, `round_queued` and `red_ci_sent_back` rows.
+**Send-back:** a head that went back and that a newer head of the pull request followed, in the week of the newer head's first row. `Infrastructure/LoopHeadHistory` reads the heads from `head_pending`, `head_red`, `round_queued` and `red_ci_sent_back` rows. Only a head's first row makes it newer, so a later row of an earlier head is no rework.
 
-A head goes back by a `red_ci_sent_back` row, or by a `judge_done` row whose round asks for changes, decided as the published verdict is (`Infrastructure/LoopRounds`). It counts once. A newer head that only merged main cannot be told from a rework and counts.
+A head goes back by a `red_ci_sent_back` row, or by a `judge_done` row whose round asks for changes, decided as the published verdict is (`ChangeDecision::publishedFromRows()`). It counts once. A newer head that only merged main cannot be told from a rework and counts.
 
-A round counts only when a `verdict_received` row of it carries the mode `reviewer-for-loop`, because in a `live` project the loop never sees Intakt's review of its heads. What the loop's own reviewers sent back is in no row.
+A round counts only when a `verdict_received` row of it carries the mode `reviewer-for-loop`, because in a `live` project the loop never sees Intakt's review of its heads. A round without a recorded quorum has no outcome and does not count. What the loop's own reviewers sent back is in no row.
 
 - **Builds:** the pull requests opened in the week plus those send-backs, always `at least`, because a run that pushed nothing leaves no trace.
 - **Cycles to merge:** the pull requests opened for the task plus their send-backs, up to its first merge, for a task first merged in the week.
 
-**`not recorded`** stands for a figure neither source holds, and for a minimum of 0. The send-backs of a pull request without a counted round are unknown, so a sum with them is `at least` the rest (`Domain/RecordedCount`). A pull request closed before the week adds nothing unknown to it.
+The totals count each pull request and each send-back once, also when it closes two issues. They cover every pull request with a task, listed or not.
 
-The listing ends after 50 pages of 100 pull requests, newest first. When GitHub has more, a line says so and the cycles are `at least`.
+**`not recorded`** stands for a figure neither source holds, and for a minimum of 0. Without a counted round by the end of the week (for cycles, by the merge), a pull request's send-backs are unknown. A sum with them is `at least` the rest (`Domain/RecordedCount`). A pull request closed before the week adds nothing unknown to the week's send-backs.
+
+The listing ends after 50 pages of 100 pull requests, newest first. When GitHub has more, a line says so and the send-backs are `at least`. Merged tasks, cycles and their average are `not recorded`, because a missing pull request may have merged a task first.
 
 The other loop's hand-overs by cause and its tokens are not shown.
 

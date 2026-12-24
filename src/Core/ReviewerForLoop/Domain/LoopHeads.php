@@ -13,35 +13,37 @@ final class LoopHeads
 {
     private ?string $newest = null;
     private ?string $sentBack = null;
-    // Each once, because a failed check and a review can both send one head back.
     /** @var array<string, true> */
-    private array $reworked = [];
+    private array $seen = [];
     /** @var list<DateTimeImmutable> */
     private array $reworks = [];
-    private bool $reviewed = false;
+    private ?DateTimeImmutable $reviewedAt = null;
 
+    // Only a head's first row, because a later row of an earlier head is no push of the loop.
     public function saw(string $head, DateTimeImmutable $at): void
     {
-        $this->newest = $head;
-
-        if (null === $this->sentBack || $head === $this->sentBack) {
+        if (isset($this->seen[$head])) {
             return;
         }
 
-        $this->reworked[$this->sentBack] = true;
-        $this->reworks[] = $at;
-        $this->sentBack = null;
+        $this->seen[$head] = true;
+        $this->newest = $head;
+
+        if (null !== $this->sentBack) {
+            $this->reworks[] = $at;
+            $this->sentBack = null;
+        }
     }
 
-    public function wasReviewed(): void
+    public function wasReviewed(DateTimeImmutable $at): void
     {
-        $this->reviewed = true;
+        $this->reviewedAt ??= $at;
     }
 
     // Not for a head the branch had already left, because its newer head was no answer to this.
     public function wentBack(string $head): void
     {
-        if ($head === $this->newest && !isset($this->reworked[$head])) {
+        if ($head === $this->newest) {
             $this->sentBack = $head;
         }
     }
@@ -54,8 +56,9 @@ final class LoopHeads
         return $this->reworks;
     }
 
-    public function isReviewed(): bool
+    // Of the first review that counted for the loop, because a report of an earlier moment must not know of a later one.
+    public function reviewedAt(): ?DateTimeImmutable
     {
-        return $this->reviewed;
+        return $this->reviewedAt;
     }
 }

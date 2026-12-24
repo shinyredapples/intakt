@@ -173,7 +173,7 @@ Tests of the search's start: `GitHubTaskPartsTest` (a retry planned days after t
 
 `Plugin/Forge/Contract/PullRequestHistory::of(project)` returns `PastPullRequests`: open, closed and merged pull requests alike, each a `PastPullRequest` (address, author, the `IssueNumbers` its text closes, and when it was opened, closed and merged). Only the [task report](task-report.md#the-other-loops-tasks) calls it.
 
-`GitHubPullRequestHistory` reads `GET /pulls` with `state=all`, 100 per page by creation, newest first, and follows the `Link` header for at most 50 pages; `complete` is false when more remain. It asks `BudgetReserve::admitInformational()` before each page and keeps a pull request listed twice once. An answer it cannot read is `ForgeReadFailed`. Test: `GitHubPullRequestHistoryTest`.
+`GitHubPullRequestHistory` reads `GET /pulls` with `state=all`, 100 per page by creation, newest first, and follows the `Link` header for at most 50 pages; `complete` is false when more remain. It asks `BudgetReserve::admitInformational()` before each page and keeps a pull request listed twice once. An answer it cannot read is `ForgeReadFailed`, an author that is neither `null` (a deleted account) nor an account with a name included. Test: `GitHubPullRequestHistoryTest`.
 
 Only `Plugin/Forge/Contract/ClosedPullRequestStop::readOpen()` calls `stateOf()`, for the watcher before its start transaction and for the review start ([A closed pull request](review-flow.md#a-closed-pull-request)); it answers true for `Open`, false for a local branch, and for a merged or closed pull request logs why and throws `PullRequestClosed`, the expected stop.
 

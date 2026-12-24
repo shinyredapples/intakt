@@ -99,13 +99,13 @@ final class LoopTasksTest extends TestCase
         self::assertEquals(RecordedCount::exactly(1), $this->report()->sendBacks());
     }
 
-    public function testAReviewIntaktKeptToItselfLeavesTheSendBacksAndCyclesNotRecorded(): void
+    public function testAReviewIntaktKeptToItselfLeavesTheSendBacksNotRecordedAndTheCyclesAMinimum(): void
     {
         $this->pull(7, ['merged' => self::LATER]);
         $this->reviewed('a1', 'changes', ['mode' => 'live']);
         $this->reviewed('b2', 'approve', ['mode' => 'live']);
 
-        self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::atLeast(1), RecordedCount::notRecorded(), RecordedCount::notRecorded())], $this->report()->tasks());
+        self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::atLeast(1), RecordedCount::notRecorded(), RecordedCount::atLeast(1))], $this->report()->tasks());
     }
 
     public function testOnlyAFailedCheckOnAPullRequestWithoutACountedReviewIsAMinimum(): void
@@ -135,12 +135,97 @@ final class LoopTasksTest extends TestCase
         self::assertNull($this->report()->tasks()[0]->cycles);
     }
 
-    public function testAnIncompleteListingMakesTheCyclesAMinimum(): void
+    public function testAnIncompleteListingLeavesTheFirstMergeFiguresNotRecordedAndTheSendBacksAMinimum(): void
     {
         $this->pull(7, ['merged' => self::LATER]);
+        $this->reviewed('a1', 'changes');
+        $this->reviewed('b2', 'approve');
+
+        $report = $this->reportOver(new PastPullRequests($this->pulls, false));
+
+        self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::atLeast(2), RecordedCount::atLeast(1), RecordedCount::notRecorded())], $report->tasks());
+        self::assertNull($report->mergedTasks());
+        self::assertEquals(RecordedCount::notRecorded(), $report->cycles());
+    }
+
+    public function testAnOlderOpenPullRequestWithoutAReviewLeavesTheTotalsNotRecorded(): void
+    {
+        $this->pull(7, ['opened' => self::LAST_WEEK]);
+
+        self::assertSame([], $this->report()->tasks());
+        self::assertEquals(RecordedCount::notRecorded(), $this->report()->builds());
+        self::assertEquals(RecordedCount::notRecorded(), $this->report()->sendBacks());
+    }
+
+    public function testAnOlderPullRequestLeftOffTheListMakesTheSendBackTotalAMinimum(): void
+    {
+        $this->pull(7);
+        $this->pull(6, ['opened' => self::LAST_WEEK], new IssueNumbers(41));
+        $this->reviewed('a1', 'changes');
+        $this->reviewed('b2', 'approve');
+
+        self::assertEquals(RecordedCount::atLeast(1), $this->report()->sendBacks());
+        self::assertEquals(RecordedCount::atLeast(2), $this->report()->builds());
+    }
+
+    public function testAWeekWithoutAPullRequestHasNoRecordedBuildsAndNoSendBack(): void
+    {
+        self::assertEquals(RecordedCount::notRecorded(), $this->report()->builds());
+        self::assertEquals(RecordedCount::exactly(0), $this->report()->sendBacks());
+    }
+
+    public function testAPullRequestThatClosesTwoIssuesCountsOnceInTheTotals(): void
+    {
+        $this->pull(7, [], new IssueNumbers(42, 43));
+        $this->reviewed('a1', 'changes');
+        $this->reviewed('b2', 'approve');
+
+        self::assertCount(2, $this->report()->tasks());
+        self::assertEquals(RecordedCount::atLeast(2), $this->report()->builds());
+        self::assertEquals(RecordedCount::exactly(1), $this->report()->sendBacks());
+    }
+
+    public function testALaterRowOfAnEarlierHeadAnswersNoSendBack(): void
+    {
+        $this->pull(7);
+        $this->row(LedgerEventKind::HeadPending, ['head' => 'a1']);
+        $this->reviewed('b2', 'changes');
+        $this->row(LedgerEventKind::HeadPending, ['head' => 'a1']);
+
+        self::assertEquals(RecordedCount::exactly(0), $this->report()->sendBacks());
+
+        $this->row(LedgerEventKind::HeadPending, ['head' => 'c3']);
+
+        self::assertEquals(RecordedCount::exactly(1), $this->report()->sendBacks());
+    }
+
+    public function testAReviewRecordedAfterTheWeekLeavesTheSendBacksNotRecorded(): void
+    {
+        $this->pull(7);
+        $this->now = '2026-12-22T10:00:00Z';
         $this->reviewed('a1', 'approve');
 
-        self::assertEquals(RecordedCount::atLeast(1), $this->reportOver(new PastPullRequests($this->pulls, false))->cycles());
+        self::assertEquals(RecordedCount::notRecorded(), $this->report()->sendBacks());
+    }
+
+    #[TestWith([self::LATER, true])]
+    #[TestWith(['2026-12-16T10:00:01Z', false])]
+    public function testOnlyAReviewRecordedByTheMergeMakesTheCyclesExact(string $reviewed, bool $exact): void
+    {
+        $this->pull(7, ['merged' => self::LATER]);
+        $this->now = $reviewed;
+        $this->reviewed('a1', 'approve');
+
+        self::assertEquals($exact ? RecordedCount::exactly(1) : RecordedCount::atLeast(1), $this->report()->cycles());
+    }
+
+    public function testARoundWithoutARecordedQuorumLeavesTheSendBacksNotRecorded(): void
+    {
+        $this->pull(7);
+        $this->reviewed('a1', 'changes', ['quorum' => null]);
+        $this->reviewed('b2', 'approve', ['quorum' => null]);
+
+        self::assertEquals(RecordedCount::notRecorded(), $this->report()->sendBacks());
     }
 
     #[TestWith(['someone'])]

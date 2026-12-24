@@ -32,24 +32,26 @@ final readonly class LoopTaskReport
         return array_values(array_filter($tasks, static fn (LoopTaskOutcomes $task): bool => null !== $task->builds->count || $task->cycles instanceof RecordedCount));
     }
 
+    // Over the pull requests and not the listed tasks, because one that closes two issues is one build, and one of a task left off the list can still hold an unknown.
     public function builds(): RecordedCount
     {
-        return RecordedCount::sumOf(...array_column($this->tasks(), 'builds'));
+        return $this->buildsOf($this->pullsOfTheTasks(), $this->sendBacks());
     }
 
     public function sendBacks(): RecordedCount
     {
-        return RecordedCount::sumOf(...array_column($this->tasks(), 'sendBacks'));
+        return $this->sendBacksInTheWeek($this->pullsOfTheTasks());
     }
 
-    public function mergedTasks(): int
+    // Unknown with pull requests missing from the listing, because one of them may have merged a task first.
+    public function mergedTasks(): ?int
     {
-        return count($this->cyclesOfMergedTasks());
+        return $this->complete ? count($this->cyclesOfMergedTasks()) : null;
     }
 
     public function cycles(): RecordedCount
     {
-        return RecordedCount::sumOf(...$this->cyclesOfMergedTasks());
+        return $this->complete ? RecordedCount::sumOf(...$this->cyclesOfMergedTasks()) : RecordedCount::notRecorded();
     }
 
     // Only those of the week, because an older one is no news and the number would only grow.
@@ -65,11 +67,7 @@ final readonly class LoopTaskReport
     {
         $pullsOfTasks = [];
 
-        foreach ($this->pulls as $pull) {
-            if (!$this->week->endsAfter($pull->openedAt())) {
-                continue;
-            }
-
+        foreach ($this->pullsOfTheTasks() as $pull) {
             foreach ($pull->tasks() as $task) {
                 $pullsOfTasks[$task][] = $pull;
             }
@@ -80,28 +78,58 @@ final readonly class LoopTaskReport
         return $pullsOfTasks;
     }
 
-    // Builds are only ever a minimum, because a run of the loop that pushed nothing leaves no trace in the ledger or on the forge.
+    /**
+     * @return list<LoopPullRequest>
+     */
+    private function pullsOfTheTasks(): array
+    {
+        return array_values(array_filter($this->pulls, fn (LoopPullRequest $pull): bool => [] !== $pull->tasks() && $this->week->endsAfter($pull->openedAt())));
+    }
+
     /**
      * @param non-empty-list<LoopPullRequest> $pulls
      */
     private function outcomesOf(int $task, array $pulls): LoopTaskOutcomes
     {
+        $sendBacks = $this->sendBacksInTheWeek($pulls);
+
+        return new LoopTaskOutcomes($task, $this->buildsOf($pulls, $sendBacks), $sendBacks, $this->cyclesOf($pulls));
+    }
+
+    // Builds are only ever a minimum, because a run of the loop that pushed nothing leaves no trace in the ledger or on the forge.
+    /**
+     * @param list<LoopPullRequest> $pulls
+     */
+    private function buildsOf(array $pulls, RecordedCount $sendBacks): RecordedCount
+    {
         $opened = count(array_filter($pulls, fn (LoopPullRequest $pull): bool => $this->week->holds($pull->openedAt())));
+
+        return RecordedCount::atLeast($opened + ($sendBacks->count ?? 0));
+    }
+
+    // A minimum with pull requests missing from the listing, because an older one can still have been sent back.
+    /**
+     * @param list<LoopPullRequest> $pulls
+     */
+    private function sendBacksInTheWeek(array $pulls): RecordedCount
+    {
         $sendBacks = $this->sendBacksOf(
             array_filter($pulls, fn (LoopPullRequest $pull): bool => $pull->couldGoBackIn($this->week)),
             $this->week->holds(...),
+            $this->week->endsAfter(...),
         );
 
-        return new LoopTaskOutcomes($task, RecordedCount::atLeast($opened + ($sendBacks->count ?? 0)), $sendBacks, $this->cyclesOf($pulls));
+        return $this->complete ? $sendBacks : $sendBacks->asMinimum();
     }
 
     /**
      * @param array<int, LoopPullRequest>       $pulls
      * @param callable(DateTimeImmutable): bool $counts
+     * @param callable(DateTimeImmutable): bool $isByThen
      */
-    private function sendBacksOf(array $pulls, callable $counts): RecordedCount
+    private function sendBacksOf(array $pulls, callable $counts, callable $isByThen): RecordedCount
     {
-        return RecordedCount::sumOf(...array_values(array_map(static fn (LoopPullRequest $pull): RecordedCount => $pull->sendBacks($counts(...)), $pulls)));
+        return RecordedCount::sumOf(...array_values(array_map(static fn (LoopPullRequest $pull): RecordedCount => $pull->sendBacks($counts(...), $isByThen(...)), $pulls)));
     }
 
     // The definition of LedgerMergeCycles, because only equal definitions compare: the pull requests opened for the task and their send-backs up to its first merge.
@@ -117,10 +145,14 @@ final readonly class LoopTaskReport
             return null;
         }
 
-        $opened = array_filter($pulls, static fn (LoopPullRequest $pull): bool => $pull->openedAt() <= $merge);
-        $cycles = $this->sendBacksOf($opened, static fn (DateTimeImmutable $moment): bool => $moment <= $merge)->plus(count($opened));
+        if (!$this->complete) {
+            return RecordedCount::notRecorded();
+        }
 
-        return $this->complete ? $cycles : $cycles->asMinimum();
+        $opened = array_filter($pulls, static fn (LoopPullRequest $pull): bool => $pull->openedAt() <= $merge);
+        $isByTheMerge = static fn (DateTimeImmutable $moment): bool => $moment <= $merge;
+
+        return $this->sendBacksOf($opened, $isByTheMerge, $isByTheMerge)->plus(count($opened));
     }
 
     /**

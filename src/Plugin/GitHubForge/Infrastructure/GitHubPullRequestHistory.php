@@ -93,11 +93,9 @@ final readonly class GitHubPullRequestHistory implements PullRequestHistory
      */
     private function pastPullRequest(stdClass $pull): PastPullRequest
     {
-        $author = $pull->user ?? null;
-
         return new PastPullRequest(
             $this->addressOf($pull),
-            $author instanceof stdClass ? $this->textIn($author, 'login') : null,
+            $this->authorOf($pull),
             $this->closing->in($this->textIn($pull, 'body') ?? ''),
             $this->momentIn($pull, 'created_at') ?? throw new ForgeReadFailed('GitHub listed a pull request without the moment it was opened.'),
             $this->momentIn($pull, 'closed_at'),
@@ -120,6 +118,25 @@ final readonly class GitHubPullRequestHistory implements PullRequestHistory
         }
 
         return $id;
+    }
+
+    // Null only as GitHub gives a deleted account, because any other unreadable author would drop the pull request from a report unseen.
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function authorOf(stdClass $pull): ?string
+    {
+        $author = $pull->user ?? null;
+
+        if (null === $author) {
+            return null;
+        }
+
+        if (!$author instanceof stdClass) {
+            throw new ForgeReadFailed('GitHub listed a pull request whose author is not an account.');
+        }
+
+        return $this->textIn($author, 'login') ?? throw new ForgeReadFailed('GitHub listed a pull request whose author has no name.');
     }
 
     // Null for a field GitHub left empty, and a failed read for any other value, because a skipped merge or author would change the counts unseen.

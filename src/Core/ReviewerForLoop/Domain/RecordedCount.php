@@ -42,7 +42,7 @@ final readonly class RecordedCount
 
     public function plus(int $more): self
     {
-        return null === $this->count ? $this : new self($this->count + $more, $this->complete);
+        return null === $this->count ? self::atLeast($more) : new self($this->count + $more, $this->complete);
     }
 
     public function asMinimum(): self

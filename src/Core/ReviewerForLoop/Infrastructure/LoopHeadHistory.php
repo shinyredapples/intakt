@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
+use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\ReviewStarted;
 use Intakt\Core\Review\Contract\VerdictReceived;
 use Intakt\Core\Review\Contract\VerdictStepDone;
@@ -76,7 +77,7 @@ final class LoopHeadHistory
     {
         $round = PayloadFields::of($recorded)->text('round') ?? '';
 
-        if (!isset($this->started[$round], $this->headsOfRounds[$round], $this->verdicts[$round]) || !$this->rounds->countForTheLoop($this->verdicts[$round])) {
+        if (!isset($this->started[$round], $this->headsOfRounds[$round], $this->verdicts[$round])) {
             return;
         }
 
@@ -86,10 +87,16 @@ final class LoopHeadHistory
             return;
         }
 
-        [$change, $head] = $this->headsOfRounds[$round];
-        $this->changes[$change]->wasReviewed();
+        $outcome = $this->rounds->outcomeOf($this->started[$round], $this->verdicts[$round], $judged);
 
-        if ($this->rounds->asksForChanges($this->started[$round], $this->verdicts[$round], $judged)) {
+        if (!$outcome instanceof Decision) {
+            return;
+        }
+
+        [$change, $head] = $this->headsOfRounds[$round];
+        $this->changes[$change]->wasReviewed($recorded->recordedAt);
+
+        if (Decision::Changes === $outcome) {
             $this->changes[$change]->wentBack($head);
         }
     }

@@ -45,11 +45,13 @@ final readonly class LoopPullRequest
     // Only a minimum without a review that counted for the loop, because then the loop's own reviewers decided and nothing here records what they said.
     /**
      * @param Closure(DateTimeImmutable): bool $counts
+     * @param Closure(DateTimeImmutable): bool $isByThen
      */
-    public function sendBacks(Closure $counts): RecordedCount
+    public function sendBacks(Closure $counts, Closure $isByThen): RecordedCount
     {
         $sendBacks = count(array_filter($this->heads->reworks(), $counts));
+        $reviewedAt = $this->heads->reviewedAt();
 
-        return $this->heads->isReviewed() ? RecordedCount::exactly($sendBacks) : RecordedCount::atLeast($sendBacks);
+        return $reviewedAt instanceof DateTimeImmutable && $isByThen($reviewedAt) ? RecordedCount::exactly($sendBacks) : RecordedCount::atLeast($sendBacks);
     }
 }
