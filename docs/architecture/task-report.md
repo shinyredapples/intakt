@@ -1,8 +1,8 @@
-## The task report: Intakt's outcomes per task
+## The task report: Intakt's and the other loop's outcomes per task
 
-Plan task T72 ([Replacing the earlier loop](../plan.md#replacing-the-earlier-loop)). `intakt:reviewer-for-loop:task-report <project> [--until=<moment>]` (`UseCase/TaskReport/TaskReportCommand` in `Core/ReviewerForLoop`) prints, for one week, the builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task of the project, then the totals.
+Plan task T72 ([Replacing the earlier loop](../plan.md#replacing-the-earlier-loop)). `intakt:reviewer-for-loop:task-report <project> [--until=<moment>] [--loop=<account>]` (`UseCase/TaskReport/TaskReportCommand` in `Core/ReviewerForLoop`) prints, for one week, the builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task of the project, then the totals. With `--loop` it adds [the other loop's tasks](#the-other-loops-tasks).
 
-It reads only the ledger and, through `Forge/Contract/PullRequestStates::mergedAt()`, whether and when a pull request was merged. It writes nothing. It shows no limits, reset times or failure texts from the ledger, and no figures of another loop.
+It reads only the ledger and, through `Forge/Contract/PullRequestStates::mergedAt()`, whether and when a pull request was merged; with `--loop` also `PullRequestHistory::of()`. It writes nothing. It shows no limits, reset times or failure texts from the ledger.
 
 **The week** is `Domain/Week::endingAt()`, the half-open range of the seven days before `--until` (the `ClockInterface` now without it). A row belongs to the week it was recorded in, a merge to the week of the forge's merge moment. An unreadable `--until` exits with 2.
 
@@ -24,7 +24,7 @@ A pull request no build of this install opened has no task, and its rows are lef
 
 **Merged tasks** (`Infrastructure/LedgerMergedTasks`). Each run asks the forge once about every pull request a passed `pull_request` step of the project opened before the week's end. A task counts in the week of its first merge, so in one week only. It is listed also without another event in that week.
 
-**Cycles to merge** (`Infrastructure/LedgerMergeCycles`): one for each pull request opened for the task, plus one for each accepted rework of them (the send-back rule above), up to the first merge and from any week. A merged pull request counts also when the forge dates its merge before the row of its opening, so the count is at least 1. A count of another loop has to follow the same definition to be comparable.
+**Cycles to merge** (`Infrastructure/LedgerMergeCycles`): one for each pull request opened for the task, plus one for each accepted rework of them (the send-back rule above), up to the first merge and from any week. A merged pull request counts also when the forge dates its merge before the row of its opening, so the count is at least 1. The other loop's count below follows the same definition.
 
 **Tokens** are everything the ledger holds for the task before the week's end, from any week, with cached tokens included:
 
@@ -35,8 +35,31 @@ The count is shown as `at least` a number when a part of it is unknown: a build 
 
 The averages divide by the merged tasks only. The token average is rounded to the nearest whole number. When one task's count is `at least`, the average is too, and it is rounded down.
 
+### The other loop's tasks
+
+`--loop=<account>` names the account that opens the other loop's pull requests, as GitHub gives their author (`my-loop[bot]`, any letter case). A blank one exits with 2. `Infrastructure/LoopTasks` then builds a `Domain/LoopTaskReport` for the same week, and `UseCase/TaskReport/LoopSection` prints its tasks and a table with both sides' totals.
+
+**Whose task it is.** A pull request is the other loop's when the forge names that account as its author and no `change_handed_to_intakt` row names it (`HandedOverChanges`). Its tasks are the issues its text closes (`GitHubForge/Contract/ClosingReferences`), and it counts for each of them. One that closes no issue is left out, and a last line counts those opened or merged in the week. Other authors are ignored.
+
+**Send-back:** a head that went back and that a newer head of the pull request followed, in the week of the newer head's first row. `Infrastructure/LoopHeadHistory` reads the heads from `head_pending`, `head_red`, `round_queued` and `red_ci_sent_back` rows.
+
+A head goes back by a `red_ci_sent_back` row, or by a `judge_done` row whose round asks for changes, decided as the published verdict is (`Infrastructure/LoopRounds`). It counts once. A newer head that only merged main cannot be told from a rework and counts.
+
+A round counts only when a `verdict_received` row of it carries the mode `reviewer-for-loop`, because in a `live` project the loop never sees Intakt's review of its heads. What the loop's own reviewers sent back is in no row.
+
+- **Builds:** the pull requests opened in the week plus those send-backs, always `at least`, because a run that pushed nothing leaves no trace.
+- **Cycles to merge:** the pull requests opened for the task plus their send-backs, up to its first merge, for a task first merged in the week.
+
+**`not recorded`** stands for a figure neither source holds, and for a minimum of 0. The send-backs of a pull request without a counted round are unknown, so a sum with them is `at least` the rest (`Domain/RecordedCount`). A pull request closed before the week adds nothing unknown to it.
+
+The listing ends after 50 pages of 100 pull requests, newest first. When GitHub has more, a line says so and the cycles are `at least`.
+
+The other loop's hand-overs by cause and its tokens are not shown.
+
+### Failures and tests
+
 **When the forge does not answer.** `ForgeRateLimited` and `ForgeReadFailed` end the command with 1 and no report, because a part would read as the whole. The message for a rate limit leaves out the reset time. A pull request that GitHub does not find in the project's own repository is a `ForgeReadFailed` too.
 
 Only a pull request whose address names another repository (`ChangeNotFound`) is left out: it adds no merge, cycle or review tokens, and a last line says how many there were.
 
-Tests: `TaskReportTest` (the totals), `LedgerTaskReportTest` (the counting rules), `LedgerMergedTasksTest` (merges, cycles and tokens), `TaskReportOnSqliteTest` (the command over a recorded ledger on SQLite and a recorded forge).
+Tests: `TaskReportTest` (the totals), `LedgerTaskReportTest` (the counting rules), `LedgerMergedTasksTest` (merges, cycles and tokens), `LoopTasksTest` (the other loop's tasks and measures), `TaskReportOnSqliteTest` (the command over a recorded ledger on SQLite and a recorded forge, both sides included).

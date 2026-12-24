@@ -1,0 +1,229 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\ReviewerForLoop\Infrastructure;
+
+use DateTimeImmutable;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
+use Intakt\Core\Review\Contract\ChangeDecision;
+use Intakt\Core\ReviewerForLoop\Domain\LoopHeads;
+use Intakt\Core\ReviewerForLoop\Domain\LoopPullRequest;
+use Intakt\Core\ReviewerForLoop\Domain\LoopTaskOutcomes;
+use Intakt\Core\ReviewerForLoop\Domain\LoopTaskReport;
+use Intakt\Core\ReviewerForLoop\Domain\RecordedCount;
+use Intakt\Core\ReviewerForLoop\Domain\Week;
+use Intakt\Core\ReviewerForLoop\Infrastructure\LoopHeadHistory;
+use Intakt\Core\ReviewerForLoop\Infrastructure\LoopRounds;
+use Intakt\Core\ReviewerForLoop\Infrastructure\LoopTasks;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\IssueNumbers;
+use Intakt\Plugin\Forge\Contract\PastPullRequest;
+use Intakt\Plugin\Forge\Contract\PastPullRequests;
+use Intakt\Plugin\Forge\Contract\PullRequestHistory;
+use Intakt\Tests\Support\StoredSerializerFactory;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+use Symfony\Component\Uid\Uuid;
+
+#[CoversClass(LoopTasks::class)]
+#[CoversClass(LoopHeadHistory::class)]
+#[CoversClass(LoopRounds::class)]
+#[CoversClass(LoopHeads::class)]
+#[CoversClass(LoopPullRequest::class)]
+#[CoversClass(LoopTaskReport::class)]
+#[CoversClass(LoopTaskOutcomes::class)]
+#[CoversClass(RecordedCount::class)]
+final class LoopTasksTest extends TestCase
+{
+    private const string LAST_WEEK = '2026-12-10T10:00:00Z';
+    private const string THIS_WEEK = '2026-12-15T10:00:00Z';
+    private const string LATER = '2026-12-16T10:00:00Z';
+
+    /** @var list<RecordedEvent> */
+    private array $rows = [];
+    /** @var list<PastPullRequest> */
+    private array $pulls = [];
+
+    public function testASentBackHeadFollowedByANewerHeadIsOneSendBackAndOneMoreBuildAndCycle(): void
+    {
+        $this->pull(7, mergedAt: self::LATER);
+        $this->reviewed('a1', 'changes');
+        $this->reviewed('b2', 'approve');
+
+        self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::atLeast(2), RecordedCount::exactly(1), RecordedCount::exactly(2))], $this->report()->tasks());
+    }
+
+    public function testAHeadThatAFailedCheckAndAReviewBothSentBackCountsOnce(): void
+    {
+        $this->pull(7);
+        $this->reviewed('a1', 'changes');
+        $this->row(LedgerEventKind::RedCiSentBack, ['head' => 'a1']);
+        $this->row(LedgerEventKind::HeadPending, ['head' => 'b2']);
+
+        self::assertEquals(RecordedCount::exactly(1), $this->report()->sendBacks());
+    }
+
+    public function testASentBackHeadWithoutANewerHeadIsNoSendBack(): void
+    {
+        $this->pull(7);
+        $this->reviewed('a1', 'changes');
+
+        self::assertEquals(RecordedCount::exactly(0), $this->report()->sendBacks());
+    }
+
+    public function testANewerHeadAfterAnApprovalIsNoSendBack(): void
+    {
+        $this->pull(7);
+        $this->reviewed('a1', 'approve');
+        $this->reviewed('b2', 'approve');
+
+        self::assertEquals(RecordedCount::exactly(0), $this->report()->sendBacks());
+    }
+
+    public function testAnApprovalWithAnOpenP1SendsTheHeadBackAsThePublishedVerdictDoes(): void
+    {
+        $this->pull(7);
+        $this->reviewed('a1', 'approve', ['act' => ['f1'], 'findings' => [['id' => 'f1', 'severity' => 'P1', 'text' => 'A guard is missing.']]]);
+        $this->reviewed('b2', 'approve');
+
+        self::assertEquals(RecordedCount::exactly(1), $this->report()->sendBacks());
+    }
+
+    public function testAReviewIntaktKeptToItselfLeavesTheSendBacksAndCyclesNotRecorded(): void
+    {
+        $this->pull(7, mergedAt: self::LATER);
+        $this->reviewed('a1', 'changes', mode: 'live');
+        $this->reviewed('b2', 'approve', mode: 'live');
+
+        self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::atLeast(1), RecordedCount::notRecorded(), RecordedCount::notRecorded())], $this->report()->tasks());
+    }
+
+    public function testOnlyAFailedCheckOnAPullRequestWithoutACountedReviewIsAMinimum(): void
+    {
+        $this->pull(7);
+        $this->row(LedgerEventKind::RedCiSentBack, ['head' => 'a1']);
+        $this->row(LedgerEventKind::RoundQueued, ['head' => 'b2', 'round' => 'r']);
+
+        self::assertEquals(RecordedCount::atLeast(1), $this->report()->sendBacks());
+    }
+
+    public function testReworksOfAnEarlierWeekCountTowardTheCyclesOnly(): void
+    {
+        $this->pull(7, self::LAST_WEEK, self::LATER);
+        $this->reviewed('a1', 'changes', at: self::LAST_WEEK);
+        $this->reviewed('b2', 'approve', at: self::LAST_WEEK);
+
+        self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::notRecorded(), RecordedCount::exactly(0), RecordedCount::exactly(2))], $this->report()->tasks());
+    }
+
+    public function testATaskMergedFirstInAnEarlierWeekHasNoCyclesInThisWeek(): void
+    {
+        $this->pull(6, self::LAST_WEEK, self::LAST_WEEK);
+        $this->pull(7, mergedAt: self::LATER);
+
+        self::assertNull($this->report()->tasks()[0]->cycles);
+    }
+
+    public function testAnIncompleteListingMakesTheCyclesAMinimum(): void
+    {
+        $this->pull(7, mergedAt: self::LATER);
+        $this->reviewed('a1', 'approve');
+
+        self::assertEquals(RecordedCount::atLeast(1), $this->reportOver(new PastPullRequests($this->pulls, false))->cycles());
+    }
+
+    #[TestWith(['someone'])]
+    #[TestWith([null])]
+    public function testAPullRequestOfAnotherAuthorIsNotALoopTask(?string $author): void
+    {
+        $this->pulls[] = new PastPullRequest(new ChangeId($this->address(7)), $author, new IssueNumbers(42), new DateTimeImmutable(self::THIS_WEEK));
+
+        self::assertSame([], $this->report()->tasks());
+    }
+
+    public function testAPullRequestHandedToIntaktIsNotALoopTask(): void
+    {
+        $this->pull(7);
+        $this->row(LedgerEventKind::ChangeHandedToIntakt, ['head' => 'a1']);
+
+        self::assertSame([], $this->report()->tasks());
+    }
+
+    public function testALoopPullRequestThatClosesNoIssueIsLeftOutAndCounted(): void
+    {
+        $this->pull(7, closes: new IssueNumbers());
+        $this->pull(6, self::LAST_WEEK, closes: new IssueNumbers());
+
+        self::assertSame([], $this->report()->tasks());
+        self::assertSame(1, $this->report()->pullRequestsWithoutTask());
+    }
+
+    public function testRowsOfAnotherProjectWithTheSameAddressDoNotCount(): void
+    {
+        $this->pull(7);
+        $this->reviewed('a1', 'changes', ['project' => 'beta']);
+        $this->reviewed('b2', 'approve', ['project' => 'beta']);
+
+        self::assertEquals(RecordedCount::notRecorded(), $this->report()->sendBacks());
+    }
+
+    private function pull(int $number, string $openedAt = self::THIS_WEEK, ?string $mergedAt = null, IssueNumbers $closes = new IssueNumbers(42)): void
+    {
+        $merged = null === $mergedAt ? null : new DateTimeImmutable($mergedAt);
+        $this->pulls[] = new PastPullRequest(new ChangeId($this->address($number)), 'Loop[bot]', $closes, new DateTimeImmutable($openedAt), $merged, $merged);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function reviewed(string $head, string $decision, array $fields = [], string $mode = 'reviewer-for-loop', string $at = self::THIS_WEEK): void
+    {
+        $round = ['round' => 'round-'.$head, ...$fields];
+        $this->row(LedgerEventKind::ReviewStarted, ['reviewers' => 1, 'number' => 1, 'task' => '', 'quorum' => 'all', ...$round], $at);
+        $this->row(LedgerEventKind::RoundQueued, ['head' => $head, ...$round], $at);
+        $this->row(LedgerEventKind::VerdictReceived, ['reviewer' => 'r1', 'role' => 'correctness', 'tier' => 'standard', 'decision' => $decision, 'mode' => $mode, ...$round, 'findings' => 0], $at);
+        $this->row(LedgerEventKind::JudgeDone, ['act' => [], 'follow_ups' => [], 'findings' => [], ...$round], $at);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function row(LedgerEventKind $kind, array $fields, string $at = self::THIS_WEEK): void
+    {
+        $this->rows[] = new RecordedEvent(Uuid::v4(), new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => strtolower($this->address(7)), ...$fields], JSON_THROW_ON_ERROR)), new DateTimeImmutable($at));
+    }
+
+    private function address(int $number): string
+    {
+        return 'https://github.com/Acme/Alpha/pull/'.$number;
+    }
+
+    private function report(): LoopTaskReport
+    {
+        return $this->reportOver(new PastPullRequests($this->pulls, true));
+    }
+
+    private function reportOver(PastPullRequests $listed): LoopTaskReport
+    {
+        $forge = self::createStub(PullRequestHistory::class);
+        $forge->method('of')->willReturn($listed);
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readOfKinds')->willReturnCallback(fn (LedgerEventKind ...$kinds): RecordedEvents => $this->rowsOf(...$kinds));
+        $ledger->method('readOfKindsMentioning')->willReturnCallback(fn (mixed $texts, LedgerEventKind ...$kinds): RecordedEvents => $this->rowsOf(...$kinds));
+
+        return new LoopTasks($forge, new HandedOverChanges($ledger), $ledger, new LedgerPayloads(StoredSerializerFactory::create()), new LoopRounds(new ChangeDecision()))->of('alpha', 'loop[bot]', Week::endingAt(new DateTimeImmutable('2026-12-21T00:00:00Z')));
+    }
+
+    private function rowsOf(LedgerEventKind ...$kinds): RecordedEvents
+    {
+        return new RecordedEvents(array_values(array_filter($this->rows, static fn (RecordedEvent $row): bool => in_array($row->event->kind, $kinds, true))));
+    }
+}

@@ -77,7 +77,15 @@ It prints one line per task for the last seven days: how often Intakt built it, 
 
 For a task merged in the week it also prints the cycles to merge (1 when the first pull request was merged without a rework) and the tokens the task used. The last total gives both per merged task. Intakt asks GitHub when its pull requests were merged, so the report needs the GitHub App from the setup.
 
-The report shows no limits and no reset times. It covers Intakt's tasks only, not those of your other loop. [The reference](../reference/user-manual.md#the-task-report) says exactly what is counted.
+To see your other loop beside Intakt, name the account that opens its pull requests:
+
+```
+php bin/console intakt:reviewer-for-loop:task-report alpha --loop='my-loop[bot]'
+```
+
+This adds that loop's builds, send-backs and cycles to merge, and a table with both sides. `at least` marks a minimum, and `not recorded` a figure nobody wrote down.
+
+The report shows no limits and no reset times. [The reference](../reference/user-manual.md#the-task-report) says exactly what is counted.
 
 ## What it does not do yet
 

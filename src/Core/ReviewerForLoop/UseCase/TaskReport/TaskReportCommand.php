@@ -6,50 +6,56 @@ namespace Intakt\Core\ReviewerForLoop\UseCase\TaskReport;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Core\ReviewerForLoop\Domain\LoopTaskReport;
 use Intakt\Core\ReviewerForLoop\Domain\MergedTasks;
 use Intakt\Core\ReviewerForLoop\Domain\TaskOutcomes;
 use Intakt\Core\ReviewerForLoop\Domain\TaskReport;
 use Intakt\Core\ReviewerForLoop\Domain\TaskTokens;
 use Intakt\Core\ReviewerForLoop\Domain\Week;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerTaskReport;
+use Intakt\Core\ReviewerForLoop\Infrastructure\LoopTasks;
 use Intakt\Core\ReviewerForLoop\Infrastructure\RecordedMoment;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Symfony\Component\Clock\ClockInterface;
-use Symfony\Component\Console\Attribute\Argument;
 use Symfony\Component\Console\Attribute\AsCommand;
-use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:reviewer-for-loop:task-report', description: 'Print the week\'s builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task Intakt built in a project, from the ledger and the forge')]
+#[AsCommand(name: 'intakt:reviewer-for-loop:task-report', description: 'Print the week\'s builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task Intakt built in a project, from the ledger and the forge, and with --loop another loop\'s beside them')]
 final readonly class TaskReportCommand
 {
     private const string NONE = '-';
 
     public function __construct(
         private LedgerTaskReport $reports,
+        private LoopTasks $loopTasks,
+        private LoopSection $loopSection,
         private ClockInterface $clock,
     ) {
     }
 
-    public function __invoke(
-        SymfonyStyle $io,
-        #[Argument('The project, as named in the configuration')]
-        string $project,
-        #[Option('End of the week as a moment with offset, for example 2026-11-09T00:00:00Z; the week is the seven days before it (default: now)')]
-        ?string $until = null,
-    ): int {
-        $end = null === $until ? $this->clock->now()->setTimezone(new DateTimeZone('UTC')) : RecordedMoment::parse($until);
+    public function __invoke(SymfonyStyle $io, #[MapInput] TaskReportInput $input): int
+    {
+        $end = null === $input->until ? $this->clock->now()->setTimezone(new DateTimeZone('UTC')) : RecordedMoment::parse($input->until);
         if (!$end instanceof DateTimeImmutable) {
-            $io->error(sprintf('Cannot read the end of the week %s.', $until));
+            $io->error(sprintf('Cannot read the end of the week %s.', $input->until));
+
+            return Command::INVALID;
+        }
+
+        // Refused, because a blank account would match no pull request and read as a loop that did nothing.
+        if (null !== $input->loop && '' === trim($input->loop)) {
+            $io->error('Name the account that opens the other loop\'s pull requests.');
 
             return Command::INVALID;
         }
 
         try {
-            $report = $this->reports->of($project, Week::endingAt($end));
+            $report = $this->reports->of($input->project, Week::endingAt($end));
+            $loop = null === $input->loop ? null : $this->loopTasks->of($input->project, trim($input->loop), $report->week);
         } catch (ForgeRateLimited) {
             // Without the failure's own message, because it names the reset time and this report shows none.
             $io->error('GitHub accepts no more reads for now, so the merges cannot be read. Run the report again later.');
@@ -61,7 +67,11 @@ final readonly class TaskReportCommand
             return Command::FAILURE;
         }
 
-        $this->print($io, $project, $report);
+        $this->print($io, $input->project, $report);
+
+        if ($loop instanceof LoopTaskReport) {
+            $this->loopSection->print($io, $report, $loop);
+        }
 
         return Command::SUCCESS;
     }
