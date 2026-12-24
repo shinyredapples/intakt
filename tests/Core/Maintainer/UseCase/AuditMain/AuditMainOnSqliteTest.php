@@ -255,7 +255,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $this->nextLook();
 
         self::assertCount(2, $this->recorded());
-        self::assertSame([self::CARD[0]], array_last($this->publishedCards()));
+        self::assertSame([[self::CARD[0]], [self::CARD[0]]], $this->publishedCards());
     }
 
     public function testAClosedIssuePublishesTheOpenPageWithoutItsCard(): void
