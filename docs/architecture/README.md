@@ -63,6 +63,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Project memory](project-memory.md): what Intakt learned about a project, handed to reviewers.
 - [Ledger](ledger.md): the append-only event log that everything else reads.
 - [The weekly report: the loop's reviews and Intakt's](weekly-report.md): a weekly comparison of review results.
+- [The task report](task-report.md): a week's builds, send-backs and hand-overs by cause of each task Intakt built.
 
 ### Dashboard
 
