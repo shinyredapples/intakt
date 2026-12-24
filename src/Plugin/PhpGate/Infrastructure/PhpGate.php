@@ -9,6 +9,7 @@ use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Plugin\Gate\Contract\CheckSteps;
 use Intakt\Plugin\Gate\Contract\DependencyStep;
 use Intakt\Plugin\Gate\Contract\Gate;
+use Intakt\Plugin\Gate\Contract\GatesCacheStep;
 use Intakt\Plugin\Gate\Contract\LockFiles;
 use Intakt\Plugin\PhpGate\Contract\PhpGateSteps;
 
@@ -52,5 +53,15 @@ final readonly class PhpGate implements Gate
         }
 
         return new DependencyStep(new LockFiles(...self::LOCK_FILES), PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::LOCKED_INSTALL, PhpGateSteps::GENERATE, PhpGateSteps::INSTALL);
+    }
+
+    public function gatesCacheStep(?string $configuredCommand): ?GatesCacheStep
+    {
+        if (null !== $configuredCommand && '' !== trim($configuredCommand)) {
+            return null;
+        }
+
+        // The lock file and the gates' own folder, as in CI's cache key.
+        return new GatesCacheStep(PhpGateSteps::GATES_CACHE_VARIABLE, 'composer.lock', 'config/gates', PhpGateSteps::CHECK, PhpGateSteps::STATIC_GATES);
     }
 }
