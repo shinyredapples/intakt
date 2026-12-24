@@ -68,7 +68,7 @@ final readonly class LedgerMergedTasks
                 continue;
             }
 
-            $opened[$change] = new OpenedPullRequest($change, (int) $task, $opened[$change]->openedAt ??$recorded->recordedAt);
+            $opened[$change] = new OpenedPullRequest($change, (int) $task, $opened[$change]->openedAt ?? $recorded->recordedAt);
         }
 
         return array_values($opened);
