@@ -59,15 +59,15 @@ final readonly class SizeHandOvers
         return $command->project === $fields->text('project') && $command->head === $fields->text('head') && null !== $change && ChangeAddress::sameChange($change, $command->change);
     }
 
-    // Only a size written as null means a change too large to read, because a missing or malformed one would otherwise be published as that.
+    // Only a size written as null means a change too large to read, because a missing or malformed one would otherwise be published as that; a size within the limit contradicts the hand-over, so publishing it would tell the caller something false.
     private function claimOf(RecordedEvent $split, PublishSizeHandOver $command): ?SizeHandOverClaim
     {
         $fields = PayloadFields::of($split);
         [$characters, $limit] = [$fields->number('characters'), $fields->number('limit')];
         $isTooLargeToRead = $fields->has('characters') && $fields->lacks('characters');
 
-        if (null === $limit || $limit < 1 || (null === $characters && !$isTooLargeToRead)) {
-            $this->logger->warning('The hand-over {event} of {head} for its size recorded no readable size or limit, so it is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'event' => $split->id->toRfc4122()]);
+        if (null === $limit || $limit < 1 || (!$isTooLargeToRead && ($characters ?? 0) <= $limit)) {
+            $this->logger->warning('The hand-over {event} of {head} for its size recorded no readable size past a readable limit, so it is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'event' => $split->id->toRfc4122()]);
 
             return null;
         }

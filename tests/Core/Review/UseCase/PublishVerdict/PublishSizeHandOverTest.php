@@ -209,13 +209,24 @@ final class PublishSizeHandOverTest extends KernelTestCase
     #[TestWith([['characters' => 'many', 'limit' => 200000]])]
     #[TestWith([['characters' => 216370]])]
     #[TestWith([['characters' => 216370, 'limit' => 0]])]
-    public function testARowWithoutAReadableSizeOrLimitWritesNothingAndIsLogged(array $numbers): void
+    #[TestWith([['characters' => 100, 'limit' => 200000]])]
+    #[TestWith([['characters' => 200000, 'limit' => 200000]])]
+    public function testARowWithoutAReadableSizePastItsLimitWritesNothingAndIsLogged(array $numbers): void
     {
         $this->record(LedgerEventKind::HeadSplitRequested, ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, ...$numbers]);
 
         $this->deliver();
 
         self::assertSame([[], ['warning']], [$this->github->writes, $this->loggedLevels()]);
+    }
+
+    public function testASizeOneCharacterPastItsLimitIsPublished(): void
+    {
+        $this->splitRequested(200001, 200000);
+
+        $this->deliver();
+
+        self::assertSame('Change over the review size limit (200001 of 200000 characters); handed over to the Maintainer', $this->github->writes[1][1]['description'] ?? null);
     }
 
     public function testAHeadThePullRequestMovedFromGetsNeitherCommentNorStatus(): void
@@ -286,10 +297,7 @@ final class PublishSizeHandOverTest extends KernelTestCase
      */
     private function deliver(string $change = self::PULL, array $modes = ['alpha' => 'reviewer-for-loop']): void
     {
-        $published = new PublishedReviews(new ConfiguredProjectModes($modes), new HandedOverChanges($this->ledger));
-        $handler = new PublishSizeHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), new SizeHandOvers($this->ledger, $this->rounds->transactions(), $this->log), new SizeHandOverAnswer(), $this->log);
-
-        $handler(new PublishSizeHandOver('alpha', $change, self::HEAD));
+        new SizeHandOverDelivery($this->github, $this->ledger, $this->rounds->transactions(), $this->locks, $this->log)->deliver(new PublishSizeHandOver('alpha', $change, self::HEAD), $modes);
     }
 
     /**
