@@ -125,7 +125,7 @@ final readonly class ReviewerLeases
             $this->takeTheWriteLockFirstOnSqlite();
             $reviewer = $this->lockedRow($row);
 
-            if (!$reviewer->isFinished() && !$reviewer->isHeldAt($this->clock->now())) {
+            if ($reviewer->awaitsAWorkerAt($this->clock->now())) {
                 $this->moves->block($reviewer, RoundReviewer::HEAD_REPLACED);
             }
 

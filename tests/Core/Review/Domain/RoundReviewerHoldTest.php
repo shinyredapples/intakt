@@ -204,6 +204,26 @@ final class RoundReviewerHoldTest extends TestCase
         self::assertFalse($reviewer->isHeldAt(new DateTimeImmutable('2026-10-30 12:05:00Z')));
     }
 
+    public function testAnUnfinishedReviewerAwaitsAWorkerWheneverNoneHoldsIt(): void
+    {
+        $reviewer = $this->reviewer();
+        self::assertTrue($reviewer->awaitsAWorkerAt(new DateTimeImmutable('2026-10-30 12:00:00Z')));
+
+        $reviewer->recordStart(new DateTimeImmutable('2026-10-30 12:00:00Z'));
+        $reviewer->moveTo(ReviewerState::Running->value);
+
+        self::assertFalse($reviewer->awaitsAWorkerAt(new DateTimeImmutable('2026-10-30 12:59:59Z')));
+        self::assertTrue($reviewer->awaitsAWorkerAt(new DateTimeImmutable('2026-10-30 13:00:00Z')));
+    }
+
+    public function testAFinishedReviewerAwaitsNoWorker(): void
+    {
+        $reviewer = $this->reviewer();
+        $reviewer->moveTo(ReviewerState::Verdict->value);
+
+        self::assertFalse($reviewer->awaitsAWorkerAt(new DateTimeImmutable('2026-10-30 12:00:00Z')));
+    }
+
     public function testAReviewerThatIsNotRunningIsNotHeld(): void
     {
         $reviewer = $this->reviewer();

@@ -250,6 +250,12 @@ final class RoundReviewer implements HasPlace
         return !$this->holdHasEnded() && $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;
     }
 
+    // Also while running, because a worker whose hold is over counts as stopped.
+    public function awaitsAWorkerAt(DateTimeImmutable $now): bool
+    {
+        return !$this->isFinished() && !$this->isHeldAt($now);
+    }
+
     public function agentSessionId(): ?string
     {
         return $this->agentSessionId;
