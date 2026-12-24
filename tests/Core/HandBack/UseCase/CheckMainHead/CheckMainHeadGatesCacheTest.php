@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack\UseCase\CheckMainHead;
 
+use Intakt\Core\Job\Contract\JobKeptFolder;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\HandBack\Contract\CheckVerdict;
 use Intakt\Core\HandBack\Domain\FinishedGates;
@@ -384,7 +385,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
                 return $this->probedOrInstalled($spec);
             }
 
-            if (null !== $spec->kept) {
+            if ($spec->kept instanceof JobKeptFolder) {
                 foreach ($this->leftInTheFolder as $path => $contents) {
                     new Filesystem()->dumpFile($spec->kept->hostPath.'/'.$path, $contents);
                 }
@@ -438,7 +439,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
     private function probedOrInstalled(JobSpec $spec): JobResult
     {
-        if (null !== $spec->kept) {
+        if ($spec->kept instanceof JobKeptFolder) {
             new Filesystem()->dumpFile($spec->kept->hostPath.'/vendor/composer/installed.json', "{}\n");
         }
 
