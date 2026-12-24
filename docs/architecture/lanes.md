@@ -925,6 +925,12 @@ The forge gives null whenever the scan refuses a workflow, cannot read one or fa
 
 For a `CiFailed` cause it first asks `RetryTransientCi` whether the head gets its one rerun instead ([Rerunning a transient failure once](#rerunning-a-transient-failure-once)). Only `RerunDecision::GoesBack` goes on below; `Waits` makes the look `Pending`, and `Undecided` leaves the head queued and due.
 
+Then `MainAtCiRun` asks whether the head held main when its CI ran, because CI checks the head merged with main (#5862). It reads main with `ForgeBranch::mainOf()` and asks the query `Lanes/Contract/HeldBaseWhen` about the start of the first run in the deciding state (`CiState::decidingSince()`). The question may fetch, so it comes before the lock and the transaction. Without a main, the head counts as holding it.
+
+`HeldBaseWhenHandler` brings the base current as `HoldsBaseAt` does. Of that base and of the commit the forge named, it takes the newest first-parent commit not later than that start, by committer date (`rev-list --first-parent --max-count=1 --min-age=`). The head must hold both. A commit fast-forwarded onto main after its date reads as there earlier, so such a head reads as behind.
+
+A shallow clone, a named commit the clone lacks, a project without a watched clone or an unreadable main fails the question. The step logs a warning, records nothing and leaves the head queued and due.
+
 Then it tries the change's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock every publication of the change holds) without waiting. While a publication holds it, the step logs that and the head stays queued and due, so the next turn counts that request for changes.
 
 Held from the count read through the commit, the lock keeps a request for changes from being published between the read and the send-back's row, so the row's place among the requests is the place it took.
@@ -933,11 +939,13 @@ In one transaction (`atomically()`) under that lock, `ReviewLaneHeads::sendBack(
 
 A cleared head's row also holds `excerpt`, the failed step's name and its lines as the forge redacted them; a count-only row leaves the key out, as rows written before #4788 do.
 
+`contained_main` holds `MainAtCiRun`'s answer, recorded then because main moves on. A row written before #5862 has none and reads as true.
+
 A later look that started during the count read (a rerun found green or running), a replacement or a hand-over refuses the delete and nothing is recorded; a refused append is logged and rolls the delete back, so the next turn sends the head back once.
 
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, `Rework::$redCiCause` and, when the row holds an excerpt, `Rework::$ciExcerpt`. `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced, and the excerpt under its own `ci log` fence ([Build rework](build-rework.md)).
 
-The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
+The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)), without those whose `contained_main` is false: two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. A skipped send-back neither counts nor breaks a row. The step runs inside the admission step's looks, which the watcher's tick calls.
 
 ### Rerunning a transient failure once
 
@@ -1124,6 +1132,7 @@ Tests, on SQLite:
 - Also there: an unreplaced cancelled run is sent back with the cause `ci_cancelled`, its pull request read after its CI; a head a push moved on, or whose pull request cannot be read, is not.
 - Also there: a newer look that marks the head green during the count read keeps it queued with no record; a refused record leaves it queued and the next turn records one send-back; a rate-limited count leaves it due; a count of 0 is still a send-back; a result with an excerpt records it beside the count, and one without leaves the row's `excerpt` key out.
 - Also in `RedCiSendBackTest.php`, with the real publication lock: a head whose verdict publication holds the lock stays queued with no record, and the next turn sends it back; a publication tried while the step reads the published requests is refused.
+- The main question: `HeldBaseWhenHandlerTest.php`, `MainAtCiRunTest.php`, and `RedCiSendBackTest.php` (heads behind main use no cycle, and an unreadable main leaves the head queued).
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php` (`persistence`) covers the tally: two send-backs count none, the third one, five count one, a published request for changes gives two free ones again, and another change or project counts none. With every row in one frozen instant, two send-backs before a published request for changes and one after it count one cycle, three before it count two, and a red-CI row that does not read counts none.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.

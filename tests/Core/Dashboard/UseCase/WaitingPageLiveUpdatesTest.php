@@ -32,9 +32,11 @@ use Intakt\Core\Dashboard\Infrastructure\WaitingPageRoundUpdates;
 use Intakt\Core\Dashboard\UseCase\ListWaiting\ListWaitingController;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPage;
 use Intakt\Core\Dashboard\UseCase\PublishWaitingPage\PublishWaitingPageHandler;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlertsChanged;
 use Intakt\Core\Maintainer\Contract\StalledBlockersChanged;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -126,6 +128,35 @@ final class WaitingPageLiveUpdatesTest extends DashboardPageTestCase
 
         $updated = $this->replaced($page, $this->lastWaitingUpdate());
         self::assertSame(['Blocker #4871 of alpha is held by an open finding: P2: The guard <b>lets</b> all in'], $updated->filter('#waiting-list .wait-item h2')->each(static fn (Crawler $lead): string => $lead->text()));
+    }
+
+    public function testAnAdvisoryAlertRaisedAfterThePageLoadedAddsItsCardThroughThePushedUpdate(): void
+    {
+        $this->alphaIsWatched();
+        $page = $this->browser->request('GET', '/waiting');
+        self::assertCount(0, $page->filter('.wait-item'));
+
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->advisoryAlertsChanged();
+
+        $updated = $this->replaced($page, $this->lastWaitingUpdate());
+        self::assertSame('1 thing needs you', $updated->filter('#waiting-head h1')->text());
+        self::assertSame(['Advisory blocker #5 of alpha waits for a repair'], $updated->filter('#waiting-list .wait-item h2')->each(static fn (Crawler $lead): string => $lead->text()));
+    }
+
+    public function testAnAdvisoryAlertEndedAfterThePageLoadedTakesItsCardAwayThroughThePushedUpdate(): void
+    {
+        $this->alphaIsWatched();
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $page = $this->browser->request('GET', '/waiting');
+        self::assertCount(1, $page->filter('.wait-item'));
+
+        $this->ledger->closeAdvisoryBlocker('alpha', 5);
+        $this->advisoryAlertsChanged();
+
+        $updated = $this->replaced($page, $this->lastWaitingUpdate());
+        self::assertCount(0, $updated->filter('.wait-item'));
+        self::assertStringContainsString('Nothing needs you', $updated->filter('#waiting-list')->text());
     }
 
     public function testANoticeEndedAfterThePageLoadedMovesItToYouHandledTodayThroughThePushedUpdate(): void
@@ -256,6 +287,19 @@ final class WaitingPageLiveUpdatesTest extends DashboardPageTestCase
         $events = self::getContainer()->get(EventDispatcherInterface::class);
         self::assertInstanceOf(EventDispatcherInterface::class, $events);
         $events->dispatch(new OwnerNoticesChanged());
+    }
+
+    // Because the alert of a project without a watched repository is left out, as no look at its main would ever end it.
+    private function alphaIsWatched(): void
+    {
+        self::getContainer()->set(WatchedRepositories::class, new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+    }
+
+    private function advisoryAlertsChanged(): void
+    {
+        $events = self::getContainer()->get(EventDispatcherInterface::class);
+        self::assertInstanceOf(EventDispatcherInterface::class, $events);
+        $events->dispatch(new AdvisoryAlertsChanged());
     }
 
     private function lastWaitingUpdate(): string

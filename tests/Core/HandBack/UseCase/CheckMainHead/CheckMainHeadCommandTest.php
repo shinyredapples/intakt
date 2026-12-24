@@ -66,6 +66,22 @@ final class CheckMainHeadCommandTest extends TestCase
         self::assertSame(['repo.packagist.org', 'api.github.com', 'codeload.github.com'], [...$ran[0]->egress->hosts]);
     }
 
+    public function testAConfiguredCheckCommandReplacesTheGatesStepsInACheckOfMain(): void
+    {
+        $steps = [];
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec) use (&$steps): JobResult {
+            $command = [...$spec->command];
+            $steps = array_slice($command, (int) array_search('--', $command, true) + 1);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n"]));
+        });
+
+        $this->executed($runner, $this->history->mirror, ['--check-command' => 'make check']);
+
+        self::assertSame(['make check'], $steps);
+    }
+
     /**
      * @return iterable<string, array{JobResult, int, string}>
      */
@@ -144,13 +160,16 @@ final class CheckMainHeadCommandTest extends TestCase
         $this->history->remove();
     }
 
-    private function executed(JobRunner $runner, string $repository): CommandTester
+    /**
+     * @param array<string, string> $options
+     */
+    private function executed(JobRunner $runner, string $repository, array $options = []): CommandTester
     {
         $check = new CheckMainHead(new RepositoryGit(new HardenedGit()), new CheckJobsFor($this->history->folder)->headInJob($runner));
         $application = new Application();
         $application->addCommand(new CheckMainHeadCommand($check, new OutcomeReport()));
         $tester = new CommandTester($application->find('intakt:check:main'));
-        $tester->execute(['repository' => $repository, 'image' => 'job-image']);
+        $tester->execute(['repository' => $repository, 'image' => 'job-image', ...$options]);
 
         return $tester;
     }

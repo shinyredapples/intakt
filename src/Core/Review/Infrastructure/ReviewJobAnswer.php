@@ -109,6 +109,17 @@ final readonly class ReviewJobAnswer
         return array_values(array_filter(array_map(self::codexErrorOf(...), $events), is_string(...)));
     }
 
+    // A line that is no event is skipped, as for a Codex error, so a diagnostic hides no reason.
+    /**
+     * @param Closure(string): string $redacted
+     */
+    public static function claudeCodeErrorIn(#[SensitiveParameter] string $output, #[SensitiveParameter] Closure $redacted): ?string
+    {
+        $events = array_values(array_filter(array_map(self::eventOf(...), self::linesOf($output)), is_array(...)));
+
+        return new ClaudeCodeJobEvents(self::redacted($events, $redacted))->reportedError();
+    }
+
     // Only the backend's own code in a 401 the CLI reports, because it alone says that the access token expired, which a refresh mends; any other 401 stays the lost login it was.
     /**
      * @param list<string> $errors

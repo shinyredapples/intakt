@@ -1,0 +1,69 @@
+From 3768c8a52852a26f6752eef14794f18cf80a817a Mon Sep 17 00:00:00 2001
+From: Harald Ponce de Leon <haraldpdl@gmail.com>
+Date: Thu, 24 Dec 2026 03:05:50 +0000
+Subject: [PATCH] [Platform][ClaudeCode] Report the result text of a failed CLI
+ run
+
+When the Claude Code CLI fails without an answer, for example because it
+is not logged in, its final result event has is_error true, no errors
+and the subtype "success"; only the result text tells the reason. The
+exception named the subtype, so its message read 'Claude Code CLI
+process failed: "success"'. It now carries the result text of such an
+event.
+---
+ .../Bridge/ClaudeCode/RawProcessResult.php    |  7 +++++++
+ .../ClaudeCode/Tests/RawProcessResultTest.php | 20 +++++++++++++++++++
+ 2 files changed, 27 insertions(+)
+
+diff --git a/src/platform/src/Bridge/ClaudeCode/RawProcessResult.php b/src/platform/src/Bridge/ClaudeCode/RawProcessResult.php
+index e787b248..aedca5f3 100644
+--- a/src/platform/src/Bridge/ClaudeCode/RawProcessResult.php
++++ b/src/platform/src/Bridge/ClaudeCode/RawProcessResult.php
+@@ -176,6 +176,13 @@ final class RawProcessResult implements RawResultInterface
+                 return implode(', ', $errors);
+             }
+ 
++            // An error such as a missing login has the subtype "success", only the result text tells the reason
++            $text = true === ($decoded['is_error'] ?? null) ? ($decoded['result'] ?? null) : null;
++
++            if (\is_string($text) && '' !== trim($text)) {
++                return $text;
++            }
++
+             $subtype = $decoded['subtype'] ?? null;
+ 
+             return \is_string($subtype) && '' !== $subtype ? $subtype : null;
+diff --git a/src/platform/src/Bridge/ClaudeCode/Tests/RawProcessResultTest.php b/src/platform/src/Bridge/ClaudeCode/Tests/RawProcessResultTest.php
+index e7a94185..f6897017 100644
+--- a/src/platform/src/Bridge/ClaudeCode/Tests/RawProcessResultTest.php
++++ b/src/platform/src/Bridge/ClaudeCode/Tests/RawProcessResultTest.php
+@@ -171,6 +171,26 @@ final class RawProcessResultTest extends TestCase
+         $rawResult->getData();
+     }
+ 
++    public function testGetDataFailureReportsResultTextOfAnErrorWithSubtypeSuccess()
++    {
++        $jsonOutput = json_encode([
++            'type' => 'result',
++            'subtype' => 'success',
++            'is_error' => true,
++            'result' => 'Not logged in · Please run /login',
++        ]);
++
++        $process = new Process(['php', '-r', \sprintf('echo %s; exit(1);', escapeshellarg($jsonOutput))]);
++        $process->start();
++
++        $rawResult = new RawProcessResult($process);
++
++        $this->expectException(RuntimeException::class);
++        $this->expectExceptionMessage('Claude Code CLI process failed: "Not logged in · Please run /login"');
++
++        $rawResult->getData();
++    }
++
+     public function testGetDataFailureFallsBackToExitCodeWithoutAnyOutput()
+     {
+         $process = new Process(['php', '-r', 'exit(3);']);
+-- 
+2.47.3
+

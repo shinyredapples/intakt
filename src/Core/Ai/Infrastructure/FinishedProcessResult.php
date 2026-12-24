@@ -4,8 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use Intakt\Core\Ai\Contract\ClaudeCodeErrorReason;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
 use Intakt\Core\Ai\Contract\ReviewServerReads;
+use Intakt\Core\Platform\Contract\Redactor;
 use Override;
 use Symfony\AI\Platform\Exception\IncompleteStreamException;
 use Symfony\AI\Platform\Exception\RuntimeException;
@@ -28,6 +30,7 @@ final readonly class FinishedProcessResult implements RawResultInterface, Review
 
     public function __construct(
         private RawResultInterface $inner,
+        private Redactor $redactor,
     ) {
     }
 
@@ -44,7 +47,9 @@ final readonly class FinishedProcessResult implements RawResultInterface, Review
         } catch (ProcessSignaledException $killed) {
             throw $this->cutOffUnlessFinished($killed, sprintf('the CLI was stopped by signal %d', $killed->getSignal()));
         } catch (RuntimeException $failed) {
-            throw $this->cutOffUnlessFinished($failed, $failed->getMessage());
+            $reported = $this->withItsReason($failed);
+
+            throw $this->cutOffUnlessFinished($reported, $reported->getMessage());
         }
 
         if ([] === $data) {
@@ -106,6 +111,26 @@ final readonly class FinishedProcessResult implements RawResultInterface, Review
     private function endedWithResult(): bool
     {
         return array_any($this->events(), static fn (array $event): bool => 'result' === ($event[self::TYPE] ?? null));
+    }
+
+    // The bridge names the result's subtype, which is "success" for an account or API error too, so whoever logs the failure would not learn why (upstream/ai-claude-code-platform-failure-reason); the same exception class, because the CLI's text alone must not cool an account down.
+    private function withItsReason(RuntimeException $failed): RuntimeException
+    {
+        $reason = $this->reportedError();
+        $known = $failed->getMessage();
+        $message = null === $reason || str_contains($known, $reason) ? $known : sprintf('Claude Code CLI process failed: "%s"', $reason);
+
+        // Before the exception exists, because a provider's error can echo the login and whoever catches the exception may log its messages; the bridge's own exception is left out when its message holds a credential, because a previous exception is logged too.
+        $redacted = $this->redactor->redact($message);
+
+        return $redacted === $known ? $failed : new RuntimeException($redacted, 0, $this->redactor->redact($known) === $known ? $failed : null);
+    }
+
+    private function reportedError(): ?string
+    {
+        $result = array_last(array_filter($this->events(), static fn (array $event): bool => self::RESULT === ($event[self::TYPE] ?? null)));
+
+        return ClaudeCodeErrorReason::in($result['is_error'] ?? null, $result[self::RESULT] ?? null);
     }
 
     /**
