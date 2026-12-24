@@ -31,6 +31,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(CheckMainHead::class)]
 #[CoversClass(CheckMainHeadCommand::class)]
@@ -95,6 +96,21 @@ final class CheckMainHeadCommandTest extends TestCase
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('it is no bare repository whose HEAD names a commit', $this->flat($tester));
+    }
+
+    public function testALockFileOfMainThatGitCannotReadIsReportedAsMainNotCheckedAndNotAsAHandBack(): void
+    {
+        $this->history->checkout('main');
+        $this->history->commitFile('composer.json', "{}\n", 'Add the manifest');
+        $this->history->push('main');
+        $blob = $this->history->inMirror('rev-parse', 'main:composer.json');
+        new Filesystem()->remove($this->history->mirror.'/objects/'.substr($blob, 0, 2).'/'.substr($blob, 2));
+
+        $tester = $this->executed($this->runnerNeverCalled(), $this->history->mirror);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('git could not read the lock files of its head', $this->flat($tester));
+        self::assertStringNotContainsString('hand-back could not be checked', $this->flat($tester));
     }
 
     #[TestWith([''])]

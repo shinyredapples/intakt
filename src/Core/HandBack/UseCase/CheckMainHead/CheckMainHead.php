@@ -29,7 +29,6 @@ final readonly class CheckMainHead
 
     /**
      * @throws MainNotChecked
-     * @throws HandBackNotChecked
      * @throws RepositoryAttributesRefused
      * @throws JobRefused
      * @throws DockerEngineFailed
@@ -42,7 +41,12 @@ final readonly class CheckMainHead
         $folder = $this->folderOf($repository);
         $main = $this->headOf($folder);
 
-        return $this->heads->run(new CheckedHead($folder, $main, $image, $configuredCommand, [self::MAIN, $main]));
+        try {
+            return $this->heads->run(new CheckedHead($folder, $main, $image, $configuredCommand, [self::MAIN, $main]));
+        } catch (HandBackNotChecked $failure) {
+            // Named anew, because the lock file reader shared with the pre-push check speaks of a hand-back, which main has none of.
+            throw MainNotChecked::in($folder, 'git could not read the lock files of its head', $failure);
+        }
     }
 
     private function folderOf(string $repository): string
