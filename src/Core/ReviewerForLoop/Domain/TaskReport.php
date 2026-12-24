@@ -17,6 +17,7 @@ final readonly class TaskReport
         private array $builds,
         private array $sendBacks,
         private array $handOvers,
+        public MergedTasks $merged,
     ) {
     }
 
@@ -33,6 +34,7 @@ final readonly class TaskReport
             $builds[$task] ?? 0,
             $sendBacks[$task] ?? 0,
             $this->byCause(array_filter($this->handOvers, static fn (TaskHandOver $handOver): bool => $task === $handOver->task)),
+            $this->merged->of($task),
         ), $this->taskNumbers());
     }
 
@@ -67,12 +69,13 @@ final readonly class TaskReport
         return $counts;
     }
 
+    // A merged task too, because its last build can lie in an earlier week.
     /**
      * @return list<int>
      */
     private function taskNumbers(): array
     {
-        $numbers = array_unique([...$this->builds, ...$this->sendBacks, ...array_column($this->handOvers, 'task')]);
+        $numbers = array_unique([...$this->builds, ...$this->sendBacks, ...array_column($this->handOvers, 'task'), ...array_column($this->merged->tasks, 'task')]);
         sort($numbers);
 
         return $numbers;

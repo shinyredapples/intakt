@@ -3410,11 +3410,11 @@ The week is the seven days before `--until` (a moment with its offset; without i
 
 Otherwise a side asks for changes when any of its reviews does. Findings are matched by file and line (same file, lines at most 3 apart, a spot several reviewers of one side raised counts once); a finding Intakt files under `Follow-ups:` in an approval still counts as a finding. A finding line without a file and line is not read. An end that is not such a moment, a folder that cannot be read, or a file in it that is not a recorded pull request, stops the command with an error that names it.
 
-## The task report: Intakt's builds, send-backs and hand-overs
+## The task report
 
-`php bin/console intakt:reviewer-for-loop:task-report <project>` prints what happened to the tasks Intakt built in a project (named as in the configuration) in one week. It reads only Intakt's own records, asks GitHub nothing and changes nothing.
+`php bin/console intakt:reviewer-for-loop:task-report <project>` prints what happened to the tasks Intakt built in a project (named as in the configuration) in one week. It reads Intakt's own records, asks GitHub when each pull request Intakt opened was merged, and changes nothing.
 
-The week is the seven days before `--until` (a moment with its offset, for example `2026-11-09T00:00:00Z`; without it, now). Something recorded exactly at the end of the week belongs to the next week.
+The week is the seven days before `--until` (a moment with its offset, for example `2026-11-09T00:00:00Z`; without it, now). Something recorded or merged exactly at the end of the week belongs to the next week.
 
 It prints the week, then a table with one row per task and these columns, then the totals:
 
@@ -3422,10 +3422,16 @@ It prints the week, then a table with one row per task and these columns, then t
 - `builds`: runs that got as far as their build job, reworks included, also when that step then failed. A bug task parked because its issue lacks a part is not a build.
 - `send-backs`: reworks that were accepted. A merge of main after a blocker is not one. A head that was sent back and not reworked is not counted.
 - `hand-overs by cause`: how often the task was handed to a person, for example `review_cycles 1, review_budget 1`, or `none`. The same cause counts once until Intakt records a new build step for the task. A cause that is not a plain name shows as `unreadable`. A head that was handed over because watching it kept failing, or by the hand-back check, is not counted.
+- `cycles to merge`: for a task whose first merge falls in the week, the pull requests Intakt opened for it plus the reworks accepted on them until that merge, from any week. `1` means the first pull request was merged without a rework; a build that fails before it opens one is no cycle. `-` means the task was not merged in this week.
+- `tokens`: for the same tasks, all tokens of their builds, sizing and reviews up to the end of the week, cached tokens included. `at least` before the number means that the usage of a build or model call is not known, or only a part of it.
 
-A pull request that no build of this install opened is left out, so your other loop's work does not show. The report shows no limits, reset times, failure texts or token usage. It does not yet show cycles to merge, tokens per merged task or a comparison with another loop.
+The last line of the totals gives the number of merged tasks, and the cycles and tokens per merged task.
 
-A week with nothing recorded, or a project Intakt knows nothing about, says so and exits with 0. An `--until` that is not such a moment is refused with exit code 2.
+A pull request that no build of this install opened is left out, so your other loop's work does not show. The report shows no limits, reset times or recorded failure texts, and no comparison with another loop.
+
+A week with nothing recorded, or a project Intakt knows nothing about, says so and exits with 0. An `--until` that is not such a moment is refused with exit code 2. When GitHub cannot be read, accepts no more reads for now, or does not find a pull request in the project's own repository, the command says so, prints no report and exits with 1.
+
+A pull request whose address names another repository, for example from before the project moved, adds no merge, cycle or review tokens. The last line says how many there were.
 
 ## The sample repository
 
