@@ -129,46 +129,55 @@ final readonly class AdvanceMain implements MainAdvance
 
         $standing = $this->standingAfterThePush($git, $landing, $remote);
 
-        // Never landed after a rejection or an up-to-date main, because main that holds the head all the same was moved by somebody else.
+        // Never landed after a rejection or an up-to-date main, because main that holds the head all the same was moved by somebody else; and refused only when main was read, because one that cannot be read may have moved.
         return match (true) {
             1 === preg_match(self::UP_TO_DATE, $statuses) => MainStanding::Moved,
+            null === $standing => MainStanding::Unsettled,
             1 !== preg_match(self::REJECTED, $statuses) => $standing,
             MainStanding::Unsettled === $standing => MainStanding::PushRefused,
             default => MainStanding::Moved,
         };
     }
 
-    // A read that fails here leaves the landing unsettled instead of failed, because the push may have moved main.
-    private function standingAfterThePush(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): MainStanding
+    // Null when main cannot be read, because the push may have moved it: that is neither a failure of the landing nor a main that stayed.
+    private function standingAfterThePush(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): ?MainStanding
     {
         try {
             return $this->readBack($git, $landing, $remote);
         } catch (BranchNotPushed) {
-            return MainStanding::Unsettled;
+            return null;
         }
     }
 
+    // Judged by one read of main, because main can move again at any time, and once it is at neither the recorded commit nor the head the leased push can no longer succeed.
     private function readBack(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): MainStanding
     {
-        $tip = $git->remoteTip($this->mirrorOf($landing->project), $remote, $landing->mainBranch);
-
-        return match (true) {
-            $tip === $landing->head => MainStanding::Landed,
-            $tip === $landing->main => MainStanding::Unsettled,
-            null !== $tip && $this->holdsTheHead($git, $landing, $remote) => MainStanding::Landed,
-            default => MainStanding::Moved,
-        };
-    }
-
-    // The head is looked for after main was fetched, because a mirror that then lacks it shows that main does not hold it either.
-    private function holdsTheHead(BranchGit $git, BranchMerge $landing, #[SensitiveParameter] string $remote): bool
-    {
         $repository = $this->mirrorOf($landing->project);
-        $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$landing->mainBranch]);
         $tip = $git->remoteTip($repository, $remote, $landing->mainBranch);
 
-        return null !== $tip
-            && '' !== $git->lines($repository, ['rev-list', '--no-walk', '--ignore-missing', $landing->head])
-            && $git->descendsFrom($repository, $tip, $landing->head);
+        if (null === $tip) {
+            return MainStanding::Moved;
+        }
+
+        if ($tip === $landing->head) {
+            return MainStanding::Landed;
+        }
+
+        if ($tip === $landing->main) {
+            return MainStanding::Unsettled;
+        }
+
+        $git->outputFromRemote($repository, ['fetch', '--quiet', '--no-tags', '--no-write-fetch-head', '--', $remote, self::BRANCHES.$landing->mainBranch]);
+
+        return $this->holdsTheHead($repository, $tip, $landing->head) ? MainStanding::Landed : MainStanding::Moved;
+    }
+
+    // The tip is looked up first and fails when main was rewritten before the fetch, because only a mirror that has the tip shows by lacking the head that main does not hold it.
+    private function holdsTheHead(string $repository, string $tip, string $head): bool
+    {
+        $this->git->lines($repository, ['rev-list', '--no-walk', $tip]);
+
+        return '' !== $this->git->lines($repository, ['rev-list', '--no-walk', '--ignore-missing', $head])
+            && $this->git->descendsFrom($repository, $tip, $head);
     }
 }

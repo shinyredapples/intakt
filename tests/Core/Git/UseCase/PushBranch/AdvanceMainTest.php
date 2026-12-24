@@ -89,6 +89,18 @@ final class AdvanceMainTest extends TestCase
         self::assertSame($later, $this->scenario->tipOf('main'));
     }
 
+    // Moved again after the read-back's fetch, because the mirror then lacks main's newest commit although main was read.
+    public function testARejectedPushToAMainThatMovesAgainAfterTheReadBacksFetchIsMovedAndNotRefused(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $first = $this->scenario->branch('other', 'd.txt', "four\n");
+        $second = $this->scenario->commitOn('other', 'e.txt', "five\n");
+        $this->scenario->moveDuringThePushAndAfterTheNextFetch('main', $first, $second);
+
+        self::assertSame(MainStanding::Moved, $this->advance($landing));
+        self::assertSame($second, $this->scenario->tipOf('main'));
+    }
+
     public function testATaskBranchThatAdvancedAfterTheApprovalIsRefusedAndMainStays(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
@@ -178,6 +190,17 @@ final class AdvanceMainTest extends TestCase
         self::assertSame($landing->main, $this->scenario->tipOf('main'));
     }
 
+    // Not refused, because main may have moved and nobody could look.
+    public function testARejectedPushWhoseReadBackFailsIsUnsettled(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->rejectPushes();
+        $this->scenario->failReadsAfterThePush();
+
+        self::assertSame(MainStanding::Unsettled, $this->advance($landing));
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
     public function testAPushWhoseResponseWasLostCountsOnceMainIsReadBackAtTheHead(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
@@ -227,6 +250,41 @@ final class AdvanceMainTest extends TestCase
         $this->scenario->commitOn('main', 'd.txt', "four\n");
 
         self::assertSame(MainStanding::Moved, $this->standing($landing));
+    }
+
+    public function testMainThatMovesOnAfterTheFetchStillHoldsTheHeadBelowTheCommitThatWasRead(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->move('main', $this->aCommitOnTopOfTheTaskBranch());
+        $latest = $this->scenario->commitOn('later', 'e.txt', "five\n");
+        $this->scenario->moveAfterTheFetch('main', $latest);
+
+        self::assertSame(MainStanding::Landed, $this->standing($landing));
+        self::assertSame($latest, $this->scenario->tipOf('main'));
+    }
+
+    public function testMainThatMovesOnAfterTheFetchWithoutTheHeadCanNoLongerTakeIt(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->fetchIntoTheMirror('task');
+        $this->scenario->move('main', $this->scenario->branch('other', 'd.txt', "four\n"));
+        $latest = $this->scenario->commitOn('other', 'e.txt', "five\n");
+        $this->scenario->moveAfterTheFetch('main', $latest);
+
+        self::assertSame(MainStanding::Moved, $this->standing($landing));
+        self::assertSame($latest, $this->scenario->tipOf('main'));
+    }
+
+    // Rewritten before the fetch and with a head the mirror lacks too, because a missing head alone would read as a main that moved.
+    public function testMainWhoseReadCommitTheFetchNoLongerBringsCannotBeRead(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->move('main', $this->scenario->branch('other', 'd.txt', "four\n"));
+        $this->scenario->moveDuringTheFetch('main', $landing->main);
+
+        $this->expectException(BranchNotPushed::class);
+
+        $this->standing($landing);
     }
 
     // An unknown commit on purpose, because a mirror cloned again holds no head that never reached the remote.
