@@ -74,6 +74,7 @@ final readonly class StoredChangeRequests implements ChangeRequests
         return new BuilderFeedback()->waitsOnlyOnTheOwner($this->findings->actListOf($round, $this->judgeSteps->judgeDoneOf($round->id()->toRfc4122())));
     }
 
+    // Without those of heads behind main, because what failed there may be main's, and the rework merges main first.
     /**
      * @return list<int>
      */
@@ -82,7 +83,7 @@ final readonly class StoredChangeRequests implements ChangeRequests
         $sentBack = [];
         foreach ($this->ledger->readOfKindAbout(LedgerEventKind::RedCiSentBack, $project) as $recorded) {
             $payload = $this->payloads->of($recorded, RedCiSentBack::class);
-            if ($payload instanceof RedCiSentBack && $payload->isOf($change)) {
+            if ($payload instanceof RedCiSentBack && $payload->containedMain && $payload->isOf($change)) {
                 $sentBack[] = $payload->requestsBefore;
             }
         }

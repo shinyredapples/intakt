@@ -21,6 +21,7 @@ use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundPayloads;
 use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlerts;
 use Intakt\Core\Maintainer\Contract\StalledBlockers;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
@@ -175,7 +176,7 @@ final class WaitingPageHubTest extends KernelTestCase
         $pages = new LedgerReviewPages($clock, new DashboardLedger(), new RoundPayloads(new LedgerPayloads(StoredSerializerFactory::create())), new UnpricedRoundCosts(), new ChangeDecision(), new FailureInWords(), new FixedRoundEndings(), new ReplayMarks(new ReplayMarkBus()));
         $hub = new Hub($this->url, new StaticTokenProvider($this->token()), httpClient: $this->client);
 
-        return new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks(new DashboardLedger()), $pages, $clock, [], self::createStub(StalledBlockers::class)), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger, new ArrayAdapter(), self::createStub(MessageBusInterface::class));
+        return new LiveWaitingPage(new WaitingPageReading($notices, new LedgerHandedOverTasks(new DashboardLedger()), $pages, $clock, [], self::createStub(StalledBlockers::class), self::createStub(AdvisoryAlerts::class)), $twig, new MercureLiveUpdates($hub, $this->logger), new LockFactory(new InMemoryStore()), $clock, $this->logger, new ArrayAdapter(), self::createStub(MessageBusInterface::class));
     }
 
     private function token(): string

@@ -17,6 +17,7 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
+use Intakt\Core\Review\Contract\VerdictUnreadableStage;
 use Intakt\Core\Review\Infrastructure\ReviewerAnswer\Verdict as ReviewerAnswer;
 use Intakt\Core\Review\Infrastructure\StrictVerdictConverter;
 use Intakt\Core\Review\Infrastructure\StrictVerdictListener;
@@ -28,9 +29,12 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\DataProviderExternal;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\AI\Platform\Exception\RateLimitExceededException;
+use Symfony\AI\Platform\Exception\RuntimeException;
+use Symfony\AI\Platform\Exception\ValidationException;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Result\InMemoryRawResult;
 use Symfony\AI\Platform\Result\MultiPartResult;
+use Symfony\AI\Platform\Result\ResultInterface;
 use Symfony\AI\Platform\Result\TextResult;
 use Symfony\AI\Platform\Result\ToolCall;
 use Symfony\AI\Platform\Result\ToolCallResult;
@@ -38,10 +42,16 @@ use Symfony\AI\Platform\ResultConverterInterface;
 use Symfony\Component\Serializer\Encoder\JsonDecode;
 use Symfony\Component\Serializer\Encoder\JsonEncoder;
 use Symfony\Component\Serializer\Exception\ExceptionInterface;
+use Symfony\Component\Serializer\Exception\LogicException;
+use Symfony\Component\Serializer\Exception\UnexpectedValueException;
 use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
+use Symfony\Component\Validator\ConstraintViolation;
+use Symfony\Component\Validator\ConstraintViolationList;
+use TypeError;
 
 #[CoversClass(VerdictParser::class)]
 #[CoversClass(VerdictUnreadable::class)]
+#[CoversClass(VerdictUnreadableStage::class)]
 #[CoversClass(Verdict::class)]
 #[CoversClass(StrictVerdictListener::class)]
 #[CoversClass(StrictVerdictConverter::class)]
@@ -52,6 +62,18 @@ use Symfony\Component\Serializer\Normalizer\AbstractNormalizer;
 #[UsesClass(Evidence::class)]
 final class VerdictParserTest extends KernelTestCase
 {
+    private const string MODEL_TEXT = 'words_of_the_model';
+
+    private const string BROKEN_JSON = 'the answer\'s verdict JSON did not parse';
+
+    private const string WRONG_TYPE = 'a verdict field had the wrong type or an unknown value';
+
+    private const string UNKNOWN_FIELD = 'the verdict had an unknown field';
+
+    private const string MISSING_FIELD = 'the verdict left out a required field';
+
+    private const string NOT_ONE_TEXT = 'the answer was not a single text';
+
     public function testTheDesignsExampleVerdictMapsToTheObjects(): void
     {
         $output = VerdictDocument::fromTheDesign()->json();
@@ -374,14 +396,67 @@ final class VerdictParserTest extends KernelTestCase
         self::assertSame('the reviewer\'s answer could not be read as a verdict: findings[0].evidence.probe: This value should not be blank.', $this->refusalOf($output)->keySafeInWords());
     }
 
-    public function testAnAnswerThatDoesNotMapHasNoKeySafeReason(): void
+    #[DataProvider('unreadableAnswersWithTheirStage')]
+    public function testAnUnreadableAnswerGivesItsStageAndNoTextOfTheModel(string|ResultInterface $answer, string $stage): void
     {
-        self::assertNull($this->refusalOf('{"verdict": "approve", "findings": [],}')->keySafeInWords());
+        $this->assertGivesOnlyTheStage($stage, $this->refusalOf($answer));
     }
 
-    public function testAnUnknownFieldNamedByTheModelHasNoKeySafeReason(): void
+    /**
+     * @return iterable<string, array{string|ResultInterface, string}>
+     */
+    public static function unreadableAnswersWithTheirStage(): iterable
     {
-        self::assertNull($this->refusalOf(VerdictDocument::fromTheDesign()->with('summary', '...')->json())->keySafeInWords());
+        $document = VerdictDocument::fromTheDesign();
+
+        yield 'broken JSON' => ['{"verdict": "'.self::MODEL_TEXT.'", "findings": [],}', self::BROKEN_JSON];
+        yield 'prose' => ['I approve: '.self::MODEL_TEXT, self::BROKEN_JSON];
+        yield 'an empty answer' => ['', self::BROKEN_JSON];
+        yield 'a field of the wrong type' => [$document->with('resolved', self::MODEL_TEXT)->json(), self::WRONG_TYPE];
+        yield 'a field of the wrong type in a finding' => [$document->withFinding('line', self::MODEL_TEXT)->json(), self::WRONG_TYPE];
+        yield 'a decision outside its set' => [$document->with('verdict', self::MODEL_TEXT)->json(), self::WRONG_TYPE];
+        yield 'a kind outside its set' => [$document->withFinding('kind', self::MODEL_TEXT)->json(), self::WRONG_TYPE];
+        yield 'an unknown field' => [$document->with(self::MODEL_TEXT, '...')->json(), self::UNKNOWN_FIELD];
+        yield 'an unknown field in a finding' => [$document->withFinding(self::MODEL_TEXT, '...')->json(), self::UNKNOWN_FIELD];
+        yield 'a left-out field' => ['{"verdict":"approve","findings":[],"resolved":["'.self::MODEL_TEXT.'"]}', self::MISSING_FIELD];
+        yield 'a left-out field in a finding' => [$document->withFinding('text', self::MODEL_TEXT)->withoutFinding('id')->json(), self::MISSING_FIELD];
+        yield 'JSON that is one string' => ['"'.self::MODEL_TEXT.'"', self::MISSING_FIELD];
+        yield 'JSON that is null' => ['null', self::MISSING_FIELD];
+        yield 'a tool call' => [new ToolCallResult([new ToolCall('call-1', self::MODEL_TEXT)]), self::NOT_ONE_TEXT];
+        yield 'a reply in several parts' => [new MultiPartResult([new TextResult(self::MODEL_TEXT), new TextResult(self::MODEL_TEXT)]), self::NOT_ONE_TEXT];
+    }
+
+    #[DataProvider('violationsHoldingTextOfTheModel')]
+    public function testAViolationHoldingTextOfTheModelGivesTheValidationStageWithItsPathWithheld(ConstraintViolation $violation): void
+    {
+        $refusal = $this->refusalOf(new ValidationException(new ConstraintViolationList([$violation])));
+
+        self::assertStringContainsString(self::MODEL_TEXT, $refusal->getMessage());
+        $this->assertGivesOnlyTheStage('a field failed validation (path withheld)', $refusal);
+    }
+
+    /**
+     * @return iterable<string, array{ConstraintViolation}>
+     */
+    public static function violationsHoldingTextOfTheModel(): iterable
+    {
+        yield 'a map key in its path' => [new ConstraintViolation('This value should not be blank.', 'This value should not be blank.', [], null, 'findings['.self::MODEL_TEXT.'].id', '')];
+        yield 'a value in its message' => [new ConstraintViolation('"'.self::MODEL_TEXT.'" is no id.', '"{{ value }}" is no id.', ['{{ value }}' => self::MODEL_TEXT], null, 'findings[0].id', self::MODEL_TEXT)];
+    }
+
+    public function testAnotherFailureOfTheSerializerGivesTheMappingStage(): void
+    {
+        $refusal = $this->refusalOf(new RuntimeException('Not mapped.', previous: new LogicException(self::MODEL_TEXT)));
+
+        self::assertStringContainsString(self::MODEL_TEXT, $refusal->getMessage());
+        $this->assertGivesOnlyTheStage('the answer\'s JSON could not be mapped to a verdict', $refusal);
+    }
+
+    public function testATypeErrorOfTheMappingGivesTheTypeStage(): void
+    {
+        $refusal = $this->refusalOf(new RuntimeException('Not mapped.', previous: new UnexpectedValueException(self::MODEL_TEXT, previous: new TypeError(self::MODEL_TEXT))));
+
+        $this->assertGivesOnlyTheStage(self::WRONG_TYPE, $refusal);
     }
 
     public function testTheRefusalSaysTheAnswerCouldNotBeReadAsAVerdict(): void
@@ -392,10 +467,16 @@ final class VerdictParserTest extends KernelTestCase
         $this->reviewer()->verdictFor('approve');
     }
 
-    private function refusalOf(string $output): VerdictUnreadable
+    private function assertGivesOnlyTheStage(string $stage, VerdictUnreadable $refusal): void
+    {
+        self::assertSame('the reviewer\'s answer could not be read as a verdict: '.$stage, $refusal->keySafeInWords());
+        self::assertStringNotContainsString(self::MODEL_TEXT, $refusal->keySafeInWords());
+    }
+
+    private function refusalOf(string|ResultInterface|RuntimeException $answer): VerdictUnreadable
     {
         try {
-            $_ = $this->reviewer()->verdictFor($output);
+            $_ = $answer instanceof RuntimeException ? new VerdictParser()->parseWith(static fn (): Verdict => throw $answer) : $this->reviewer()->verdictFor($answer);
         } catch (VerdictUnreadable $unreadable) {
             return $unreadable;
         }

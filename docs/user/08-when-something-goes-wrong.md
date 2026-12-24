@@ -11,7 +11,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works without the dashboard.
 2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
 3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
-4. Open **You**. Anything only you can decide shows there, oldest first, also what stalls a fix for main (a finding, missing approval or red check). On **Nothing needs you**, see below.
+4. Open **You**. What only you can decide is there, oldest first. Stalled fixes for main and security issues Intakt filed come and go without reloading. On **Nothing needs you**, see below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -47,9 +47,9 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
-- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
+- **What you see:** **Failed** with a reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
+- **Why:** no usable verdict, even after one more try; a timed-out review job fails at once, even offline. It never approves.
+- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check the network and the provider. On Claude Code, read why in [the log](../reference/user-manual.md#the-log). Then start another round.
 
 ## A finished reviewer reads Running
 
