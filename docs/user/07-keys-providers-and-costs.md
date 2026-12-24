@@ -4,7 +4,7 @@
 
 ## Whose models, and whose bill
 
-Your first live review ran on one key. Now you want the real setup: two labs on every change, and a cost figure you can show your manager. This chapter covers where keys go, how a project picks its models, and how Intakt counts the money.
+Your first live review ran on one key. Now you want the real setup: two labs on every change, and a cost figure you can show your manager.
 
 ## The providers Intakt knows
 
@@ -13,7 +13,7 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `anthropic` | Claude through the API | `ANTHROPIC_API_KEY` |
 | `openai` | GPT through the API | `OPENAI_API_KEY` |
 | `openai_compatible` | any endpoint that speaks the OpenAI API, Hugging Face among them | `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY` |
-| `claude_code` | a reviewer or the verdict step on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
+| `claude_code` | a reviewer, the verdict step or a build on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
 | `codex` | a reviewer or another caller on a Codex subscription | a login file, see the reference |
 
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
@@ -108,7 +108,9 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 ## Running on a subscription
 
-A reviewer, or the owl, can run on a Claude subscription through the `claude` command-line tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
+A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
+
+Intakt refuses builds for now: a build's commands could read the token ([#5877](https://github.com/shinyredapples/intakt/issues/5877)).
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 
@@ -116,7 +118,7 @@ A job reviewer whose Codex login ends early or cannot renew gets a fresh one and
 
 A subscription reviewer's approval counts only when it shows it read the change (a Codex one names a changed line); otherwise it is blocked. A Claude or job reviewer is asked again first.
 
-Which plans may be used this way is the vendor's decision: read its terms, and use an API key when in doubt.
+The vendor decides which plans allow this: read its terms, and use an API key when in doubt.
 
 The [complete reference](../reference/user-manual.md#configuring-providers-and-api-keys) has every variable, several accounts per provider, substitutes and subscription limits.
 

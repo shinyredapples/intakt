@@ -28,6 +28,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
@@ -78,6 +79,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(JobRefused::class)]
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
+#[UsesClass(BuildLoginFile::class)]
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildJobObserver::class)]
 #[UsesClass(BundleTrees::class)]
@@ -398,6 +400,7 @@ final class RunBuildJobCommandTest extends TestCase
             new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
+            new BuildLoginFile(new Filesystem(), new MockClock('2026-11-28 10:00:00 UTC'), $this->folder.'/prompts'),
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([
