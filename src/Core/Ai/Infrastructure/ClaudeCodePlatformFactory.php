@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Ai\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Provider as IntaktProvider;
+use Intakt\Core\Platform\Contract\Redactor;
 use Symfony\AI\Platform\Bridge\ClaudeCode\Contract\ClaudeCodeContract;
 use Symfony\AI\Platform\Bridge\ClaudeCode\ModelCatalog;
 use Symfony\AI\Platform\Bridge\ClaudeCode\ResultConverter;
@@ -20,6 +21,7 @@ final readonly class ClaudeCodePlatformFactory
 {
     public function __construct(
         private EventDispatcherInterface $events,
+        private Redactor $redactor,
     ) {
     }
 
@@ -30,7 +32,7 @@ final readonly class ClaudeCodePlatformFactory
     {
         $provider = new Provider(
             IntaktProvider::ClaudeCode->value,
-            [new ConfinedClaudeCodeClient($cli)],
+            [new ConfinedClaudeCodeClient($cli, $this->redactor)],
             [new ResultConverter()],
             new ModelCatalog($models),
             ClaudeCodeContract::create(),
