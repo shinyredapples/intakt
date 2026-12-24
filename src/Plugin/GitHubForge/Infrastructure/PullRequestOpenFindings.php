@@ -32,7 +32,8 @@ final readonly class PullRequestOpenFindings
             return;
         }
 
-        $own = new OpenFindingsSection($section);
+        // The section alone, because the text around it is a person's and stays as they wrote it.
+        $own = new OpenFindingsSection($address->otherProjectLinks()->unlinked($section));
         $authorized = $this->authorized();
         $path = $address->pullRequestPath();
         $written = $own->bodyFor($this->pullAt($path, $authorized), $head);

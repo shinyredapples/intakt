@@ -1,6 +1,16 @@
 # The journey page
 
-`bin/journey` regenerates the numbers, tables and charts of `docs/journey.md` and draws its charts and timeline as SVG files in `docs/journey/`. The classes live in `tests/JourneyPage/` (namespace `Intakt\Tests\JourneyPage`), beside the tests that run them, like `bin/journey-alarm`; they are tooling, not application code.
+## In short
+
+- `docs/journey.md` tells the story by hand and holds generated regions between markers; `bin/journey` rewrites only those regions and the drawings in `docs/journey/`.
+- Its inputs are the GitHub API (or recorded answers) and `docs/journey/usage.jsonl`. Input it does not accept refuses the whole run.
+- Every figure is marked `counted`, `measured` or `estimated`, and measured and estimated tokens are never added.
+- The page ends with one collapsed section, "About these numbers", for the reader; the exact rules are on this page.
+- `bin/pages` builds the published site, the journey page included, and refuses any path that could lead a write into a source.
+
+## The command
+
+`bin/journey` regenerates the numbers, tables and charts of `docs/journey.md` and draws its charts as SVG files in `docs/journey/`. The classes live in `tests/JourneyPage/` (namespace `Intakt\Tests\JourneyPage`), beside the tests that run them, like `bin/journey-alarm`; they are tooling, not application code.
 
 ## Inputs
 
@@ -11,34 +21,50 @@
   - `UsageReader` refuses a line that does not hold exactly these six fields, in any order, so a limit, a reset time or a quota never passes through, and a line without `reserved` is never read as having none.
   - It also refuses `tokens` or `reserved` that is not a whole number of zero or more, an empty text field, and a `day` that is not a real `YYYY-MM-DD` date.
   - A vendor (`claude`, `gpt`), account (`claude-1`, `claude-2`, `claude-api`, `gpt-1`) or lane (`build`, `review`) outside the backed enums `UsageVendor`, `UsageAccount` and `UsageLane` is refused too.
-  - The file names an account only by these fixed values, never by an email or a plan. The only account a generated region names is the Claude API key (`account-days`).
-- The page's own Mermaid block that starts with `timeline` (`MermaidTimeline`): `title`, `section` and `<period> : <event> : <event>` lines, and lines starting with `:` that add events to the period above. Events are split at a colon with spaces around it, so `18:00` stays in one event. A page without exactly one such block, a period before the first section, or a line of another form refuses the whole run.
+  - The file names an account only by these fixed values, never by an email or a plan. No generated region names a vendor, an account or a lane: the token figures cover all of them together.
+  - Until 2026-11-03 a review was booked as one charge on its Claude account, so GPT's tokens of those days stand in the `claude` lines; from 2026-11-04 the build loop's records name the model of each call.
 
 ## Outputs
 
-Only the lines between `<!-- journey:begin NAME -->` and `<!-- journey:end NAME -->` change (`MarkedRegions`), and each region starts with an empty line, because the published site's kramdown prints a table directly under a comment as plain text; everything else on the page stays byte for byte, the Mermaid timeline block included. A name with no marker or more than one, or an end marker before its begin, refuses the whole run and writes nothing.
+Only the lines between `<!-- journey:begin NAME -->` and `<!-- journey:end NAME -->` change (`MarkedRegions`), and each region starts with an empty line, because the published site's kramdown prints a table directly under a comment as plain text; everything else on the page stays byte for byte. A name with no marker or more than one, or an end marker before its begin, refuses the whole run and writes nothing.
 
-The chapters are hand-written text outside the markers, so no run adds or changes one. A chapter is added when a milestone closes or a first happens, through an issue like any other docs change. An event that also belongs in the timeline gets a line in the Mermaid block, and the next run draws `timeline.svg` from it.
+The story comes first and the numbers second: a hand-written opening, the `this-week` region, the chapters under "The story so far", then the glance table and the three charts under "At a glance", then "What we learned" and "About these numbers". The opening, the chapters and these last two sections stand outside the markers, so no run adds or changes one.
+
+"About these numbers" is the last section: a visible heading, so links to it work, over exactly one `<details markdown="1">` block (`JourneyLayoutTest`). It says in short paragraphs what each kind of number counts, how tokens, weeks and issues are counted, which numbers are a hand-written snapshot and how the page is made.
+
+A counting rule goes there or on this page, not between the regions.
+
+A chapter is one or two short paragraphs around one moment. It names the team member that acted, or whose job it was, and links the [team page](https://shinyredapples.github.io/intakt/team.html). The last chapter is the current milestone's and says what closes it.
+
+Each chapter opens with exactly one picture: one line under the heading with a `<picture>`, its dark file in the `<source>`, its light file in the `<img>`, an alt text and a width. Both files lie in `docs/pages/assets/`, so GitHub shows them from the repository and the site from its `assets/`. `JourneyPicturesTest` checks this, and that the page shows at most three charts.
+
+A picture is a team character, the octopus or a screenshot of the dashboard at that moment. Only the octopus's eyes follow its baton; every other character on the page looks at the viewer, so a drawing that looks elsewhere (today the Tech lead, the Maintainer, the Designer and the AI engineer) is not used.
+
+A chapter is added when a milestone closes or a first happens, through an issue like any other docs change. The page has no timeline and no milestone table: the chapters name the key days, and [GitHub](https://github.com/shinyredapples/intakt/milestones) lists the milestones.
+
+`JourneyDailyClaimsTest` needs at least one hand-written daily token claim on the page, in the form `<MM-DD>: ... <n>M measured tokens` within one sentence, and checks each one against `usage.jsonl`. Today it stands under "What we learned".
 
 Every count runs to the end of the clock's UTC day: `JourneyPage` leaves out a merge or an issue recorded after it, and an issue closed after it counts as open (`Moments::before()`, `Issue::before()`).
 
-- `this-week` (`ThisWeek`), under the title: the counts since Monday 00:00 UTC, up to the clock's UTC day: pull requests merged (and those of the whole week before), issues opened, issues closed (done or dropped) and issues open. It ends with the first milestone by due date that has an open issue and that milestone's done and open counts, left out when no milestone has one. `ForgeText` writes the title as literal text, as in the milestone table.
-- `merges-per-week` (`WeeklyMerges`): one row per Monday-to-Sunday week, from the week of the first merge to the current one, with 0 for a week without a merge; the current week reads `(so far, to <day>)`.
-- `token-totals` (`TokenTotals`): the measured total from the first to the last day in `usage.jsonl`, split by vendor and lane, then the same up to 2026-11-21, the last full day before the hackathon deadline, when the file holds days on both sides of that cutoff. The second sentence names the cutoff and, apart from it, the first and last day with recorded usage up to it. Reserved tokens follow as `estimated`.
-- `account-days` (`AccountDays`), above the tokens-per-merge chart: the measured tokens of the Claude API key and those GPT spent on building, each with the first and the last day that has measured tokens. A day that holds only reserved tokens moves neither day, and a sentence without measured tokens is left out. When both are left out, the region says no measured tokens of either are recorded yet.
-- `issue-totals` (`IssueTotals`), above the issue chart: the issues opened from the first one's day to the clock's UTC day, split into done, dropped and open. It counts the same issues as the glance table and the issue chart, so the numbers agree: done and dropped together are the closed issues of the chart's last row.
+- `this-week` (`ThisWeek`), under the opening: the counts since Monday 00:00 UTC, up to the clock's UTC day: pull requests merged (and those of the whole week before), issues opened, issues closed (done or dropped) and issues open. It ends with the first milestone by due date that has an open issue and that milestone's done and open counts, left out when no milestone has one.
+  - `ForgeText` writes the milestone's title as literal text, so text from the forge can open no comment, write no journey marker and add no Markdown. It is trimmed, and each line break (`\r\n`, `\r` or `\n`) becomes one space.
+  - Then every ASCII punctuation character kramdown reads as Markdown (`` \ ` * _ { } [ ] ( ) # + - . ! : | " ' $ > ``) gets a backslash in one pass, the backslash itself included, so nothing is escaped twice. In one more pass `&` is written `&amp;` (so no entity in the text renders), `<` is written `&lt;` and `~` is written `&#126;` (so `~~` cannot strike text through).
 - `glance` (`GlanceTable`): first merged pull request, pull requests merged (to today's date from the clock), issues closed (done, and dropped for closed as not planned), busiest day by merges (the earliest on a tie) and tokens per merged pull request. A first commit, a first release and first-pass approvals have no source among the inputs, so the table has no such rows.
   - Each figure is followed by its `FigureKind` marker through `Figures::marked()` (both in `Intakt\Core\Platform\Contract`): the merge and issue counts `counted`, the token figures `measured`.
   - Tokens per merged pull request is the measured total (`Usage::total()`) divided by the merges counted for the usage file (`CountedMerges`), so both cover the same days. It reads `<ratio> measured (<total> measured tokens over <merges> counted merges, both from <first day> to <last day>)`, so the ratio of a measured to a counted figure never stands alone.
   - When the usage file holds reserved tokens (`Usage::reserved()`), the parentheses end with `; not included: <reserved> estimated tokens reserved for killed steps`, so the estimated part stands beside the measured one and is never added to it.
-  - One line under the table names each kind's source (`FigureSource`): `Counted: from the pull requests and issues the GitHub API lists. Measured: ` and `TokenCharts::USAGE`, then, with reserved tokens, `Estimated: ` and `TokenCharts::RESERVED`. A last sentence repeats the days of the token figures and says to which day the other counts run.
-- `milestones`: one row per milestone ordered by due date (none last): title, goal (its description), due date, the day of the last issue closed as done (`open` while an issue is open, `none` when no issue is open and none was closed as done), and done / open counts under the column `Done / open (counted)`. The table is followed by the line `Counted: from the issues the GitHub API lists, by each issue's milestone.` (`FigureSource`). Dates are `MM-DD`, with the year for any other than 2026. A title or goal is written as literal text, so text from the forge can open no comment, write no journey marker and add no Markdown: it is trimmed, each line break (`\r\n`, `\r` or `\n`) becomes one space, every ASCII punctuation character kramdown reads as Markdown (`` \ ` * _ { } [ ] ( ) # + - . ! : | " ' $ > ``) gets a backslash in one pass (the backslash itself included, so nothing is escaped twice), and then, in one more pass, `&` is written `&amp;` (so no entity in the text renders), `<` is written `&lt;` and `~` is written `&#126;` (so `~~` cannot strike text through).
-- One region per chart (`ChartRegion`): the image `![<title> (<kind>)](journey/<name>.svg)`, then a line `<Kind>: <source>.` from the chart's `FigureSource` (its `FigureKind` and where its series come from, never `FigureKind::source()`, which names Intakt's ledger), then a `<details markdown="1">` block with the same numbers as a table (one row per day the chart draws, `none` for a day without a value) whose series columns read `<series> (<kind>)`, so the chart never depends on color or sight alone.
+  - One line under the table names each kind's source (`FigureSource`): `Counted: from the pull requests and issues the GitHub API lists. Measured: ` and `TokenCharts::USAGE`, then, with reserved tokens, `Estimated: ` and `TokenCharts::RESERVED`.
+- One region per chart (`ChartRegion`): the image `![<title> (<kind>)](journey/<name>.svg)`, then a line `<Kind>: <source>.` from the chart's `FigureSource` (its `FigureKind` and where its series come from, never `FigureKind::source()`, which names Intakt's ledger), then a folded `<details>` block with the same numbers as a table, so the chart never depends on color or sight alone.
+  - The table has one row per week, named by its last day under `Week to` (`MM-DD`, with the year for any other than 2026), `none` without a value, and its series columns read `<series> (<kind>)`.
+  - The block is HTML on one line, so a new week adds no line to the page.
 
-| Region and file | Chart | Days | Series | Kind |
+All three charts are weekly: a week runs from Monday to Sunday (UTC), and `JourneyDates::weekEnds()` gives each Sunday and then the last day itself.
+
+| Region and file | Chart | Weeks | Series | Kind |
 |---|---|---|---|---|
-| `tokens-per-merge` | line (`LineSvg`) | each day from the first to the last day in the usage file | the day's measured tokens (the `tokens` field, never `reserved`) divided by the pull requests merged that day (UTC) as counted for this usage file, none on a day without a merge | measured (tokens over counted merges) |
-| `issues-closed-and-open` (`IssueChart`) | grouped bars (`GroupedBarSvg`) | each Sunday (UTC) from the week of the first issue, then the day of the last issue created or closed | issues closed so far (done or dropped), and issues still open: created minus closed up to the end of that day | counted |
+| `merges-per-week` (`WeeklyMerges`) | grouped bars (`GroupedBarSvg`) | from the week of the first merge to the clock's UTC day | the pull requests merged in the week, 0 in a week without a merge | counted |
+| `tokens-per-merge` (`TokenCharts`) | line (`LineSvg`) | from the week of the first day in the usage file to the last day in it | the week's measured tokens (the `tokens` field, never `reserved`) divided by the pull requests merged in the week as counted per day for this usage file, none in a week without a merge | measured (tokens over counted merges) |
+| `issues-closed-and-open` (`IssueChart`) | grouped bars (`GroupedBarSvg`) | from the week of the first issue to the day of the last issue created or closed | issues closed so far (done or dropped), and issues still open: created minus closed up to the end of that day | counted |
 
 The merges per usage day are counted once for each version of the usage file (`CountedMerges`): the `tokens-per-merge` region ends with the line `<!-- merges counted for usage sha256:<SHA-256 of usage.jsonl>: <YYYY-MM-DD>=<merges> ... -->`, inside its markers, and while the SHA-256 of `usage.jsonl` matches that line, a rerun takes the counts from it instead of counting the merges again.
 
@@ -46,11 +72,13 @@ A changed usage file, or a line that does not read as counts, counts them again 
 
 So with an unchanged `usage.jsonl` the token chart and its table stay byte for byte the same, even after another merge on one of its days; the issue chart ends on the last event, not on today, so a rerun on a later day with the same issues draws the same chart.
 
+The merges chart ends on today, so a rerun on a later day names its last week by that day and adds a week once a new one began.
+
 The drawings follow the look of the charts first drawn by hand for the page (`ChartCanvas`):
 
-- a 920 pixel wide surface `#fcfcfb`, four gridlines up to a round top (1, 2, 4, 5 or 10 times a power of ten, `YScale`) and at most nine day labels;
-- bars with a 4 pixel rounded top and a 2 pixel surface gap between the bars of a day (at most a quarter of a bar's share of the day, so a long chart keeps a width for each bar);
-- a 2 pixel line whose last value is labelled and whose values without a neighboring value are drawn as dots;
+- a 920 pixel wide surface `#fcfcfb`, four gridlines up to a round top (1, 2, 4, 5 or 10 times a power of ten, `YScale`), labelled in `k` or `M` only above 1,000, and at most nine day labels;
+- bars with a 4 pixel rounded top and a 2 pixel surface gap between the bars of a week (at most a quarter of a bar's share of the week, so a long chart keeps a width for each bar);
+- a 2 pixel line whose last value is labelled in the space kept free at its right and whose values without a neighboring value are drawn as dots;
 - a legend for two or more series;
 - `role="img"` with an `aria-label` and a `<title>`, both the chart's title followed by its kind in parentheses (`DailyChart::caption()`), which the `<summary>` of its table uses too.
 
@@ -58,9 +86,29 @@ Series colors come from the fixed order of `ChartPalette` (`#2a78d6`, `#eb6834`,
 
 `ChartPaletteTest` checks that every two of these colors stay at least 8 apart in OKLab (times 100) for typical vision and for simulated protanopia, deuteranopia and tritanopia (the full-severity matrices of Machado, Oliveira and Fernandes, 2009). Coordinates are written with at most two decimals, so a rerun writes the same bytes.
 
-`TimelineSvg` draws the Mermaid timeline as `docs/journey/timeline.svg` for GitHub Pages, whose Jekyll does not render Mermaid: the title, each section with a rule, and each period with one event per line. github.com keeps rendering the Mermaid block itself; `docs/journey.md` does not reference `timeline.svg`, only the Pages copy below does.
-
 The command computes everything before it writes, then writes each SVG and last `docs/journey.md`, only the files whose content changed, and prints `<path> regenerated` for each. When nothing changed it prints `docs/journey.md and its drawings are current` and writes nothing, so a rerun with the same inputs leaves every file alone. A file it cannot write exits 1 with `cannot write <path>`, before the page is written.
+
+## Capacity and CI of the build loop
+
+This table keeps the changes to the build loop's capacity and CI, which the page leaves out, with their reasons. All dates are in 2026, and its numbers are counted.
+
+| Date | Change | Why |
+|---|---|---|
+| 10-24 | second build slot | two issues build at once |
+| 10-26 | CI on GitHub-hosted runners, with pinned actions and Dependabot | a gate on every pull request from day two |
+| 10-28 | persistence tests on MySQL, MariaDB and PostgreSQL | the ledger must work on all three |
+| 10-29 | CI code runs as an unprivileged user in a built image, without a Docker socket | the code of a pull request is untrusted |
+| 10-30 | disposable self-hosted CI runners | job containers that are thrown away after each job |
+| 10-31 | a pool of AI accounts, and GPT as a stand-in reviewer | one account held up the whole loop |
+| 11-02 | FrankenPHP in the CI image | the live dashboard's tests could not run, which stalled the critical path |
+| 11-02 | third build slot | capacity went unused |
+| 11-03 | GPT reviews every head, next to Claude | every head gets a second vendor's review |
+| 11-04 | an API key as overflow | paid capacity only after the subscriptions |
+| 11-10 | CI on Ubicloud runners | CI no longer competes with the build loop |
+| 11-12 | second review worker | builders stood idle 158 times in one day, waiting for a review |
+| 11-12 | Composer cache restored from the Actions cache | 25 failures with a withheld log were downloads on an empty cache, not tests |
+| 11-12 | the head's CI run is the build's check | local check runs slowed each other down |
+| 11-13 | build slots 4 and 5, third review worker | 118 ready issues waited |
 
 ## The Pages site
 
@@ -68,7 +116,9 @@ The command computes everything before it writes, then writes each SVG and last 
 
 - `index.html`, the other pages and `assets/<path>`: the front page `docs/pages/index.html`, every other `docs/pages/*.html` page (`team.html` keeps its name: blog posts link it) and every file under `docs/pages/assets/` at the same relative path, each page with versioned links (below). The pages are listed from the folder itself, not by a pattern, so brackets in the checkout path do not hide one. Each page loads `assets/theme.js` in its head before the stylesheet, so the theme is set before first paint.
 - `highlights/index.md`: `docs/highlights.md` with one line after its title that links the journey page relatively (`[the journey](../journey/)`), then, when `issue-states.json` in `--recorded` supplies usable states (at least one entry with an integer `number` and a `state` of `open` or `closed`), the settled row statuses and the one-sentence rule ([The published highlights page](highlights-page.md)).
-- `journey/index.md`: `docs/journey.md` with every `](journey/` turned into `](`, so the chart images resolve from `/journey/` (correct only because `docs/journey.md` links nothing under `journey/` except the `*.svg` drawings copied beside the page, which `PagesCommandTest` checks on the repository's page), and the Mermaid timeline block (matched by `MermaidTimeline::BLOCK`) replaced with `![Timeline](timeline.svg)`.
+- `journey/index.md`: `docs/journey.md` with two changes, so everything it shows resolves from `/journey/`:
+  - Charts: every `](journey/` becomes `](`. This is correct only because the page links nothing under `journey/` except the `*.svg` drawings copied beside it, which `PagesCommandTest` checks on the repository's page.
+  - Chapter pictures: every `"pages/assets/` becomes `"../assets/`, the site's copy of `docs/pages/assets/`. This is correct only because the page names `pages/` nowhere but in the quoted paths of its pictures, which `JourneyPicturesTest` checks.
 - `journey/<name>.svg`: a copy of every `docs/journey/*.svg`.
 
 Top bar: the front page and the team page share the bar in `assets/site.css`. Its links (Team or Home, Journey, GitHub) and the 44 px theme button show at every width; no rule hides a link. At phone width (390 px measured) the logo and the links do not fit one row, so `.bar .top` and its `nav` wrap (`flex-wrap: wrap`) and the links sit on a second row, right-aligned, without horizontal scrolling (`TeamPageTest`).

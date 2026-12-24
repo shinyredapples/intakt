@@ -13,7 +13,7 @@ It is for developers who let an AI agent write code and want a second opinion be
 
 ## The cast
 
-You will meet these characters on the dashboard. Each one stands where its job happens.
+On the dashboard, each character stands where its job happens.
 
 - <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/mascot/octopus-conducting-dark-144.webp"><img src="../../assets/images/mascot/octopus-conducting-light-144.webp" alt="The octopus with its baton" width="48" height="48"></picture> **The octopus.** Conducts. It runs the review and shows up when nothing else is happening.
 - <picture><source media="(prefers-color-scheme: dark)" srcset="../../assets/images/characters/code_reviewer-dark.webp"><img src="../../assets/images/characters/code_reviewer-light.webp" alt="A meerkat with a magnifying glass" width="48" height="48"></picture> **The meerkat, code reviewer.** Reads your change and reports what is wrong with it.
@@ -34,6 +34,8 @@ You will meet these characters on the dashboard. Each one stands where its job h
 7. [Keys, providers and costs](07-keys-providers-and-costs.md): whose models answer, and what a review costs.
 8. [When something goes wrong](08-when-something-goes-wrong.md): the common surprises, why they happen, what to do.
 9. [Running it for a team](09-running-it-for-a-team.md): your own panel, your own CI, and where the details live.
+10. [Running behind a reverse proxy](10-running-behind-a-reverse-proxy.md): open it from other devices.
+11. [Giving Intakt a share of your tasks](11-giving-intakt-a-labelled-share.md): the label, and what it builds.
 
 ## When a task is too big
 
@@ -61,7 +63,7 @@ These inputs decide a built task's tier; the first that applies wins:
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, too big, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 `intakt:check:pull-request-text` checks a pull request text before pushing: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
@@ -79,7 +81,7 @@ The `routes` check wants every route named `<module>_<use_case>` after its contr
 
 A controller it cannot load (a missing class, an unknown service, a service whose configured class cannot be loaded, or a name with two or more leading backslashes) gets a finding asking for an existing service or class; one outside a use case folder, a finding asking to move it there.
 
-A controller that names a PHP function the console declares is judged by that function's namespace, and also by the service or class of that name; a function never excuses a service or class the check cannot load. A controller named through a PHP class alias, with the alias or its class under `Intakt\`, gets a finding asking for the declared class.
+A controller that names a PHP function the console declares is judged by that function's namespace, and also by the service or class of that name. A controller named through a PHP class alias, with the alias or its class under `Intakt\`, gets a finding asking for the declared class.
 
 Routes whose controller is another vendor's class are skipped, but a numeric name is always refused: a name PHP keeps as an integer array key, like `123`, `0` or `-1` (`0123` stays a string). When the console cannot list its routes or services, the check fails with its first error line, if any ([the route-name rule](../reference/user-manual.md#when-bincheck-reports-a-route-name)).
 
@@ -109,7 +111,7 @@ A second run for an issue with an open Intakt pull request, on any branch, stops
 
 The pre-push check refuses commits linking other projects ([reword them](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
 
-`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks a sent-back pull request, three times at most, never a head the reviewed-head budget handed over (`review_budget_reached`, even approved) or one held until main moves (`held`). It builds on its branch with the task, findings, failed checks and reviews, and pushes signed, unforced ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
+`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks a sent-back pull request, three times at most, unless too big (`past_split_tier`), at the reviewed-head budget (`review_budget_reached`) or `held`. It builds its branch with task and feedback, pushing signed, unforced. Red CI behind main uses no review cycle; rework merges main ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
@@ -127,7 +129,7 @@ When all four parts are there, the Developer writes the failing regression test 
 
 For a `bug` task, once the project's check has passed and only when the work adds, changes or renames a test, Intakt tries to run those tests twice before the push (a run that cannot start counts as having no result): on the old code (they should fail) and on the fixed code (they should pass). It finds them in the work itself, not in the Developer's word.
 
-Intakt chooses tasks only from GitHub issues that carry the project's eligibility label: `intakt`, unless the project's `watch` section names another `eligibility_label`. An issue that carries only another loop's label is not a task for Intakt. `php bin/console intakt:queue:show <project>` prints the order Intakt would pick the tasks in (tasks with an open pull request, including one found only by its task branch, come before tasks not started yet, also urgent ones), then the held tasks with their reasons; no build starts from it yet ([details](../reference/user-manual.md#showing-the-queue-of-tasks)).
+Intakt builds only issues with its [eligibility label](11-giving-intakt-a-labelled-share.md). `php bin/console intakt:queue:show <project>` prints the pick order and the held tasks; it builds nothing ([details](../reference/user-manual.md#showing-the-queue-of-tasks)).
 
 To see what holds your open tasks back, run `php bin/console intakt:maintainer:flow-report <project>`. It lists the tasks waiting on a session or a person, most-held first, each with the number of open tasks behind it; the milestones past their due date with open tasks, and any past-due milestone with no open item (an open pull request counts as one), which is one for you to close; and the share of open tasks per priority, with a note when more than a third are urgent (or the share you set as `maintainer.urgent_share`). Only `Waits for` lines written by someone with write access, or by Intakt itself, count, also in the comments of an umbrella task. It changes nothing and no priority label ([details](../reference/user-manual.md#showing-the-flow-report)).
 

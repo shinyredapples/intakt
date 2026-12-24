@@ -245,7 +245,49 @@ In a third round the verdict step links two findings of one change at lines 12 a
 
 The cause links are covered by `VerdictStepAgentTest` (a kept link, a link to an id not given or to the finding itself), `CausesInOneHunkTest`, `DiffHunksTest`, `DecideRoundTest` (the recorded entry and `same_cause`, two findings without a link stay two entries, no link across hunks or to a dropped finding, the far finding of a chain of links past five lines kept as its own entry) and `RoundLedgerReadingTest` (read back, none in an older row).
 
-Each call a reviewer makes goes out with the output limit of the reviewer's tier (`max_output` in the project's tier mapping, set by `TierPlatform`), so a full verdict fits; see [Capability tiers](capability-tiers.md). A review the provider stops at that limit (`MaxOutputTokensException`) is run once more by `SymfonyAiVendor` with twice the limit (twice `Tier::defaultMaxOutput()` when the mapping carries none), in a new conversation, because the stored one refuses a second start under its id; the stopped call is left unsettled and the retry reserves its own usage row. A second stop reaches `ReviewWithReviewerHandler` as the exception, which records `reviewer_failed` with `MaxOutputTokensException` as its failure. Tests: `tests/Core/Review/UseCase/RunReviewRound/OutputLimitRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`. An answer that cannot be read as a verdict (`VerdictUnreadable`, see [Reviewer agent](reviewer-agent.md)) takes the same retry, except that its call is settled with its tokens; a second one is recorded as `reviewer_failed` with `VerdictUnreadable` as its failure, or with its key-safe reason in words when it has one (`VerdictUnreadable::keySafeInWords()`, below), so it reaches neither the verdicts nor the judge and never counts as `changes` or `approve` (`tests/Core/Review/UseCase/RunReviewRound/UnreadableAnswerTest.php`: a readable retry, a failed reviewer blocking a panel of one, and panels of two under the `all` policy). A verdict that withholds approval names at least one finding: a `changes` or `blocked` verdict with none (`Verdict::withholdsApprovalWithoutFinding()`) is not a valid verdict, so `SymfonyAiVendor` settles its call, throws `Review\Contract\ChangesWithoutFindings` and runs the review once more at the same limit in a new conversation marked `ReviewerConversation::$askedToNameFindings`, for which `ReviewerPrompt` adds `ReviewerPrompt::NAME_FINDINGS_OR_APPROVE` as the last user message (Intakt's own fixed text, so it is not fenced): it says the earlier answer's `findings` list was empty, shows one complete finding object (`ReviewerPrompt::EXAMPLE_FINDING`, with every field the schema asks for) and asks the reviewer to put every problem into `findings` or approve; a second such verdict reaches `ReviewWithReviewerHandler` as that exception and is recorded as `reviewer_failed`, so it never reaches the judge as a rejection that names nothing, and a `blocked` verdict without findings reads as a failed reviewer like a `changes` one instead of as an answered `blocked` with 0 findings (`tests/Core/Review/UseCase/RunReviewRound/ChangesWithoutFindingsRetryTest.php` and `tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which replays the recorded verdict-only answer `{"verdict":"changes","findings":[],...}` and reads the example finding as a finding; an approval without findings and a `changes` verdict with one are not asked again, and a retry stopped at the output limit fails the reviewer with `MaxOutputTokensException` without a third call at twice the limit). A reviewer call that cannot reach the model endpoint (an HTTP client `TransportExceptionInterface`: a failed DNS lookup, a refused or dropped connection, a timeout) is left unsettled, typed by `SymfonyAiVendor::typed()` as `Plugin\Vendor\Contract\ProviderUnreachable` (the judge's calls are typed the same way) and run once more at the same limit in a new conversation; the retry reserves its own usage row, so it counts against the review's budget like any call, and a second unreachable call reaches `ReviewWithReviewerHandler` as `ProviderUnreachable` and is recorded as `reviewer_failed` (`tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which also covers the request to name findings). A reviewer call whose stream ends before its answer is complete (`IncompleteStreamException` without a previous `RetryableExceptionInterface`) is left unsettled and run once more by `SymfonyAiVendor` without streaming, in a new conversation, on a `TierRoutedPlatform` that answers with `UnstreamedModelCatalog`, so `ReviewerAgent` sends no `stream`; the retry reserves its own usage row. A second cut keeps the first cut's reason and ends the reviewer as `Verdict::incompleteStream()` (blocked), as before the retry, with the first cut's provider, model, raiser, chunk count and last chunks as the finding's evidence (see [Vendor](vendor.md)); a rate limit or a server error of the retry reaches `AccountLimitedVendor` as `ProviderRateLimited` or `ProviderFailedTransiently`. The retry is not retried in turn, because `retriedOnce()` catches only the first try's failure: a retry stopped at the output limit fails the reviewer at once with `MaxOutputTokensException` (no call at twice the limit), and a retry whose answer is no verdict or a `changes` or `blocked` verdict without findings fails it with `VerdictUnreadable` or `ChangesWithoutFindings` (`CutStreamRetryVendorTest`). Every retry runs in a conversation marked `ReviewerConversation::$askedAgain`, so the live view shows where it starts (see [Live updates](live-updates.md)). A transient error or a limit after the first answer delta, which `StreamedAnswer` turns into an `IncompleteStreamException` with the provider's exception as the previous one, is not retried: the account has cooled down by then, so the reviewer ends blocked at once, as before the retry rule. A provider whose `Provider::streams()` is false (the subscription CLIs) never streams, so its cut is not retried (`tests/Core/Review/UseCase/RunReviewRound/CutStreamRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`). `ReviewChange` turns the recorded class into plain words through `Review\Contract\FailureInWords` (the output limit reads "stopped at its output limit", an unreadable answer "the reviewer's answer could not be read as a verdict", a `changes` or `blocked` verdict without findings "gave no approval without naming a finding", an unreachable endpoint "the model endpoint could not be reached", an unknown class "failed with an unexpected error"), so the round's `reasons` hold `<role> reviewer failed, <words>` and the console prints it as a `reason:` line; no class name reaches the console. A reviewer in the `blocked` state (no provider left, a stopped worker, a failed message) is named `<role> reviewer blocked, <reason>` instead, and so is one whose recorded verdict is a `blocked` verdict Intakt gave, with `Verdict::blockedReason()` (the text of its one finding) as the reason, so every blocked reviewer has a `reason:` line (#2758, `ReviewChangeTest`, `BlockedReviewerReasonPageTest`). Only a `VerdictUnreadable` built with `becauseKeySafe()` is recorded as words instead of its class, `the reviewer's answer could not be read as a verdict: <reason>` (cut to the 255 bytes of the `failure` column, ending in `...` when cut, by `RoundReviewer::recordFailure()`), which `FailureInWords` passes through: the reason is Intakt's own wording, as for a malformed tool call, the round limit, ids marked both resolved and repeat (all open ids), finding ids reserved for failed reviews (Intakt's own constants, `Verdict::claimedFailureIds()`), ids that were not open when each has a ledger id's shape (a capital letter and at most 9 digits), and a broken constraint in `VerdictParser` when its path holds only property names and list positions and its message template keeps no placeholder once numbers are filled in. Every other reason (a serializer or JSON message, an unknown field, an id of any other shape) can echo the model's answer, so it stays in the exception's message and the class is recorded (`LongRunTest`, `UnreadableAnswerTest`, `ReviewerVerdictTest`, `VerdictParserTest`, `VerdictUnreadableTest`, `RoundReviewerFailureTest`). A reviewer without a verdict still votes as blocked in `Review\Contract\ChangeDecision`, so a failed reviewer never helps a quorum: beside a reviewer asking for changes the round is `changes`, beside an approval it is `blocked` (`ReviewChangeTest`). The dashboard's review page uses the same two classes: the failed reviewer's note is the same words, and a judged round shows the outcome `ChangeDecision` gives for the `quorum` recorded on `review_started`, over all the round's reviewers, a failed or unstarted one voting as blocked, beside how many failed; `tests/Core/Dashboard/UseCase/FailedReviewerPageTest.php` runs a round through `ReviewChange` with a reviewer stopped at the limit and finds the console's decision on the page (see [Dashboard](dashboard.md)).
+Each call a reviewer makes goes out with the output limit of the reviewer's tier (`max_output` in the project's tier mapping, set by `TierPlatform`), so a full verdict fits; see [Capability tiers](capability-tiers.md).
+
+A review the provider stops at that limit (`MaxOutputTokensException`) is run once more by `SymfonyAiVendor` with twice the limit (twice `Tier::defaultMaxOutput()` when the mapping carries none), in a new conversation, because the stored one refuses a second start under its id; the stopped call is left unsettled and the retry reserves its own usage row.
+
+A second stop reaches `ReviewWithReviewerHandler` as the exception, which records `reviewer_failed` with `MaxOutputTokensException` as its failure. Tests: `tests/Core/Review/UseCase/RunReviewRound/OutputLimitRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`.
+
+An answer that cannot be read as a verdict (`VerdictUnreadable`, see [Reviewer agent](reviewer-agent.md)) takes the same retry, except that its call is settled with its tokens. A second one is recorded as `reviewer_failed` with `VerdictUnreadable::keySafeInWords()` as its failure ([What an unreadable answer records](#what-an-unreadable-answer-records)).
+
+So it reaches neither the verdicts nor the judge and never counts as `changes` or `approve` (`tests/Core/Review/UseCase/RunReviewRound/UnreadableAnswerTest.php`: a readable retry, a failed reviewer blocking a panel of one, and panels of two under the `all` policy).
+
+A verdict that withholds approval names at least one finding: a `changes` or `blocked` verdict with none (`Verdict::withholdsApprovalWithoutFinding()`) is not a valid verdict, so `SymfonyAiVendor` settles its call, throws `Review\Contract\ChangesWithoutFindings` and runs the review once more at the same limit in a new conversation marked `ReviewerConversation::$askedToNameFindings`.
+
+For it, `ReviewerPrompt` adds `ReviewerPrompt::NAME_FINDINGS_OR_APPROVE` as the last user message (Intakt's own fixed text, so it is not fenced). It says the earlier answer's `findings` list was empty, shows one complete finding object (`ReviewerPrompt::EXAMPLE_FINDING`, with every field the schema asks for) and asks the reviewer to put every problem into `findings` or approve.
+
+A second such verdict reaches `ReviewWithReviewerHandler` as that exception and is recorded as `reviewer_failed`, so it never reaches the judge as a rejection that names nothing, and a `blocked` verdict without findings reads as a failed reviewer like a `changes` one instead of as an answered `blocked` with 0 findings.
+
+An approval without findings and a `changes` verdict with one are not asked again, and a retry stopped at the output limit fails the reviewer with `MaxOutputTokensException` without a third call at twice the limit. Tests: `tests/Core/Review/UseCase/RunReviewRound/ChangesWithoutFindingsRetryTest.php` and `tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which replays the recorded verdict-only answer `{"verdict":"changes","findings":[],...}` and reads the example finding as a finding.
+
+A reviewer call that cannot reach the model endpoint (an HTTP client `TransportExceptionInterface`: a failed DNS lookup, a refused or dropped connection, a timeout) is left unsettled, typed by `SymfonyAiVendor::typed()` as `Plugin\Vendor\Contract\ProviderUnreachable` (the judge's calls are typed the same way) and run once more at the same limit in a new conversation.
+
+The retry reserves its own usage row, so it counts against the review's budget like any call, and a second unreachable call reaches `ReviewWithReviewerHandler` as `ProviderUnreachable` and is recorded as `reviewer_failed` (`tests/Plugin/SymfonyAiVendor/ReviewerRetryVendorTest.php`, which also covers the request to name findings).
+
+A reviewer call whose stream ends before its answer is complete (`IncompleteStreamException` without a previous `RetryableExceptionInterface`) is left unsettled and run once more by `SymfonyAiVendor` without streaming, in a new conversation, on a `TierRoutedPlatform` that answers with `UnstreamedModelCatalog`, so `ReviewerAgent` sends no `stream`; the retry reserves its own usage row.
+
+A second cut keeps the first cut's reason and ends the reviewer as `Verdict::incompleteStream()` (blocked), as before the retry, with the first cut's provider, model, raiser, chunk count and last chunks as the finding's evidence (see [Vendor](vendor.md)); a rate limit or a server error of the retry reaches `AccountLimitedVendor` as `ProviderRateLimited` or `ProviderFailedTransiently`.
+
+The retry is not retried in turn, because `retriedOnce()` catches only the first try's failure: a retry stopped at the output limit fails the reviewer at once with `MaxOutputTokensException` (no call at twice the limit), and a retry whose answer is no verdict or a `changes` or `blocked` verdict without findings fails it with `VerdictUnreadable` or `ChangesWithoutFindings` (`CutStreamRetryVendorTest`).
+
+Every retry runs in a conversation marked `ReviewerConversation::$askedAgain`, so the live view shows where it starts (see [Live updates](live-updates.md)). A transient error or a limit after the first answer delta, which `StreamedAnswer` turns into an `IncompleteStreamException` with the provider's exception as the previous one, is not retried: the account has cooled down by then, so the reviewer ends blocked at once, as before the retry rule.
+
+A provider whose `Provider::streams()` is false (the subscription CLIs) never streams, so its cut is not retried (`tests/Core/Review/UseCase/RunReviewRound/CutStreamRetryTest.php` and `tests/Plugin/SymfonyAiVendor/SymfonyAiVendorTest.php`).
+
+`ReviewChange` turns the recorded failure into plain words through `Review\Contract\FailureInWords`, so the round's `reasons` hold `<role> reviewer failed, <words>`, the console prints it as a `reason:` line, and no class name reaches the console. A failure recorded in words, as an unreadable answer is, passes through.
+
+A recorded class has words of its own: the output limit reads "stopped at its output limit", a `changes` or `blocked` verdict without findings "gave no approval without naming a finding", an unreachable endpoint "the model endpoint could not be reached", and an unknown class "failed with an unexpected error".
+
+A reviewer in the `blocked` state (no provider left, a stopped worker, a failed message) is named `<role> reviewer blocked, <reason>` instead, and so is one whose recorded verdict is a `blocked` verdict Intakt gave, with `Verdict::blockedReason()` (the text of its one finding) as the reason, so every blocked reviewer has a `reason:` line (#2758, `ReviewChangeTest`, `BlockedReviewerReasonPageTest`).
+
+A reviewer without a verdict still votes as blocked in `Review\Contract\ChangeDecision`, so a failed reviewer never helps a quorum: beside a reviewer asking for changes the round is `changes`, beside an approval it is `blocked` (`ReviewChangeTest`).
+
+The dashboard's review page uses the same two classes, `FailureInWords` and `ChangeDecision`. The failed reviewer's note is the same words, and a judged round shows the outcome `ChangeDecision` gives for the `quorum` recorded on `review_started`, over all the round's reviewers, a failed or unstarted one voting as blocked, beside how many failed.
+
+`tests/Core/Dashboard/UseCase/FailedReviewerPageTest.php` runs a round through `ReviewChange` with a reviewer stopped at the limit and finds the console's decision on the page (see [Dashboard](dashboard.md)).
 
 The output limit above and its retry at twice the limit are only for providers that take one. The subscription CLIs (`claude_code`, `codex`) get no output limit, because `Provider::limitsOutput()` is false for them.
 
@@ -262,6 +304,35 @@ An `approve` from a reviewer in Intakt's own process that does not read the chec
 A `claude_code` reviewer is asked once more after that first refusal, as in a job; a `codex` one in Intakt's own process is not (only a `codex` job is, above).
 
 For `claude_code` that means the CLI's stream reports the server `connected` in its `init` event and holds at least one answered call of the server's tools (#1407); the exact events are in [AI providers](ai-providers.md). Tests: `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php`, `CodexReviewerTest.php`.
+
+## What an unreadable answer records
+
+A reviewer whose second answer cannot be read either is recorded as failed with `the reviewer's answer could not be read as a verdict: <reason>` (`VerdictUnreadable::keySafeInWords()`). `RoundReviewer::recordFailure()` cuts that text to the 255 bytes of the `failure` column, ending in `...` when cut. The model's own text is never in it, because it can echo a key.
+
+`VerdictUnreadable::becauseKeySafe()` records its reason as it is, because the reason is Intakt's own wording:
+
+- a malformed tool call, the round limit, or a review job that left no answer Intakt can read;
+- ids marked both resolved and repeat (all open ids), or finding ids reserved for failed reviews (Intakt's own constants, `Verdict::claimedFailureIds()`);
+- ids that were not open, when each has a ledger id's shape (a capital letter and at most 9 digits);
+- a Technical writer's finding outside the docs pages, or an open finding it repeats as a proposal;
+- a broken constraint in `VerdictParser`, when its path holds only property names and list positions and its message template keeps no placeholder once numbers are filled in.
+
+`VerdictUnreadable::because()` takes any other reason, one that can quote the model's answer. That reason stays in the exception's message, and only a fixed text is recorded, the stage it is given (`VerdictUnreadableStage`, #5120):
+
+| Stage | Recorded text | When |
+|---|---|---|
+| `BrokenJson` | the answer's verdict JSON did not parse | prose, broken JSON, an empty answer, or a `json` block Intakt does not accept |
+| `NotOneText` | the answer was not a single text | a tool call read as the answer, or several parts with two texts or none |
+| `WrongType` | a verdict field had the wrong type or an unknown value | a value of another type, or one outside the field's set, such as a decision Intakt does not know |
+| `UnknownField` | the verdict had an unknown field | a field the schema does not name |
+| `MissingField` | the verdict left out a required field | a left-out field, also when the JSON is a string or `null` |
+| `NotMapped` | the answer's JSON could not be mapped to a verdict | any other failure of the serializer |
+| `FailedValidation` | a field failed validation (path withheld) | a broken constraint whose path or message can hold the model's text |
+| `NotLedgerIds` | the verdict named ids that are not ledger ids | ids that were not open, at least one without a ledger id's shape |
+
+`VerdictParser` tells the mapping stages apart by the classes in the exception's chain of causes, never by a message. `OpenFindingIds` gives `NotLedgerIds`. A round stored before the stages existed holds the class name `VerdictUnreadable` instead, which `FailureInWords` reads as the same words without a reason.
+
+Tests: `VerdictParserTest` (every stage but the last, each with no text of the model), `ReviewerVerdictTest` (the last one, and the ids' reasons), `VerdictUnreadableTest`, `UnreadableAnswerTest` (the stage in the ledger and in the round's `reasons`), `LongRunTest` and `RoundReviewerFailureTest`.
 
 ## The proof of an approval
 
@@ -428,7 +499,37 @@ A P1 or P2 repeat of such an open claim starts again under a new id at the revie
 
 ## The review size limit
 
-A project's `review_size_limit` (characters of diff) is split off in `config/packages/ai.php` like `review_job`, validated by `Infrastructure\ReviewSizeLimitConfiguration` (its own tree: a whole number of at least 1, default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS`, 200000; anything else stops boot with a message naming the key) and set for every configured project as the parameter `ReviewServices::SIZE_LIMITS` (plain whole numbers, because a container parameter cannot hold objects). `config/services.yaml` builds `Contract\ReviewSizeLimits` from it with the factory `ReviewSizeLimitConfiguration::sizeLimits()`, which turns each entry into a `Contract\ProjectSizeLimit` (the project name as text, also for a name of digits only such as `2024`, which PHP keeps as an integer key in the parameter, and its `ReviewSizeLimit` value); `Contract\ReviewSizeLimits` holds the list of them, and `Contract\ReviewSizeLimits::for(<project>)` returns the limit of the entry whose project equals the argument, the default for a project missing from the list. The service is not injected anywhere until part 2, so the container removes it from the debug tools; the size check and the size-limit hand-over still run as before and do not use the setting. The limit is filed under the key the projects tree gives the project, computed by one helper, `ReviewSizeLimitConfiguration::keyOf()`: its `name` attribute whenever that is set (in a list entry or under a mapping key; a text or an integer name as is, a float name as the tree exports it, a boolean name as 0 or 1), else the outer key. Each project's limit is validated alone by `limitsOf()`, under a fixed placeholder key, so a project named `0` or a name equal to another project's outer key cannot change how another limit is read; the parameter holds only configured projects. `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container) cover it.
+`SizePushedHead` compares the size of every pushed head, in characters, with the project's `review_size_limit` ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
+
+A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. A head that a rework pushed is measured again like any other.
+
+The setting is split off in `config/packages/ai.php` like `review_job` and validated by `Infrastructure\ReviewSizeLimitConfiguration`: a whole number of at least 1, by default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS` (200000). Anything else stops boot with a message naming the key.
+
+The limits of all configured projects are the parameter `ReviewServices::SIZE_LIMITS`, plain whole numbers because a container parameter cannot hold objects. `config/services.yaml` builds `ReviewSizeLimits` from it with `ReviewSizeLimitConfiguration::sizeLimits()`: one `Contract\ProjectSizeLimit` per entry, with the project name as text, because PHP keeps a name of digits such as `2024` as an integer key.
+
+`ReviewSizeLimitConfiguration::keyOf()` gives the key a limit is filed under, the one the projects tree gives the project: its `name` attribute when that is set (a text or an integer as is, a float as the tree exports it, a boolean as 0 or 1), else the outer key.
+
+`limitsOf()` validates each project's limit alone, under a fixed placeholder key. So a project named `0`, or a name equal to another project's outer key, cannot change how another limit is read.
+
+Tests: `ReviewSizeLimitConfigurationTest`, `ReviewSizeLimitsTest` and `tests/Application/WiredReviewSizeLimitTest.php` (the booted container).
+
+### The screening and the builder's size measure
+
+The builder's [size measure](build-job.md#the-builders-size-measure) (`precheck.sh size <target>`) counts the same change differently, so a head that passes one can fail the other. The numbers they compare with differ too: Intakt gives the script `DeveloperPrompt::TARGET_CHARACTERS` (120000), and the screening uses the project's limit.
+
+| Part of the change | `precheck.sh size` | The screening (`PushedHeadSize`) |
+| --- | --- | --- |
+| Code | the diff as text: file headers, hunk headings, unchanged context lines, change signs and line ends too | the text of the removed and added lines only |
+| Prose | `.md` files, as the text of a word diff: headers and unchanged words too | `.md` and `.txt` files, the removed and added words only |
+| Lines moved between pages under `docs/` | as removed and added, unless git sees a renamed file | left out in pairs; the lines that enclose them count whole |
+| A renamed file elsewhere that stays `.md`, or stays not `.md` | its header lines and its edits | all its lines, as removed and as added |
+| A binary file | its bytes as text | nothing |
+
+The script diffs `.md` paths apart from all others. A rename between the two, such as `README.txt` to `README.md`, therefore reaches it as a deletion and an addition, and both count with all their lines, under `docs/` too.
+
+Example: the head `d21035a879` of #5347 changes 61 files against its merge base `f9cf541e1`. The script counts 200065 characters (with object IDs of ten digits), the screening 107790. No text moved in it. The other way round, a code file that is only renamed, and not to or from `.md`, costs the script a few header lines and the screening twice its length.
+
+[Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head) says how a change too large for this count is treated. Tests: `PushedHeadSizeTest` and `ReviewSizeScriptTest`.
 
 ## Quote check
 
@@ -930,7 +1031,9 @@ A round opening holds the change's lock until it commits, so a round of the same
 
 A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
-On the Doctrine queue that reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
+The read is `Platform\Contract\QueuedMessages` (`AsyncQueuedMessages`), which the [check for stranded build claims](lanes.md#stranded-claims) uses too.
+
+On the Doctrine queue it reads every queue row whose body holds the reviewer's id, also a delayed row (a start gate's wait) and one a worker took and has not settled, because the transport's own listing leaves both out. A body stored as base64 (a retry that keeps bytes that are not UTF-8) is searched once decoded. A row that does not decode counts as the reviewer's message; a message parked in the failure transport is gone.
 
 A complete round gets the stamped `DecideRound` again (`QueueVerdictStepOfCompletedRound::verdictStepOf()`), unless its judging failed for good (recorded in the ledger or parked, `FailedVerdictSteps::hasFailed()`) or still waits in the async queue, delayed by a retry or taken by a worker (`ReviewerMessagesInQueue::holdsJudgingOf()`, the same row read).
 
@@ -1026,6 +1129,8 @@ The review lane's admission takes the same lock through `Review/Contract/Publica
 
 ## Red CI before a round
 
+The [size screening](lanes.md#size-screening-of-a-pushed-head) comes before the watcher reads a head's CI, so a head past [the review size limit](#the-review-size-limit) is handed over and not sent back, also when its CI is red.
+
 A head the review lane finds red never reaches a reviewer. After its red mark, a head an open blocker holds ([Holding red heads for an open blocker](lanes.md#holding-red-heads-for-an-open-blocker)) stays queued and `Failed`, with neither a rerun nor a send-back.
 
 For any other head, before `SendBackRedCi` removes it and appends `red_ci_sent_back`, `RetryTransientCi` matches the redacted excerpt of a failed (not cancelled) head against the short list in `Lanes/Domain/TransientCiFailure` (issue #5324): a host that does not resolve, a connection that times out or is reset (not one refused), or an HTTP 5xx status, each on a line naming a registry or the forge as a host, and a runner that shut down or lost the server.
@@ -1034,13 +1139,19 @@ A match on a head with exactly one failed job asks the forge once to rerun the f
 
 A project whose `rerun_transient_ci` is `false` (another controller owns its reruns) gets no rerun from Intakt, and its red heads go back at once. Details, locking and tests: [Rerunning a transient failure once](lanes.md#rerunning-a-transient-failure-once).
 
+The rework of a red head that passed its own check before the push and lacks current main merges main first, because CI checks the head merged with main. Its prompt says so. A red head that holds current main is reworked without a merge ([Red CI behind main](build-rework.md#red-ci-behind-main)).
+
+A red-CI send-back counts toward the review cycle limit only when the head held main as its CI ran ([Sending red CI back](lanes.md#sending-red-ci-back)).
+
 ## Retrying a head
 
-`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` reads `ReviewRounds::ofEverySpelling()` (newest first) and takes the first round whose head is that commit and whose `publishedAt()` is set, so a later round of another head or an unpublished round of the same head hides nothing. With none, the head is unpublished; otherwise its `ReviewRound::publishedStatus()` is the status.
+`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::publicationAt()`, which reads from the database on every call. It selects each round's change address, recorded identity and publication as columns, never its diff.
+
+The first published round of exactly that head decides, in the order of `ofEverySpelling()`: every spelling of the address, newest first. So a later round of another head or an unpublished round of the same head hides nothing. The identities of older rounds are not decoded once it is found. A recorded identity without its five parts matches no head. With no such round the head is unpublished; otherwise the round's kept status is the status.
 
 `HeadVerdict::allowsRetry()` is true only for an unpublished head or the status `error`. A publication without a kept status (before migration `Version20261212110000`, or written again by the release before) counts as published and is refused, because it may have been an approval.
 
-The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group).
+The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
 
 ## A closed pull request
 
@@ -1200,7 +1311,7 @@ Like an unpublished round, its card is then placed by the judge's call (Done), a
 
 `Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request (`RoundStatusLabel::of()` maps `InReview`, `WithBuilder` and `Approved` to `status:in-review` and only `WaitingOnYou` to `status:waiting-on-you`), and the dashboard reads the same status to place the pull request's card ([Dashboard](dashboard.md)). Every watcher tick reconciles the label, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
 
-After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
+After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board and the project cards with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
 
 The queued message runs the step only once the outermost transaction committed, also when the watcher opens the round inside its own (`StartedRounds::startOnce()`), and a round that transaction rolls back takes its message with it, so it never leaves a label on a pull request without a round.
 
@@ -1252,17 +1363,30 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere.
 
-Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped.
+Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped. So is a row whose `contained_main` is false: the head did not hold main when its CI ran, so the failure may be main's (#5862).
 
-`Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
+`Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two counted red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
 
 An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit, and reads it again at the round start ([The review cycle limit](lanes.md#the-review-cycle-limit), issues #4590 and #4650); the rework run limit still counts its own runs.
+
+## What the demo prints while it waits
+
+`ReviewChange` reports a `RoundProgress` on its first read of the round and on every poll. `RoundProgress::$waitingOn` (`ReviewerNames`) holds the role names of the reviewers that have not finished, in panel order; `ReviewRound::progress()` fills it.
+
+`intakt:demo` hands `PrintedProgress` to the review. It prints a line only when the text differs from the last one, so a long wait keeps one line per state:
+
+- `Waiting for correctness, security: 0 of 2 Code reviewers finished.`
+- `Every Code reviewer finished: the verdict step is next.`
+
+The second line is left out when the round is judged by the poll that first sees every reviewer finished. It also shows when the last reviewer failed, so it can stand before the busy error below. A judged round prints no waiting line, because the report follows.
+
+Tests: `tests/Plugin/LocalGitForge/PrintedProgressTest.php` (each line, no repeat, a role name that looks like a console tag), `DemoReviewCommandTest.php` (the lines before the verdict), `ReviewChangeTest.php` (only unfinished reviewers are named) and the journey `DemoWaitingJourneyTest` ([Journeys](journeys.md)).
 
 ## A rate-limited demo reviewer
 
 `ReviewWithReviewerHandler` ends a reviewer of the demo project (`SampleChange::PROJECT`) at once instead of throwing `ReviewerRateLimited`, whose retry waits more than five minutes. `ReviewerLimits` asks whether every provider is limited, reading only `EveryAccountCoolingDown::$isRateLimited` and `ProviderOutage::$isRateLimited`. If so, the reviewer is recorded failed with `DemoProviderBusy::REASON`.
 
-`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints only its fixed `PROVIDER_BUSY` error and exits 1, before the report.
+`DemoProviderBusy` lives in `Review/Contract/`, so `intakt:demo` (`DemoReviewCommand`) can read it: when any `ReviewerOutcome::$failure` of the review equals the reason, the command prints its fixed `PROVIDER_BUSY` error in place of the report and exits 1.
 
 `ReviewChange` reads the reason on every poll and stops waiting at the first reviewer that failed with it, without waiting for the queued verdict step. It ends the review `blocked` through `ChangeReview::blockedFor()` with `RoundEnds::NoOutcomeInTime` and the reason `RoundEndReasons::providerBusy()` ("no outcome in time: the provider limited a demo reviewer's calls, so the judging was not waited for").
 

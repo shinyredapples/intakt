@@ -28,9 +28,17 @@ With the live connection down, a list still shows everything written down. A run
 
   The wizard shows no command to copy. You can do it all with the keyboard: Tab moves through the links, fields and buttons and rings the one you are on (it skips a button that does nothing yet), Enter follows a link or presses a button, Space presses a button too, the arrow keys pick a project in the project filter, and Esc closes the search window. The menu, the search, the project filter and the theme button around the wizard work the same way.
 - **The demo run** (`/demo`): on the demo, plays a recorded review onto the dashboard without any AI key, with its **Play the demo run** button (the setup wizard's last step offers it too). While it plays, a bar at the bottom of every page says which stage the review is in, from the change arriving to the round judged with its list of what to fix (a review that comes back for a second round has two more stages), with a link to the review; while the reviewers work, it names them by model and AI lab, such as "Kimi K3.1 (Moonshot AI)" (point at one to see the model's exact id; a model of a lab Intakt does not know shows its id alone); you can pause it or close it in that browser tab until a later round starts, and it closes by itself eight seconds after the last stage. Right after you press Play, the demo page takes you to the review. Out of the box it plays the one real review of the sample change that Intakt ships, by reviewers on Claude and GPT, because the image sets `INTAKT_DEMO_RECORDING` to it; naming another recording in `.env.local` plays that one instead. The shipped review has one round, so its bar stops at the judge's list of what to fix in round 1 ([details](demo-walkthrough.md#playing-back-a-recorded-review)).
-- **Projects** (`/projects`): one card for every project you configured or that has had a review. A card shows the project's name (a long name is cut short, and pointing at it shows it whole), one word for how it is doing (Running, Quiet, or Failing with the reason a pull request keeps failing), the model each tier uses, what it has used so far (cost and tokens), how many reviews are running and judged, how many pull requests keep failing and are still retried (Failing; a pull request can fail before any review of it starts), the changes being reviewed now, how its last changes ended, and, in orange, how many of its reviews wait on you. A pull request handed over to the Maintainer waits on the Maintainer, not on you, so it is not in that count. Clicking the count opens the board at its Waiting on you column. Click the name to see the project's reviews, or **Open project page** to see the project on a page of its own (a project named `.` or `..` has no such link, because a browser drops those names from every address). The page updates by itself while reviews run and when the watcher finds a pull request failing. The weekly share, pausing a project and its tasks are not on the cards yet. Before any project is listed, the page says so with a **Set up Intakt** button; once a project is listed, a **Set up Intakt** button at the top leads back to the setup wizard, and **Add a project** beside it opens Add a project.
+- **Projects** (`/projects`): one card for every configured or reviewed project. A card shows the name (point at a cut one to see it whole), how it is doing (Running, Quiet, or Failing with why a pull request keeps failing), the model each tier uses, the cost and tokens used, and the reviews running and judged.
 
-  Nor does any other name with a `.` or `..` segment, such as `team/../alpha`.
+  **Failing** counts pull requests that keep failing and are still retried, also before any review starts. The card names the changes in review and how the last ones ended. In orange it counts reviews waiting on you (not those handed to the Maintainer); click it for the board's Waiting on you column.
+
+  **Green, verdict overdue** lists pull requests green for 20 minutes without the verdict Intakt owes them, and why each waits.
+
+  Click the name for the project's reviews, or **Open project page** for its page. A project named `.` or `..` has no such link, as browsers drop them from addresses. Nor does any other name with a `.` or `..` segment, such as `team/../alpha`.
+
+  The page updates by itself while reviews run, a verdict is published or the watcher finds a failing pull request. The weekly share, pausing and tasks are not on cards yet.
+
+  Before any project is listed, the page says so with a **Set up Intakt** button. Later that button, at the top beside **Add a project**, leads to the setup wizard.
 - **A project** (`/projects/<name>`, or `/projects/<name>/overview` when that address is already another page, such as a project named `new`): one project in full, under Projects, with a breadcrumb back to the list. It shows the project's whole name, however long, how it is doing (Running, Quiet, or Failing with the reason), what it has used so far (cost and tokens), the model each tier uses, the changes being reviewed now and how its last changes ended, with a link to all its reviews. It updates by itself while reviews run, and still shows everything without the live connection. A name Intakt does not know answers "not found". The weekly share, pausing, build limits, the boot state, the sandbox, the forge budget and the project's tasks are not on it yet, and nothing can be changed from it.
 - **Add a project** (`/projects/new`): five short steps, one per page, like the setup wizard: **Repository**, **Install the App**, **Check**, **Share and label** and **Start**. Open it from the Projects page, or type "add" in the search and pick **Add a project**. The markers at the top work as in the wizard, Back and Continue move between steps, and **Cancel** on the first step goes back to Projects. The keyboard works here as in the wizard, and the left and right arrow keys move the share slider.
   1. **Repository:** paste the address and press **Check the address**; Intakt says what is wrong or shows "GitHub, repository owner/name".
@@ -338,19 +346,21 @@ Once they come, a card here and a notification on your phone are the same thing:
 
 Anything Intakt or its Maintainer can settle never shows here.
 
-**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks, usage outages (Intakt has not read how much of an AI account's limit is used for 3 hours), a drain older than two hours (check whether its update stalled) and stalled blockers, not as column cards.
+**The Waiting on you page.** **Waiting on you** in the menu opens a page with the octopus, how many things need you and one card each, oldest first. Today it lists handed-over tasks, usage outages (Intakt has not read an AI account's usage for 3 hours), a drain older than two hours (check whether its update stalled), stalled blockers and advisory blockers, not as column cards.
 
 A task is handed over once its rework runs are used up. Its card shows the Developer, issue, project and cause, and says Intakt labelled the issue `intakt:needs-you` and commented, or, until confirmed, that it is not finished. It links to the board, counts in **Needs you** and **You**, and leaves when the task is built again.
 
 An outage card shows the Maintainer (the tortoise, named beside it), says what is wrong, how long it has waited and what happens meanwhile (at most one call at a time starts on that account, and none while one of its windows stands at its limit, so builds queue), and offers one tap, saying what happens next: **Open the provider's status page** (or **See the queue on the board**, for a provider without one).
 
-Readings usually come back by themselves; the card says it leaves when they do. On a wide screen the button sits beside the words, else last. A newer reading of the account removes the item from the open page; without live updates, from the next load.
+Readings usually come back by themselves. A newer reading of the account removes the item from the open page; without live updates, from the next load.
 
 A stalled blocker is a fix for main everyone waits for. If nobody works on it 30 minutes after its checks passed, its card names the holdup (a finding, missing approval or red check) and opens the pull request.
 
+An advisory blocker is an issue Intakt files when packages main uses have known security holes. No build starts by itself. Its card comes and goes without a reload.
+
 When nothing waits, the page says **Nothing needs you**. Cards of the other kinds above, and answering an item on the page, come later.
 
-Two short panels sit beside the list (under it on a small screen). **Meanwhile** shows what Intakt does while it waits: each review running now, with how long it has run and a link to watch it. Builds join later. **You handled today** lists what left the list today, with the time it left.
+Two panels sit beside the list (under it on a small screen). **Meanwhile** shows what Intakt does while it waits: each review running now, with how long it has run and a link to watch it. Builds join later. **You handled today** lists what left the list today, with the time it left.
 
 Without the live connection, reload to see newer changes in the panels.
 
@@ -360,7 +370,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. Most of the diagram is planned; today a hand-over or a stalled blocker also notifies your phone, and other alerts stay on the dashboard.
+Every event is sorted by who can act on it. Most of the diagram is planned; today only a hand-over, a stalled blocker and an issue filed for a security advisory also notify your phone.
 
 ```mermaid
 flowchart TD

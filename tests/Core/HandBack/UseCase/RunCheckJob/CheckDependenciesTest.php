@@ -16,6 +16,7 @@ use Intakt\Core\HandBack\Infrastructure\DependencySnapshots;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotUses;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\RepositoryGit;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckDependencies;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedHead;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedLockFile;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedLockFiles;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckSnapshot;
@@ -172,7 +173,7 @@ final class CheckDependenciesTest extends TestCase
         $gate = self::createStub(Gate::class);
         $gate->method('dependencyStep')->willReturn(null);
 
-        self::assertNull($this->dependencies($gate)->leaseFor($this->job(), $this->history->mirror, $this->head()));
+        self::assertNull($this->dependencies($gate)->leaseFor(new CheckedHead($this->history->mirror, $this->head(), 'job-image', null, ['--main', 'unread'])));
         self::assertSame([], $this->ran);
     }
 
@@ -250,7 +251,7 @@ final class CheckDependenciesTest extends TestCase
 
     private function leaseFor(string $head): ?CheckSnapshot
     {
-        return $this->dependencies(new PhpGate())->leaseFor($this->job(), $this->history->mirror, $head);
+        return $this->dependencies(new PhpGate())->leaseFor(new CheckedHead($this->history->mirror, $head, $this->job()->image, null, ['--main', $head]));
     }
 
     private function dependencies(Gate $gate): CheckDependencies

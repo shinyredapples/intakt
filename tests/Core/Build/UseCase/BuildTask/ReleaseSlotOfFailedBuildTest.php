@@ -11,6 +11,7 @@ use Intakt\Core\Build\Domain\FinishedBuildClaim;
 use Intakt\Core\Build\UseCase\BuildTask\BuildClaimedTaskHandler;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedProjectNotConfigured;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimedTaskNotBuilt;
+use Intakt\Core\Build\UseCase\BuildTask\EndedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\FinishedClaims;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
 use Intakt\Core\Build\UseCase\BuildTask\ReleaseSlotOfFailedBuild;
@@ -39,6 +40,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Throwable;
 
 #[CoversClass(ReleaseSlotOfFailedBuild::class)]
+#[CoversClass(EndedClaims::class)]
 #[CoversClass(ClaimedProjectNotConfigured::class)]
 #[CoversClass(ClaimedTaskNotBuilt::class)]
 #[UsesClass(BuildClaimedTask::class)]
@@ -185,7 +187,7 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
         ($this->listener())($this->failed(self::claimed(), new RuntimeException('gave up')));
 
         self::assertSame([], $this->ended->releases);
-        self::assertSame([['error', 'The slot {slot} of the failed build of issue {issue} of project "{project}" could not be released, so it stays held: {reason}']], array_map(static fn (mixed $entry): array => is_array($entry) ? [$entry[0], $entry[1]] : [], $this->log->cleanLogs()));
+        self::assertSame([['error', 'The slot {slot} of the failed build of issue {issue} of project "{project}" could not be released, so it stays held until the check for stranded claims: {reason}']], array_map(static fn (mixed $entry): array => is_array($entry) ? [$entry[0], $entry[1]] : [], $this->log->cleanLogs()));
     }
 
     // Built without its constructor, because that is how a body written by a release whose class had another shape decodes.
@@ -225,7 +227,7 @@ final class ReleaseSlotOfFailedBuildTest extends KernelTestCase
 
     private function listener(): ReleaseSlotOfFailedBuild
     {
-        return new ReleaseSlotOfFailedBuild($this->ended, $this->finished, $this->locks, $this->log);
+        return new ReleaseSlotOfFailedBuild($this->ended, new EndedClaims($this->finished, $this->locks), $this->log);
     }
 
     // Not released on its own, because a test keeps no reference to a lock another delivery is to hold.

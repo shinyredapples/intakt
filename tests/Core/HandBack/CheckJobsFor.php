@@ -19,6 +19,7 @@ use Intakt\Core\HandBack\UseCase\CheckHandBack\RepositoryGit;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\StrippedCommits;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckDependencies;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedLockFiles;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckHeadInJob;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\DependencyJobs;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\LostContentCheck;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
@@ -46,11 +47,19 @@ final readonly class CheckJobsFor
     public function runCheckJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null): RunCheckJob
     {
         $git = new RepositoryGit(new HardenedGit());
-        $gate ??= new PhpGate();
 
         return new RunCheckJob(
             new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan('gitleaks')),
             new LostContentCheck($git),
+            $this->headInJob($runner, $gate, $clock),
+        );
+    }
+
+    public function headInJob(JobRunner $runner, ?Gate $gate = null, ?ClockInterface $clock = null): CheckHeadInJob
+    {
+        $gate ??= new PhpGate();
+
+        return new CheckHeadInJob(
             $this->dependencies($runner, $gate),
             $runner,
             $gate,

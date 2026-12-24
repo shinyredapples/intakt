@@ -14,7 +14,9 @@ final class JourneyCommandTest extends TestCase
 {
     private const string COMMAND = __DIR__.'/../../bin/journey';
     private const string FIXTURES = __DIR__.'/Fixtures';
-    private const array DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
+    // The merges chart runs to the real clock's day, so only its presence is checked here; JourneyPageTest checks its numbers with a fixed clock.
+    private const array DRAWINGS = ['merges-per-week', ...self::PINNED_DRAWINGS];
+    private const array PINNED_DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open'];
 
     private string $root = '';
 
@@ -31,14 +33,23 @@ final class JourneyCommandTest extends TestCase
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertStringContainsString('docs/journey.md regenerated', $run->getOutput());
         self::assertMatchesRegularExpression('/\| Pull requests merged \| 3 counted \(to \d{4}-\d{2}-\d{2}\) \|/', $page);
-        self::assertStringContainsString('| M0 Unblock | fixes the build loop needed first | 10-27 | 11-05 | 2 / 0 |', $page);
+        self::assertStringContainsString('The first milestone by due date with an open issue is M5 Demo: 1 counted done, 1 counted open.', $page);
     }
 
     public function testTheCommandWritesTheExpectedDrawingsFromTheRecordedAnswersAndTheUsageFile(): void
     {
         $this->runJourney();
 
-        self::assertSame(array_map($this->expected(...), self::DRAWINGS), array_map($this->drawing(...), self::DRAWINGS));
+        self::assertSame(array_map($this->expected(...), self::PINNED_DRAWINGS), array_map($this->drawing(...), self::PINNED_DRAWINGS));
+    }
+
+    public function testTheCommandWritesTheDrawingOfTheMergesPerWeek(): void
+    {
+        $run = $this->runJourney();
+
+        self::assertStringContainsString("docs/journey/merges-per-week.svg regenerated\n", $run->getOutput());
+        self::assertStringContainsString('<title>Pull requests merged per week (counted)</title>', $this->drawing('merges-per-week'));
+        self::assertStringContainsString('<tr><td>11-01</td><td>3</td></tr>', $this->region('merges-per-week'));
     }
 
     public function testTheCommandKeepsTheTextOutsideTheMarkers(): void
@@ -81,7 +92,7 @@ final class JourneyCommandTest extends TestCase
 
         $this->runJourney(self::FIXTURES.'/api-later');
 
-        self::assertStringContainsString('| 10-27 | 3,500,000 |', $this->region('tokens-per-merge'));
+        self::assertStringContainsString('<tr><td>10-28</td><td>3,000,000</td></tr>', $this->region('tokens-per-merge'));
     }
 
     public function testAKeptMergeCountOfZeroIsCountedAgainFromTheRecordedAnswers(): void
@@ -106,19 +117,6 @@ final class JourneyCommandTest extends TestCase
         self::assertSame(1, $run->getExitCode());
         self::assertStringContainsString('begin and one end marker', $run->getErrorOutput());
         self::assertSame("No markers here.\n", $this->page());
-        self::assertSame([], glob($this->root.'/docs/journey/*.svg'));
-    }
-
-    public function testAPageWithoutATimelineBlockIsLeftUnwritten(): void
-    {
-        $page = str_replace("```mermaid\ntimeline", "```mermaid\nflowchart", (string) file_get_contents(self::FIXTURES.'/journey.md'));
-        file_put_contents($this->root.'/docs/journey.md', $page);
-
-        $run = $this->runJourney();
-
-        self::assertSame(1, $run->getExitCode());
-        self::assertStringContainsString('exactly one mermaid timeline block', $run->getErrorOutput());
-        self::assertSame($page, $this->page());
         self::assertSame([], glob($this->root.'/docs/journey/*.svg'));
     }
 

@@ -5,13 +5,12 @@ declare(strict_types=1);
 
 use Intakt\Tests\JourneyPage\HighlightStatuses;
 use Intakt\Tests\JourneyPage\IssueStates;
-use Intakt\Tests\JourneyPage\MermaidTimeline;
 use Intakt\Tests\JourneyPage\PageLinks;
 use Intakt\Tests\JourneyPage\PageLinksFailed;
 use Symfony\Component\Process\Process;
 
 const USAGE = "usage: bin/pages <folder> [--recorded=<folder with the recorded API answers>]\n";
-const JOURNEY_LINK = "How Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n";
+const JOURNEY_LINK = "How Intakt was built, with its merges, token use and issue flow: [the journey](../journey/).\n";
 const SETTLED_RULE = "A feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n";
 
 $autoload = __DIR__.'/../vendor/autoload.php';
@@ -267,11 +266,11 @@ $states = null === $recorded ? [] : new IssueStates()->openByNumber(substr($reco
 $highlightsText = $readSource($root.'/docs/highlights.md');
 $journey = $readSource($root.'/docs/journey.md');
 $highlights = explode("\n", [] === $states ? $highlightsText : new HighlightStatuses()->settled($highlightsText, $states), 2);
-// Pages serves the journey page at /journey/, so its drawings lie beside it, and its Jekyll does not render Mermaid.
+// Pages serves the journey page at /journey/, so its drawings lie beside it.
 $files = [
     'highlights/index.md' => $highlights[0]."\n\n".JOURNEY_LINK.([] === $states ? '' : "\n".SETTLED_RULE).($highlights[1] ?? ''),
-    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it).
-    'journey/index.md' => (string) preg_replace(MermaidTimeline::BLOCK, '![Timeline](timeline.svg)', str_replace('](journey/', '](', $journey)),
+    // Correct only because docs/journey.md links nothing under journey/ but the *.svg drawings copied below (PagesCommandTest pins it), and names pages/ only in the quoted paths of its pictures (JourneyPicturesTest pins it).
+    'journey/index.md' => str_replace(['](journey/', '"pages/assets/'], ['](', '"../assets/'], $journey),
     ...$site,
 ];
 

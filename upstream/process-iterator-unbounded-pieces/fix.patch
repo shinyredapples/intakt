@@ -1,0 +1,135 @@
+From a68f2581fad1015a5477711cf98a7b25ce78ad54 Mon Sep 17 00:00:00 2001
+From: Intakt builder <builder@intakt.invalid>
+Date: Tue, 8 Dec 2026 08:57:22 +0100
+Subject: [PATCH] [Process] Read at most 1 MiB from a pipe at once
+
+On Unix, UnixPipes::readAndWrite() is called with $close set to true
+while the process runs, and then reads a pipe until it is empty. A
+process that writes as fast as its output is read keeps the pipe from
+running empty, so a single piece passed to the callback or yielded by
+getIterator() could grow to almost the whole output.
+
+Stop reading a pipe once 1 MiB was read in one call. Once the process
+has exited, Process::updateStatus() reads again until nothing is left,
+so no output is lost before the pipes are closed.
+---
+ .../Component/Process/Pipes/UnixPipes.php     |  8 +++-
+ src/Symfony/Component/Process/Process.php     | 13 +++++-
+ .../Process/Tests/Pipes/UnixPipesTest.php     | 43 +++++++++++++++++++
+ 3 files changed, 61 insertions(+), 3 deletions(-)
+ create mode 100644 src/Symfony/Component/Process/Tests/Pipes/UnixPipesTest.php
+
+diff --git a/src/Symfony/Component/Process/Pipes/UnixPipes.php b/src/Symfony/Component/Process/Pipes/UnixPipes.php
+index 66181422b0ac8..056509064aab1 100644
+--- a/src/Symfony/Component/Process/Pipes/UnixPipes.php
++++ b/src/Symfony/Component/Process/Pipes/UnixPipes.php
+@@ -22,6 +22,12 @@
+  */
+ class UnixPipes extends AbstractPipes
+ {
++    /**
++     * Stops reading a pipe once this many bytes were read, so a process that writes
++     * as fast as its output is read does not grow one piece of output without limit.
++     */
++    private const MAX_READ_SIZE = 1048576;
++
+     public function __construct(
+         private ?bool $ttyMode,
+         private bool $ptyMode,
+@@ -115,7 +121,7 @@ public function readAndWrite(bool $blocking, bool $close = false): array
+             do {
+                 $data = @fread($pipe, self::CHUNK_SIZE);
+                 $read[$type] .= $data;
+-            } while (isset($data[0]) && ($close || isset($data[self::CHUNK_SIZE - 1])));
++            } while (isset($data[0]) && ($close || isset($data[self::CHUNK_SIZE - 1])) && !isset($read[$type][self::MAX_READ_SIZE - 1]));
+ 
+             if (!isset($read[$type][0])) {
+                 unset($read[$type]);
+diff --git a/src/Symfony/Component/Process/Process.php b/src/Symfony/Component/Process/Process.php
+index 789720eb1e7c8..54ffac6ae0a1e 100644
+--- a/src/Symfony/Component/Process/Process.php
++++ b/src/Symfony/Component/Process/Process.php
+@@ -1383,7 +1383,12 @@ protected function updateStatus(bool $blocking): void
+         }
+         $running = $this->processInformation['running'];
+ 
+-        $this->readPipes($running && $blocking, '\\' !== \DIRECTORY_SEPARATOR || !$running);
++        $read = $this->readPipes($running && $blocking, '\\' !== \DIRECTORY_SEPARATOR || !$running);
++
++        // A read returns at most a bounded amount of output: read the rest before the pipes are closed
++        while (!$running && $read && $this->processPipes->areOpen()) {
++            $read = $this->readPipes(false, true);
++        }
+ 
+         if ($this->fallbackStatus && $this->isSigchildEnabled()) {
+             $this->processInformation = $this->fallbackStatus + $this->processInformation;
+@@ -1455,8 +1460,10 @@ private function validateTimeout(?float $timeout): ?float
+      *
+      * @param bool $blocking Whether to use blocking calls or not
+      * @param bool $close    Whether to close file handles or not
++     *
++     * @return bool Whether anything was read
+      */
+-    private function readPipes(bool $blocking, bool $close): void
++    private function readPipes(bool $blocking, bool $close): bool
+     {
+         $result = $this->processPipes->readAndWrite($blocking, $close);
+ 
+@@ -1468,6 +1475,8 @@ private function readPipes(bool $blocking, bool $close): void
+                 $this->fallbackStatus['exitcode'] = (int) $data;
+             }
+         }
++
++        return (bool) $result;
+     }
+ 
+     /**
+diff --git a/src/Symfony/Component/Process/Tests/Pipes/UnixPipesTest.php b/src/Symfony/Component/Process/Tests/Pipes/UnixPipesTest.php
+new file mode 100644
+index 0000000000000..2c8e9d5ba6555
+--- /dev/null
++++ b/src/Symfony/Component/Process/Tests/Pipes/UnixPipesTest.php
+@@ -0,0 +1,43 @@
++<?php
++
++/*
++ * This file is part of the Symfony package.
++ *
++ * (c) Fabien Potencier <fabien@symfony.com>
++ *
++ * For the full copyright and license information, please view the LICENSE
++ * file that was distributed with this source code.
++ */
++
++namespace Symfony\Component\Process\Tests\Pipes;
++
++use PHPUnit\Framework\TestCase;
++use Symfony\Component\Process\Pipes\UnixPipes;
++
++class UnixPipesTest extends TestCase
++{
++    public function testReadIsBoundedWhenMoreDataKeepsArriving()
++    {
++        if ('\\' === \DIRECTORY_SEPARATOR) {
++            $this->markTestSkipped('Unix pipes are not used on Windows');
++        }
++
++        // A file stays readable until its end, like a pipe that the process refills as fast as it is read
++        $stream = tmpfile();
++        fwrite($stream, str_repeat('a', 3 * 1048576));
++        rewind($stream);
++
++        $pipes = new UnixPipes(false, false, null, true);
++        $pipes->pipes = [1 => $stream];
++
++        $pieces = [];
++        while ($pipes->areOpen()) {
++            foreach ($pipes->readAndWrite(false, true) as $data) {
++                $pieces[] = \strlen($data);
++            }
++        }
++
++        $this->assertSame(3 * 1048576, array_sum($pieces));
++        $this->assertLessThanOrEqual(1048576, max($pieces));
++    }
++}

@@ -43,9 +43,11 @@ final class LargeChangeReadTest extends TestCase
         $content = str_repeat("a line of the new file\n", 50);
         $head = $this->headOnABranch($path, $content);
         $patch = $this->read($read, $head, self::UNBOUNDED)->diff->patch;
-        // Counted by hand, because these are all that git prints: the patch, the new file's blob and the list of changed files; a page under docs/ comes in a second patch.
+        // Counted by hand, because these are all that git prints: the patch, the new file's blob and the list of changed files; a page under docs/ comes in a second patch, and the whole read lists the head's own commit, the one it stands on and the one where the branch left main.
         $patches = 'changeWithWholeDocsAt' === $read && str_starts_with($path, 'docs/') ? 2 : 1;
-        $bytes = $patches * strlen($patch) + strlen($content) + strlen("A\0".$path."\0");
+        $main = $this->repository->objectAt('main');
+        $commits = 'changeWithWholeDocsAt' === $read ? strlen($head."\n-".$main."\n".$main."\n") : 0;
+        $bytes = $patches * strlen($patch) + strlen($content) + strlen("A\0".$path."\0") + $commits;
 
         self::assertSame($patch, $this->read($read, $head, $bytes)->diff->patch);
         self::assertSame($this->repository->objectAt('main'), $this->refused($read, $head, $bytes - 1)?->base->hash);
@@ -61,6 +63,20 @@ final class LargeChangeReadTest extends TestCase
 
         self::assertLessThan(1000, strlen($this->read($read, $head, self::UNBOUNDED)->diff->patch));
         self::assertInstanceOf(ChangeTooLargeToRead::class, $this->refused($read, $head, 20_000));
+    }
+
+    public function testTheLinesMainAddedUnderDocsCountTowardTheBoundOfTheWholeRead(): void
+    {
+        $this->repository->checkoutNewBranch('feature');
+        $this->repository->commitFile('src/New.php', "new\n");
+        $this->repository->checkout('main');
+        $this->repository->commitFile('docs/page.md', str_repeat("a line of main\n", 2000));
+        $this->repository->checkout('feature');
+        $head = $this->repository->merge('main');
+
+        self::assertStringNotContainsString('a line of main', $this->read('changeAt', $head, 20_000)->diff->patch);
+        self::assertSame($this->repository->objectAt('main'), $this->refused('changeWithWholeDocsAt', $head, 20_000)?->base->hash);
+        self::assertStringContainsString("\n+a line of main\n", $this->forge(self::UNBOUNDED)->changeWithWholeDocsAt(new ChangeId('feature'), new CommitId($head))->mainsDocsPatch);
     }
 
     public function testTheLinesOfAPatchOfManyShortLinesAreCountedWithoutHoldingThemAll(): void
@@ -171,7 +187,7 @@ final class LargeChangeReadTest extends TestCase
     {
         $forge = $this->forge($mostBytes);
 
-        return 'changeAt' === $read ? $forge->changeAt(new ChangeId('feature'), new CommitId($head)) : $forge->changeWithWholeDocsAt(new ChangeId('feature'), new CommitId($head));
+        return 'changeAt' === $read ? $forge->changeAt(new ChangeId('feature'), new CommitId($head)) : $forge->changeWithWholeDocsAt(new ChangeId('feature'), new CommitId($head))->change;
     }
 
     private function forge(int $mostBytes): LocalGitForge

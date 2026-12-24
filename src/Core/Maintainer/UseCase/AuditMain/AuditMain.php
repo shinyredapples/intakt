@@ -8,6 +8,7 @@ use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Maintainer\Domain\AuditState;
 use Intakt\Core\Maintainer\Domain\FailingAudit;
 use Intakt\Core\Maintainer\Domain\MainAudit;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -18,7 +19,7 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
 use Throwable;
 
-// Main's CI only says that the audit failed; which advisories hit main is read from Intakt's own audit of main's lock file, because a log is text the tested code can print (docs/design/05-architecture/08-merge.md#blockers).
+// CI, on main or on the open heads, only says that the audit failed; which advisories hit main is read from Intakt's own audit of main's lock file, because a log is text the tested code can print (docs/design/05-architecture/08-merge.md#blockers).
 final readonly class AuditMain implements MainAudits
 {
     public function __construct(
@@ -27,6 +28,7 @@ final readonly class AuditMain implements MainAudits
         private TrustedAudit $audit,
         private MainAuditRecords $records,
         private FileAdvisoryBlocker $blocker,
+        private AdvisoryAlertsOfMain $alerts,
         private LockFactory $locks,
         private LoggerInterface $logger,
     ) {
@@ -46,7 +48,7 @@ final readonly class AuditMain implements MainAudits
             if ($this->looks->isDue($project)) {
                 $this->lookAt($project, $lock);
             }
-        } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited|MainAuditNotRecorded|ExceptionInterface $failure) {
+        } catch (ForgeReadFailed|ForgeWriteFailed|ForgeRateLimited|ChangeNotFound|MainAuditNotRecorded|ExceptionInterface $failure) {
             $this->leftToTheNextLook($project, $failure);
         } finally {
             $this->released($lock, $project);
@@ -69,11 +71,14 @@ final readonly class AuditMain implements MainAudits
      * @throws ForgeReadFailed
      * @throws ForgeWriteFailed
      * @throws ForgeRateLimited
+     * @throws ChangeNotFound
      * @throws MainAuditNotRecorded
      * @throws ExceptionInterface
      */
     private function lookAt(string $project, LockInterface $lock): void
     {
+        // Before main's CI is asked, because the merged fix that closes the issue also turns main green, and its alert must end then too.
+        $this->alerts->bringUpToDate($project, $lock);
         $failing = $this->ci->of($project);
 
         if (!$failing instanceof FailingAudit) {
@@ -105,12 +110,12 @@ final readonly class AuditMain implements MainAudits
         $context = ['project' => $failing->project, 'main' => $failing->main->hash, 'state' => $audit->state->value];
 
         if (AuditState::Unknown === $audit->state) {
-            $this->logger->warning('Main of {project} fails the audit in its own CI, but Intakt\'s audit of {main} could not run, so its state is unknown: {cause}', [...$context, 'cause' => $audit->cause?->value, 'detail' => $audit->detail]);
+            $this->logger->warning('CI fails the audit on what main of {project} locks, but Intakt\'s audit of {main} could not run, so its state is unknown: {cause}', [...$context, 'cause' => $audit->cause?->value, 'detail' => $audit->detail]);
 
             return;
         }
 
-        $this->logger->info('Main of {project} fails the audit in its own CI, and Intakt audited {main} itself: {state}.', $context);
+        $this->logger->info('CI fails the audit on what main of {project} locks, and Intakt audited {main} itself: {state}.', $context);
     }
 
     private function leftToTheNextLook(string $project, Throwable $failure): void

@@ -12,6 +12,7 @@ use Intakt\Core\Dashboard\Contract\DashboardServices;
 use Intakt\Core\Dashboard\Domain\HandledLine;
 use Intakt\Core\Dashboard\Domain\WaitingItem;
 use Intakt\Core\Dashboard\Domain\WaitingPage;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlerts;
 use Intakt\Core\Maintainer\Contract\StalledBlockers;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -30,6 +31,7 @@ final readonly class WaitingPageReading
         #[Autowire(param: DashboardServices::STATUS_PAGES)]
         private array $statusPages,
         private StalledBlockers $stalledBlockers,
+        private AdvisoryAlerts $advisoryAlerts,
     ) {
     }
 
@@ -51,6 +53,7 @@ final readonly class WaitingPageReading
             ...array_map($this->itemOf(...), $ofToday->waitingOldestFirst),
             ...array_map(WaitingItem::ofHandOver(...), $this->handOvers->stillWaiting()),
             ...array_map(WaitingItem::ofStalledBlocker(...), $this->stalledBlockers->standingOldestFirst()),
+            ...array_map(WaitingItem::ofAdvisoryBlocker(...), $this->advisoryAlerts->standingOldestFirst()),
         ];
         usort($items, static fn (WaitingItem $one, WaitingItem $other): int => $one->since <=> $other->since);
 

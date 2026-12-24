@@ -1,10 +1,10 @@
 # 9. Running it for a team
 
-*Chapter 9 of 9 in [the Intakt user guide](README.md).*
+*Chapter 9 of 11 in [the Intakt user guide](README.md).*
 
 ## From your laptop to your team
 
-Your team saw the Trends page and wants Intakt on its own repository, with its own panel. This last chapter shows what you set once: the project, its panel and a team's keys.
+Your team saw the Trends page and wants Intakt on its own repository, with its own panel. This chapter shows what you set once: the project, its panel and a team's keys.
 
 ## Your project and its panel
 
@@ -84,7 +84,7 @@ Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each
 
 ## Who can open the dashboard
 
-The dashboard has no login. By default it answers only on `localhost` ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)), and `compose.yaml` publishes its port on loopback only. Published elsewhere, it serves anyone who reaches it. Keep it on your machine, or behind your own access control.
+The dashboard has no login. By default it answers only on `localhost` ([adding a name](10-running-behind-a-reverse-proxy.md)), and `compose.yaml` publishes its port on loopback only. Published elsewhere, it serves anyone who reaches it. Keep it on your machine, or behind your own access control.
 
 ## Running Intakt's own CI on your machines
 
@@ -98,7 +98,7 @@ Steps: [Running Intakt's CI on your own runner](../reference/self-hosted-ci.md).
 
 ## Moving a project over from another build loop
 
-A [runbook](../reference/takeover.md) moves a project from an earlier build loop to Intakt, and back. It needs Intakt to build tasks on its own, so it cannot run on the current code.
+You can first [give Intakt a share of the tasks](11-giving-intakt-a-labelled-share.md). A [runbook](../reference/takeover.md) moves a whole project to Intakt, and back. It needs Intakt to rework its own pull requests, so it cannot run on the current code.
 
 ## Holding work
 
@@ -108,12 +108,8 @@ A drain held over two hours puts a card on **You**: check whether its update sta
 
 ## What comes next
 
-Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts (each Docker-backed start removes [job containers](../reference/user-manual.md#job-containers) a restart left), gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. Freeing slots, also one whose build never got queued, is planned ([the plan](../plan.md)).
+Reviewing and posting on GitHub are planned. Intakt keeps each task's state across restarts (each Docker-backed start removes [job containers](../reference/user-manual.md#job-containers) a restart left), gives each free slot its next task and queues its build ([Running a build](../reference/user-manual.md#running-a-build)). A pause or drain stops new slot assignments. It also frees a slot whose build never got queued, usually within ten minutes.
 
 A start also gives back to the queue the messages that workers of the earlier start were handling, before new workers start, so that work resumes at once; the cleanup of job containers still runs only on a Docker-backed start. A running reviewer usually starts again at once ([exceptions](../reference/user-manual.md#restarts-and-the-queue)).
 
-## The end of the day
-
-You started the morning with an agent that said "done". You end it with a panel from two labs, an owl that keeps the list short, and an agent that runs the loop for you and stops by clear rules. Every detail you skipped today waits in the [complete reference](../reference/user-manual.md).
-
-Next: back to [the user guide](README.md)
+Next: [Running behind a reverse proxy](10-running-behind-a-reverse-proxy.md)

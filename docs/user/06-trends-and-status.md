@@ -1,6 +1,6 @@
 # 6. Trends and Status
 
-*Chapter 6 of 9 in [the Intakt user guide](README.md).*
+*Chapter 6 of 11 in [the Intakt user guide](README.md).*
 
 ## A week later
 
@@ -90,12 +90,12 @@ When the free space cannot be read, the page shows a red "Free disk space unknow
 
 ## Projects: every project at a glance
 
-Open **Projects** in the menu: every project you configured or that had a review gets one card.
+Open **Projects** in the menu: every configured or reviewed project gets one card.
 
-1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, followed by the reason.
-2. Check the middle of the card: the project's cost and tokens so far, how many of its reviews are running and checked, and, under Failing, how many pull requests keep failing and are retried. One can fail before any review starts.
-3. On the right, see which changes are being reviewed now and how the last three decided ones ended. Click one to open its review.
-4. An orange count means reviews wait on you. Click it to open the board at its **Waiting on you** column. A pull request handed to the Maintainer is not counted there.
+1. Read the word under the name: **Running** while a review runs, **Quiet** when none does, **Failing** when the watcher keeps failing to start a review of one of its pull requests, with the reason.
+2. The middle shows cost and tokens so far, how many reviews are running and checked, and, under Failing, how many pull requests keep failing and are retried. One can fail before any review.
+3. On the right, see changes in review and how the last three decided ones ended. Click one to open its review. **Green, verdict overdue** lists pull requests green for 20 minutes without the verdict Intakt owes them, and why.
+4. An orange count means reviews wait on you. Click it for the board's **Waiting on you** column. A pull request handed to the Maintainer is not counted there.
 5. Click the project's name for all its reviews. Point at a long name to read it whole.
 6. Click **Open project page** for its own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
@@ -113,6 +113,6 @@ Scripts read the same: `/status` on the dashboard (<http://localhost:7781/status
 
 It lists running reviews, last outcomes, waiting jobs and CI `check` seconds, to compare with CI's time limit (`main_checks`: main's last ten runs; `pull_request_checks`: each open pull request's last five).
 
-`overdue_green_heads` names pull requests green for 20 minutes without the verdict Intakt owes them, and why. No secrets. Fields: [status.schema.json](status.schema.json).
+`overdue_green_heads` lists every project's [**Green, verdict overdue**](#projects-every-project-at-a-glance) pull requests and why, card or not. No secrets. Fields: [status.schema.json](status.schema.json).
 
 Next: [Keys, providers and costs](07-keys-providers-and-costs.md)

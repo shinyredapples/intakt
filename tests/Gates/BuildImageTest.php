@@ -51,6 +51,18 @@ final class BuildImageTest extends SandboxTestCase
         self::assertStringEqualsFile($sandbox->root.'/built', "build --tag {$tag} --file .github/ci/Dockerfile .\n");
     }
 
+    public function testNoCacheBuildsAnExistingTagAgainWithoutTheCache(): void
+    {
+        $sandbox = $this->checkout();
+        $sandbox->write('present', '');
+        $tag = $this->tag($sandbox);
+
+        $result = $sandbox->runScript('PATH="$PWD/bin:$PATH" '.escapeshellarg(self::SCRIPT).' --no-cache', ['GITHUB_ENV' => $sandbox->root.'/env']);
+
+        self::assertTrue($result->succeeded(), $result->errors);
+        self::assertStringEqualsFile($sandbox->root.'/built', "build --no-cache --tag {$tag} --file .github/ci/Dockerfile .\n");
+    }
+
     public function testAfterAFailedLoginAMissingTagFailsWithoutABuild(): void
     {
         $sandbox = $this->checkout();

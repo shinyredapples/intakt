@@ -17,7 +17,8 @@ final readonly class IssueChart
     {
         $created = array_map(static fn (Issue $issue): DateTimeImmutable => $issue->created, $issues);
         $closed = array_values(array_filter(array_map(static fn (Issue $issue): ?DateTimeImmutable => $issue->closed, $issues)));
-        $days = $this->weekEnds([...$created, ...$closed]);
+        $moments = [...$created, ...$closed];
+        $days = [] === $moments ? [] : JourneyDates::weekEnds(min($moments), max($moments));
         $createdSoFar = $this->soFar($created, $days);
         $closedSoFar = $this->soFar($closed, $days);
 
@@ -30,29 +31,8 @@ final readonly class IssueChart
                 new ChartSeries('Closed so far, done or dropped', $closedSoFar),
                 new ChartSeries('Still open', array_map(static fn (int $opened, int $done): int => $opened - $done, $createdSoFar, $closedSoFar)),
             ],
-            new FigureSource(FigureKind::Counted, 'from the issues the GitHub API lists, without those closed as a duplicate, at the end of each Sunday (UTC), and in the last row up to the latest creation or closing'),
+            new FigureSource(FigureKind::Counted, 'the issues closed so far and still open at the end of each week, from the GitHub API'),
         );
-    }
-
-    /**
-     * @param list<DateTimeImmutable> $moments
-     *
-     * @return list<DateTimeImmutable>
-     */
-    private function weekEnds(array $moments): array
-    {
-        if ([] === $moments) {
-            return [];
-        }
-
-        $last = max($moments)->setTime(0, 0);
-        $days = [];
-
-        for ($sunday = JourneyDates::monday(min($moments))->modify('+6 days'); $sunday < $last; $sunday = $sunday->modify('+7 days')) {
-            $days[] = $sunday;
-        }
-
-        return [...$days, $last];
     }
 
     /**

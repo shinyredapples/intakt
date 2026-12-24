@@ -22,10 +22,17 @@ final readonly class GitHubAdvisoryBlockers implements AdvisoryBlockers
     #[Override]
     public function fileOnce(string $project, AdvisoryBlocker $blocker, ?int $recorded): int
     {
-        $path = $this->repositories->addressOf($project)->path().'/issues';
+        $repository = $this->repositories->addressOf($project);
+        $path = $repository->path().'/issues';
         $mark = $this->markOf($project, $blocker);
 
-        return $this->issues->standing($path, $mark, $recorded) ?? $this->issues->filed($path, $mark, ['title' => $blocker->title, 'body' => $mark->under($blocker->body)]);
+        return $this->issues->standing($path, $mark, $recorded) ?? $this->issues->filed($path, $mark, ['title' => $blocker->title, 'body' => $mark->under($repository->otherProjectLinks()->unlinked($blocker->body))]);
+    }
+
+    #[Override]
+    public function isClosed(string $project, int $issue): bool
+    {
+        return $this->issues->isClosed($this->repositories->addressOf($project)->path().'/issues', $issue);
     }
 
     // Hashed with the project, because two projects may share a repository and each repairs its own lock file; its length keeps the two parts apart.

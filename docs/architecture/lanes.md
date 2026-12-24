@@ -347,9 +347,9 @@ Issue #4501 (part 1 of #4491). When `FillBuildSlotHandler::claimed()` gets a cla
 
 The message is routed to the `async` transport, so a queue worker runs the build and the fill ends at once.
 
-A lost claim (the task or its branch already held, the task not `waiting`), an outranked claim, a claim rolled back on a unique index and a fill that finds its slot taken by another worker queue no build. A worker that stops between the commit and the send leaves the slot held without a build; nothing recovers that yet.
+A lost claim (the task or its branch already held, the task not `waiting`), an outranked claim, a claim rolled back on a unique index and a fill that finds its slot taken by another worker queue no build. A worker that stops between the commit and the send leaves the slot held without a build, until [the check for stranded claims](#stranded-claims) releases it.
 
-A send that throws after the commit dispatches `ReleaseBuildSlot` with the reason `FillBuildSlotHandler::NOT_QUEUED` ("the build could not be queued") and rethrows, so the release parks the task and queues the slot's fills. A parked task only resumes, so the next fill claims the next waiting task. When the transport refuses the release too, the slot stays held as after a stopped worker.
+A send that throws after the commit dispatches `ReleaseBuildSlot` with the reason `FillBuildSlotHandler::NOT_QUEUED` ("the build could not be queued") and rethrows, so the release parks the task and queues the slot's fills. A parked task only resumes, so the next fill claims the next waiting task. When the transport refuses the release too, the slot stays held, as after a stopped worker, until that check releases it.
 
 `Build\UseCase\BuildTask\BuildClaimedTaskHandler` runs the task through `BuildTask::run()`, the use case of `intakt:build:task`, so its steps reach the ledger the same way ([Build task](build-task.md#started-by-the-build-lane)). When the build ends, the slot is released ([below](#the-slot-after-the-build)).
 
@@ -396,19 +396,23 @@ Issue #5497 (part 1 of #4502). The Build module names the claim and how its buil
 
 It takes the per-task lock every delivery builds under, checks that the claim has no finished mark, and writes the mark and the queued release in one transaction (`FinishedClaims::markFinishedWith()`). A delivery that comes in before a worker handled the release therefore finds the mark and builds nothing. For a claim marked already it only queues an end whose release the queue refused; a missing setting (`ClaimedProjectNotConfigured`) kept none, so it releases nothing there.
 
-It does nothing while the message will be retried, when the release was queued already, or while another delivery holds the lock: that one releases the slot by its own end or failure. When the release or its mark cannot be written, neither is kept, the failure is logged as an error and the slot stays held; `intakt:lanes:release` frees it.
+It does nothing while the message will be retried, when the release was queued already, or while the lock is held: a delivery that holds it releases the slot by its own end or failure. When the release or its mark cannot be written, neither is kept, and the failure is logged as an error. A slot left held this way is released by [the check for stranded claims](#stranded-claims).
 
 **One claim only.** The release of a build carries the claim's `claimedAt`, and `BuildSlots::releaseClaim()` frees the slot only while it holds that claim. So a late or repeated release leaves the same task in place when the slot claimed it again since.
 
 **No retry.** `failed` is an end place and nothing resumes a parked task yet, so the lane picks neither again. A project without a repository or an image therefore parks its waiting tasks one after the other, each with the reason `the build could not start`.
 
-**Slots that stay held.** A claimed rework (#4688), a task no longer eligible (#4689), a claim whose worker was killed before it queued a build, and a marked build whose release the queue refused, when its worker was killed before the listener tried again (part 2 of #4502).
+**Slots that stay held.** A claimed rework (#4688) and a task no longer eligible (#4689) keep their slot until `intakt:lanes:release` frees it. A worker killed after its build opened the pull request, but before the release was queued, leaves such a task: the copy of its message that comes back finds the open pull request and builds nothing.
 
 **Rolling back.** The release before this one cannot decode a `ReleaseBuildSlot` written by this one, because its class has no `end` and no `claimedAt`: the message fails there and the slot stays held, as that release leaves every built slot. Read the other way, a message without them parks its task, whichever claim holds it.
 
 Tests: `BuildClaimedTaskHandlerTest` (each end of a run, a worker that dies after the mark, a release that is not queued, a delivery after a failed copy released the slot, a missing setting's failure handled after another delivery built the task, a late copy), `ReleaseSlotOfFailedBuildTest` (each failure for good, a retried message, a copy failing while or after the build runs, the lock, the one transaction, the listener's place) and `ReleaseBuildSlotHandlerTest` (below).
 
-`EndedBuildFreesItsSlotOnSqliteTest` joins the two modules (issue #5506): from the claim a real fill queued, through the build handler to each `BuildEnd`, or through a message that failed for good, to the next task in the slot.
+`EndedBuildFreesItsSlotOnSqliteTest` joins the two modules (issue #5506): from the claim a real fill queued, through the build handler to each `BuildEnd`, through a message that failed for good, or through the copy that comes back after a worker died (issue #5852), to the next task in the slot.
+
+`LabelledShareOnSqliteTest` is the scripted run of a labelled share (issue #4492): `intakt:queue:show`, `intakt:lanes:fill` and a queue worker on the container and SQLite, with recorded issues, a scripted build job and a local repository in place of GitHub. `LocalRemoteKernel` decorates the two git steps, because the lane builds from the project's GitHub address.
+
+It checks the eight step rows, the pushed branch, the opened change and the free slot, that an issue without the label is left alone, and that another fill starts no second build.
 
 ## Weekly shares and the build-start ledger
 
@@ -434,7 +438,7 @@ Tests: `tests/Core/Lanes/Domain/ShareStandingTest.php` (the order, a forced orde
 
 **A task that cannot start never idles its slot** (`docs/design/05-architecture/06-budget-and-model-planner.md`). `intakt:lanes:release <project> <task> <reason>` (`UseCase\ReleaseBuildSlot\ReleaseBuildSlotCommand`) refuses a project that is not configured, a reason that is empty after trimming, and a task no slot holds (`BuildSlots::holding()`), dispatching nothing. Otherwise it dispatches `ReleaseBuildSlot` (project, the slot that holds the task, task, trimmed reason, no end and no claim time) to the `async` transport.
 
-Two other places queue the same message: a fill whose build could not be queued ([The build of a taken claim](#the-build-of-a-taken-claim)), and every build that ends, with its `BuildEnd` ([The slot after the build](#the-slot-after-the-build)). Both name the claim they release by its `claimedAt`.
+Three other places queue the same message: a fill whose build could not be queued ([The build of a taken claim](#the-build-of-a-taken-claim)), every build that ends, with its `BuildEnd` ([The slot after the build](#the-slot-after-the-build)), and [the check for stranded claims](#stranded-claims). All name the claim they release by its `claimedAt`.
 
 `ReleaseBuildSlotHandler` runs in one `BuildSlots::inOneTransaction()`: first `BuildSlots::release()` (`releaseClaim()` for a message with a claim time) empties the slot's task, project, branch and mark past the cap and clears its `on_expiring_room` mark, only where the slot still holds that task (its id read by the statement itself, so the write is the transaction's first statement, as the claim is).
 
@@ -447,6 +451,25 @@ Anything else (the slot holds another task, the task is not `building`, the move
 **A killed consumer resumes from the database.** Each handler keeps no state of its own: every write of a slot and its task happens in one transaction, and Messenger acknowledges a message only after its handler returns, so a consumer killed at any point leaves either nothing written or a complete step.
 
 Once `redeliver_timeout` (5400 seconds) has passed since it was handed out, the message can be handed out again, and a running consumer then takes it. `intakt:messenger:recover-async-deliveries` gives it back sooner when the killed consumer's dated delivery lock proves it gone ([Queue recovery](queue-recovery.md#giving-back-an-abandoned-delivery)); `docker/entrypoint.sh` runs it at every container start, before any consumer starts ([At container start](queue-recovery.md#at-container-start)).
+
+### Stranded claims
+
+Issue #5498. A claim can hold its slot with no build left to end it: the worker stopped between the claim and the send, or the transport refused a release. `UseCase\ReleaseStrandedClaims\StrandedClaimsSchedule` (`#[AsSchedule('stranded_claims')]`) sends `ReleaseStrandedClaims` every five minutes, consumed by the image's scheduler process (`scheduler_stranded_claims`).
+
+The handler looks at each claim of `CurrentBuildClaims::held()` taken at least five minutes ago (`ReleaseStrandedClaimsHandler::GRACE`), longer than a live fill needs between its commit and its send. It decides under the per-task build lock (`Build\Contract\ClaimedBuilds::unlessBuilding()`), so no build starts or ends and no second check decides meanwhile. A lock already held leaves the claim for the next check.
+
+Under the lock it leaves the claim alone when the `async` queue holds its `BuildClaimedTask` or a release of it (waiting, delayed or taken by a worker, `ClaimMessagesInQueue`), or when the slot no longer holds it. A killed worker's message is still in the queue and comes back, so its slot stays held for it.
+
+Otherwise it queues `ReleaseBuildSlot` with `BuildEnd::NotStarted`, which parks the task:
+
+| Claim | Reason | Finished mark |
+|---|---|---|
+| its build ended (marked), its release is lost | `its build ended, but its slot was not given back` | already there |
+| the task is still eligible as new work | `its build never started, or its worker is gone` | written with the release, in one transaction (`ClaimedBuilds::endWith()`), so a late build message builds nothing |
+
+Without an ended build, a claimed rework (#4688) or a task no longer eligible (#4689) keeps its slot, and a short listing is asked again at the next check. A claim whose check throws is logged and the other claims are still checked.
+
+Tests: `ReleaseStrandedClaimsHandlerTest` (each case, a second check and a late build forced between the queue read and the release) and `StrandedClaimFreesItsSlotOnSqliteTest` (from a real fill whose build and release the transport refused to the next queued build).
 
 A fill killed inside its claim leaves the slot free and the task `waiting`, and the fill handed out again takes it. A fill killed after its commit finds its slot busy and asks the work source for no pick.
 
@@ -674,7 +697,7 @@ So a failed read never clears or overwrites a `pending_since` another turn wrote
 
 Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and the step logs it at info with the route that found the failure. Only the `audit` gate counts: its verdict follows the lock files and the advisory database, while a test can fail on main by chance and pass on every head. A failed read or write is logged as a warning and leaves the look's result unchanged.
 
-**From other heads.** Built in issue #4893 (part 3 of #4882). `FindUntouchedGateFailures::latestFailureOf('audit', head, main)` holds the gate's inputs as a list of paths (`composer.json`, `composer.lock`, `bin/check`, and every path under `config/gates/` and `.github/`) and answers in this order:
+**From other heads.** Built in issue #4893 (part 3 of #4882). `FindUntouchedGateFailures::latestFailureBeside(head, main)` holds the audit's inputs as a list of paths (`composer.json`, `composer.lock`, `bin/check`, and every path under `config/gates/` and `.github/`) and answers in this order:
 
 1. `ChangedFilesBetween::changedFilesBetween(project, main...head)` must list an input among the queued head's changes; otherwise, or when the list is incomplete, nothing else is read.
 2. `OpenChanges::listOpen(project, null)` names the other open pull requests (the queued one is left out by its address).
@@ -682,6 +705,8 @@ Then `BlockerMarks::markBlocker(project, issue, ChangeId)` writes the label, and
 4. `CiGateEvidence::failedGatesOfChange(project, other, head)` names the `audit` failing at that exact head for that pull request, in a run of the project's `ci.yml`.
 5. Each failure's `base` (the base the run merged the head into) must be main's branch, and its commit main's pinned head or a commit for which both comparisons with that head list no input, so the tested merge held the inputs as main does. A failure without a `base` (also a run that lists pull requests on different bases), or against another branch, is left out.
 6. At least two distinct head commits must show the failure (two pull requests on one commit count once); the answer is the latest `failedAt` among them.
+
+The same class implements `Contract\UntouchedAuditFailures::latestOn(project, main)` (#5487), which starts the [audit of current main](maintainer.md#two-open-heads). It skips step 1 and leaves no pull request out in step 2, because no fix has to exist yet; steps 3 to 6 are the same code. Its listing is `OpenChangesAboveReserve::listOpenAboveReserve(project)`, refused below the forge's reserve. It marks, holds and resumes nothing.
 
 Tests: `tests/Core/Lanes/UseCase/LookAtQueuedHead/BlockerMarkingOnSqliteTest.php`, on the SQLite test install's container, the fix's CI recorded green (with #4872 and #4873 listed beside it for the second route) and GitHub scripted in `MockHttpClient` (#4870 the issue, #4871 the fix, #4872 and #4873 other pull requests).
 
@@ -900,6 +925,12 @@ The forge gives null whenever the scan refuses a workflow, cannot read one or fa
 
 For a `CiFailed` cause it first asks `RetryTransientCi` whether the head gets its one rerun instead ([Rerunning a transient failure once](#rerunning-a-transient-failure-once)). Only `RerunDecision::GoesBack` goes on below; `Waits` makes the look `Pending`, and `Undecided` leaves the head queued and due.
 
+Then `MainAtCiRun` asks whether the head held main when its CI ran, because CI checks the head merged with main (#5862). It reads main with `ForgeBranch::mainOf()` and asks the query `Lanes/Contract/HeldBaseWhen` about the start of the first run in the deciding state (`CiState::decidingSince()`). The question may fetch, so it comes before the lock and the transaction. Without a main, the head counts as holding it.
+
+`HeldBaseWhenHandler` brings the base current as `HoldsBaseAt` does. Of that base and of the commit the forge named, it takes the newest first-parent commit not later than that start, by committer date (`rev-list --first-parent --max-count=1 --min-age=`). The head must hold both. A commit fast-forwarded onto main after its date reads as there earlier, so such a head reads as behind.
+
+A shallow clone, a named commit the clone lacks, a project without a watched clone or an unreadable main fails the question. The step logs a warning, records nothing and leaves the head queued and due.
+
 Then it tries the change's verdict publication lock (`Review/Contract/PublicationHolds::tryToHold()`, the lock every publication of the change holds) without waiting. While a publication holds it, the step logs that and the head stays queued and due, so the next turn counts that request for changes.
 
 Held from the count read through the commit, the lock keeps a request for changes from being published between the read and the send-back's row, so the row's place among the requests is the place it took.
@@ -908,11 +939,13 @@ In one transaction (`atomically()`) under that lock, `ReviewLaneHeads::sendBack(
 
 A cleared head's row also holds `excerpt`, the failed step's name and its lines as the forge redacted them; a count-only row leaves the key out, as rows written before #4788 do.
 
+`contained_main` holds `MainAtCiRun`'s answer, recorded then because main moves on. A row written before #5862 has none and reads as true.
+
 A later look that started during the count read (a rerun found green or running), a replacement or a hand-over refuses the delete and nothing is recorded; a refused append is logged and rolls the delete back, so the next turn sends the head back once.
 
 The builder gets the count through the existing rework path: `Build/UseCase/ReworkPullRequest/AssembleReworkInput` reads the newest `red_ci_sent_back` row of the pull request's exact head into `Rework::$failedJobs`, `Rework::$redCiCause` and, when the row holds an excerpt, `Rework::$ciExcerpt`. `DeveloperPrompt` adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced, and the excerpt under its own `ci log` fence ([Build rework](build-rework.md)).
 
-The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)): two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. The step runs inside the admission step's looks, which the watcher's tick calls.
+The cycle count reads the same rows ([Review flow](review-flow.md#a-published-verdict)), without those whose `contained_main` is false: two red-CI send-backs in a row are free, the third counts as one cycle against the [review cycle limit](#the-review-cycle-limit), and every counted cycle starts a new row. A skipped send-back neither counts nor breaks a row. The step runs inside the admission step's looks, which the watcher's tick calls.
 
 ### Rerunning a transient failure once
 
@@ -1099,6 +1132,7 @@ Tests, on SQLite:
 - Also there: an unreplaced cancelled run is sent back with the cause `ci_cancelled`, its pull request read after its CI; a head a push moved on, or whose pull request cannot be read, is not.
 - Also there: a newer look that marks the head green during the count read keeps it queued with no record; a refused record leaves it queued and the next turn records one send-back; a rate-limited count leaves it due; a count of 0 is still a send-back; a result with an excerpt records it beside the count, and one without leaves the row's `excerpt` key out.
 - Also in `RedCiSendBackTest.php`, with the real publication lock: a head whose verdict publication holds the lock stays queued with no record, and the next turn sends it back; a publication tried while the step reads the published requests is refused.
+- The main question: `HeldBaseWhenHandlerTest.php`, `MainAtCiRunTest.php`, and `RedCiSendBackTest.php` (heads behind main use no cycle, and an unreadable main leaves the head queued).
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php` (`persistence`) covers the tally: two send-backs count none, the third one, five count one, a published request for changes gives two free ones again, and another change or project counts none. With every row in one frozen instant, two send-backs before a published request for changes and one after it count one cycle, three before it count two, and a red-CI row that does not read counts none.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
@@ -1108,7 +1142,7 @@ Tests, on SQLite:
 - There, one failing the tests beside it, or with a second job failing outside the gates, is sent back; once #4871 merges each head gets one merge or notice, and a handed-on head that fails the tests too goes back; closed unmerged, all three go back; a head's own label holds only the others; an unreadable listing sends them back with a warning.
 - `HoldForOpenBlockerTest.php` adds that a cancelled head reads nothing, another sole gate holds nothing, a rate-limited read of the marks or of the gate evidence sends the head back with a warning, and a head's first hold logs at info and the next at debug.
 - `MergeMainAfterBlockerTest.php` checks each answer.
-- `BlockerMarkingOnSqliteTest.php` adds that a marked head is recorded and reported, again on a second green look, a half-written mark records nothing, and a write of the mark that SQLite refuses is logged and leaves the head unmarked.
+- `BlockerMarkingOnSqliteTest.php` adds that a marked head is recorded and reported, again on a second green look, a half-written mark records nothing, and a write of the mark that SQLite refuses is logged and leaves the head unmarked. Its replay of the whole advisory case, up to the owner action, is described in [The Maintainer](maintainer.md#the-blocker-stall-check).
 - `WatchPullRequestsHandlerTest.php` adds that a marked blocker starts its round before a head whose CI finished first.
 - Also there: a replacement pushed before the hand-over (forced order) stays queued with no record; a refused record leaves the head queued, unchosen, and handed over next turn; no free slot hands nothing over. `tests/Core/Lanes/Domain/ReviewCycleLimitTest.php` covers the boundary and a limit of 0; `ReviewLaneChoiceTest.php` covers `without()`: the slot count kept, a backup left out, a pending head left out.
 - Also there, with the real publication lock: a publication tried while the turn counts is refused until the choice commits, and the next turn hands that head over; a head whose publication holds the lock stays due, not handed over, while a backup takes its slot.
@@ -1169,7 +1203,20 @@ Each such line counts whole and once per page, also when it moved too or did not
 
 A line in raw HTML is no heading: `MarkdownVerbatim` reads a block such as `<div>` or `<details>` up to its blank line, and a comment or `<pre>` up to its end mark.
 
-The read itself is bounded, so no pull request can use up the watcher's memory. `LocalGitForge` counts every byte git prints for one change (`ReadAllowance`): the patch, both blobs of each changed file and the list of changed files. Past 32 MB it stops git and throws `ForgeReadFailed` with the cause `ChangeTooLargeToRead`.
+Markdown readers differ on a numbered item that does not start at 1 right under an open paragraph of a block quote (`2026. More text`). `EnclosingLines` reads such a page both ways, and what either reading finds counts:
+
+- the line goes on with the paragraph, so the quote still encloses it;
+- the line ends the quote and opens an item, which encloses what follows.
+
+A line that either reading takes for code holds no link. In both readings, `1. More text` there opens a list, and `2. b` right under `1. a` starts the next item of its list.
+
+A line carried from main never counts as moved. A line is carried when main added it under `docs/` after the branch left main: `CarriedLines` reads the added lines in the hunks of main's own diff from the oldest commit where the branch left main to the current merge base. A branch that never merged main has none. A page that is not UTF-8 is shown with escapes, so such a line is known in that form too.
+
+A removed or added line with the text of a carried one, also with only its link target rewritten, is never matched, so both sides count. A real move can therefore count too large, for example when main added the line before the branch moved it. That is accepted, because the head then goes to the Maintainer instead of past the limit unseen.
+
+Those lines are read with the change (`WholeChange`). If they cannot be read, the whole read fails like any other. One longer than 10,000 bytes and than every changed line equals none of them, so it is skipped.
+
+The read itself is bounded, so no pull request can use up the watcher's memory. `LocalGitForge` counts every byte git prints for one change (`ReadAllowance`): the patch, both blobs of each changed file, the list of changed files, the head's own commits and what main changed under `docs/`. Past 32 MB it stops git and throws `ForgeReadFailed` with the cause `ChangeTooLargeToRead`.
 
 `SizePushedHead` takes that cause as oversize, whatever `review_size_limit` says, and hands the head over in the same tick; its `head_split_requested` row has `characters: null`, because nothing measured it. `changeAt()`, which the review and the check of an earlier head's round use, has the same bound and fails like any other read. Measured at the bound, the highest peak was 354 MB of the worker's 512 MB, in a process that held 10 MB before the read.
 
@@ -1177,9 +1224,11 @@ A watcher that already holds much more than that can still be stopped once by su
 
 A patch that was read but has more than 4 MB or 250,000 lines is not measured line by line: its size is its own length. No changed text is missing from that length, so at any usual limit such a head is handed over too. Only an unchanged line that encloses moved text counts on both pages and stands in the patch once.
 
-The Markdown scan for enclosing lines and links has an allowance (`MatchingWork`), one step for each level a line is read at and one for each line named. Once it is used up, no line of the change counts as moved, which only counts more.
+The Markdown scan for enclosing lines and links has an allowance (`MatchingWork`), one step for each level a line is read at and one for each line named, in each of the two readings of a page that has them. Once it is used up, no line of the change counts as moved, which only counts more.
 
 A line that moved to another page with only a link target rewritten counts as moved too. In a fence, indented code, raw HTML or a code span over several lines, brackets are no link, so there only an identical line does.
+
+The same holds for a line of more than 10,000 bytes: `MovedLineMatch` looks for no link on it, because a line full of backtick runs could take over a minute.
 
 A head at the limit proceeds; one character above it is handed over (`handOverCommit()`, only that commit's entry) together with a `head_split_requested` row. A change without an entry gets one that is handed over at once, so `intakt:lanes:handed-over` lists it. The conditional write decides, so two screenings at once record one request.
 
@@ -1209,9 +1258,13 @@ Tests:
   - the limit boundary, a changed limit, a moved merge base, a head without an entry, a returned head, one hand-over and one read for a head seen twice;
   - a push during the read, while the record is put together, while it is written (on two connections) and after the measurement, and two screenings at once;
   - a change too large to read, handed over at the highest limit and again after an unchanged return;
-  - an answer of another commit, a failed read and the next one, a split request the ledger refuses, a project that is not or no longer watched.
-- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head, with only the changed pages under `docs/` whole.
-- `tests/Plugin/LocalGitForge/LargeChangeReadTest.php`: both reads at the bound and one byte past it, a small edit in a file with large blobs, the paths of a head move, and git's own words after a failed read, and a patch of a million lines counted without a list of them.
+  - an answer of another commit, a failed read and the next one, a split request the ledger refuses, a project that is not or no longer watched;
+  - an edit of main carried by a commit, inside the merge, by an older merge, with main as the first parent and with a rewritten link, and a move with no merge of main or one that touched none of its lines.
+- `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/WholeChangeAtHandlerTest.php`: the clone's change at the asked commit, not at the branch's newer head, with only the changed pages under `docs/` whole; what main added there, and a failed read of it.
+- `tests/Plugin/LocalGitForge/LargeChangeReadTest.php`: both reads at the bound and one byte past it, main's lines counted in it, a small edit in a file with large blobs, the paths of a head move, and git's own words after a failed read, and a patch of a million lines counted without a list of them.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/MergeBaseAtHandlerTest.php`: the merge base before and after the base moved.
-- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure, the ceilings on bytes and lines and a used-up scan allowance; `EnclosingLinesTest.php` beside it: what encloses a moved line, and that a long heading is named once.
+- `tests/Core/Lanes/Domain/PushedHeadSizeTest.php`: the measure, carried lines, the longest line searched for links, the ceilings on bytes and lines and a used-up scan allowance; `EnclosingLinesTest.php` beside it: what encloses a moved line, both readings of a number right under a quote, and that a long heading is named once.
+- `tests/Core/Watcher/UseCase/WatchPullRequests/ReworkedHeadPastTheSplitTierTest.php`, whole ticks of the container's watcher over a real repository: a red first head within the limit goes back, then the reworked head is measured again. One character past the limit, green or red, it is handed over with no round, send-back, rework or hold; at the limit it gets its round.
+- `ReworkPushesOnTheContainerTest.php`: a head that `intakt:build:rework` pushed itself, past the limit when the rework is asked again ([Rework](build-rework.md#the-test-environment)).
 - `tests/Core/Watcher/UseCase/WatchPullRequests/WatchPullRequestsHandlerTest.php`: a green and a red head past the limit or unmeasured gets no CI read, send-back or round; four failed reads hand it over, one too large to read is handed over in the first tick and the next tick goes on past its earlier round, a head not fetched waits, one failed screening leaves the next head its round, and an owed withdrawal is still sent.
+- `tests/Core/Watcher/UseCase/WatchPullRequests/PushedHeadSizeOnSqliteTest.php`: whole ticks with the real measurement, over a reviewed pull request, with green and red CI. A rework and an unlanded merge past the limit reach the hand-over with no CI read, send-back or second round. A head replaced while it is measured gets none either, and no hand-over.

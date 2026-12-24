@@ -24,6 +24,7 @@ use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\OpenChangeListing;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\OpenChangesAboveReserve;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use LogicException;
@@ -37,7 +38,7 @@ final class ScriptedBlockerDetection
 
     public static function confirming(string $project): MarkConfirmedBlocker
     {
-        return new MarkConfirmedBlocker(self::issueOf($project), [self::main()], self::mainFailsTheAudit(), new FindUntouchedGateFailures(self::noListing(), self::noComparison(), self::mainFailsTheAudit()), self::marks(), new NullLogger(), new LedgerMarkedBlockers(new InMemoryLedger(), new NullLogger()));
+        return new MarkConfirmedBlocker(self::issueOf($project), [self::main()], self::mainFailsTheAudit(), new FindUntouchedGateFailures(self::noListing(), self::noListing(), self::noComparison(), self::mainFailsTheAudit()), self::marks(), new NullLogger(), new LedgerMarkedBlockers(new InMemoryLedger(), new NullLogger()));
     }
 
     private static function issueOf(string $blocker): IssueOfChange
@@ -120,12 +121,17 @@ final class ScriptedBlockerDetection
         };
     }
 
-    private static function noListing(): OpenChanges
+    private static function noListing(): OpenChanges&OpenChangesAboveReserve
     {
-        return new class implements OpenChanges {
+        return new class implements OpenChanges, OpenChangesAboveReserve {
             public function listOpen(string $project, ?string $validator): OpenChangeListing
             {
                 throw new LogicException('Main\'s own failure is enough; no other pull request is listed.');
+            }
+
+            public function listOpenAboveReserve(string $project): array
+            {
+                throw new LogicException('Only the audit of main lists every open pull request.');
             }
         };
     }

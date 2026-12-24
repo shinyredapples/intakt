@@ -12,36 +12,47 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(WeeklyMerges::class)]
 #[CoversClass(Moments::class)]
 #[CoversClass(JourneyDates::class)]
+#[UsesClass(DailyChart::class)]
+#[UsesClass(ChartSeries::class)]
 #[UsesClass(FigureSource::class)]
-#[UsesClass(PageRegion::class)]
 #[UsesClass(PullRequest::class)]
 final class WeeklyMergesTest extends TestCase
 {
-    public function testEachWeekFromTheFirstMergeToTodayHasItsCountedMerges(): void
+    public function testEachWeekFromTheFirstMergeToTodayHasItsCountedMergesAndAnEmptyWeekHasZero(): void
     {
         $merges = new Moments([new DateTimeImmutable('2026-10-27T09:00:00Z'), new DateTimeImmutable('2026-10-28T09:00:00Z'), new DateTimeImmutable('2026-11-10T09:00:00Z')]);
 
-        $region = new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->region($merges);
+        $chart = new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->chart($merges);
 
-        self::assertSame('merges-per-week', $region->name);
-        self::assertSame(<<<'MD'
-            | Week (Monday to Sunday) | Pull requests merged (counted) |
-            |---|---|
-            | 10-26 to 11-01 | 2 |
-            | 11-02 to 11-08 | 0 |
-            | 11-09 to 11-15 | 1 (so far, to 11-13) |
+        self::assertSame('merges-per-week', $chart->name);
+        self::assertSame(['11-01', '11-08', '11-13'], $this->days($chart));
+        self::assertSame([2, 0, 1], $chart->series[0]->values);
+    }
 
-            Counted: from the pull requests the GitHub API lists, by the UTC day of their merge.
-            MD, $region->text);
+    public function testTheChartSaysThatItsMergesAreCountedAndWhereTheyComeFrom(): void
+    {
+        $chart = new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->chart(new Moments([]));
+
+        self::assertSame('Pull requests merged per week (counted)', $chart->caption());
+        self::assertSame('Counted: the pull requests merged in each week, from the GitHub API.', $chart->source->line());
     }
 
     public function testAMergeInTheLastSecondOfSundayBelongsToTheWeekThatEnds(): void
     {
         $merges = new Moments([new DateTimeImmutable('2026-11-01T23:59:59Z'), new DateTimeImmutable('2026-11-02T00:00:00Z')]);
 
-        $region = new WeeklyMerges(new DateTimeImmutable('2026-11-02T00:00:00Z'))->region($merges);
+        $chart = new WeeklyMerges(new DateTimeImmutable('2026-11-02T00:00:00Z'))->chart($merges);
 
-        self::assertStringContainsString("| 10-26 to 11-01 | 1 |\n| 11-02 to 11-08 | 1 (so far, to 11-02) |", $region->text);
+        self::assertSame(['11-01', '11-02'], $this->days($chart));
+        self::assertSame([1, 1], $chart->series[0]->values);
+    }
+
+    public function testATodayOnASundayEndsTheLastWeekOnce(): void
+    {
+        $chart = new WeeklyMerges(new DateTimeImmutable('2026-11-08T23:59:59Z'))->chart(new Moments([new DateTimeImmutable('2026-10-26T00:00:00Z')]));
+
+        self::assertSame(['11-01', '11-08'], $this->days($chart));
+        self::assertSame([1, 0], $chart->series[0]->values);
     }
 
     public function testMomentsBeforeAnEndLeaveOutTheOneAtTheEndItself(): void
@@ -52,15 +63,27 @@ final class WeeklyMergesTest extends TestCase
         self::assertSame([$lastSecond], new Moments([$midnight, $lastSecond])->before($midnight)->all);
     }
 
-    public function testAWeekThatReachesIntoTheNextYearNamesThatYear(): void
+    public function testAWeekThatEndsInTheNextYearNamesThatYear(): void
     {
-        $region = new WeeklyMerges(new DateTimeImmutable('2027-01-05T10:00:00Z'))->region(new Moments([new DateTimeImmutable('2026-12-28T09:00:00Z')]));
+        $chart = new WeeklyMerges(new DateTimeImmutable('2027-01-05T10:00:00Z'))->chart(new Moments([new DateTimeImmutable('2026-12-28T09:00:00Z')]));
 
-        self::assertStringContainsString("| 12-28 to 2027-01-03 | 1 |\n| 2027-01-04 to 2027-01-10 | 0 (so far, to 2027-01-05) |", $region->text);
+        self::assertSame(['2027-01-03', '2027-01-05'], $this->days($chart));
+        self::assertSame([1, 0], $chart->series[0]->values);
     }
 
-    public function testWithoutAMergeTheRegionSaysThereIsNoneYet(): void
+    public function testWithoutAMergeTheChartHasNoWeeks(): void
     {
-        self::assertSame('No pull request is merged yet.', new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->region(Moments::ofMerges([new PullRequest(null)]))->text);
+        $chart = new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->chart(Moments::ofMerges([new PullRequest(null)]));
+
+        self::assertSame([], $chart->days);
+        self::assertSame([], $chart->series[0]->values);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function days(DailyChart $chart): array
+    {
+        return array_map(JourneyDates::short(...), $chart->days);
     }
 }

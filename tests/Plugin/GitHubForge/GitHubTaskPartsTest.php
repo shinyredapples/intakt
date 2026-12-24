@@ -44,6 +44,68 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertContains('POST https://api.github.com/repos/acme/widget/issues', $tracker->requests);
     }
 
+    public function testAFiledPartPutsAnotherProjectsReferenceInBackticksAndKeepsItsMarkerLast(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $optedIn = 'Reported as symfony/ai#12 <!-- upstream-link: reply for its maintainers -->';
+
+        $this->filePartWith($tracker, "Same cause as symfony/symfony#68358, see #7.\n".$optedIn);
+
+        self::assertSame("Same cause as `symfony/symfony#68358`, see #7.\n".$optedIn."\n\n".self::MARKER, $tracker->filed()[0]['body'] ?? null);
+    }
+
+    public function testAnUnconfirmedPartStoredWithoutABodyGetsItsRepairedBody(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->storedOtherwise = ['body' => null];
+        $this->unconfirmed($tracker);
+        $tracker->storedOtherwise = [];
+
+        $this->filePartWith($tracker, 'Same cause as symfony/symfony#68358.');
+
+        self::assertSame("Same cause as `symfony/symfony#68358`.\n\n".self::MARKER, $tracker->issues[0]['body'] ?? null);
+    }
+
+    public function testAStoredPartBodyWithoutItsMarkerIsWrittenBackWithoutARepair(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $tracker->storedOtherwise = ['body' => 'A person wrote symfony/symfony#68358 here.'];
+        $this->unconfirmed($tracker);
+        $tracker->storedOtherwise = [];
+
+        $this->fileOnce($tracker);
+
+        self::assertSame("A person wrote symfony/symfony#68358 here.\n\n".self::MARKER, $tracker->issues[0]['body'] ?? null);
+    }
+
+    public function testAFiledPartWhoseBodyCannotBeRepairedIsFoundAgain(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $filed = $this->fileOnce($tracker);
+
+        self::assertSame($filed, $this->filePartWith($tracker, UnrepairableReference::text()));
+
+        // Without the ledger too, because then only the search by the marker finds the part.
+        $tracker->ledger = new InMemoryLedger();
+
+        self::assertSame([$filed, 1], [$this->filePartWith($tracker, UnrepairableReference::text()), count($tracker->filed())]);
+    }
+
+    public function testANewPartWhoseBodyCannotBeRepairedIsRefusedAndLeavesTheNextRunFree(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+
+        try {
+            $this->filePartWith($tracker, UnrepairableReference::text());
+            self::fail('A part whose body cannot be repaired must not be filed.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertStringStartsWith('The text could not be read for references to other projects, so it is not posted', $failed->getMessage());
+        }
+
+        self::assertSame([], $tracker->filed());
+        self::assertSame(1, $this->fileOnce($tracker));
+    }
+
     public function testAPartOfThisAppThatCarriesTheMarkerIsNotFiledAgain(): void
     {
         $tracker = new ScriptedIssueTracker();
@@ -597,6 +659,11 @@ final class GitHubTaskPartsTest extends TestCase
     private function fileOnce(ScriptedIssueTracker $tracker, string $marker = self::MARKER): int
     {
         return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, $this->part($marker));
+    }
+
+    private function filePartWith(ScriptedIssueTracker $tracker, string $body): int
+    {
+        return $tracker->parts()->fileOnce(ScriptedIssueTracker::PROJECT, new PartIssue('Read the cart', $body, self::MARKER, new IssueLabels(), new DateTimeImmutable('2026-11-28T12:00:00Z')));
     }
 
     private function part(string $marker, DateTimeImmutable $plannedAt = new DateTimeImmutable('2026-11-28T12:00:00Z')): PartIssue

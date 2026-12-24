@@ -1,0 +1,2 @@
+## Found in the beta
+| Messenger, AmpSql transport: a worker that stops in the middle of a batch fetched with `--fetch-size` leaves the rest of the batch hidden until `redeliver_timeout` | in progress | #5214, `upstream/messenger-ampsql-stopped-worker-hides-fetched-batch/` | filed as pull request `symfony/symfony#69521` on 2026-12-15, the AmpSql follow-up to `symfony/symfony#68358`, and merged into 8.3 on 2026-12-22; no release has it yet (checked 2026-12-24). Intakt uses the Doctrine transport and is not affected: `fix.patch`, `PR.md` |

@@ -200,6 +200,7 @@ use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
+use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainToHold;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
@@ -614,6 +615,35 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $this->tick();
         $this->tick();
+    }
+
+    // A forced order, because the audit can take a minute the heads need not wait for.
+    public function testATickAsksForTheAuditOfMainAfterItListedTheHeads(): void
+    {
+        $listingsBefore = [];
+        $audits = self::createStub(MainAudits::class);
+        $audits->method('auditWhereItsCiFails')->willReturnCallback(function () use (&$listingsBefore): void {
+            $listingsBefore[] = count($this->listing->received);
+        });
+        $this->mainAudits = $audits;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('1', self::PENDING, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame([1], $listingsBefore);
+    }
+
+    public function testATickThatFailsOnItsPullRequestsStillAsksForTheAuditOfMain(): void
+    {
+        $audits = $this->createMock(MainAudits::class);
+        $audits->expects($this->once())->method('auditWhereItsCiFails')->with('alpha');
+        $this->mainAudits = $audits;
+        $this->handler = $this->handler();
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->publication->failing = ['7'];
+
+        $this->tickFailingWith('The verdict of 7 could not be queued.');
     }
 
     public function testAnOfflineTickAsksForNoAuditOfMain(): void
@@ -4484,7 +4514,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger, NoTransientRetries::create($this->entities)), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->reviewLaneHeads()));
+        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger, NoTransientRetries::create($this->entities), NoMainToHold::create()), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->reviewLaneHeads()));
 
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);

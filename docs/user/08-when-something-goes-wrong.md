@@ -1,6 +1,6 @@
 # 8. When something goes wrong
 
-*Chapter 8 of 9 in [the Intakt user guide](README.md).*
+*Chapter 8 of 11 in [the Intakt user guide](README.md).*
 
 ## A review that will not finish
 
@@ -8,10 +8,10 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## First steps
 
-1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works even when the dashboard does not start.
+1. In the folder with Intakt's `compose.yaml`, run `docker compose exec intakt php bin/console intakt:doctor`. It works without the dashboard.
 2. Read its lines: the web server (the dashboard answers), the worker threads (a worker is ready), the server metrics (figures can be read), the Mercure hub (live updates work), the workers (reviews and builds move), the forge (the GitHub App works) and, with job containers, one `job mount` line per folder Docker must see at the same path.
 3. Each says `pass`, or `fail` with the problem and, after `fix:`, what to do. Fix those first. Cleared only `GITHUB_APP_ID`? Empty all three App settings to run without an App.
-4. Open **You**. Anything only you can decide shows there, oldest first, also a finding stalling a fix for main. On **Nothing needs you**, see below.
+4. Open **You**. What only you can decide is there, oldest first. Stalled fixes for main and security issues Intakt filed come and go without reloading. On **Nothing needs you**, see below.
 
 ![The Waiting on you page: the octopus above "Nothing needs you, Intakt keeps building and reviewing. When it needs a decision, it shows up here", then the sections Meanwhile, "No review is running now", and You handled today](../assets/guide/waiting-on-you.webp)
 
@@ -25,7 +25,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** Intakt does not start; the output says "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of emergency, alert, critical, error, warning, notice, info, debug."
 - **Why:** `INTAKT_LOG_LEVEL` holds something other than one of those levels in lower case, or is empty. The message omits the value, so a stray key is not printed.
-- **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then start Intakt again.
+- **What to do:** set `INTAKT_LOG_LEVEL` to one of the listed levels (`warning` is the usual one, `info` shows more), or remove it from `.env.local` and your environment to get `warning`, then restart Intakt.
 
 ## The setup wizard says no provider has a key
 
@@ -37,7 +37,7 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 - **What you see:** "The provider refused the key", or "The key has the form of no listed provider".
 - **Why:** the provider said no, or the text is not a whole key of a provider Intakt knows.
-- **What to do:** copy the whole key again from the provider's page; check it is still valid.
+- **What to do:** copy the whole key again from the provider's page; check it is valid.
 
 ## A reviewer reads Blocked
 
@@ -47,9 +47,9 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a plain reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** no usable verdict came, even after one more try (an unreadable answer, say); a timed-out review job fails at once, even offline. It never approves.
-- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check your network and the provider's status. Then start the next round.
+- **What you see:** **Failed** with a reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
+- **Why:** no usable verdict, even after one more try; a timed-out review job fails at once, even offline. It never approves.
+- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check the network and the provider. On Claude Code, read why in [the log](../reference/user-manual.md#the-log). Then start another round.
 
 ## A finished reviewer reads Running
 
@@ -111,10 +111,10 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 - **Why:** the server is busy, GitHub answers slowly (each minute the board checks the GitHub App connection, waiting up to 15 seconds), or review or watcher history is long.
 - **What to do:** look at the server figures under the board. In the container, `php bin/console intakt:server:status` shows them; `php bin/console intakt:doctor` checks the forge and says what to fix.
 
-## A check before a push stops with one error line
+## A check stops with one error line
 
-- **What you see:** `intakt:check:run` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
-- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run`, the ledger could not record a job event.
+- **What you see:** `intakt:check:run`, `intakt:check:main` or `intakt:hand-back:check` prints a single error line and exits with 1, with no stack trace.
+- **Why:** either the project's mirror holds an `info/attributes` file (git reads it over every other attributes source, and nothing turns it off), or, for `intakt:check:run` and `intakt:check:main`, the ledger could not record a job event.
 - **What to do:** for the first, remove the named file from the mirror; for the second, fix the named reason (a full disk, say). Then run the command again.
 
 ## A pull request's head does not boot
@@ -143,7 +143,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## The dashboard says "Open the dashboard on localhost"
 
-On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](../reference/user-manual.md#behind-a-reverse-proxy)).
+On another device, the server's address shows a page asking you to open the dashboard on localhost. The dashboard has no login, so by default it answers only `http://localhost:7781` (or your `DASHBOARD_PORT`) on its machine: another address could let a page you visit act for you ([adding a name](10-running-behind-a-reverse-proxy.md)).
 
 1. On the machine that runs Intakt, open `http://localhost:7781`.
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.

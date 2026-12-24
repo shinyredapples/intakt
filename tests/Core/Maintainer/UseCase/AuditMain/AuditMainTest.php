@@ -5,10 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
 use DateTimeImmutable;
+use Intakt\Core\Lanes\Contract\UntouchedAuditFailures;
 use Intakt\Core\Maintainer\Domain\Advisory;
 use Intakt\Core\Maintainer\Domain\FailingAudit;
 use Intakt\Core\Maintainer\Domain\MainAudit;
 use Intakt\Core\Maintainer\Infrastructure\ComposerAudit;
+use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
+use Intakt\Core\Maintainer\UseCase\AuditMain\AdvisoryAlertsOfMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditFailureOnMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AuditMain;
 use Intakt\Core\Maintainer\UseCase\AuditMain\FileAdvisoryBlocker;
@@ -18,6 +21,8 @@ use Intakt\Core\Maintainer\UseCase\AuditMain\MainAuditRecords;
 use Intakt\Core\Maintainer\UseCase\AuditMain\MainLooks;
 use Intakt\Core\Maintainer\UseCase\AuditMain\TrustedAudit;
 use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRunOrigin;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -33,15 +38,18 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAdvisoryBlockers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\MarkedIssues;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Tests\Core\Watcher\UseCase\FindChangedPullRequests\RecordingLogger;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedIssueTracker;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\Exception\LockConflictedException;
@@ -65,6 +73,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(Advisory::class)]
 #[CoversClass(ForgeBranch::class)]
 #[CoversClass(FailedCiGate::class)]
+#[UsesClass(AdvisoryAlertsOfMain::class)]
+#[UsesClass(LedgerAdvisoryAlerts::class)]
 final class AuditMainTest extends TestCase
 {
     private const string FOUND = '{"advisories":{"twig/twig":[{"advisoryId":"PKSA-aaaa"},{"advisoryId":"PKSA-bbbb"}]},"abandoned":[]}';
@@ -83,10 +93,16 @@ final class AuditMainTest extends TestCase
     /** @var list<FailedCiGate> */
     private array $failures;
 
+    // None by default, because most tests start from main's own CI; a failure stands for a forge that cannot answer.
+    private DateTimeImmutable|ChangeNotFound|null $openHeadsFailedAt = null;
+
     /** @var array<string, string> */
     private array $files = ['composer.json' => '{"name":"acme/widget"}', 'composer.lock' => '{"packages":[]}'];
 
     private bool $forgeRefusesFiles = false;
+
+    // As long as the shipped limit, because it runs in real time and a busy machine can take over a second to start the stand-in.
+    private float $auditSeconds = 60.0;
 
     // None by default, and every filing is then refused, because most tests count the lines of the audit alone.
     private ?ScriptedIssueTracker $tracker = null;
@@ -222,7 +238,6 @@ final class AuditMainTest extends TestCase
         yield 'Composer cannot reach its repository' => ['echo "curl error 7" >&2; exit 100', 'no_valid_report'];
         yield 'a report that names an unreachable repository' => ['echo \'{"advisories":[],"unreachable-repositories":["curl error 7"]}\'', 'repository_unreachable'];
         yield 'Composer cannot be executed' => ['exit 126', 'composer_not_run'];
-        yield 'Composer does not end in time' => ['exec sleep 5', 'timed_out'];
         yield 'an advisory without an id' => ['echo \'{"advisories":{"twig/twig":[{"advisoryId":""}]}}\'', 'no_valid_report'];
         yield 'an id with a line break' => ['echo \'{"advisories":{"twig/twig":[{"advisoryId":"a\\\\nb"}]}}\'', 'no_valid_report'];
     }
@@ -235,6 +250,17 @@ final class AuditMainTest extends TestCase
         $this->look();
 
         self::assertSame([['unknown'], [$cause], [[]]], [$this->recorded('state'), $this->recorded('cause'), $this->recorded('advisories')]);
+        self::assertStringContainsString('so its state is unknown', $this->logger->logged[0][0]);
+    }
+
+    public function testAnAuditThatDoesNotEndInTimeIsRecordedAsUnknownWithNoAdvisory(): void
+    {
+        $this->auditSeconds = 0.1;
+        $this->composer('exec sleep 5');
+
+        $this->look();
+
+        self::assertSame([['unknown'], ['timed_out'], [[]]], [$this->recorded('state'), $this->recorded('cause'), $this->recorded('advisories')]);
         self::assertStringContainsString('so its state is unknown', $this->logger->logged[0][0]);
     }
 
@@ -343,6 +369,42 @@ final class AuditMainTest extends TestCase
         $this->look();
 
         self::assertSame([], $this->ledger->payloads());
+    }
+
+    public function testAFailureOnOpenHeadsFilesOneIssueAndALaterOneIsAuditedAgainAndFilesNothingMore(): void
+    {
+        $tracker = $this->tracker = new ScriptedIssueTracker();
+        $this->failures = [];
+        $this->composerAnswers(self::FOUND, 1);
+        $this->openHeadsFailedAt = new DateTimeImmutable('2026-12-21T09:01:00Z');
+        $this->look();
+        $this->openHeadsFailedAt = new DateTimeImmutable('2026-12-21T09:11:00Z');
+
+        $this->nextLook();
+
+        self::assertSame(['2026-12-21T09:01:00+00:00', '2026-12-21T09:11:00+00:00'], array_column(array_filter($this->ledger->payloads(), static fn (array $line): bool => array_key_exists('state', $line)), 'failed_at'));
+        self::assertCount(1, $tracker->filed());
+    }
+
+    public function testMainsOwnFailureIsUsedAheadOfALaterOneOnOpenHeads(): void
+    {
+        $this->composerAnswers(self::FOUND, 1);
+        $this->openHeadsFailedAt = new DateTimeImmutable('2026-12-21T09:04:00Z');
+
+        $this->look();
+
+        self::assertSame(['2026-12-21T09:00:00+00:00'], $this->recorded('failed_at'));
+    }
+
+    public function testAPullRequestTheForgeNoLongerFindsIsLoggedAndTheTickGoesOn(): void
+    {
+        $this->failures = [];
+        $this->openHeadsFailedAt = ChangeNotFound::named(new ChangeId('7'));
+
+        $this->look();
+
+        self::assertSame([], $this->ledger->payloads());
+        self::assertInstanceOf(ChangeNotFound::class, $this->logger->logged[0][1]['exception'] ?? null);
     }
 
     public function testAnAnsweredFailureIsNotAuditedAgainAndALaterFailureOfTheSameMainIs(): void
@@ -468,6 +530,8 @@ final class AuditMainTest extends TestCase
         $forge->method('of')->willReturn($branches);
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('failedGatesOnBranch')->willReturn($this->failures);
+        $openHeads = self::createStub(UntouchedAuditFailures::class);
+        $openHeads->method('latestOn')->willReturnCallback(fn (): ?DateTimeImmutable => $this->openHeadsFailedAt instanceof ChangeNotFound ? throw $this->openHeadsFailedAt : $this->openHeadsFailedAt);
         $files = self::createStub(FilesAtCommit::class);
         $files->method('fileAt')->willReturnCallback(function (string $project, CommitId $commit, string $path): ?FileContent {
             if ($this->forgeRefusesFiles) {
@@ -478,9 +542,12 @@ final class AuditMainTest extends TestCase
         });
 
         $records = new MainAuditRecords($this->ledger);
-        $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $this->blockers(), $this->logger);
+        $blockers = $this->blockers();
+        // Without a standing alert, because this ledger answers no read of several kinds; AdvisoryAlertsOfMainTest and AuditMainOnSqliteTest cover them.
+        $alerts = new AdvisoryAlertsOfMain(new LedgerAdvisoryAlerts($this->ledger, new WatchedRepositories([]), $this->logger), $blockers, self::createStub(Notices::class), $this->logger, new EventDispatcher());
+        $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $blockers, $alerts, $this->logger);
 
-        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, 1.0)), $records, $blocker, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
+        new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence, $openHeads), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, $this->auditSeconds)), $records, $blocker, $alerts, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');
     }
 
     private function blockers(): AdvisoryBlockers

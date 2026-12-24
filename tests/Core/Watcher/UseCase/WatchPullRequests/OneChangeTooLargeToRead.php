@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Core\Lanes\Contract\MergeBaseAt;
+use Intakt\Core\Lanes\Contract\WholeChange;
 use Intakt\Core\Lanes\Contract\WholeChangeAt;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
@@ -35,6 +36,6 @@ final readonly class OneChangeTooLargeToRead implements MessageBusInterface
             throw new HandlerFailedException(new Envelope($message), [new ForgeReadFailed('The change is too large to read.', 0, new ChangeTooLargeToRead($this->base, 100))]);
         }
 
-        return new Envelope($message, [new HandledStamp($message instanceof MergeBaseAt ? $this->base : new Change($message->change, new CommitRange($this->base, $message->head), new Diff('', new ChangedFiles())), 'handler')]);
+        return new Envelope($message, [new HandledStamp($message instanceof MergeBaseAt ? $this->base : new WholeChange(new Change($message->change, new CommitRange($this->base, $message->head), new Diff('', new ChangedFiles())), ''), 'handler')]);
     }
 }

@@ -561,10 +561,15 @@ final readonly class RoundFixture
     // Reviewed, judged and published at the clock's time, so a test places a published verdict of the head before or after another event by moving the clock.
     public function publishedAtHead(string $change, string $head): void
     {
+        $this->publish($this->commandAt($change, $head, 2), new VerdictPerRole([]), HeadStatus::Pending);
+    }
+
+    // As publishedAtHead(), on a round the test writes and with the verdict its vendor gives, so a test can publish a finding on a pull request of its own project.
+    public function publish(RunReviewRound $command, Vendor $vendor, HeadStatus $status): void
+    {
         $sent = count($this->bus->messages);
         $judged = count($this->judgings());
-        $round = $this->startAtHead($change, $head);
-        $vendor = new VerdictPerRole([]);
+        $round = $this->startWith($command, $this->bus);
         foreach (array_slice($this->bus->messages, $sent) as $message) {
             $this->deliver($message, $vendor);
         }
@@ -572,7 +577,7 @@ final readonly class RoundFixture
             $this->judge($vendor)($message);
         }
 
-        $this->transactions()->recordPublication($this->round($round), HeadStatus::Pending, OwnerFindings::None);
+        $this->transactions()->recordPublication($this->round($round), $status, OwnerFindings::None);
     }
 
     public function latestStatus(): StoredLatestRoundStatus

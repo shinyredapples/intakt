@@ -83,6 +83,7 @@ final class DemoRateLimitedReviewTest extends KernelTestCase
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertStringContainsString('The AI provider is busy', $tester->getDisplay());
         self::assertStringNotContainsString('Open the review', $tester->getDisplay());
+        self::assertStringStartsWith("Waiting for correctness: 0 of 1 Code reviewers finished.\n", $tester->getDisplay());
         self::assertSame(1, $provider->calls);
         self::assertLessThan(10, $fixture->clock->now()->getTimestamp() - $startedAt->getTimestamp());
     }
