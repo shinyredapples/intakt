@@ -22,6 +22,7 @@ use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlerts;
 use Intakt\Core\Maintainer\Contract\StalledBlockers;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\FailureInWords;
@@ -184,7 +185,7 @@ final class WaitingPageReadingTest extends TestCase
         $notices = self::createStub(OwnerNotices::class);
         $notices->method('waitingAndEndedOnTheDayOf')->willReturn(new OwnerNoticesOfTheDay([], []));
 
-        return new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, new MockClock('2026-10-28 12:30:00 UTC'), [], self::createStub(StalledBlockers::class));
+        return new WaitingPageReading($notices, new LedgerHandedOverTasks($this->ledger), $pages, new MockClock('2026-10-28 12:30:00 UTC'), [], self::createStub(StalledBlockers::class), self::createStub(AdvisoryAlerts::class));
     }
 
     /**

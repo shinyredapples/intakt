@@ -118,10 +118,10 @@ final class ShowSettingsControllerTest extends DashboardPageTestCase
     {
         $group = $this->settings()->filter('#notifications');
 
-        self::assertSame('Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it. Today a task handed over to you, a stalled blocker and a filed advisory blocker are pushed; other items that wait on you, such as outages, are listed under You. A filed advisory blocker is not listed under You yet. Everything else stays on the dashboard. This is not a setting.', $group->filter('.rule-note')->text());
+        self::assertSame('Intakt only notifies you about things that wait on you: an item waits on you if and only if only you can act on it. Today a task handed over to you, a stalled blocker and a filed advisory blocker are pushed; other items that wait on you, such as outages, are listed under You. Everything else stays on the dashboard. This is not a setting.', $group->filter('.rule-note')->text());
         self::assertSame(['Home Assistant', 'Set by variables'], $this->shown($group, 'channels'));
         self::assertStringStartsWith('A task handed over to you, a stalled blocker and a filed advisory blocker are pushed to your phone', $group->filter('#s-channels .d')->text());
-        self::assertStringContainsString('Every item that waits on you is listed under You, except a filed advisory blocker, which is not listed there yet.', $group->filter('#s-channels .d')->text());
+        self::assertStringContainsString('Every item that waits on you is listed under You. Other channels', $group->filter('#s-channels .d')->text());
     }
 
     public function testProtectedFilesShareAndReserveUseTheirGlossaryTerms(): void

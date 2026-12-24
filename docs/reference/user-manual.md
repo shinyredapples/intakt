@@ -120,7 +120,7 @@ Under the title "Board", one line in muted text says what is going on. On a new 
 
 The line says nothing of what waits for you, which the Needs you card says.
 
-While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage, a long drain or a stalled blocker), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
+While something waits for you (an item the Waiting on you page, below, lists: a task handed over to you, an outage, a long drain, a stalled blocker or a filed advisory blocker), a **Needs you** card under the title and any banners shows the waiting octopus and the number of decisions ("1 decision", "3 decisions").
 
 The card also shows "Oldest since" the time the oldest one began waiting (UTC, with its date when it is from an earlier day), and opens the Waiting on you page; the board's own octopus is then hidden.
 
@@ -148,7 +148,7 @@ Each round keeps its own mark: a round started before its project was marked as 
 
 Waiting on you is pinned as the first column and is a little wider than the others. It is meant for cards that wait for you.
 
-Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices, a long drain and stalled blockers are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
+Today its only cards are pull requests that wait for you (a `status:waiting-on-you` label): a protected head or a finding only you can settle, or a question a rework parked on the current version; hand-overs, outage notices, a long drain, stalled blockers and filed advisory blockers are listed on the Waiting on you page, below, not as cards, so the column usually holds no card and counts 0.
 
 Every column on the board without a card, on a new install and after, says in one line what will appear in it and when, for example "What only you can decide appears here when Intakt asks you" in Waiting on you and "Reviews appear here while a panel reviews a change" in In review.
 
@@ -217,7 +217,8 @@ The project filter hides the banners of other projects. The board does not updat
 - tasks handed over to you when their pull request used all its rework runs (see [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request));
 - usage outages: an AI account whose usage Intakt has not read for 3 hours since its last reading (the same outage it warns about in its log, see [Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices));
 - a drain older than two hours;
-- stalled blockers: a pull request that fixes a gate failing on main and that a red check, an open finding or a missing approval holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label)).
+- stalled blockers: a pull request that fixes a gate failing on main and that a red check, an open finding or a missing approval holds 30 minutes after its CI turned green (see [The blocker label](#the-blocker-label));
+- filed advisory blockers: an open issue Intakt filed because packages main locks have security advisories (see [The blocker label](#the-blocker-label)).
 
 All of them count on the board's Needs you card and in the You badge.
 
@@ -266,6 +267,15 @@ A stalled blocker is a card with the Maintainer and these parts:
 The card leaves at the next check, at most a minute later, once the pull request merges, closes or gets a new commit, once a review, a build or a CI run works on it, or once nothing named above holds it any more. It is never listed under You handled today. If the work ends and something still holds the pull request, the card comes back.
 
 With Home Assistant set up, a stalled blocker also pushes one notice to your phone with what holds it and the link, once per commit and hold (two findings are two holds).
+
+A filed advisory blocker is a card with the Security engineer (a hedgehog, with its name "Security engineer" written beside it), who owns such a blocker, and these parts:
+
+- A first line naming the issue and its project: "Advisory blocker #5 of alpha waits for a repair".
+- A line with the project's name and how long it has waited, counted from the first filing.
+- What happens meanwhile: the audit gate can fail on every pull request, and no build starts by itself. A repair you start yourself needs no free build slot.
+- One button, "Open the issue".
+
+There is one card per issue. It leaves once Intakt finds the issue closed (it looks at most every ten minutes) and is never listed under You handled today. An open page does not change when this card comes or goes: reload it.
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -753,7 +763,7 @@ Each notice is sent at most once per item and state: a hand-over run again, or a
 
 Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
-For a hand-over or a stalled blocker, the Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task or pull request. A filed advisory blocker has no item there yet: after a failed push, find its issue on GitHub. With the variables empty, nothing is sent and each notice is recorded as not delivered.
+For each of the three, the Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task, pull request or issue. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
 ## Running the container image
 
@@ -2220,9 +2230,9 @@ When it finds advisories, Intakt files one issue, labelled `blocker` and named f
 
 Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked.
 
-With Home Assistant set up, the filed issue also pushes one notice to your phone with its link, so a person can start the repair without a free build slot. This also works at the limit of open pull requests and in an install that only reviews. The Waiting on you page does not list the issue yet.
+The filed issue is a card on the [Waiting on you page](#the-dashboard) until Intakt finds it closed. With Home Assistant set up, it also pushes one notice to your phone with its link. So a person can start the repair without a free build slot. Both also work at the limit of open pull requests and in an install that only reviews.
 
-Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
+Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, so its card shows that role. The Maintainer owns the stall check of every blocker.
 
 The stall check runs every minute. When a blocker is still open 30 minutes after its CI turned green and no review, build or CI run works on it, the [Waiting on you page](#the-dashboard) shows a card naming what holds it, with the pull request's link. A blocker that merges before that raises nothing. The card names the first of these that applies:
 
