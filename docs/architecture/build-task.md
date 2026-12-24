@@ -379,13 +379,13 @@ The title is untrusted text, so it is never printed as it is: each control chara
 
 `GitHubIssueReads` is the container's `IssueReads` in `dev` and `prod`; in the test environment `tests/Core/Build/services.yaml` replaces it with `RecordedIssues`, which serves the file `BUILD_RECORDING` names (a JSON list of issues in GitHub's shape, `milestone.due_on` included; a file of the form `{"fails": "<message>"}` fails every read with `ForgeReadFailed`), so the command runs on an install without GitHub (`intakt:queue:show` lists the same file, see [Work intake](work-intake.md#the-intaktqueueshow-command)).
 
-The same file gives `RunBuildJob` the `ScriptedJobRunner` instead of `ContainerJobRunner`: it serves the files of the folder `BUILD_JOB_OUTPUT` names as the job's output (exit code 0), so the build job step runs without a container engine or a model.
+The same file gives `RunBuildJob` the `ScriptedCliJobRunner` instead of `ContainerJobRunner`. When `BUILD_JOB_CLI` is set, it runs the real `build.sh` on this machine with that folder's `claude` and keeps there what the job got. It needs an absolute folder without a colon; its `claude` is executable and starts with the line `#!/bin/sh` and a Unix newline.
 
-It gives `CheckHeadInJob` and `DependencyJobs` the same runner, so the pre-push check and `intakt:check:main` read `check-result` and `check.log` from that folder too, and a folder without a `platform` file leaves the check without a dependency snapshot; the review jobs keep the container runner. The hand-back check is the real `CheckHandBack` in every environment, so a scripted bundle must be one the mirror accepts.
+When `BUILD_JOB_CLI` is empty, it hands the job to `ScriptedJobRunner`, which serves the files of the folder `BUILD_JOB_OUTPUT` names as the job's output (exit code 0), so the build job step runs without a container engine or a model.
+
+The file gives `CheckHeadInJob` and `DependencyJobs` the `ScriptedJobRunner` itself, so the pre-push check and `intakt:check:main` read `check-result` and `check.log` from that folder too, and a folder without a `platform` file leaves the check without a dependency snapshot; the review jobs keep the container runner. The hand-back check is the real `CheckHandBack` in every environment, so a scripted bundle must be one the mirror accepts.
 
 The push is the real `PushBranch` too, so the test environment needs the signing key at `var/data/keys/signing_key` and a `<remote>` it can push to (a local git repository); only its `ChangeOpening` is replaced, by `tests/Core/Build/LocalChangeOpening`, which opens nothing, refuses no branch in `refuseForeignChange()` and answers `<project>:<branch>` as the change, opened as `Created`.
-
-`RunBuildJob` reaches the `ScriptedJobRunner` through `ScriptedCliJobRunner`. When `BUILD_JOB_CLI` is set, it runs the real `build.sh` on this machine with that folder's `claude` and keeps there what the job got. It needs an absolute folder without a colon; its `claude` is executable and starts with the line `#!/bin/sh` and a Unix newline.
 
 The same file gives `OpenPullRequestOfTask` and the rework decision below (and no other user, because the watcher's tests list their own recording) `tests/Core/Build/LocalOpenChanges` as its `OpenChanges`, which lists every change a `change_opened` event of the project records, because a local git remote never closes one; so a second run of the same task on such an install is refused.
 

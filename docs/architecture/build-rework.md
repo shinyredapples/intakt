@@ -174,7 +174,7 @@ The rework run then appends the rows of a build run: one `build_step_ended` per 
 
 `tests/Core/Build/RecordedChangeThread` serves the published text and the reviews of a head from the file `REWORK_THREAD` names, and the task comes from the issue recording `BUILD_RECORDING` names (`RecordedIssues`). `tests/Core/Build/RecordedCiRuns` serves the file `REWORK_RECORDING` names: a map from head to its CI runs, each with `name`, `change` (the pull request of a `pull_request` run, or null for a `push` run), `state` and `created_at`. The opening check reads the install's own ledger in every environment.
 
-The rework run's build and check jobs get `ScriptedJobRunner`, which serves the folder `BUILD_JOB_OUTPUT` names, as for `intakt:build:task` ([Build task](build-task.md#the-door)).
+The rework run's build job gets `ScriptedCliJobRunner` and its check jobs get `ScriptedJobRunner`. Both serve the folder `BUILD_JOB_OUTPUT` names, except that the build job runs the scripted CLI when `BUILD_JOB_CLI` is set, as for `intakt:build:task` ([Build task](build-task.md#the-door)).
 
 Tests, the first two in the `persistence` group:
 
