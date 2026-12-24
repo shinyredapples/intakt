@@ -126,7 +126,7 @@ final class SizePushedHeadTest extends KernelTestCase
         self::assertStringStartsWith('**Review by Intakt** (head 111111111111) '.$line."\n\n<!-- ", is_string($github->writes[0][1]['body'] ?? null) ? $github->writes[0][1]['body'] : '');
     }
 
-    // As an upgrade finds it: the row and the hand-over stand in the install's database, and no publication was ever delivered.
+    // The queued publication is dropped, because an upgrade finds only the row and the hand-over of such a head in the install's database.
     public function testAHandedOverHeadWhosePublicationNeverRanIsCaughtUpOnceByThePassOverTheOpenChanges(): void
     {
         $pushed = new PushedHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
