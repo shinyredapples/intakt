@@ -61,6 +61,7 @@ final readonly class ReviewWithReviewerHandler
         private ScopedReReviews $reReviews,
         private ReviewerVerdicts $verdicts,
         private ReplacedHeadReviews $replacedHeads,
+        private EndedRoundCheckouts $checkouts,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -77,7 +78,7 @@ final readonly class ReviewWithReviewerHandler
         // Before the start gate and the lease, because the reviewer already finished: storing its verdict, failure or block calls no model and starts no attempt.
         if ($pending instanceof PendingVerdict) {
             $this->verdicts->storeAgain($command->reviewerId, $pending);
-            $this->replacedHeads->discardCheckoutOnceDone($command->reviewerId);
+            $this->checkouts->discardOnceDone($command->reviewerId);
 
             return;
         }
@@ -117,7 +118,7 @@ final readonly class ReviewWithReviewerHandler
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
-        $this->replacedHeads->discardCheckoutOnceDone($command->reviewerId);
+        $this->checkouts->discardOnceDone($command->reviewerId);
     }
 
     /**

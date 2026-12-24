@@ -88,12 +88,14 @@ use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
+use Intakt\Core\Review\UseCase\RunReviewRound\EndedRoundCheckouts;
 use Intakt\Core\Review\UseCase\RunReviewRound\HeadCheckOfRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReplacedHeadReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerVerdicts;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
@@ -371,7 +373,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer)), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), $this->leases($entities, $ledger), $this->liveProgress($entities), $entities, $this->discards, $this->log));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer)), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), new ReviewerPanels($entities), $this->leases($entities, $ledger), $this->liveProgress($entities), $this->checkoutsOn($entities), $this->log), $this->checkoutsOn($entities));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.
@@ -520,7 +522,7 @@ final readonly class RoundFixture
 
     public function failedMessages(?Ledger $ledger = null): BlockReviewerOfFailedMessage
     {
-        return new BlockReviewerOfFailedMessage($this->leases($this->entities, $ledger), $this->rounds($this->entities, $ledger), $this->log);
+        return new BlockReviewerOfFailedMessage($this->leases($this->entities, $ledger), $this->rounds($this->entities, $ledger), $this->checkoutsOn($this->entities), $this->log);
     }
 
     // Another worker: its own connection and entity manager, as another messenger:consume process has; its ledger is in memory because the Doctrine ledger writes through the first connection.
@@ -679,6 +681,11 @@ final readonly class RoundFixture
         $moves = new ReviewerMoves($this->machine('state_machine.reviewer'), $this->roundLedger($ledger ?? $this->ledger), $this->serializer, new StopRequests($ledger ?? $this->ledger, $this->ledgerPayloads()));
 
         return new ReviewerLeases($entities, $moves, $this->clock);
+    }
+
+    private function checkoutsOn(EntityManagerInterface $entities): EndedRoundCheckouts
+    {
+        return new EndedRoundCheckouts(new ReviewerPanels($entities), $this->discards, $this->log);
     }
 
     private function escalationHandler(EscalationReviews $reviews, LockFactory $locks, Ledger $handOverReads): EscalateRecurringP1Handler

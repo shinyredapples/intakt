@@ -25,8 +25,12 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\AbandonedReviewerHolds;
+use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
+use Intakt\Core\Review\UseCase\RunReviewRound\EndedRoundCheckouts;
+use Intakt\Core\Review\UseCase\RunReviewRound\PanelState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReplacedHeadReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerStillHeld;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -57,16 +61,22 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\Event\WorkerMessageFailedEvent;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 // The head moves through the watcher's own check of its earlier rounds, so Review's round keeps the state seen on a real install: the watcher's entry is stale and the round is not.
 #[Group('persistence')]
 #[CoversClass(ReplacedHeadReviews::class)]
+#[CoversClass(ReviewerPanels::class)]
+#[CoversClass(PanelState::class)]
+#[CoversClass(EndedRoundCheckouts::class)]
+#[CoversClass(BlockReviewerOfFailedMessage::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ReviewerLeases::class)]
 #[CoversClass(HoldRoundUntilEveryReviewerFinished::class)]
@@ -278,6 +288,60 @@ final class ReplacedHeadTest extends KernelTestCase
         self::assertSame([SampleIdentity::HEAD], $this->publishedHeads());
     }
 
+    public function testAReviewerCallsNoVendorWhenAnotherEndsAndTheHeadReturnsBetweenItsTwoReads(): void
+    {
+        $old = '';
+        $vendor = new VerdictPerRole();
+        $this->fixture = new RoundFixture(self::getContainer(), replacedHeads: new ReplacedHeadsAskedLate($this->service(ReplacedHeads::class), function () use (&$old, $vendor): void {
+            $this->moveTheHead(HeadMoveKind::Commits);
+            $this->fixture->deliver($this->messagesOf($old)[0], $vendor);
+            $this->startAt(SampleIdentity::HEAD);
+        }));
+        $old = $this->startAt(SampleIdentity::HEAD);
+
+        $this->fixture->deliver($this->messagesOf($old)[1], $vendor);
+
+        self::assertNotSame($old, $this->watchedAt(SampleIdentity::HEAD)->roundId(), 'The watcher no longer knows of the move.');
+        self::assertSame(0, $vendor->calls);
+        self::assertSame([ReviewerState::Blocked, ReviewerState::Blocked], array_column($this->endsOf($old), 0));
+    }
+
+    public function testTheCheckoutOfAnEndedRoundIsGivenUpWhenItsLastReviewerMessageFailsForGood(): void
+    {
+        $old = $this->startAt(SampleIdentity::HEAD);
+        $this->moveTheHead(HeadMoveKind::Commits);
+        [$first, $second] = $this->messagesOf($old);
+        $this->fixture->deliver($first, new VerdictPerRole());
+
+        $this->failForGood($second);
+
+        self::assertSame([$old], $this->fixture->discards->rounds());
+        self::assertSame(RoundState::Collecting, $this->fixture->round($old)->state());
+    }
+
+    public function testTheCheckoutOfACurrentRoundIsKeptForItsJudgingWhenAReviewerMessageFailsForGood(): void
+    {
+        $round = $this->startAt(SampleIdentity::HEAD);
+        [$first, $second] = $this->messagesOf($round);
+        $this->fixture->deliver($first, new VerdictPerRole());
+
+        $this->failForGood($second);
+
+        self::assertSame([], $this->fixture->discards->messages);
+        self::assertSame(RoundState::Complete, $this->fixture->round($round)->state());
+    }
+
+    public function testACheckoutThatCannotBeGivenUpIsLoggedAndStopsNoWorker(): void
+    {
+        $old = $this->startAt(SampleIdentity::HEAD);
+        $this->moveTheHead(HeadMoveKind::Commits);
+        $this->deliverAll($old, new VerdictPerRole());
+
+        new EndedRoundCheckouts(new ReviewerPanels($this->fixture->entities), new FailingBus(), $this->fixture->log)->discardOnceDone($this->messagesOf($old)[1]->reviewerId);
+
+        self::assertSame(['warning'], array_column($this->fixture->log->cleanLogs(), 0));
+    }
+
     public function testAReviewerNotYetEndedWhenItsHeadReturnsRunsAsBefore(): void
     {
         $old = $this->startAt(SampleIdentity::HEAD);
@@ -420,6 +484,11 @@ final class ReplacedHeadTest extends KernelTestCase
         }
 
         return null;
+    }
+
+    private function failForGood(ReviewWithReviewer $message): void
+    {
+        ($this->fixture->failedMessages())(new WorkerMessageFailedEvent(new Envelope($message), 'async', new RuntimeException('gave up')));
     }
 
     // The judging and the publication too, because a round that publishes nothing must be shown to have had the chance.

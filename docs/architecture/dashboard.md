@@ -1466,7 +1466,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `Plugin/LocalGitForge/UseCase/ReviewChange/RemoveKeptSnapshot` (`#[AsEventListener]`) then has `KeptSnapshots::remove()` run `git worktree remove --force` inside the snapshot, where git finds the repository. It does so only for a direct child of that folder (or of system temp, where an earlier version kept them) with the kept prefix, so a checkout of the user or a command's own snapshot is never touched. It logs a failure as a warning instead of throwing.
 
-  `DiscardQueuedRoundHandler` does the same for a round the watcher's transaction rolled back (see the watcher in [Open pull request listing](forge-contract.md#open-pull-request-listing)).
+  `DiscardQueuedRoundHandler` does the same for a round the watcher's transaction rolled back (see the watcher in [Open pull request listing](forge-contract.md#open-pull-request-listing)), and for a round that ended with its replaced head ([Review rounds](review-rounds.md)).
 - **End states on the review page (#2002, part 2 of #1979, decision D4):** the Review module's `Contract/RoundEndings::lookup()` (implemented by `UseCase/ReviewChange/StoredRoundEndings`) takes one `Contract/RoundEndingLookup` per ledger read. It reads the ledger's `judging_failed` records once, and lists the failure transport at most once, on the first round with no failure record. A read whose failures the ledger records never lists it.
 
   `LedgerRounds` takes the lookup on its first unjudged round and never keeps it between reads. `RoundEndingLookup::ofUnjudged(round, reviewers, startedAt)` returns a `Contract/RoundEnding` (a `RoundEnds` case and the reason words of `RoundEndReasons`, the ones `start_review` and `intakt:review` print) or null.
