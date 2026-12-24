@@ -501,7 +501,7 @@ A P1 or P2 repeat of such an open claim starts again under a new id at the revie
 
 `SizePushedHead` compares the size of every pushed head, in characters, with the project's `review_size_limit` ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
 
-A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. A head that a rework pushed is measured again like any other.
+A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. Where Intakt publishes its reviews, the head gets the [published size hand-over](lanes.md#the-published-size-hand-over). A head that a rework pushed is measured again like any other.
 
 The setting is split off in `config/packages/ai.php` like `review_job` and validated by `Infrastructure\ReviewSizeLimitConfiguration`: a whole number of at least 1, by default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS` (200000). Anything else stops boot with a message naming the key.
 
@@ -1199,7 +1199,7 @@ An `Error` status is still published but carries no verdict, so it is never reco
 
 That holds when the blocked `Error` comes with the comment that names each reviewer's reason (every vote `blocked`, issue #5192): the comment has no verdict block, so the round stays unpublished and its retry applies.
 
-The `Error` of a head the review lane handed over at its cycle limit belongs to no round, so it records nothing either ([The published hand-over](lanes.md#the-published-hand-over)).
+The `Error` of a head handed over at its [cycle limit](lanes.md#the-published-hand-over) or for its [size](lanes.md#the-published-size-hand-over) belongs to no round, so it records nothing either.
 
 The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment (one microsecond later when the clock reads a whole second, see below), and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 

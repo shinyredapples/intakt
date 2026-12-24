@@ -25,6 +25,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Platform\Contract\QueryMessage;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Watcher\Contract\WatcherServices;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -54,6 +55,7 @@ final readonly class SizePushedHead implements PushedHeadSizing
         private ReviewLaneHeads $heads,
         private Ledger $ledger,
         private IssueOfChange $issues,
+        private MessageBusInterface $commands,
         private ClockInterface $clock,
         private LoggerInterface $logger,
     ) {
@@ -172,13 +174,13 @@ final readonly class SizePushedHead implements PushedHeadSizing
         return $whole instanceof WholeChange && $whole->change->commits->head->equals($pushed->head) ? new MeasuredHead(PushedHeadSize::ofPatch($whole->change->diff->patch, $whole->mainsDocsPatch), $whole->change->commits->base) : null;
     }
 
-    // The hand-over of exactly this commit and its record in one transaction, so a head never leaves the lane without the size a reader looks for, and a head a push replaced is never touched.
+    // The hand-over of exactly this commit, its record and its queued publication in one transaction, so a head never leaves the lane without the size a reader looks for or the answer its caller waits for, and a head a push replaced is never touched.
     private function requestedSplit(PushedHead $pushed, MeasuredHead $measured, int $limit): PushedHeadScreening
     {
         $split = $this->eventOf($pushed, $measured, $limit);
 
         try {
-            $waits = $this->heads->atomically(fn (): bool => $this->handedOverNow($pushed) ? $this->hasRequestedSplit(new LedgerEvent(LedgerEventKind::HeadSplitRequested, $split, $pushed->project)) : $this->heads->isHandedOver($pushed));
+            $waits = $this->heads->atomically(fn (): bool => $this->handedOverNow($pushed) ? $this->hasRequestedSplit(new LedgerEvent(LedgerEventKind::HeadSplitRequested, $split, $pushed->project), $pushed) : $this->heads->isHandedOver($pushed));
         } catch (UniqueConstraintViolationException) {
             // Another turn queued a head of the change first, so nothing is decided from this one's older view and the next tick screens again.
             return PushedHeadScreening::Unread;
@@ -213,11 +215,16 @@ final readonly class SizePushedHead implements PushedHeadSizing
     /**
      * @throws SplitRequestNotRecorded
      */
-    private function hasRequestedSplit(LedgerEvent $event): true
+    private function hasRequestedSplit(LedgerEvent $event, PushedHead $pushed): true
     {
         $recorded = $this->ledger->append($event);
+        if (!$recorded->succeeded()) {
+            throw SplitRequestNotRecorded::because((string) $recorded->failure);
+        }
 
-        return $recorded->succeeded() ? true : throw SplitRequestNotRecorded::because((string) $recorded->failure);
+        $this->commands->dispatch(new PublishSizeHandOver($pushed->project, $pushed->change->value, $pushed->head->hash));
+
+        return true;
     }
 
     // Decided again under the entry's lock, so no push replaces the head between the check and the record, and once more after the commit, because a change without an entry has no row to lock and a push may have added one meanwhile.
