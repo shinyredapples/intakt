@@ -139,6 +139,7 @@ CI checks the head merged with main. A head whose own check passed before the pu
 - **Prompt:** `DeveloperPrompt::MERGE_MAIN_FOR_RED_CI` says that CI checks the head merged with main, and asks for `git merge main` first and never a rebase. The lead of the fenced check names says that these checks failed on the head merged with main.
 - **Hand-back:** either cause sets `BuildTaskRequest::$mergeMain`, so both hand-back checks accept that one merge of main.
 - **Any other red head** (it holds current main, or the ledger shows no passed check of it) gets an ordinary rework unless it spends a hold release. The hand-back of an ordinary rework refuses a merge commit.
+- **Review cycles:** a separate question decides the count: a send-back counts only when the head held main as its CI ran, passed own check or not ([Sending red CI back](lanes.md#sending-red-ci-back)).
 
 ## Counting
 

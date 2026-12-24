@@ -67,6 +67,16 @@ A task is on the list when someone with write access applied the label, and its 
 
 To follow a build, run `php bin/console intakt:ledger:events`. It shows each step and whether it passed.
 
+## See how the week went
+
+```
+php bin/console intakt:reviewer-for-loop:task-report alpha
+```
+
+It prints one line per task for the last seven days: how often Intakt built it, how often a rework of its pull request was accepted, and how often it was handed over to a person, by cause. Totals follow. A head that was sent back and not reworked is not counted. A build that failed is not a hand-over by itself.
+
+The report shows no limits and no reset times. It covers Intakt's tasks only, not those of your other loop. [The reference](../reference/user-manual.md#the-task-report-intakts-builds-send-backs-and-hand-overs) says exactly what is counted.
+
 ## What it does not do yet
 
 - **No rework.** A sent-back pull request is not rebuilt on its own. You can [rework it by hand](../reference/user-manual.md#reworking-a-sent-back-pull-request).
