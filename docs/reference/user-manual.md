@@ -945,7 +945,7 @@ The state of a round and of each reviewer is stored in the database, and so are 
 
 Each worker marks each message it handles with a lock file in `var/data/locks/async-deliveries`, beside the database, and a second file holding when it took the message or last kept it alive. That file is empty when taking the message or a keepalive took 10 seconds or more. The lock ends when the worker settles the message or its process ends. Intakt does not yet use these marks after a restart, so a stopped worker's message waits the ninety minutes below.
 
-A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once.
+A reviewer that was in the middle of its review when its worker stopped keeps its place for one hour from its start, so a message that reaches another worker in that hour (the same message is handed out again after ninety minutes) waits until the hour is over; then the reviewer is started again once, unless a newer push replaced the head it reviews.
 
 If its worker stops a second time, the reviewer is recorded as blocked (`reviewer_blocked` in the ledger, readable with `php bin/console intakt:ledger:events`) and the round goes on without it. A review that takes longer than that hour counts as failed too: an answer that arrives after the hour is dropped and the reviewer is recorded as failed, even when no other worker got the message.
 

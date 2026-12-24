@@ -341,7 +341,7 @@ final class ReplacedHeadTest extends KernelTestCase
 
         self::assertSame(2, $vendor->calls);
         self::assertSame(RoundState::Complete, $this->fixture->round($round)->state());
-        self::assertSame(['warning'], array_values(array_unique(array_column($this->fixture->log->cleanLogs(), 0))));
+        self::assertSame(array_fill(0, 4, 'warning'), array_column($this->fixture->log->cleanLogs(), 0), 'Each of the two reviewers is asked before its start and before its call.');
     }
 
     protected function setUp(): void
@@ -376,19 +376,6 @@ final class ReplacedHeadTest extends KernelTestCase
         new StaleVerdicts($queries, $this->service(MessageBusInterface::class), $this->watched, $this->service(WatcherLedger::class))->noteMovedHead($project, $this->open(SampleIdentity::NEW_HEAD), new WatchedTask(RoundFixture::TASK));
     }
 
-    private function endTheHoldOf(ReviewWithReviewer $message, string $delivery): void
-    {
-        $holds = new AbandonedReviewerHolds($this->fixture->entities, $this->fixture->clock);
-        self::assertInstanceOf(AbandonedDeliveryHolds::class, $holds);
-        $connection = $this->fixture->entities->getConnection();
-        $connection->transactional(static fn () => $holds->endHoldsOf($message, $delivery, $connection));
-    }
-
-    private function watchedAt(string $head): StartedRound
-    {
-        return $this->watched->roundAt('alpha', $this->open($head)) ?? self::fail('The watcher holds no round of the head.');
-    }
-
     private function open(string $head): OpenChange
     {
         return new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->fixture->clock->now());
@@ -402,6 +389,19 @@ final class ReplacedHeadTest extends KernelTestCase
         $reviewers = array_map(static fn (RoundReviewer $reviewer): string => $reviewer->id()->toRfc4122(), $this->fixture->round($round)->reviewers());
 
         return array_values(array_filter($this->fixture->bus->messages, static fn (ReviewWithReviewer $message): bool => in_array($message->reviewerId, $reviewers, true)));
+    }
+
+    private function endTheHoldOf(ReviewWithReviewer $message, string $delivery): void
+    {
+        $holds = new AbandonedReviewerHolds($this->fixture->entities, $this->fixture->clock);
+        self::assertInstanceOf(AbandonedDeliveryHolds::class, $holds);
+        $connection = $this->fixture->entities->getConnection();
+        $connection->transactional(static fn () => $holds->endHoldsOf($message, $delivery, $connection));
+    }
+
+    private function watchedAt(string $head): StartedRound
+    {
+        return $this->watched->roundAt('alpha', $this->open($head)) ?? self::fail('The watcher holds no round of the head.');
     }
 
     private function deliverAll(string $round, Vendor $vendor): void

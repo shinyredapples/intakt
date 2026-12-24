@@ -127,9 +127,9 @@ final readonly class ReviewWithReviewerHandler
     {
         $round = $reviewer->round();
         $lane = ReviewLane::ofRole($reviewer->roleName());
-        $request = $this->requestOrFailure($reviewer, $lane);
+        $request = $this->requestUnlessEnded($reviewer, $lane);
 
-        if (!$request instanceof ReviewRequest || $this->replacedHeads->endedInItsAttempt($reviewer)) {
+        if (!$request instanceof ReviewRequest) {
             return;
         }
 
@@ -170,6 +170,21 @@ final readonly class ReviewWithReviewerHandler
         }
 
         $this->recordAnswer($reviewer, $brief, $review);
+    }
+
+    // The head is asked after the brief, because it can be replaced while the brief is built.
+    /**
+     * @throws BriefLocked
+     */
+    private function requestUnlessEnded(RoundReviewer $reviewer, ReviewLane $lane): ?ReviewRequest
+    {
+        $request = $this->requestOrFailure($reviewer, $lane);
+
+        if (!$request instanceof ReviewRequest || $this->replacedHeads->endedInItsAttempt($reviewer)) {
+            return null;
+        }
+
+        return $request;
     }
 
     // Failed without asking the network, because no agent ran yet, so nothing can have ended during an outage; only a lock starts the reviewer again, because it passes and no model was asked yet.
@@ -335,13 +350,6 @@ final readonly class ReviewWithReviewerHandler
      */
     private function openProposals(array $open): array
     {
-        $proposals = [];
-        foreach ($open as $finding) {
-            if ($finding->proposesToOwner()) {
-                $proposals[$finding->id] = $finding;
-            }
-        }
-
-        return $proposals;
+        return array_column(array_filter($open, static fn (Finding $finding): bool => $finding->proposesToOwner()), null, 'id');
     }
 }

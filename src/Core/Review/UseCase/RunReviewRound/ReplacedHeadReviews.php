@@ -68,25 +68,6 @@ final readonly class ReplacedHeadReviews
         }
     }
 
-    // A reviewer that already ended with this head is the kept proof, because a head that returns replaces the watcher's record while the round stays ended.
-    /**
-     * @param array{id: Uuid, checkout: string, ended: bool, done: bool} $round
-     */
-    private function isProved(array $round): bool
-    {
-        if ($round['ended']) {
-            return true;
-        }
-
-        try {
-            return $this->heads->wasReplaced($round['id']->toRfc4122());
-        } catch (Exception $unreadable) {
-            $this->logger->warning('Whether the head of round {round} was replaced could not be read; its reviewer runs.', ['round' => $round['id']->toRfc4122(), 'exception' => $unreadable]);
-
-            return false;
-        }
-    }
-
     // As columns, because another worker may have changed the reviewers since this worker loaded them, and a loaded round would bring its whole diff; null for an unreadable round, because the reviewer then runs as for a current head.
     /**
      * @return array{id: Uuid, checkout: string, ended: bool, done: bool}|null
@@ -110,5 +91,24 @@ final readonly class ReplacedHeadReviews
             'ended' => array_any($rows, static fn (array $row): bool => ReviewerState::Blocked === $row['state'] && RoundReviewer::HEAD_REPLACED === $row['failure']),
             'done' => array_all($rows, static fn (array $row): bool => $row['state']->isFinished()),
         ];
+    }
+
+    // A reviewer that already ended with this head is the kept proof, because a head that returns replaces the watcher's record while the round stays ended.
+    /**
+     * @param array{id: Uuid, checkout: string, ended: bool, done: bool} $round
+     */
+    private function isProved(array $round): bool
+    {
+        if ($round['ended']) {
+            return true;
+        }
+
+        try {
+            return $this->heads->wasReplaced($round['id']->toRfc4122());
+        } catch (Exception $unreadable) {
+            $this->logger->warning('Whether the head of round {round} was replaced could not be read; its reviewer runs.', ['round' => $round['id']->toRfc4122(), 'exception' => $unreadable]);
+
+            return false;
+        }
     }
 }

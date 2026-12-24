@@ -125,7 +125,7 @@ final readonly class ReviewerLeases
             $this->takeTheWriteLockFirstOnSqlite();
             $reviewer = $this->lockedRow($row);
 
-            if (!$reviewer->isFinished() && !$this->withinTheHold($reviewer, $this->clock->now())) {
+            if (!$reviewer->isFinished() && !$reviewer->isHeldAt($this->clock->now())) {
                 $this->moves->block($reviewer, RoundReviewer::HEAD_REPLACED);
             }
 
@@ -277,7 +277,7 @@ final readonly class ReviewerLeases
                 return null;
             }
 
-            return $this->withinTheHold($stored, $now) ? $move($stored) : $afterTheCeiling($stored);
+            return $stored->isHeldAt($now) ? $move($stored) : $afterTheCeiling($stored);
         }, $reviewer->id());
     }
 
@@ -343,24 +343,12 @@ final readonly class ReviewerLeases
         $heldUntil = $reviewer->heldUntil();
 
         // Inside the hold the first worker is still reviewing, so the message comes back when the hold ends; after it, the worker counts as stopped.
-        if ($heldUntil instanceof DateTimeImmutable && $this->withinTheHold($reviewer, $now)) {
+        if ($heldUntil instanceof DateTimeImmutable && $reviewer->isHeldAt($now)) {
             throw ReviewerStillHeld::until($heldUntil, $now);
         }
 
         // The worker counts as stopped, so its reviewer is started once more, because one stop may be a deploy; a second stop blocks it.
         $reviewer->hasRestarted() ? $this->moves->block($reviewer, self::WORKER_STOPPED) : $this->moves->restart($reviewer, $now);
-    }
-
-    // The hold is the review's ceiling too, because a result after it would land on a reviewer any redelivery may already treat as stopped.
-    private function withinTheHold(RoundReviewer $reviewer, DateTimeImmutable $now): bool
-    {
-        if ($reviewer->holdHasEnded()) {
-            return false;
-        }
-
-        $heldUntil = $reviewer->heldUntil();
-
-        return $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;
     }
 
     private function onSqlite(): bool

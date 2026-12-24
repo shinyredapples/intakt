@@ -242,6 +242,14 @@ final class RoundReviewer implements HasPlace
         return ReviewerState::Running === $this->state && $this->holdEndedAt instanceof DateTimeImmutable && $this->isAttemptOfTheDelivery();
     }
 
+    // The hold is the review's ceiling too, because a result after it would land on a reviewer any redelivery may already treat as stopped.
+    public function isHeldAt(DateTimeImmutable $now): bool
+    {
+        $heldUntil = $this->heldUntil();
+
+        return !$this->holdHasEnded() && $heldUntil instanceof DateTimeImmutable && $heldUntil > $now;
+    }
+
     public function agentSessionId(): ?string
     {
         return $this->agentSessionId;
