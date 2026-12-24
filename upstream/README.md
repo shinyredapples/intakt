@@ -31,6 +31,7 @@ Building Intakt led to 11 pull requests of this project merged upstream in Symfo
 | symfony/ai | [Failed streamed tool run reports no usage](ai-agent-streamed-tool-call-cut-stream/) | [comment on #2617](https://github.com/symfony/ai/pull/2617#issuecomment-6876304595) Intakt's, reported |
 | PHPStan | [Trait alias and visibility change in one `use`](phpstan-trait-alias-drops-visibility/) | [phpstan#16010](https://github.com/phpstan/phpstan/issues/16010) Intakt's, reported |
 | symfony/ai | [`#[NotNull]` leaves `null` in a promoted property's type](ai-platform-not-null-promoted-property/) | [#3034](https://github.com/symfony/ai/issues/3034) already reported, fix open in [#3053](https://github.com/symfony/ai/pull/3053) |
+| symfony/ai | [Claude Code: a failed run is reported as "success"](ai-claude-code-platform-failure-reason/) | draft, not filed: fix pull request ready (no duplicate found, checked 2026-12-24) |
 | symfony/symfony | [`Process::getIterator()` hands on unbounded pieces](process-iterator-unbounded-pieces/) | draft, not filed (no duplicate found, checked 2026-11-29) |
 | symfony/symfony | [Messenger: a parallel worker drops the stamps of a failed dispatch](messenger-parallel-worker-drops-failure-stamps/) | draft, not filed (no duplicate found, checked 2026-12-22) |
 | PHPStan | [Template argument inferred as its union bound](phpstan-template-union-bound-inference/) | draft, not filed (fails at 2.4.0, checked 2026-12-09) |
