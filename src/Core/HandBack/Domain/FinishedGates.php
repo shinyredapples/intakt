@@ -9,39 +9,53 @@ use stdClass;
 // Read from the gate lines and never from the check's result, because bin/check prints a gate's line the moment that gate ends, so a check that timed out in its tests still shows which gates had finished.
 final readonly class FinishedGates
 {
-    /**
-     * @param list<string> $names
-     */
-    private function __construct(private array $names)
+    // Far above bin/check's longest gate line (10 findings of 300 characters), because the code under test writes this text and one huge line would decode to many times its size.
+    private const int MAX_LINE_BYTES = 64 * 1024;
+
+    private function __construct(private string $stepOutput)
     {
     }
 
     public static function in(string $stepOutput): self
     {
-        $names = [];
-
-        foreach (explode("\n", $stepOutput) as $line) {
-            $fields = json_decode($line);
-
-            // Any verdict counts, because a failed gate has finished too, while a line cut short is no JSON and names none.
-            if ($fields instanceof stdClass && is_string($fields->gate ?? null) && is_bool($fields->ok ?? null)) {
-                $names[] = $fields->gate;
-            }
-        }
-
-        return new self($names);
+        return new self($stepOutput);
     }
 
     // False for a listing of another shape or without a gate, because it proves nothing about what finished.
     public function holdEveryStaticGateOf(string $listing): bool
     {
-        $fields = json_decode($listing);
-        $static = $fields instanceof stdClass ? $fields->static ?? null : null;
+        $static = self::fieldsOf($listing)->static ?? null;
 
-        if (!is_array($static) || [] === $static) {
+        if (!is_array($static) || [] === $static || !array_all($static, is_string(...))) {
             return false;
         }
 
-        return array_all($static, fn (mixed $name): bool => in_array($name, $this->names, true));
+        $missing = array_fill_keys($static, true);
+        $length = strlen($this->stepOutput);
+
+        // Line by line and never split as a whole, because an output of millions of short lines would take hundreds of MiB as an array.
+        for ($start = 0; [] !== $missing && $start < $length; $start = $end + 1) {
+            $end = strpos($this->stepOutput, "\n", $start);
+            $end = false === $end ? $length : $end;
+            unset($missing[$this->gateEndedIn($start, $end) ?? '']);
+        }
+
+        return [] === $missing;
+    }
+
+    // Any verdict counts, because a failed gate has finished too, while a line cut short is no JSON and names none.
+    private function gateEndedIn(int $start, int $end): ?string
+    {
+        // Measured before the line is copied out, because one line can be the whole output.
+        $fields = $end - $start > self::MAX_LINE_BYTES ? null : self::fieldsOf(substr($this->stepOutput, $start, $end - $start));
+
+        return is_string($fields->gate ?? null) && is_bool($fields->ok ?? null) ? $fields->gate : null;
+    }
+
+    private static function fieldsOf(string $line): ?stdClass
+    {
+        $fields = strlen($line) > self::MAX_LINE_BYTES ? null : json_decode($line);
+
+        return $fields instanceof stdClass ? $fields : null;
     }
 }

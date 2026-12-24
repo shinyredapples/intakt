@@ -169,16 +169,16 @@ The tests (`tests/Core/HandBack/Infrastructure/DependencySnapshotsTest.php`, on 
 
 A [check of main's head](#check-of-mains-head) saves the analysers' results (PHPStan, PHP CS Fixer, Rector) in `var/gates-caches`, so the saved cache keeps up with main also while main's tests are red. No check reads an entry yet.
 
-- **Which checks:** only main's head, never a pull request head, and only when `Gate::gatesCacheStep()` returns a `GatesCacheStep`: the PHP gate without a configured command. A main without a plain `composer.lock`, or a platform the probe job cannot tell, saves none.
+- **Which checks:** only main's head, never a pull request head, and only when `Gate::gatesCacheStep()` returns a `GatesCacheStep`: the PHP gate without a configured command. A main without a plain `composer.lock`, or a platform the probe job cannot tell, saves none. A probe job that fails is logged as a warning, and the check runs without a cache.
 - **The job's folder:** `UseCase/RunCheckJob/MainGatesCache` makes `var/gates-cache-runs/<commit>` for the job, mounted as its [kept folder](job-containers.md), and removes it afterwards. The job never gets the store. A Symfony Lock per commit, tried without waiting, guards the folder; a second check of the commit runs without one.
 - **In the job:** the option `--gates-cache <variable> <gate step> <static gates command>`, before `--dependencies`, makes `check.sh` write the output of `bin/check --static-gates` to `static-gates` and then run the gate step, and no other step, with `INTAKT_GATES_CACHE` naming the kept folder.
-- **When it is saved:** once the last step's output (from the offset in `check-step`) holds a whole gate line (`Domain/FinishedGates`) of every gate listed as static, whether the check then passed, failed, timed out or ran out of memory. Otherwise, or when the folder is empty, nothing is saved.
+- **When it is saved:** once the last step's output (from the offset in `check-step`) holds a whole gate line (`Domain/FinishedGates`) of every gate listed as static, whether the check then passed, failed, timed out or ran out of memory. A line over 64 KiB, far longer than any gate line, counts for nothing, so the job's output cannot take much memory here. Otherwise, or when the folder is empty, nothing is saved.
 - **The key** (`Domain/GatesCacheKey`): the SHA-256 of the platform and git's listing (mode, blob and path) of `composer.lock` and everything under `config/gates/` at the checked commit.
 - **An entry** (`Infrastructure/GatesCaches`): `<SHA-256 of the repository path>/<save time in UTC>-<key>/`, with the folder `cache` and `entry.json` (`commit`, main's head it came from, and `saved_at`). It is copied to `.incoming` and published by one rename under the store lock `intakt-gates-caches`. The newest 3 entries of a project stay, the one just saved always.
 
 `phpstan` runs the change's code, so it is not a static gate and can still be running when a check times out in its tests; such an entry may lack PHPStan's results. A save that fails is logged as a warning and never changes the verdict.
 
-Tests: `CheckMainHeadGatesCacheTest` (one case runs the real `check.sh`), `GatesCachesTest`, `GatesCacheKeyTest` and `FinishedGatesTest`.
+Tests: `CheckMainHeadGatesCacheTest` (one case runs the real `check.sh`), `CheckScriptTest`, `GatesCachesTest`, `GatesCacheKeyTest` and `FinishedGatesTest`.
 
 ## Regression tests of a bug
 

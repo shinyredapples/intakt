@@ -23,6 +23,7 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
+use Throwable;
 use UnexpectedValueException;
 
 // Main's checks alone leave a gates cache, because PHPStan's is PHP that a later check runs, so a change nobody approved must never write one. A failure here is logged and never thrown, because the check's verdict must not depend on it.
@@ -32,6 +33,8 @@ final readonly class MainGatesCache
     public const string STATIC_GATES = 'static-gates';
 
     private const string RUN_LOCK = 'intakt-gates-cache-run-';
+
+    private const string NOT_SAVING = 'A check of main runs without saving its gates cache.';
 
     public function __construct(
         private Gate $gate,
@@ -46,10 +49,6 @@ final readonly class MainGatesCache
     ) {
     }
 
-    /**
-     * @throws DockerEngineFailed
-     * @throws JobEventNotRecorded
-     */
     public function runFor(CheckedHead $head, ?CheckSnapshot $dependencies): ?GatesCacheRun
     {
         $step = $head->isMain() ? $this->gate->gatesCacheStep($head->configuredCommand) : null;
@@ -79,7 +78,7 @@ final readonly class MainGatesCache
             }
         } catch (IOException|UnexpectedValueException|ExceptionInterface $failure) {
             // Also PHP's own exception for a folder that cannot be listed, because the job chose the modes of what it wrote.
-            $this->warn('Saving the gates cache of a check of main failed.', $run, $failure);
+            $this->warn('Saving the gates cache of a check of main failed.', $run->origin->commit, $failure);
         }
     }
 
@@ -88,17 +87,13 @@ final readonly class MainGatesCache
         try {
             $this->filesystem->remove($run->folder->hostPath);
         } catch (IOException $failure) {
-            $this->warn('The gates cache folder of a check of main could not be removed.', $run, $failure);
+            $this->warn('The gates cache folder of a check of main could not be removed.', $run->origin->commit, $failure);
         }
 
         // On its own, so a folder that cannot be removed never keeps the commit locked.
         $this->release($run);
     }
 
-    /**
-     * @throws DockerEngineFailed
-     * @throws JobEventNotRecorded
-     */
     private function keyOf(CheckedHead $head, GatesCacheStep $step, ?CheckSnapshot $dependencies): ?GatesCacheKey
     {
         $listing = $this->git->answer($head->repository, ['ls-tree', '-r', '-z', '--full-tree', $head->commit, '--', $step->lockFile, $step->gatesFolder]) ?? '';
@@ -113,15 +108,22 @@ final readonly class MainGatesCache
         return null === $platform ? null : GatesCacheKey::of($listing, $platform);
     }
 
-    /**
-     * @throws DockerEngineFailed
-     * @throws JobEventNotRecorded
-     */
+    // A failed probe costs only the cache, because the check itself may still run; an engine that is down fails the check's own job next.
     private function platformOf(CheckedHead $head): ?string
     {
         $step = $this->gate->dependencyStep($head->configuredCommand);
 
-        return $step instanceof DependencyStep ? $this->jobs->platformIn($head->image, $step, $head->commit) : null;
+        if (!$step instanceof DependencyStep) {
+            return null;
+        }
+
+        try {
+            return $this->jobs->platformIn($head->image, $step, $head->commit);
+        } catch (DockerEngineFailed|JobEventNotRecorded $failure) {
+            $this->warn(self::NOT_SAVING, $head->commit, $failure);
+
+            return null;
+        }
     }
 
     // Locked from the folder's first touch to its removal, because a second check of the same commit would otherwise empty the folder the running one fills.
@@ -146,16 +148,16 @@ final readonly class MainGatesCache
 
             return $run;
         } catch (IOException|ExceptionInterface $failure) {
-            $this->warn('A check of main runs without saving its gates cache.', $run, $failure);
+            $this->warn(self::NOT_SAVING, $origin->commit, $failure);
             $this->release($run);
 
             return null;
         }
     }
 
-    private function warn(string $message, GatesCacheRun $run, IOException|UnexpectedValueException|ExceptionInterface $failure): void
+    private function warn(string $message, string $commit, Throwable $failure): void
     {
-        $this->logger->warning($message, ['head' => $run->origin->commit, 'exception' => $failure]);
+        $this->logger->warning($message, ['head' => $commit, 'exception' => $failure]);
     }
 
     private function release(GatesCacheRun $run): void
@@ -163,7 +165,7 @@ final readonly class MainGatesCache
         try {
             $run->lock->release();
         } catch (ExceptionInterface $failure) {
-            $this->warn('The gates cache lock of a check of main could not be released.', $run, $failure);
+            $this->warn('The gates cache lock of a check of main could not be released.', $run->origin->commit, $failure);
         }
     }
 }

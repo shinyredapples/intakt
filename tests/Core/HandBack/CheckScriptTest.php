@@ -991,6 +991,45 @@ final class CheckScriptTest extends TestCase
         self::assertSame("passed\n", $this->outputFile('check-result'));
     }
 
+    public function testAListOfStaticGatesThatFailsLeavesNoFileAndDoesNotChangeTheResult(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked(
+            $main,
+            ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates', 'echo partial; exit 4'],
+            'echo gates',
+        );
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+        self::assertFileDoesNotExist($this->output.'/static-gates');
+        self::assertStringNotContainsString('partial', $this->outputFile('check.log'));
+    }
+
+    public function testAGatesCacheAndASnapshotAreBothReadAndOnlyTheGateStepGetsTheCache(): void
+    {
+        $main = $this->mainMovesWith('composer.lock', self::LOCK);
+        $snapshot = $this->readOnlySnapshotHolding(['vendor/installed.json' => "{}\n"]);
+        $this->jobVariables = ['INTAKT_JOB_KEPT' => $this->history->folder.'/kept'];
+
+        $run = $this->whenMainIsChecked(
+            $main,
+            [
+                '--gates-cache', 'INTAKT_GATES_CACHE', 'echo "gates in $INTAKT_GATES_CACHE"', 'echo listed',
+                '--dependencies', $snapshot, self::PLATFORM, self::PROBE, 'exit 9', 'echo "generated in ${INTAKT_GATES_CACHE-no cache}"', 'composer.lock', $this->blobOf(self::LOCK),
+            ],
+            'exit 9',
+            'echo "gates in $INTAKT_GATES_CACHE"',
+        );
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("listed\n", $this->outputFile('static-gates'));
+        self::assertStringContainsString("\ngenerated in no cache\n", $this->outputFile('check.log'));
+        self::assertStringEndsWith("\ngates in ".$this->history->folder."/kept\n", $this->outputFile('check.log'));
+        self::assertFileExists($this->work.'/clone/vendor/installed.json');
+    }
+
     protected function setUp(): void
     {
         $this->history = new BuildHistory();

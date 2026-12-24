@@ -40,6 +40,22 @@ final class FinishedGatesTest extends TestCase
         self::assertFalse(FinishedGates::in($output)->holdEveryStaticGateOf(self::LISTING));
     }
 
+    public function testALineLongerThanAnyGateLineNamesNoGate(): void
+    {
+        self::assertFalse(FinishedGates::in('{"gate":"cs","ok":true,"findings":["'.str_repeat('a', 64 * 1024).'"]}'."\n{\"gate\":\"rector\",\"ok\":true}\n")->holdEveryStaticGateOf(self::LISTING));
+    }
+
+    // Never split into a list, because these lines alone would then take over 30 MiB.
+    public function testAnOutputOfMillionsOfEmptyLinesTakesNoMemoryOfItsOwn(): void
+    {
+        $output = str_repeat("\n", 2 * 1024 ** 2)."{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n";
+        memory_reset_peak_usage();
+        $before = memory_get_usage();
+
+        self::assertTrue(FinishedGates::in($output)->holdEveryStaticGateOf(self::LISTING));
+        self::assertLessThan(1024 ** 2, memory_get_peak_usage() - $before);
+    }
+
     #[TestWith([''])]
     #[TestWith(['{"static":["cs"'])]
     #[TestWith(['{"static":[],"order":["cs"]}'])]

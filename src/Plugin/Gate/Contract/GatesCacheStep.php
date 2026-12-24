@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\Gate\Contract;
 
-// How a gate's analysers keep their results: the variable that names their folder, what a kept folder depends on, and how to tell that every static gate has ended.
+// One value that a gate has or lacks as a whole, because a cache kept without all of these could be keyed too widely or hold half the results.
 final readonly class GatesCacheStep
 {
     public function __construct(

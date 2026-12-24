@@ -19,6 +19,7 @@ use Intakt\Core\HandBack\UseCase\RunCheckJob\MainGatesCache;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobKeptFolder;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
@@ -39,6 +40,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Process\Process;
+use Throwable;
 
 #[CoversClass(MainGatesCache::class)]
 #[CoversClass(GatesCacheRun::class)]
@@ -200,6 +202,31 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         self::assertNull($this->ranCheck()->kept);
     }
 
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function failuresOfTheProbe(): iterable
+    {
+        yield 'the engine fails' => [DockerEngineFailed::noSocket('/var/run/docker.sock')];
+        yield 'the event is not recorded' => [JobEventNotRecorded::for('job.started', 'the disk is full')];
+    }
+
+    #[DataProvider('failuresOfTheProbe')]
+    public function testAProbeThatThrowsLeavesTheCheckWithoutAGatesCacheAndIsLogged(Throwable $failure): void
+    {
+        $this->givenMainLocks();
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($failure): JobResult {
+            $this->ran[] = $spec;
+
+            return str_starts_with($spec->id->value, 'probe-') ? throw $failure : new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['check-result' => "passed\n"]));
+        });
+
+        self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($runner));
+        self::assertNull($this->ranCheck()->kept);
+        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+    }
+
     public function testTheKeyFollowsTheFilesOfTheGates(): void
     {
         $this->givenMainLocks();
@@ -239,6 +266,22 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         self::assertSame(CheckVerdict::Passed, $verdict);
         self::assertSame(['Saving the gates cache of a check of main failed.', 'The gates cache folder of a check of main could not be removed.'], $this->warnings());
         self::assertSame([], $this->entries());
+    }
+
+    public function testAnUnreadableLeftoverOfACrashedRunLeavesTheCheckWithoutAGatesCache(): void
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('Root reads a folder whatever its mode.');
+        }
+
+        $main = $this->givenMainLocks();
+        $leftover = $this->history->folder.'/gates-cache-runs/'.$main.'/closed';
+        new Filesystem()->mkdir($leftover, 0o000);
+
+        self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
+        self::assertNull($this->ranCheck()->kept);
+        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+        self::assertTrue(new CheckJobsFor($this->history->folder)->locks()->createLock('intakt-gates-cache-run-'.$main, ttl: null)->acquire());
     }
 
     public function testARunFolderThatCannotBeMadeLeavesTheCheckWithoutAGatesCache(): void
