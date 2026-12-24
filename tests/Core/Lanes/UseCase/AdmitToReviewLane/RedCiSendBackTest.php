@@ -12,6 +12,7 @@ use Intakt\Core\Lanes\Contract\HeldBaseWhen;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\CiRerun;
 use Intakt\Core\Lanes\Domain\HeadLook;
+use Intakt\Core\Lanes\Domain\JudgedRedRun;
 use Intakt\Core\Lanes\Domain\LookedHead;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Domain\ReviewAdmission;
@@ -111,6 +112,7 @@ use Throwable;
 #[UsesClass(CycleTally::class)]
 #[UsesClass(MainAtCiRun::class)]
 #[UsesClass(HeldBaseWhen::class)]
+#[UsesClass(JudgedRedRun::class)]
 final class RedCiSendBackTest extends KernelTestCase
 {
     private const string RED = 'runs_failed.json';
@@ -135,7 +137,6 @@ final class RedCiSendBackTest extends KernelTestCase
     private ?Closure $duringRerun = null;
     private bool $blockerOpen = false;
     private bool $ownsReruns = true;
-    // Null for a clone that cannot be read.
     private ?bool $heldMain = true;
     private ?Closure $duringMainRead = null;
     private string $mainHead = 'ffffffffffffffffffffffffffffffffffffffff';

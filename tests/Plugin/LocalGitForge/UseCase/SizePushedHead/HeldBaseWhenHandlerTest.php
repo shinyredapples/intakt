@@ -57,7 +57,7 @@ final class HeldBaseWhenHandlerTest extends KernelTestCase
         $this->repository->checkoutNewBranch('other');
         $this->repository->commitFileAt($this->at('09:10'), 'other.php', "other\n");
         $this->repository->checkout('main');
-        $this->main = $this->repository->merge('other');
+        $this->main = $this->repository->mergeAt($this->at('09:30'), 'other');
 
         self::assertTrue($this->heldBaseAt('09:20'));
     }
@@ -73,14 +73,16 @@ final class HeldBaseWhenHandlerTest extends KernelTestCase
     {
         $this->main = str_repeat('e', 40);
 
-        try {
-            $this->heldBaseAt('09:30');
-            self::fail('A clone behind the forge must not answer.');
-        } catch (HandlerFailedException $failed) {
-            $cause = array_first($failed->getWrappedExceptions());
-            self::assertInstanceOf(ForgeReadFailed::class, $cause);
-            self::assertStringContainsString($this->main, $cause->getMessage());
-        }
+        self::assertStringContainsString($this->main, $this->readFailureAt('09:30')->getMessage());
+    }
+
+    public function testAShallowCloneFailsTheReadThoughItsBoundaryLooksLikeTheFirstCommit(): void
+    {
+        $this->mainMovesAt('09:10');
+        $this->mainMovesAt('09:30');
+        $this->repository->cutHistoryBelow($this->main);
+
+        self::assertStringContainsString('shallow', $this->readFailureAt('09:20')->getMessage());
     }
 
     public function testACommitOnlyTheForgesNamedBaseHadBeforeTheRunCounts(): void
@@ -115,6 +117,20 @@ final class HeldBaseWhenHandlerTest extends KernelTestCase
     private function at(string $time): DateTimeImmutable
     {
         return new DateTimeImmutable('2026-11-02T00:00:00Z')->modify($time);
+    }
+
+    private function readFailureAt(string $time): ForgeReadFailed
+    {
+        try {
+            $this->heldBaseAt($time);
+        } catch (HandlerFailedException $failed) {
+            $cause = array_first($failed->getWrappedExceptions());
+            self::assertInstanceOf(ForgeReadFailed::class, $cause);
+
+            return $cause;
+        }
+
+        self::fail('The clone answered although it cannot tell.');
     }
 
     private function heldBaseAt(string $time): mixed

@@ -20,6 +20,7 @@ use Symfony\Component\DependencyInjection\Attribute\AutowireIterator;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Throwable;
 
 // CI checks the head merged with main, so a red run on a head behind main can fail for what main got since, and only a run on a head that held main speaks about the head alone (#5862).
 final readonly class MainAtCiRun
@@ -63,9 +64,9 @@ final readonly class MainAtCiRun
         return new ChangeSource($repository, $main->name);
     }
 
-    private function unreadable(string $reason): ForgeReadFailed
+    private function unreadable(string $reason, ?Throwable $cause = null): ForgeReadFailed
     {
-        return new ForgeReadFailed('Whether the red head held main when its CI ran could not be read: '.$reason);
+        return new ForgeReadFailed('Whether the red head held main when its CI ran could not be read: '.$reason, previous: $cause);
     }
 
     /**
@@ -78,7 +79,7 @@ final readonly class MainAtCiRun
         } catch (HandlerFailedException $failed) {
             $cause = array_first($failed->getWrappedExceptions()) ?? $failed;
 
-            throw new ForgeReadFailed('Whether the red head held main when its CI ran could not be read: '.$cause->getMessage(), previous: $cause);
+            throw $this->unreadable($cause->getMessage(), $cause);
         }
 
         return is_bool($held) ? $held : throw $this->unreadable('the clone gave no answer.');

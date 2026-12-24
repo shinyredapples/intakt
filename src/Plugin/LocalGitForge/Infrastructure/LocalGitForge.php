@@ -136,8 +136,10 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     {
         $this->fetchIfMissing($asked->change, $asked->head);
         $there = [...$this->newestAt($asked->at, $this->currentBaseTip($asked->change, $asked->head)), ...$this->newestAt($asked->at, $asked->named->hash)];
+        $held = array_all($there, fn (CommitId $commit): bool => $this->holds($asked->head, $commit));
+        $this->refuseShallowHistory();
 
-        return array_all($there, fn (CommitId $commit): bool => $this->holds($asked->head, $commit));
+        return $held;
     }
 
     // Public, because the boot gate reads a head without a diff and must fetch it as changeAt() does, or a trusted head the clone lacks would crash its boot (#4724).
@@ -385,6 +387,14 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         preg_match_all('/^[0-9a-f]+$/m', $this->read(['rev-list', '--first-parent', '--max-count=1', '--min-age='.$at->getTimestamp(), $tip, '--']), $newest);
 
         return array_map($this->commitFrom(...), $newest[0]);
+    }
+
+    // Because git lists a shallow boundary as parentless, so the walk to an earlier moment can end there without an error. Asked after the reads, so a cut made during them shows too.
+    private function refuseShallowHistory(): void
+    {
+        if ('false' !== trim($this->read(['rev-parse', '--is-shallow-repository']))) {
+            throw new ForgeReadFailed('the repository\'s history is shallow, so what the base held at an earlier moment cannot be told.');
+        }
     }
 
     private function mergeBase(CommitId $head, string $base): CommitId

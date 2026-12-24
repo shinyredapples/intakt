@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Lanes\UseCase\LookAtQueuedHead;
 
 use Closure;
+use Intakt\Core\Lanes\Domain\JudgedRedRun;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -60,10 +61,10 @@ final readonly class SendBackRedCi
             return RerunDecision::Waits === $rerun;
         }
 
-        // Before the publication lock and the transaction, because the question may fetch, and neither may wait on the network.
         $containedMain = $this->containedMain($red, $ci);
         if (null !== $containedMain) {
-            $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, fn (): RedCiSentBack => new RedCiSentBack($red->project, $red->change, $red->head, $failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $cause, $failedJobs->excerpt, $containedMain)));
+            $run = new JudgedRedRun($cause, $failedJobs, $containedMain);
+            $this->withPublicationsHeld($red, fn (): bool => $this->sentBackAtomically($red, $look, fn (): RedCiSentBack => $this->recordOf($red, $run)));
         }
 
         return false;
@@ -96,6 +97,11 @@ final readonly class SendBackRedCi
     private function sentBackAtomically(ReviewLaneHead $red, int $look, Closure $record): bool
     {
         return $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($record()));
+    }
+
+    private function recordOf(ReviewLaneHead $red, JudgedRedRun $run): RedCiSentBack
+    {
+        return new RedCiSentBack($red->project, $red->change, $red->head, $run->failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $run->cause, $run->failedJobs->excerpt, $run->containedMain);
     }
 
     // With the requests for changes published so far, read in the transaction that writes the row, so the cycle count places the send-back after exactly those.
