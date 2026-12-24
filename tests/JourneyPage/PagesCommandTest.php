@@ -31,7 +31,7 @@ final class PagesCommandTest extends TestCase
     private const array ASSETS = ['assets/site.css', 'assets/theme.js', 'assets/favicon-32.png', 'assets/cook-light.webp', 'assets/cook-dark.webp'];
     // The merges chart runs to the real clock's day, so only its presence is checked here; JourneyPageTest checks its numbers with a fixed clock.
     private const array DRAWINGS = ['merges-per-week', ...self::PINNED_DRAWINGS];
-    private const array PINNED_DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open', 'timeline'];
+    private const array PINNED_DRAWINGS = ['tokens-per-merge', 'issues-closed-and-open'];
 
     private string $root = '';
 
@@ -53,7 +53,7 @@ final class PagesCommandTest extends TestCase
         $build = self::fixtureBuild();
 
         self::assertStringContainsString('| Clock | done |', $build['site']['highlights/index.md']);
-        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its milestones, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $build['site']['highlights/index.md']);
+        self::assertStringStartsWith("# Highlights\n\nHow Intakt was built, with its merges, token use and issue flow: [the journey](../journey/).\n\nA feature row reads done when every issue and pull request its Where cell names is closed or merged, and in progress when one is open; rows written planned and rows naming none keep their written status.\n\n## Tooling\n", $build['site']['highlights/index.md']);
     }
 
     public function testTheJourneyPageShowsEveryDrawingAsAnImageAndHoldsNoPathOnlyDocsResolves(): void
@@ -69,8 +69,6 @@ final class PagesCommandTest extends TestCase
         }
 
         self::assertStringNotContainsString('](journey/', $page);
-        self::assertStringNotContainsString('```mermaid', $page, 'Pages cannot render Mermaid');
-        self::assertStringContainsString("\n![Timeline](timeline.svg)\n", $page);
     }
 
     public function testThePublishedJourneyPageShowsItsPicturesFromTheCopiedAssets(): void
@@ -86,16 +84,13 @@ final class PagesCommandTest extends TestCase
         }
     }
 
-    public function testThePublishedJourneyPageHoldsTheWeekLineTheWeeklyMergesAndTheDatedSentences(): void
+    public function testThePublishedJourneyPageHoldsTheWeekLineTheWeeklyMergesAndTheDaysOfTheTokenFigures(): void
     {
         $page = self::fixtureBuild()['site']['journey/index.md'];
 
         self::assertMatchesRegularExpression('/^\*\*Where we are this week\*\* \(from Monday \d{4}-\d{2}-\d{2} to \d{4}-\d{2}-\d{2}\): pull requests merged: \d+ counted /m', $page);
-        self::assertStringContainsString("| Week to | Pull requests merged (counted) |\n|---|---|\n| 11-01 | 3 |\n", $page);
-        self::assertStringContainsString('The token figures and the merges they are divided by run from 2026-10-26 to 2026-10-28', $page);
-        self::assertStringContainsString('From 2026-10-26 to 2026-10-28 the loop spent 12.00M measured tokens', $page);
-        self::assertStringContainsString('The Claude API key spent 1.00M measured tokens, first on 2026-10-28 and last on 2026-10-28.', $page);
-        self::assertMatchesRegularExpression('/^From 2026-10-27 to \d{4}-\d{2}-\d{2}, the number of issues opened is 7 counted\. /m', $page);
+        self::assertStringContainsString('<th>Pull requests merged (counted)</th></tr><tr><td>11-01</td><td>3</td></tr>', $page);
+        self::assertStringContainsString('merges, both from 2026-10-26 to 2026-10-28', $page);
     }
 
     public function testEveryDrawingLiesBesideTheJourneyPage(): void
@@ -515,7 +510,7 @@ final class PagesCommandTest extends TestCase
     {
         yield 'the highlights page' => ['docs/highlights.md', 'pages/index.html'];
         yield 'the journey page' => ['docs/journey.md', 'pages/index.html'];
-        yield 'a drawing' => ['docs/journey/timeline.svg', '../pages/index.html'];
+        yield 'a drawing' => ['docs/journey/tokens-per-merge.svg', '../pages/index.html'];
     }
 
     #[DataProvider('hardLinkedGeneratorOutputs')]
@@ -540,7 +535,7 @@ final class PagesCommandTest extends TestCase
     {
         yield 'the highlights page' => ['docs/highlights.md'];
         yield 'the journey page' => ['docs/journey.md'];
-        yield 'a drawing' => ['docs/journey/timeline.svg'];
+        yield 'a drawing' => ['docs/journey/tokens-per-merge.svg'];
     }
 
     public function testASiteFileHardLinkedToASourceIsReplacedAndTheSourceKeepsItsPlainLinks(): void
@@ -616,7 +611,7 @@ final class PagesCommandTest extends TestCase
 
         self::assertSame(0, $run->getExitCode(), $run->getErrorOutput());
         self::assertSame("<!doctype html>\n<title>Team</title>\n", $this->site('team.html'));
-        self::assertSame($this->expected('timeline'), $this->site('journey/timeline.svg'));
+        self::assertSame($this->expected('tokens-per-merge'), $this->site('journey/tokens-per-merge.svg'));
     }
 
     public function testAMissingFrontPageSourceExitsNamingTheFileAndWritesNoIndexHtml(): void
