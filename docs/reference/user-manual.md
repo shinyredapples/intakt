@@ -275,7 +275,7 @@ A filed advisory blocker is a card with the Security engineer (a hedgehog, with 
 - What happens meanwhile: the audit gate can fail on every pull request, and no build starts by itself. A repair you start yourself needs no free build slot.
 - One button, "Open the issue".
 
-There is one card per issue. It leaves once Intakt finds the issue closed (it looks at most every ten minutes) and is never listed under You handled today. An open page does not change when this card comes or goes: reload it.
+There is one card per issue. It leaves once Intakt finds the issue closed (it looks at most every ten minutes) and is never listed under You handled today. An open page shows this card come and go without a reload.
 
 The octopus waits once at the top, beside how many things need you; a card has an amber edge. From 1100 pixels wide the button sits on the right of the words; on a narrower window everything is one column with the button last. When nothing waits, the page says **Nothing needs you**. Answering an item on the page itself comes later.
 
@@ -283,7 +283,7 @@ Beside the list, from 1500 pixels wide, or under it on a narrower window, the pa
 
 **You handled today** lists the outages that ended today (the UTC day), newest first, each as "Readings of account `<account>` came back" with the UTC time of the reading that ended it ("Nothing has left the list today." when none did). The items and both panels come from one read, so an outage that ends while the page loads is listed either as waiting or as handled, never as both.
 
-While the page is open, it updates itself when an outage starts or ends and when a review round opens, changes or is judged, without a reload. Without live updates (no hub running, or no `MERCURE_JWT_SECRET`) it shows what was true when it loaded, so reload it to see changes.
+While the page is open, it updates itself when an outage starts or ends, when the card of a stalled or an advisory blocker comes or goes, and when a review round opens, changes or is judged, without a reload. Without live updates (no hub running, or no `MERCURE_JWT_SECRET`) it shows what was true when it loaded, so reload it to see changes.
 
 Every page sits in the same frame. On the left, the menu shows the Intakt logo, which opens the dashboard's address, and one entry per page that is built. Today these are **Now** (the board), **You** (Waiting on you, with an amber count of what it lists when that is not zero), **History** (also highlighted on its Trends sub-tab) and **Projects**, **Team** and **Settings**, each highlighted while you are on it (the Status page keeps Now highlighted).
 
