@@ -28,7 +28,7 @@ The reason in the result text is lost: Not logged in · Please run /login
 
 On 2026-12-12 every Claude call of a running instance failed within seconds for 49 minutes, and each log line said only `Claude Code CLI process failed: "success"`, so an account limit, an outage and a lost login could not be told apart.
 
-`src/Core/Ai/Infrastructure/FinishedProcessResult.php` now puts the `result` text into the failure of a call in Intakt's own process. It stays until a Symfony AI release reads that text. A review job reads the CLI's events itself, without the bridge, so what `ReviewJob` logs does not depend on this bug.
+`src/Core/Ai/Infrastructure/FinishedProcessResult.php` now puts the `result` text, with credentials redacted, into the failure of a call in Intakt's own process. It stays until a Symfony AI release reads that text. A review job reads the CLI's events itself, without the bridge, so what `ReviewJob` logs does not depend on this bug.
 
 ## Upstream status
 
