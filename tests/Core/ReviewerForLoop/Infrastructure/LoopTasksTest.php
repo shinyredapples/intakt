@@ -21,6 +21,7 @@ use Intakt\Core\ReviewerForLoop\Domain\Week;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LoopHeadHistory;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LoopRounds;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LoopTasks;
+use Intakt\Core\ReviewerForLoop\Infrastructure\RecordedMoment;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\IssueNumbers;
@@ -51,10 +52,11 @@ final class LoopTasksTest extends TestCase
     private array $rows = [];
     /** @var list<PastPullRequest> */
     private array $pulls = [];
+    private string $now = self::THIS_WEEK;
 
     public function testASentBackHeadFollowedByANewerHeadIsOneSendBackAndOneMoreBuildAndCycle(): void
     {
-        $this->pull(7, mergedAt: self::LATER);
+        $this->pull(7, ['merged' => self::LATER]);
         $this->reviewed('a1', 'changes');
         $this->reviewed('b2', 'approve');
 
@@ -99,9 +101,9 @@ final class LoopTasksTest extends TestCase
 
     public function testAReviewIntaktKeptToItselfLeavesTheSendBacksAndCyclesNotRecorded(): void
     {
-        $this->pull(7, mergedAt: self::LATER);
-        $this->reviewed('a1', 'changes', mode: 'live');
-        $this->reviewed('b2', 'approve', mode: 'live');
+        $this->pull(7, ['merged' => self::LATER]);
+        $this->reviewed('a1', 'changes', ['mode' => 'live']);
+        $this->reviewed('b2', 'approve', ['mode' => 'live']);
 
         self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::atLeast(1), RecordedCount::notRecorded(), RecordedCount::notRecorded())], $this->report()->tasks());
     }
@@ -117,24 +119,25 @@ final class LoopTasksTest extends TestCase
 
     public function testReworksOfAnEarlierWeekCountTowardTheCyclesOnly(): void
     {
-        $this->pull(7, self::LAST_WEEK, self::LATER);
-        $this->reviewed('a1', 'changes', at: self::LAST_WEEK);
-        $this->reviewed('b2', 'approve', at: self::LAST_WEEK);
+        $this->pull(7, ['opened' => self::LAST_WEEK, 'merged' => self::LATER]);
+        $this->now = self::LAST_WEEK;
+        $this->reviewed('a1', 'changes');
+        $this->reviewed('b2', 'approve');
 
         self::assertEquals([new LoopTaskOutcomes(42, RecordedCount::notRecorded(), RecordedCount::exactly(0), RecordedCount::exactly(2))], $this->report()->tasks());
     }
 
     public function testATaskMergedFirstInAnEarlierWeekHasNoCyclesInThisWeek(): void
     {
-        $this->pull(6, self::LAST_WEEK, self::LAST_WEEK);
-        $this->pull(7, mergedAt: self::LATER);
+        $this->pull(6, ['opened' => self::LAST_WEEK, 'merged' => self::LAST_WEEK]);
+        $this->pull(7, ['merged' => self::LATER]);
 
         self::assertNull($this->report()->tasks()[0]->cycles);
     }
 
     public function testAnIncompleteListingMakesTheCyclesAMinimum(): void
     {
-        $this->pull(7, mergedAt: self::LATER);
+        $this->pull(7, ['merged' => self::LATER]);
         $this->reviewed('a1', 'approve');
 
         self::assertEquals(RecordedCount::atLeast(1), $this->reportOver(new PastPullRequests($this->pulls, false))->cycles());
@@ -144,7 +147,7 @@ final class LoopTasksTest extends TestCase
     #[TestWith([null])]
     public function testAPullRequestOfAnotherAuthorIsNotALoopTask(?string $author): void
     {
-        $this->pulls[] = new PastPullRequest(new ChangeId($this->address(7)), $author, new IssueNumbers(42), new DateTimeImmutable(self::THIS_WEEK));
+        $this->pulls[] = new PastPullRequest(new ChangeId($this->address(7)), $author, new IssueNumbers(42), $this->moment(self::THIS_WEEK));
 
         self::assertSame([], $this->report()->tasks());
     }
@@ -159,8 +162,8 @@ final class LoopTasksTest extends TestCase
 
     public function testALoopPullRequestThatClosesNoIssueIsLeftOutAndCounted(): void
     {
-        $this->pull(7, closes: new IssueNumbers());
-        $this->pull(6, self::LAST_WEEK, closes: new IssueNumbers());
+        $this->pull(7, [], new IssueNumbers());
+        $this->pull(6, ['opened' => self::LAST_WEEK], new IssueNumbers());
 
         self::assertSame([], $this->report()->tasks());
         self::assertSame(1, $this->report()->pullRequestsWithoutTask());
@@ -175,35 +178,46 @@ final class LoopTasksTest extends TestCase
         self::assertEquals(RecordedCount::notRecorded(), $this->report()->sendBacks());
     }
 
-    private function pull(int $number, string $openedAt = self::THIS_WEEK, ?string $mergedAt = null, IssueNumbers $closes = new IssueNumbers(42)): void
-    {
-        $merged = null === $mergedAt ? null : new DateTimeImmutable($mergedAt);
-        $this->pulls[] = new PastPullRequest(new ChangeId($this->address($number)), 'Loop[bot]', $closes, new DateTimeImmutable($openedAt), $merged, $merged);
-    }
-
     /**
-     * @param array<string, mixed> $fields
+     * @param array{opened?: string, merged?: string} $moments
      */
-    private function reviewed(string $head, string $decision, array $fields = [], string $mode = 'reviewer-for-loop', string $at = self::THIS_WEEK): void
+    private function pull(int $number, array $moments = [], IssueNumbers $closes = new IssueNumbers(42)): void
     {
-        $round = ['round' => 'round-'.$head, ...$fields];
-        $this->row(LedgerEventKind::ReviewStarted, ['reviewers' => 1, 'number' => 1, 'task' => '', 'quorum' => 'all', ...$round], $at);
-        $this->row(LedgerEventKind::RoundQueued, ['head' => $head, ...$round], $at);
-        $this->row(LedgerEventKind::VerdictReceived, ['reviewer' => 'r1', 'role' => 'correctness', 'tier' => 'standard', 'decision' => $decision, 'mode' => $mode, ...$round, 'findings' => 0], $at);
-        $this->row(LedgerEventKind::JudgeDone, ['act' => [], 'follow_ups' => [], 'findings' => [], ...$round], $at);
-    }
-
-    /**
-     * @param array<string, mixed> $fields
-     */
-    private function row(LedgerEventKind $kind, array $fields, string $at = self::THIS_WEEK): void
-    {
-        $this->rows[] = new RecordedEvent(Uuid::v4(), new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => strtolower($this->address(7)), ...$fields], JSON_THROW_ON_ERROR)), new DateTimeImmutable($at));
+        $merged = isset($moments['merged']) ? $this->moment($moments['merged']) : null;
+        $this->pulls[] = new PastPullRequest(new ChangeId($this->address($number)), 'Loop[bot]', $closes, $this->moment($moments['opened'] ?? self::THIS_WEEK), $merged, $merged);
     }
 
     private function address(int $number): string
     {
         return 'https://github.com/Acme/Alpha/pull/'.$number;
+    }
+
+    private function moment(string $text): DateTimeImmutable
+    {
+        $moment = RecordedMoment::parse($text);
+        self::assertNotNull($moment);
+
+        return $moment;
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function reviewed(string $head, string $decision, array $fields = []): void
+    {
+        $round = ['round' => 'round-'.$head, 'mode' => 'reviewer-for-loop', ...$fields];
+        $this->row(LedgerEventKind::ReviewStarted, ['reviewers' => 1, 'number' => 1, 'task' => '', 'quorum' => 'all', ...$round]);
+        $this->row(LedgerEventKind::RoundQueued, ['head' => $head, ...$round]);
+        $this->row(LedgerEventKind::VerdictReceived, ['reviewer' => 'r1', 'role' => 'correctness', 'tier' => 'standard', 'decision' => $decision, ...$round, 'findings' => 0]);
+        $this->row(LedgerEventKind::JudgeDone, ['act' => [], 'follow_ups' => [], 'findings' => [], ...$round]);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    private function row(LedgerEventKind $kind, array $fields): void
+    {
+        $this->rows[] = new RecordedEvent(Uuid::v4(), new LedgerEvent($kind, json_encode(['project' => 'alpha', 'change' => strtolower($this->address(7)), ...$fields], JSON_THROW_ON_ERROR)), $this->moment($this->now));
     }
 
     private function report(): LoopTaskReport

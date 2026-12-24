@@ -180,10 +180,10 @@ final class TaskReportOnSqliteTest extends KernelTestCase
     {
         $this->forge(new RecordedMerges([self::CHANGE => '2026-12-16T10:00:00Z']));
         $this->history(
-            $this->loopPull(12, 'loop[bot]', new IssueNumbers(83), '2026-12-17T10:00:00Z', null),
-            $this->loopPull(11, 'loop[bot]', new IssueNumbers(), '2026-12-16T10:00:00Z', null),
-            $this->loopPull(10, 'a-person', new IssueNumbers(82), '2026-12-16T10:00:00Z', null),
-            $this->loopPull(9, 'loop[bot]', new IssueNumbers(81), '2026-12-15T09:00:00Z', '2026-12-17T10:00:00Z'),
+            $this->pastPull(12, new IssueNumbers(83)),
+            $this->pastPull(11, new IssueNumbers()),
+            $this->pastPull(10, new IssueNumbers(82), ['author' => 'a-person']),
+            $this->pastPull(9, new IssueNumbers(81), ['merged' => '2026-12-17T10:00:00Z']),
         );
         $this->at('2026-12-15T10:00:00Z');
         $this->step(['task' => '42', 'run' => 'run-1', 'step' => 'clone']);
@@ -266,18 +266,23 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         self::getContainer()->set(PullRequestStates::class, $forge);
     }
 
+    /**
+     * @param array{author?: string, merged?: string} $about
+     */
+    private function pastPull(int $number, IssueNumbers $closes, array $about = []): PastPullRequest
+    {
+        $opened = RecordedMoment::parse('2026-12-15T09:00:00Z');
+        $merged = RecordedMoment::parse($about['merged'] ?? '');
+        self::assertNotNull($opened);
+
+        return new PastPullRequest(new ChangeId('https://github.com/acme/alpha/pull/'.$number), $about['author'] ?? 'loop[bot]', $closes, $opened, $merged, $merged);
+    }
+
     private function history(PastPullRequest ...$pulls): void
     {
         $history = self::createStub(PullRequestHistory::class);
         $history->method('of')->willReturn(new PastPullRequests(array_values($pulls), true));
         self::getContainer()->set(PullRequestHistory::class, $history);
-    }
-
-    private function loopPull(int $number, string $author, IssueNumbers $closes, string $openedAt, ?string $mergedAt): PastPullRequest
-    {
-        $merged = null === $mergedAt ? null : new DateTimeImmutable($mergedAt);
-
-        return new PastPullRequest(new ChangeId('https://github.com/acme/alpha/pull/'.$number), $author, $closes, new DateTimeImmutable($openedAt), $merged, $merged);
     }
 
     private function round(string $head, string $decision): void

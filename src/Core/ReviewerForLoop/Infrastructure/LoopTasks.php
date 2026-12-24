@@ -21,7 +21,7 @@ use Intakt\Plugin\Forge\Contract\PullRequestHistory;
 // Told apart by the author the forge names and by Intakt's own hand-over rows, never by a title, label or branch, because anyone can shape those.
 final readonly class LoopTasks
 {
-    // The rows that name a head the watch saw, and those that decide a review of it.
+    // Heads and reviews in one read, because only their order in the ledger tells whether a newer head followed a send-back.
     private const array KINDS = [
         LedgerEventKind::HeadPending,
         LedgerEventKind::HeadRed,
