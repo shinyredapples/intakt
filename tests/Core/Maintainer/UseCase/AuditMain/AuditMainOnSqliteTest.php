@@ -116,7 +116,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     private const string LOG_ADDRESS = 'https://logs.example.test/job/9802';
     private const string PUSHED = 'Main of widget has security advisories, and no build starts by itself. Blocker #1 waits for a repair: https://github.com/acme/widget/issues/1';
     private const array CARD = ['Advisory blocker #1 of widget waits for a repair', 'https://github.com/acme/widget/issues/1'];
-    private const string FIXTURES =__DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
+    private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
 
     private string $folder;
 
