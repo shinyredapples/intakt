@@ -411,15 +411,14 @@ final class ReplacedHeadTest extends KernelTestCase
 
     public function testAReviewerBesideAnEndedOneCallsNoVendorWhenTheWatcherCannotBeRead(): void
     {
-        $readable = true;
-        $this->watcherAnswers(static function () use (&$readable): bool {
-            return $readable ?: throw new InvalidArgumentException('The watcher table cannot be read.');
+        $asked = 0;
+        $this->watcherAnswers(static function () use (&$asked): bool {
+            return 1 === ++$asked ? true : throw new InvalidArgumentException('The watcher table cannot be read.');
         });
         $old = $this->startAt(SampleIdentity::HEAD);
         [$first, $second] = $this->messagesOf($old);
         $vendor = new VerdictPerRole();
         $this->fixture->deliver($first, $vendor);
-        $readable = false;
 
         $this->fixture->deliver($second, $vendor);
 
@@ -439,7 +438,7 @@ final class ReplacedHeadTest extends KernelTestCase
                 $this->fixture->deliver($this->messagesOf($old)[0], $vendor);
             }
 
-            return $question > 2 ?: throw new InvalidArgumentException('The watcher table cannot be read.');
+            return $question > 2 ? true : throw new InvalidArgumentException('The watcher table cannot be read.');
         });
         $old = $this->startAt(SampleIdentity::HEAD);
 
