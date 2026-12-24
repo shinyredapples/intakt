@@ -169,7 +169,9 @@ Tests of the search's start: `GitHubTaskPartsTest` (a retry planned days after t
 
 `Plugin/Forge/Contract/PullRequestStates` is apart from `CiStartNudges`, because a review stops for a merged or closed pull request whether or not the forge starts CI from its events (#5088). `stateOf(project, ChangeId)` returns the `BranchChangeState`, or null for a change that is no pull request address (a local branch); it throws `ChangeNotFound`, `ForgeReadFailed` and `ForgeRateLimited`. `GitHubPullRequestStates` answers it through `GitHubCiStartNudges::stateOf()`.
 
-Only `Plugin/Forge/Contract/ClosedPullRequestStop::readOpen()` calls it, for the watcher before its start transaction and for the review start ([A closed pull request](review-flow.md#a-closed-pull-request)); it answers true for `Open`, false for a local branch, and for a merged or closed pull request logs why and throws `PullRequestClosed`, the expected stop.
+`mergedAt(project, ChangeId)` returns the merge moment in UTC, or null for a pull request that is not merged and for a local branch, with the same failures. It takes the state and `merged_at` from one answer (`GitHubCiStartNudges::pullOf()`); a merged pull request without a readable moment is `ForgeReadFailed`. The [task report](task-report.md) calls it.
+
+Only `Plugin/Forge/Contract/ClosedPullRequestStop::readOpen()` calls `stateOf()`, for the watcher before its start transaction and for the review start ([A closed pull request](review-flow.md#a-closed-pull-request)); it answers true for `Open`, false for a local branch, and for a merged or closed pull request logs why and throws `PullRequestClosed`, the expected stop.
 
 The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to show that number in that state, else `ForgeWriteFailed`. The reopen is sent also when the close failed, because GitHub may have closed it anyway. Tests: `tests/Plugin/GitHubForge/GitHubCiStartNudgesTest.php`.
 
