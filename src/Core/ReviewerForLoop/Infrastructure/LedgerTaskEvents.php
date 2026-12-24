@@ -33,7 +33,7 @@ final readonly class LedgerTaskEvents
     ) {
     }
 
-    // Rows older than the week too, because they tell whether a hand-over in the week is a new one; a pull request is looked up only when a row of the week names it, because each lookup reads the ledger again.
+    // Rows older than the week too, because they tell whether a hand-over in the week is a new one.
     /**
      * @return list<TaskEvent>
      */
@@ -97,6 +97,7 @@ final readonly class LedgerTaskEvents
         return $project === $fields->text('project') ? ChangeAddress::canonical($fields->text('change') ?? '') : null;
     }
 
+    // Only a pull request a row of the week names, because each lookup reads the ledger again; also when that row names its task, because an older row of the same pull request may name none.
     /**
      * @param list<array{RecordedEvent, string}> $rows
      *
@@ -107,7 +108,7 @@ final readonly class LedgerTaskEvents
         $tasks = [];
 
         foreach ($rows as [$recorded, $change]) {
-            if ('' !== trim($change) && !array_key_exists($change, $tasks) && $week->holds($recorded->recordedAt) && null === $this->taskNamedIn($recorded)) {
+            if ('' !== trim($change) && !array_key_exists($change, $tasks) && $week->holds($recorded->recordedAt)) {
                 $tasks[$change] = $this->issues->issueOf($project, new ChangeId($change));
             }
         }

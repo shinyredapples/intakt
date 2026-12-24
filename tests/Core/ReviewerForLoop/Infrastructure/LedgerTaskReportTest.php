@@ -67,9 +67,41 @@ final class LedgerTaskReportTest extends TestCase
     {
         $this->step(['step' => 'task']);
         $this->step(['step' => 'mirror']);
-        $this->step(['step' => 'build_job', 'outcome' => 'asked', 'cause' => 'question']);
+        $this->step(['step' => 'clone']);
+        $this->step(['step' => 'build_job', 'outcome' => 'asked', 'cause' => 'question', 'usage' => null]);
 
         self::assertSame([], $this->report()->tasks());
+    }
+
+    public function testABugTaskParkedJustAfterTheEndOfTheWeekCountsNoBuildInIt(): void
+    {
+        $this->step(['step' => 'clone'], '2026-12-20T23:59:59Z');
+        $this->step(['step' => 'build_job', 'outcome' => 'asked', 'usage' => null], '2026-12-21T00:00:00Z');
+
+        self::assertSame(0, $this->report()->builds());
+    }
+
+    /**
+     * @param array<string, mixed> $job
+     */
+    #[TestWith([['outcome' => 'asked', 'usage' => ['reading' => 'read']]])]
+    #[TestWith([['outcome' => 'failed', 'usage' => null]])]
+    #[TestWith([['outcome' => 'passed', 'usage' => ['reading' => 'read']]])]
+    public function testARunWhoseBuildJobAskedFailedOrPassedCountsOneBuild(array $job): void
+    {
+        $this->step(['step' => 'clone']);
+        $this->step(['step' => 'build_job', ...$job]);
+
+        self::assertSame(1, $this->report()->builds());
+    }
+
+    public function testARunWhoseJobWasKilledBeforeItsRowCountsOneBuild(): void
+    {
+        $this->step(['run' => 'run-1', 'step' => 'clone']);
+        $this->step(['run' => 'run-2', 'step' => 'clone']);
+        $this->step(['run' => 'run-2', 'step' => 'build_job', 'outcome' => 'asked', 'usage' => null]);
+
+        self::assertSame(1, $this->report()->builds());
     }
 
     public function testARunWhoseCloneFailedCountsNoBuild(): void
@@ -159,6 +191,14 @@ final class LedgerTaskReportTest extends TestCase
     {
         $this->row(LedgerEventKind::ReviewCyclesHandedOver, ['change' => self::CHANGE, 'cause' => 'review_cycles'], self::LAST_WEEK);
         $this->row(LedgerEventKind::ReviewCyclesHandedOver, ['change' => self::CHANGE, 'cause' => 'review_cycles']);
+
+        self::assertSame([], $this->report()->handOversByCause());
+    }
+
+    public function testAnOutcomeTheLaneRecordedLastWeekIsNotCountedAgainWhenARefusedReworkRecordsIt(): void
+    {
+        $this->row(LedgerEventKind::ReviewCyclesHandedOver, ['change' => self::CHANGE, 'cause' => 'review_cycles'], self::LAST_WEEK);
+        $this->row(LedgerEventKind::TaskHandedOver, ['task' => '42', 'cause' => 'review_cycles', 'change' => 'https://github.com/Acme/Alpha/pull/7/']);
 
         self::assertSame([], $this->report()->handOversByCause());
     }

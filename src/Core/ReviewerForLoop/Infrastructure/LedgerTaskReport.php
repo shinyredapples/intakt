@@ -29,22 +29,50 @@ final readonly class LedgerTaskReport
         $events = $this->events->of($project, $week);
         $inTheWeek = array_filter($events, static fn (TaskEvent $event): bool => $week->holds($event->recorded->recordedAt));
 
+        $parked = $this->runsParkedBeforeTheirJob($events);
+
         return new TaskReport(
             $week,
-            $this->tasksOf(array_filter($inTheWeek, $this->isBuild(...))),
+            $this->tasksOf(array_filter($inTheWeek, fn (TaskEvent $event): bool => $this->isBuild($event, $parked))),
             $this->tasksOf(array_filter($inTheWeek, $this->isSendBack(...))),
             $this->handOversIn($events, $week),
         );
     }
 
-    // By the clone, because each run that starts a build job passes it exactly once, while a parked bug task has a build job row without a job and a killed job has none.
-    private function isBuild(TaskEvent $event): bool
+    // By the clone, because a run passes it once before its build job and a job killed with its worker leaves no build_job row; not a run parked before its job, which passed the clone too.
+    /**
+     * @param array<string, true> $parked
+     */
+    private function isBuild(TaskEvent $event, array $parked): bool
     {
         $fields = PayloadFields::of($event->recorded);
 
         return LedgerEventKind::BuildStepEnded === $event->recorded->event->kind
             && BuildStep::Clone->value === $fields->text('step')
-            && BuildStepOutcome::Passed->value === $fields->text('outcome');
+            && BuildStepOutcome::Passed->value === $fields->text('outcome')
+            && !isset($parked[$fields->text('run') ?? '']);
+    }
+
+    // Told by the usage, because a job that ran and asked a question records what its session used, while a bug task parked for a missing part ran none. Read from rows of any time, because the row can follow the week its clone ended in.
+    /**
+     * @param list<TaskEvent> $events
+     *
+     * @return array<string, true>
+     */
+    private function runsParkedBeforeTheirJob(array $events): array
+    {
+        $runs = [];
+
+        foreach ($events as $event) {
+            $fields = PayloadFields::of($event->recorded);
+            $run = $fields->text('run');
+
+            if (null !== $run && BuildStep::BuildJob->value === $fields->text('step') && BuildStepOutcome::Asked->value === $fields->text('outcome') && $fields->lacks('usage')) {
+                $runs[$run] = true;
+            }
+        }
+
+        return $runs;
     }
 
     /**
