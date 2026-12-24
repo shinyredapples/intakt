@@ -14,7 +14,7 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 
-// Only the orchestrator's own process writes here: a check job fills a folder of its own, which is copied in once the job is gone.
+// Only the orchestrator's own process writes here, because a later check is to trust what it holds: a check job fills a folder of its own, which is copied in once the job is gone.
 final readonly class GatesCaches
 {
     public const string INCOMING = '.incoming';

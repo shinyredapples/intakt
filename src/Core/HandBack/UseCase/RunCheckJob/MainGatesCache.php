@@ -28,7 +28,7 @@ use UnexpectedValueException;
 // Main's checks alone leave a gates cache, because PHPStan's is PHP that a later check runs, so a change nobody approved must never write one. A failure here is logged and never thrown, because the check's verdict must not depend on it.
 final readonly class MainGatesCache
 {
-    // The list of static gates docker/job/check.sh writes right before the gate step.
+    // Must stay the file name docker/job/check.sh writes its list of static gates under.
     public const string STATIC_GATES = 'static-gates';
 
     private const string RUN_LOCK = 'intakt-gates-cache-run-';
@@ -46,7 +46,6 @@ final readonly class MainGatesCache
     ) {
     }
 
-    // Null for a check that saves no cache.
     /**
      * @throws DockerEngineFailed
      * @throws JobEventNotRecorded
@@ -88,7 +87,7 @@ final readonly class MainGatesCache
     {
         try {
             $this->filesystem->remove($run->folder->hostPath);
-        } catch (IOException|UnexpectedValueException $failure) {
+        } catch (IOException $failure) {
             $this->warn('The gates cache folder of a check of main could not be removed.', $run, $failure);
         }
 
@@ -104,7 +103,7 @@ final readonly class MainGatesCache
     {
         $listing = $this->git->answer($head->repository, ['ls-tree', '-r', '-z', '--full-tree', $head->commit, '--', $step->lockFile, $step->gatesFolder]) ?? '';
 
-        // Without a locked install the analysers' results depend on packages no key can name.
+        // No cache without a lock file, because the analysers' results then depend on packages no key can name.
         if (1 !== preg_match('/(?:\A|\0)100(?:644|755) blob [0-9a-f]{40,64}\t'.preg_quote($step->lockFile, '/').'(?:\0|\z)/D', $listing)) {
             return null;
         }
@@ -146,7 +145,7 @@ final readonly class MainGatesCache
             $this->filesystem->mkdir($run->folder->hostPath, 0o700);
 
             return $run;
-        } catch (IOException|UnexpectedValueException|ExceptionInterface $failure) {
+        } catch (IOException|ExceptionInterface $failure) {
             $this->warn('A check of main runs without saving its gates cache.', $run, $failure);
             $this->release($run);
 

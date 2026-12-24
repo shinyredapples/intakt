@@ -61,7 +61,7 @@ final readonly class PhpGate implements Gate
             return null;
         }
 
-        // The lock file and the gates' own folder, as in CI's cache key.
+        // The same two inputs as CI's cache key, because the analysers' versions and the gates' own code both change what a cached result means.
         return new GatesCacheStep(PhpGateSteps::GATES_CACHE_VARIABLE, 'composer.lock', 'config/gates', PhpGateSteps::CHECK, PhpGateSteps::STATIC_GATES);
     }
 }

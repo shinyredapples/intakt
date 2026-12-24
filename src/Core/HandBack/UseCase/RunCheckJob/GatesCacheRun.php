@@ -20,7 +20,7 @@ final readonly class GatesCacheRun
     ) {
     }
 
-    // In the order docker/job/check.sh reads them.
+    // Must keep this order, because docker/job/check.sh reads the values by position.
     /**
      * @return list<string>
      */

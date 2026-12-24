@@ -23,7 +23,7 @@ final readonly class FinishedGates
         foreach (explode("\n", $stepOutput) as $line) {
             $fields = json_decode($line);
 
-            // A failed gate has finished too; a line cut short is no JSON and names none.
+            // Any verdict counts, because a failed gate has finished too, while a line cut short is no JSON and names none.
             if ($fields instanceof stdClass && is_string($fields->gate ?? null) && is_bool($fields->ok ?? null)) {
                 $names[] = $fields->gate;
             }

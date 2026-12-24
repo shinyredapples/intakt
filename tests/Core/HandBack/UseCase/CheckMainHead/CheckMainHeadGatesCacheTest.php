@@ -66,29 +66,24 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     /** @var list<JobSpec> */
     private array $ran = [];
 
-    /** @var array<string, string> */
-    private array $leftInTheFolder = ['phpstan/resultCache.php' => "<?php return [];\n"];
-
-    private string $staticGates = self::STATIC_GATES;
-
     /**
-     * @return iterable<string, array{JobCause, ?string, string, CheckVerdict}>
+     * @return iterable<string, array{JobResult, CheckVerdict}>
      */
     public static function checksWhoseStaticGatesEnded(): iterable
     {
-        yield 'passed' => [JobCause::Exited, "passed\n", self::STATIC_GATES_ENDED."{\"gate\":\"tests\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n", CheckVerdict::Passed];
-        yield 'failed in its tests' => [JobCause::Exited, "failed 1\n", self::STATIC_GATES_ENDED."{\"gate\":\"tests\",\"ok\":false}\n{\"result\":\"fail\",\"failed\":[\"tests\"]}\n", CheckVerdict::Failed];
-        yield 'failed in a static gate' => [JobCause::Exited, "failed 1\n", "{\"gate\":\"cs\",\"ok\":false}\n{\"gate\":\"rector\",\"ok\":true}\n{\"result\":\"fail\",\"failed\":[\"cs\"]}\n", CheckVerdict::Failed];
-        yield 'timed out in its tests' => [JobCause::TimedOut, null, self::STATIC_GATES_ENDED, CheckVerdict::TimedOut];
-        yield 'killed for memory in its tests' => [JobCause::MemoryKilled, null, self::STATIC_GATES_ENDED, CheckVerdict::MemoryKilled];
+        yield 'passed' => [self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED."{\"gate\":\"tests\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n", ['check-result' => "passed\n"]), CheckVerdict::Passed];
+        yield 'failed in its tests' => [self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED."{\"gate\":\"tests\",\"ok\":false}\n{\"result\":\"fail\",\"failed\":[\"tests\"]}\n", ['check-result' => "failed 1\n"]), CheckVerdict::Failed];
+        yield 'failed in a static gate' => [self::endedWith(JobCause::Exited, "{\"gate\":\"cs\",\"ok\":false}\n{\"gate\":\"rector\",\"ok\":true}\n{\"result\":\"fail\",\"failed\":[\"cs\"]}\n", ['check-result' => "failed 1\n"]), CheckVerdict::Failed];
+        yield 'timed out in its tests' => [self::endedWith(JobCause::TimedOut, self::STATIC_GATES_ENDED), CheckVerdict::TimedOut];
+        yield 'killed for memory in its tests' => [self::endedWith(JobCause::MemoryKilled, self::STATIC_GATES_ENDED), CheckVerdict::MemoryKilled];
     }
 
     #[DataProvider('checksWhoseStaticGatesEnded')]
-    public function testACheckOfMainWhoseStaticGatesEndedSavesItsCacheWhateverItsVerdict(JobCause $cause, ?string $result, string $gateOutput, CheckVerdict $verdict): void
+    public function testACheckOfMainWhoseStaticGatesEndedSavesItsCacheWhateverItsVerdict(JobResult $left, CheckVerdict $verdict): void
     {
         $main = $this->givenMainLocks();
 
-        $seen = $this->whenMainIsChecked($this->runnerLeaving($cause, $result, $gateOutput));
+        $seen = $this->whenMainIsChecked($this->runnerLeaving($left));
 
         self::assertSame($verdict, $seen);
         $entry = $this->onlyEntry();
@@ -97,22 +92,22 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     }
 
     /**
-     * @return iterable<string, array{JobCause, ?string, string}>
+     * @return iterable<string, array{JobResult}>
      */
     public static function checksStoppedBeforeTheStaticGatesEnded(): iterable
     {
-        yield 'timed out during a static gate' => [JobCause::TimedOut, null, "{\"gate\":\"cs\",\"ok\":true}\n"];
-        yield 'timed out while a gate line was written' => [JobCause::TimedOut, null, "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"o"];
-        yield 'killed for memory before any gate ended' => [JobCause::MemoryKilled, null, ''];
-        yield 'missing tools' => [JobCause::Exited, "failed 2\n", "{\"error\":\"missing tools\",\"missing\":[\"gitleaks\"]}\n"];
+        yield 'timed out during a static gate' => [self::endedWith(JobCause::TimedOut, "{\"gate\":\"cs\",\"ok\":true}\n")];
+        yield 'timed out while a gate line was written' => [self::endedWith(JobCause::TimedOut, "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"o")];
+        yield 'killed for memory before any gate ended' => [self::endedWith(JobCause::MemoryKilled, '')];
+        yield 'missing tools' => [self::endedWith(JobCause::Exited, "{\"error\":\"missing tools\",\"missing\":[\"gitleaks\"]}\n", ['check-result' => "failed 2\n"])];
     }
 
     #[DataProvider('checksStoppedBeforeTheStaticGatesEnded')]
-    public function testACheckOfMainStoppedBeforeEveryStaticGateEndedSavesNothing(JobCause $cause, ?string $result, string $gateOutput): void
+    public function testACheckOfMainStoppedBeforeEveryStaticGateEndedSavesNothing(JobResult $left): void
     {
         $this->givenMainLocks();
 
-        $this->whenMainIsChecked($this->runnerLeaving($cause, $result, $gateOutput));
+        $this->whenMainIsChecked($this->runnerLeaving($left));
 
         self::assertSame([], $this->entries());
         self::assertDirectoryDoesNotExist($this->ranCheck()->kept->hostPath ?? '');
@@ -121,9 +116,8 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     public function testACheckWithoutAListOfStaticGatesSavesNothing(): void
     {
         $this->givenMainLocks();
-        $this->staticGates = '';
 
-        $this->whenMainIsChecked($this->passingRunner());
+        $this->whenMainIsChecked($this->runnerLeaving(self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED, ['check-result' => "passed\n", 'static-gates' => ''])));
 
         self::assertSame([], $this->entries());
     }
@@ -131,9 +125,8 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     public function testAGateThatWritesNothingIntoTheFolderSavesNoEmptyCache(): void
     {
         $this->givenMainLocks();
-        $this->leftInTheFolder = [];
 
-        $this->whenMainIsChecked($this->passingRunner());
+        $this->whenMainIsChecked($this->passingRunner(static function (): void {}));
 
         self::assertSame([], $this->entries());
     }
@@ -233,6 +226,10 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
     public function testAFolderTheJobLeftUnreadableLeavesTheVerdictAndIsLogged(): void
     {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('Root reads a folder whatever its mode.');
+        }
+
         $this->givenMainLocks();
 
         $verdict = $this->whenMainIsChecked($this->passingRunner(static function (string $folder): void {
@@ -240,7 +237,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         }));
 
         self::assertSame(CheckVerdict::Passed, $verdict);
-        self::assertSame(['Saving the gates cache of a check of main failed.'], array_slice($this->warnings(), 0, 1));
+        self::assertSame(['Saving the gates cache of a check of main failed.', 'The gates cache folder of a check of main could not be removed.'], $this->warnings());
         self::assertSame([], $this->entries());
     }
 
@@ -341,6 +338,19 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         $this->history->remove();
     }
 
+    /**
+     * @param array<string, string> $files
+     */
+    private static function endedWith(JobCause $cause, string $gateOutput, array $files = []): JobResult
+    {
+        return new JobResult(new JobEnd($cause, 0), OutputFiles::of([
+            'check.log' => self::INSTALLED.$gateOutput,
+            'check-step' => strlen(self::INSTALLED)."\n",
+            'static-gates' => self::STATIC_GATES,
+            ...$files,
+        ]));
+    }
+
     private function givenMainLocks(): string
     {
         $this->history->checkout('main');
@@ -350,11 +360,106 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         return $main;
     }
 
+    /**
+     * @param ?callable(string): void $fillsTheFolder
+     */
+    private function runnerLeaving(JobResult $left, ?callable $fillsTheFolder = null): JobRunner
+    {
+        $fillsTheFolder ??= static function (string $folder): void {
+            new Filesystem()->dumpFile($folder.'/phpstan/resultCache.php', "<?php return [];\n");
+        };
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($left, $fillsTheFolder): JobResult {
+            $this->ran[] = $spec;
+
+            if (!str_starts_with($spec->id->value, 'check-')) {
+                return $this->probedOrInstalled($spec);
+            }
+
+            if ($spec->kept instanceof JobKeptFolder) {
+                $fillsTheFolder($spec->kept->hostPath);
+            }
+
+            return $left;
+        });
+
+        return $runner;
+    }
+
+    private function probedOrInstalled(JobSpec $spec): JobResult
+    {
+        if ($spec->kept instanceof JobKeptFolder) {
+            new Filesystem()->dumpFile($spec->kept->hostPath.'/vendor/composer/installed.json', "{}\n");
+        }
+
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['platform' => '8.5.12', 'install-result' => "installed\n"]));
+    }
+
     private function whenMainIsChecked(JobRunner $runner, ?string $configuredCommand = null): CheckVerdict
     {
         $jobs = new CheckJobsFor($this->history->folder, logger: $this->logger);
 
         return new CheckMainHead(new RepositoryGit(new HardenedGit()), $jobs->headInJob($runner))->run($this->history->mirror, 'job-image', $configuredCommand)->verdict;
+    }
+
+    private function onlyEntry(): string
+    {
+        $entries = $this->entries();
+        self::assertCount(1, $entries);
+
+        return $entries[0];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function entries(): array
+    {
+        $entries = glob($this->history->folder.'/gates-caches/*/*');
+
+        return false === $entries ? [] : $entries;
+    }
+
+    private function ranCheck(): JobSpec
+    {
+        $check = array_last($this->ran);
+        self::assertInstanceOf(JobSpec::class, $check);
+        self::assertStringStartsWith('check-', $check->id->value);
+
+        return $check;
+    }
+
+    /**
+     * @param ?callable(string): void $fillsTheFolder
+     */
+    private function passingRunner(?callable $fillsTheFolder = null): JobRunner
+    {
+        return $this->runnerLeaving(self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED, ['check-result' => "passed\n"]), $fillsTheFolder);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function keysOfTheEntries(): array
+    {
+        return array_map(static fn (string $entry): string => substr($entry, -64), $this->entries());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function warnings(): array
+    {
+        $messages = [];
+
+        foreach ($this->logger->cleanLogs() as $log) {
+            self::assertIsArray($log);
+            self::assertSame('warning', $log[0]);
+            self::assertIsString($log[1]);
+            $messages[] = $log[1];
+        }
+
+        return $messages;
     }
 
     private function verdictWithRunLocksOn(PersistingStoreInterface $store): CheckVerdict
@@ -366,45 +471,6 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         );
 
         return new CheckMainHead(new RepositoryGit(new HardenedGit()), $jobs->headInJob($this->passingRunner()))->run($this->history->mirror, 'job-image', null)->verdict;
-    }
-
-    /**
-     * @param ?callable(string): void $inTheFolder
-     */
-    private function passingRunner(?callable $inTheFolder = null): JobRunner
-    {
-        return $this->runnerLeaving(JobCause::Exited, "passed\n", self::STATIC_GATES_ENDED, $inTheFolder);
-    }
-
-    /**
-     * @param ?callable(string): void $inTheFolder
-     */
-    private function runnerLeaving(JobCause $cause, ?string $result, string $gateOutput, ?callable $inTheFolder = null): JobRunner
-    {
-        $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($cause, $result, $gateOutput, $inTheFolder): JobResult {
-            $this->ran[] = $spec;
-
-            if (!str_starts_with($spec->id->value, 'check-')) {
-                return $this->probedOrInstalled($spec);
-            }
-
-            if ($spec->kept instanceof JobKeptFolder) {
-                foreach ($this->leftInTheFolder as $path => $contents) {
-                    new Filesystem()->dumpFile($spec->kept->hostPath.'/'.$path, $contents);
-                }
-
-                if (null !== $inTheFolder) {
-                    $inTheFolder($spec->kept->hostPath);
-                }
-            }
-
-            $files = ['check.log' => self::INSTALLED.$gateOutput, 'check-step' => strlen(self::INSTALLED)."\n", 'static-gates' => $this->staticGates];
-
-            return new JobResult(new JobEnd($cause, 0), OutputFiles::of(null === $result ? $files : [...$files, 'check-result' => $result]));
-        });
-
-        return $runner;
     }
 
     private function runnerOfTheRealScript(): JobRunner
@@ -439,66 +505,5 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         });
 
         return $runner;
-    }
-
-    private function probedOrInstalled(JobSpec $spec): JobResult
-    {
-        if ($spec->kept instanceof JobKeptFolder) {
-            new Filesystem()->dumpFile($spec->kept->hostPath.'/vendor/composer/installed.json', "{}\n");
-        }
-
-        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of(['platform' => '8.5.12', 'install-result' => "installed\n"]));
-    }
-
-    private function ranCheck(): JobSpec
-    {
-        $check = array_last($this->ran);
-        self::assertInstanceOf(JobSpec::class, $check);
-        self::assertStringStartsWith('check-', $check->id->value);
-
-        return $check;
-    }
-
-    private function onlyEntry(): string
-    {
-        $entries = $this->entries();
-        self::assertCount(1, $entries);
-
-        return $entries[0];
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function entries(): array
-    {
-        $entries = glob($this->history->folder.'/gates-caches/*/*');
-
-        return false === $entries ? [] : $entries;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function keysOfTheEntries(): array
-    {
-        return array_map(static fn (string $entry): string => substr($entry, -64), $this->entries());
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function warnings(): array
-    {
-        $messages = [];
-
-        foreach ($this->logger->cleanLogs() as $log) {
-            self::assertIsArray($log);
-            self::assertSame('warning', $log[0]);
-            self::assertIsString($log[1]);
-            $messages[] = $log[1];
-        }
-
-        return $messages;
     }
 }

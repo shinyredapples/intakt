@@ -24,7 +24,7 @@ final class FinishedGatesTest extends TestCase
         self::assertTrue(FinishedGates::in("{\"gate\":\"cs\",\"ok\":false,\"findings\":[\"a.php\"]}\n{\"gate\":\"rector\",\"ok\":true}\n")->holdEveryStaticGateOf(self::LISTING));
     }
 
-    // A stop can fall between a line's last byte and its line break.
+    // Because a stop can fall between a line's last byte and its line break.
     public function testAWholeGateLineWithoutItsLineBreakCountsAsFinished(): void
     {
         self::assertTrue(FinishedGates::in("{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}")->holdEveryStaticGateOf(self::LISTING));

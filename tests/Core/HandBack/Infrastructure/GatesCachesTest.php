@@ -145,6 +145,30 @@ final class GatesCachesTest extends TestCase
         $caches->save($this->folder.'/run', new GatesCacheOrigin($repository, $commit, $this->key()));
     }
 
+    /**
+     * @return list<string>
+     */
+    private function commitsOf(string $repository): array
+    {
+        return array_map(static function (string $entry): string {
+            $record = json_decode(new Filesystem()->readFile($entry.'/entry.json'), true);
+            self::assertIsArray($record);
+            self::assertIsString($record['commit']);
+
+            return $record['commit'];
+        }, $this->entriesOf($repository));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function entriesOf(string $repository): array
+    {
+        $entries = glob($this->projectFolder($repository).'/*');
+
+        return false === $entries ? [] : $entries;
+    }
+
     private function key(): GatesCacheKey
     {
         return GatesCacheKey::of("100644 blob abc\tcomposer.lock\0", '8.5.12');
@@ -158,29 +182,5 @@ final class GatesCachesTest extends TestCase
     private function projectFolder(string $repository): string
     {
         return $this->store().'/'.hash('sha256', $repository);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function entriesOf(string $repository): array
-    {
-        $entries = glob($this->projectFolder($repository).'/*');
-
-        return false === $entries ? [] : $entries;
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function commitsOf(string $repository): array
-    {
-        return array_map(static function (string $entry): string {
-            $record = json_decode(new Filesystem()->readFile($entry.'/entry.json'), true);
-            self::assertIsArray($record);
-            self::assertIsString($record['commit']);
-
-            return $record['commit'];
-        }, $this->entriesOf($repository));
     }
 }
