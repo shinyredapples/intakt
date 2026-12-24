@@ -252,6 +252,33 @@ final class StoredChangeRequestsTest extends KernelTestCase
         self::assertSame([0, 0], [$this->requests()->completedCycles('alpha', RoundFixture::CHANGE), $this->requests()->completedCycles('beta', 'https://github.com/acme/widget/pull/99')]);
     }
 
+    public function testRedCiSendBacksOfHeadsBehindMainCompleteNoCycleHoweverMany(): void
+    {
+        $this->sentBackBehindMain(4);
+
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testASendBackBehindMainBetweenCountedOnesNeitherCountsNorStartsANewRow(): void
+    {
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 1);
+        $this->sentBackBehindMain(1);
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 1);
+        self::assertSame(0, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+
+        $this->sentBackForRedCi(RoundFixture::CHANGE, 1);
+        self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
+    public function testRowsThatDoNotSayWhetherTheHeadContainedMainStillCount(): void
+    {
+        foreach (range(1, 3) as $ignored) {
+            $this->recorded('{"project":"alpha","change":"'.RoundFixture::CHANGE.'","head":"'.SampleIdentity::HEAD.'","failed_jobs":2,"requests_before":0,"cause":"ci_failed"}');
+        }
+
+        self::assertSame(1, $this->requests()->completedCycles('alpha', RoundFixture::CHANGE));
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -261,9 +288,20 @@ final class StoredChangeRequestsTest extends KernelTestCase
     private function sentBackForRedCi(string $change, int $times, int $requestsBefore = 0): void
     {
         foreach (range(1, $times) as $ignored) {
-            $payload = StoredSerializerFactory::create()->serialize(new RedCiSentBack('alpha', $change, SampleIdentity::HEAD, 2, $requestsBefore), JsonEncoder::FORMAT);
-            self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'alpha'))->succeeded());
+            $this->recorded(StoredSerializerFactory::create()->serialize(new RedCiSentBack('alpha', $change, SampleIdentity::HEAD, 2, $requestsBefore), JsonEncoder::FORMAT));
         }
+    }
+
+    private function sentBackBehindMain(int $times): void
+    {
+        foreach (range(1, $times) as $ignored) {
+            $this->recorded(StoredSerializerFactory::create()->serialize(new RedCiSentBack('alpha', RoundFixture::CHANGE, SampleIdentity::HEAD, 2, 0, containedMain: false), JsonEncoder::FORMAT));
+        }
+    }
+
+    private function recorded(string $payload): void
+    {
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'alpha'))->succeeded());
     }
 
     private function changes(): Verdict

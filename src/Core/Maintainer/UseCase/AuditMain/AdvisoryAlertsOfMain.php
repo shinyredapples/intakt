@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Maintainer\UseCase\AuditMain;
 
 use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlertsChanged;
 use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
 use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -15,6 +16,7 @@ use Intakt\Plugin\Notifier\Contract\Notices;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockInterface;
+use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // Tells the owner and starts nothing, because at the limit of open pull requests, and in an install that only reviews, no build would take the issue (docs/design/05-architecture/08-merge.md#blockers).
 final readonly class AdvisoryAlertsOfMain
@@ -27,6 +29,7 @@ final readonly class AdvisoryAlertsOfMain
         private AdvisoryBlockers $blockers,
         private Notices $notices,
         private LoggerInterface $logger,
+        private EventDispatcherInterface $events,
     ) {
     }
 
@@ -47,6 +50,8 @@ final readonly class AdvisoryAlertsOfMain
      */
     public function raise(string $project, int $issue, LockInterface $lock): void
     {
+        // Before the renewal, because the ledger already holds the alert and a later look at the same failure raises nothing, so a lost lock must not keep it from an open page.
+        $this->events->dispatch(new AdvisoryAlertsChanged());
         // Renewed before the alert is read, because filing can outlast the lock and the tick that took it may have ended the alert.
         $lock->refresh();
         $alert = array_find($this->alerts->standingOldestFirst(), static fn (AdvisoryAlert $standing): bool => $standing->isAbout($project, $issue));
@@ -74,13 +79,21 @@ final readonly class AdvisoryAlertsOfMain
         $lock->refresh();
 
         if ($closed) {
-            $this->alerts->end($alert);
+            $this->end($alert);
 
             return;
         }
 
         // Again for an issue still open, because a tick that died after it recorded the filing pushed nothing; Notices pushes each issue once.
         $this->push($alert);
+    }
+
+    // Announced at each end and not once after the look, because a lock lost at a later alert stops the look.
+    private function end(AdvisoryAlert $alert): void
+    {
+        if ($this->alerts->end($alert)) {
+            $this->events->dispatch(new AdvisoryAlertsChanged());
+        }
     }
 
     private function push(AdvisoryAlert $alert): void
