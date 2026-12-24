@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\ReviewerForLoop\Infrastructure;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -43,7 +44,6 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RecordedEvents::class)]
 final class LedgerTaskReportTest extends TestCase
 {
-    // The pull request a build of issue 42 opened, as the stub of IssueOfChange knows it.
     private const string CHANGE = 'https://github.com/acme/alpha/pull/7';
     private const string CHANGE_OF_THE_LOOP = 'https://github.com/acme/alpha/pull/8';
     private const string LAST_WEEK = '2026-12-10T10:00:00Z';
@@ -219,7 +219,9 @@ final class LedgerTaskReportTest extends TestCase
 
     private function append(LedgerEventKind $kind, string $payload, string $at = self::THIS_WEEK): string
     {
-        $row = new RecordedEvent(Uuid::v4(), new LedgerEvent($kind, $payload), new DateTimeImmutable($at));
+        $recordedAt = DateTimeImmutable::createFromFormat(DATE_ATOM, $at, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $recordedAt);
+        $row = new RecordedEvent(Uuid::v4(), new LedgerEvent($kind, $payload), $recordedAt);
         $this->rows[] = $row;
 
         return $row->id->toRfc4122();

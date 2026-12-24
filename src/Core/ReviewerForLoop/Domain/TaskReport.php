@@ -6,9 +6,10 @@ namespace Intakt\Core\ReviewerForLoop\Domain;
 
 final readonly class TaskReport
 {
+    // Builds and send-backs as the task number of each, because the report needs nothing else of them.
     /**
-     * @param list<int>          $builds    the task of each build
-     * @param list<int>          $sendBacks the task of each send-back
+     * @param list<int>          $builds
+     * @param list<int>          $sendBacks
      * @param list<TaskHandOver> $handOvers
      */
     public function __construct(

@@ -37,16 +37,6 @@ final readonly class LedgerTaskReport
         );
     }
 
-    /**
-     * @param array<int, TaskEvent> $events
-     *
-     * @return list<int>
-     */
-    private function tasksOf(array $events): array
-    {
-        return array_values(array_map(static fn (TaskEvent $event): int => $event->task, $events));
-    }
-
     // By the clone, because each run that starts a build job passes it exactly once, while a parked bug task has a build job row without a job and a killed job has none.
     private function isBuild(TaskEvent $event): bool
     {
@@ -55,6 +45,16 @@ final readonly class LedgerTaskReport
         return LedgerEventKind::BuildStepEnded === $event->recorded->event->kind
             && BuildStep::Clone->value === $fields->text('step')
             && BuildStepOutcome::Passed->value === $fields->text('outcome');
+    }
+
+    /**
+     * @param array<int, TaskEvent> $events
+     *
+     * @return list<int>
+     */
+    private function tasksOf(array $events): array
+    {
+        return array_values(array_map(static fn (TaskEvent $event): int => $event->task, $events));
     }
 
     // Without a merge of main after a blocker, because nothing sent that head back.

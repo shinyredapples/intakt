@@ -64,27 +64,37 @@ final readonly class LedgerTaskEvents
 
         foreach ($this->ledger->readOfKinds(...self::KINDS) as $recorded) {
             $fields = PayloadFields::of($recorded);
-            $kind = $recorded->event->kind;
-            $round = $fields->text('round') ?? '';
+            $change = $this->changeNamedIn($fields, $project, $changesOfRounds);
 
-            if (LedgerEventKind::RecurringP1HandedOver === $kind && isset($changesOfRounds[$round])) {
-                $rows[] = [$recorded, $changesOfRounds[$round]];
-            }
-
-            if ($project !== $fields->text('project')) {
+            if (null === $change) {
                 continue;
             }
 
-            $change = ChangeAddress::canonical($fields->text('change') ?? '');
+            if (LedgerEventKind::ReviewStarted === $recorded->event->kind) {
+                $changesOfRounds[$fields->text('round') ?? ''] = $change;
 
-            if (LedgerEventKind::ReviewStarted === $kind) {
-                $changesOfRounds[$round] = $change;
-            } else {
-                $rows[] = [$recorded, $change];
+                continue;
             }
+
+            $rows[] = [$recorded, $change];
         }
 
         return $rows;
+    }
+
+    // Null for a row of another project. Read through the round's start for a hand-over on a recurring P1, because that row names only its round.
+    /**
+     * @param array<string, string> $changesOfRounds
+     */
+    private function changeNamedIn(PayloadFields $fields, string $project, array $changesOfRounds): ?string
+    {
+        if ($fields->lacks('project')) {
+            $round = $fields->text('round');
+
+            return null === $round ? null : $changesOfRounds[$round] ?? null;
+        }
+
+        return $project === $fields->text('project') ? ChangeAddress::canonical($fields->text('change') ?? '') : null;
     }
 
     /**
