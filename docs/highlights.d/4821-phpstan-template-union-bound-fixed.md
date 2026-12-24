@@ -1,0 +1,2 @@
+## Found in the beta
+| PHPStan: a static factory's template argument infers the class template as its union bound, so `new self($source)` no longer returns `self<S>` | in progress | #4655, #4821, `upstream/phpstan-template-union-bound-inference/` | fixed upstream by `phpstan/phpstan-src` commit 9009ca679 (another author's), released in 2.4.1; fails at `phpstan/phpstan` 2.4.0, passes at 2.3.7 and 2.4.1 (checked 2026-12-24); nothing filed |

@@ -356,7 +356,7 @@ Readings usually come back by themselves. A newer reading of the account removes
 
 A stalled blocker is a fix for main everyone waits for. If nobody works on it 30 minutes after its checks passed, its card names the holdup (a finding, missing approval or red check) and opens the pull request.
 
-An advisory blocker is an issue Intakt files when packages main uses have known security holes. No build starts by itself. Reload to see its card come or go.
+An advisory blocker is an issue Intakt files when packages main uses have known security holes. No build starts by itself. Its card comes and goes without a reload.
 
 When nothing waits, the page says **Nothing needs you**. Cards of the other kinds above, and answering an item on the page, come later.
 
