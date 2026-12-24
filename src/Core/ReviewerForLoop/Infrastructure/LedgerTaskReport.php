@@ -39,20 +39,6 @@ final readonly class LedgerTaskReport
         );
     }
 
-    // By the clone, because a run passes it once before its build job and a job killed with its worker leaves no build_job row; not a run parked before its job, which passed the clone too.
-    /**
-     * @param array<string, true> $parked
-     */
-    private function isBuild(TaskEvent $event, array $parked): bool
-    {
-        $fields = PayloadFields::of($event->recorded);
-
-        return LedgerEventKind::BuildStepEnded === $event->recorded->event->kind
-            && BuildStep::Clone->value === $fields->text('step')
-            && BuildStepOutcome::Passed->value === $fields->text('outcome')
-            && !isset($parked[$fields->text('run') ?? '']);
-    }
-
     // Told by the usage, because a job that ran and asked a question records what its session used, while a bug task parked for a missing part ran none. Read from rows of any time, because the row can follow the week its clone ended in.
     /**
      * @param list<TaskEvent> $events
@@ -73,6 +59,20 @@ final readonly class LedgerTaskReport
         }
 
         return $runs;
+    }
+
+    // By the clone, because a run passes it once before its build job and a job killed with its worker leaves no build_job row; not a run parked before its job, which passed the clone too.
+    /**
+     * @param array<string, true> $parked
+     */
+    private function isBuild(TaskEvent $event, array $parked): bool
+    {
+        $fields = PayloadFields::of($event->recorded);
+
+        return LedgerEventKind::BuildStepEnded === $event->recorded->event->kind
+            && BuildStep::Clone->value === $fields->text('step')
+            && BuildStepOutcome::Passed->value === $fields->text('outcome')
+            && !isset($parked[$fields->text('run') ?? '']);
     }
 
     /**
