@@ -53,14 +53,12 @@ final readonly class RoundDecision
         return $quorum instanceof QuorumPolicy ? $this->decision->of($quorum, $votes) : Decision::Blocked;
     }
 
-    // A reviewer without a verdict votes as blocked, so a failed review can never help a quorum; a verdict counts as the judge step counted it, and as it was given when that step counted no vote for it (a round judged before votes were counted).
     /**
      * @param array<string, Decision> $counted
      */
     private function voteOf(RoundReviewer $reviewer, array $counted): PanelVerdict
     {
-        $given = $this->verdicts->ofReviewer($reviewer)?->verdict;
-        $vote = $given instanceof Decision ? $counted[$reviewer->id()->toRfc4122()] ?? $given : Decision::Blocked;
+        $vote = $this->decision->voteOf($this->verdicts->ofReviewer($reviewer)?->verdict, $counted[$reviewer->id()->toRfc4122()] ?? null);
 
         return new PanelVerdict($reviewer->tier(), new Verdict($vote, [], [], []), ReviewLane::ofRole($reviewer->roleName()));
     }

@@ -3429,9 +3429,21 @@ It prints the week, then a table with one row per task and these columns, then t
 
 The last line of the totals gives the number of merged tasks, and the cycles and tokens per merged task.
 
-A pull request that no build of this install opened is left out, so your other loop's work does not show. The report shows no limits, reset times or recorded failure texts, and no comparison with another loop.
+A pull request that no build of this install opened is left out, so your other loop's work does not show without `--loop`. The report shows no limits, reset times or recorded failure texts.
 
-A week with nothing recorded, or a project Intakt knows nothing about, says so and exits with 0. An `--until` that is not such a moment is refused with exit code 2. When GitHub cannot be read, accepts no more reads for now, or does not find a pull request in the project's own repository, the command says so, prints no report and exits with 1.
+**Beside another loop.** Add `--loop=<account>` with the account that opens that loop's pull requests, as GitHub shows their author, for example `--loop='my-loop[bot]'`. The report then also lists that loop's tasks, and ends with a table of both sides' totals.
+
+A task of the other loop is an issue that one of its pull requests closes (`Closes #12`). A pull request that closes no issue is left out and counted in a last line. The columns mean:
+
+- `builds`: pull requests opened in the week plus send-backs, always `at least`, because a run that pushed nothing leaves no trace.
+- `send-backs`: heads that Intakt's review or a failed CI run sent back and that a newer head followed. Intakt's review counts only in a project with the mode `reviewer-for-loop`. What the loop's own reviewers sent back is not recorded.
+- `cycles to merge`: as above, from the loop's pull requests and send-backs.
+
+`not recorded` means that neither Intakt's records nor GitHub holds the figure. The report never estimates one. Hand-overs and tokens of the other loop are not shown.
+
+The table of both sides counts each pull request and each send-back once, also when it closes two issues. The report reads that project's newest 5000 pull requests. When there are more, it says so, shows send-backs as `at least`, and shows merged tasks and their cycles as `not recorded`.
+
+A week with nothing recorded, or a project Intakt knows nothing about, says so and exits with 0. An `--until` that is not such a moment, or a blank `--loop`, is refused with exit code 2. When GitHub cannot be read, accepts no more reads for now, or does not find a pull request in the project's own repository, the command says so, prints no report and exits with 1.
 
 A pull request whose address names another repository, for example from before the project moved, adds no merge, cycle or review tokens. The last line says how many there were.
 

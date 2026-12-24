@@ -171,6 +171,10 @@ Tests of the search's start: `GitHubTaskPartsTest` (a retry planned days after t
 
 `mergedAt(project, ChangeId)` returns the merge moment in UTC, or null for a pull request that is not merged and for a local branch, with the same failures. It takes the state and `merged_at` from one answer (`GitHubCiStartNudges::pullOf()`); a merged pull request without a readable moment is `ForgeReadFailed`. The [task report](task-report.md) calls it.
 
+`Plugin/Forge/Contract/PullRequestHistory::of(project)` returns `PastPullRequests`: open, closed and merged pull requests alike, each a `PastPullRequest` (address, author, the `IssueNumbers` its text closes, and when it was opened, closed and merged). Only the [task report](task-report.md#the-other-loops-tasks) calls it.
+
+`GitHubPullRequestHistory` reads `GET /pulls` with `state=all`, 100 per page by creation, newest first, and follows the `Link` header for at most 50 pages; `complete` is false when more remain. It asks `BudgetReserve::admitInformational()` before each page and keeps a pull request listed twice once. An answer it cannot read is `ForgeReadFailed`, an author that is neither `null` (a deleted account) nor an account with a name included. Test: `GitHubPullRequestHistoryTest`.
+
 Only `Plugin/Forge/Contract/ClosedPullRequestStop::readOpen()` calls `stateOf()`, for the watcher before its start transaction and for the review start ([A closed pull request](review-flow.md#a-closed-pull-request)); it answers true for `Open`, false for a local branch, and for a merged or closed pull request logs why and throws `PullRequestClosed`, the expected stop.
 
 The nudge is `PATCH` with `state` `closed`, then `open`, each answer checked to show that number in that state, else `ForgeWriteFailed`. The reopen is sent also when the close failed, because GitHub may have closed it anyway. Tests: `tests/Plugin/GitHubForge/GitHubCiStartNudgesTest.php`.

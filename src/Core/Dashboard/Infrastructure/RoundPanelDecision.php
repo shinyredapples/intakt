@@ -34,22 +34,19 @@ final readonly class RoundPanelDecision
             return $round;
         }
 
-        $votes = array_map(static fn (ReviewerOutcome $outcome): PanelVerdict => new PanelVerdict(Tier::from($outcome->tier), new Verdict(self::voteOf($outcome, $counted), [], [], []), ReviewLane::ofRole($outcome->role)), $round->outcomes);
-        $unstarted = array_fill(0, max(0, $round->reviewers - count($votes)), new PanelVerdict(Tier::Standard, new Verdict(Decision::Blocked, [], [], [])));
+        $votes = array_map(fn (ReviewerOutcome $outcome): PanelVerdict => new PanelVerdict(Tier::from($outcome->tier), new Verdict($this->voteOf($outcome, $counted), [], [], []), ReviewLane::ofRole($outcome->role)), $round->outcomes);
 
-        return $round->decidedAs($this->decision->of($round->quorum, [...$votes, ...$unstarted]));
+        return $round->decidedAs($this->decision->of($round->quorum, $this->decision->withSilentReviewers($votes, $round->reviewers)));
     }
 
-    // A reviewer without a verdict votes as blocked, as in the Review module, so a failed or unstarted reviewer never helps a quorum; an answer counts as the judge step recorded it, as the console counts it.
+    // Only an answered reviewer has given a verdict, so a failed or unstarted one votes as blocked.
     /**
      * @param array<string, Decision> $counted
      */
-    private static function voteOf(ReviewerOutcome $outcome, array $counted): Decision
+    private function voteOf(ReviewerOutcome $outcome, array $counted): Decision
     {
-        if (ReviewerProgress::Answered !== $outcome->progress) {
-            return Decision::Blocked;
-        }
+        $given = ReviewerProgress::Answered === $outcome->progress ? $outcome->decision : null;
 
-        return $counted[$outcome->id] ?? $outcome->decision ?? Decision::Blocked;
+        return $this->decision->voteOf($given, $counted[$outcome->id] ?? null);
     }
 }
