@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Exception\InvalidArgumentException;
-use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
