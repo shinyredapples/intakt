@@ -70,7 +70,7 @@ final readonly class HandBackFile
         }
     }
 
-    // Here for both checks, because the pre-push check strips the original bundle again and with other credentials it would test another head than the one that is pushed.
+    // Here for both checks, because with other credentials the pre-push check would test another head than the one that is pushed.
     private function credentialsOf(BuildJobOutcome $built): JobCredentials
     {
         return $built->login instanceof AccountLogin ? new JobCredentials($built->login->token()) : new JobCredentials();

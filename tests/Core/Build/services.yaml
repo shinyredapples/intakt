@@ -3,7 +3,7 @@ parameters:
     env(BUILD_RECORDING): ''
     # Empty unless a run of intakt:build:task names the folder the scripted build job hands back.
     env(BUILD_JOB_OUTPUT): ''
-    # Empty unless a run of intakt:build:task names the folder of a scripted `claude` the real build script is to run.
+    # Empty unless a run of intakt:build:task names the folder of a scripted `claude`.
     env(BUILD_JOB_CLI): ''
     # Empty unless a run of intakt:build:rework names a recording of pull requests.
     env(REWORK_RECORDING): ''

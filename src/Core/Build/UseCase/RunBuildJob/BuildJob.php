@@ -23,7 +23,7 @@ final readonly class BuildJob
         public string $image,
         // None by default, because a job started by hand with intakt:build:run belongs to no run of a task.
         public TaskSoFar $earlier = new TaskSoFar(0, 0),
-        // The one credential a job may hold, picked by the orchestrator; none for a job started by hand, because nothing there compares what comes back with it.
+        // The one credential a job may hold; none for a job started by hand, because nothing there checks what comes back for it.
         public ?AccountLogin $login = null,
     ) {
     }

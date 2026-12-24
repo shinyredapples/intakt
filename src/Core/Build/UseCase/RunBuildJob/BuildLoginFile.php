@@ -17,7 +17,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
 
-// The login a build job holds, as a read-only input file, because a command line is shown in process lists and messages and a job takes no environment from the orchestrator.
+// The login a build job holds, as a read-only input file, because a command line shows in process lists and a job takes no environment from the orchestrator.
 final readonly class BuildLoginFile
 {
     private const string PREFIX = 'build-login-';
@@ -58,7 +58,7 @@ final readonly class BuildLoginFile
         }
     }
 
-    // Because a killed worker never reaches the finally that removes its login; past the job's time limit and only once its lock is free, so no login a job still needs is removed.
+    // Because a killed worker never removes its login; past the job's time limit and only once its lock is free, so no login still needed goes.
     private function removeLeftBehind(): void
     {
         // A folder that cannot be listed is left as it is, because Finder would fail the build for a mere cleanup.
@@ -74,7 +74,7 @@ final readonly class BuildLoginFile
         }
     }
 
-    // A file that cannot be opened counts as in use, because only a lock that was got proves that its owner is gone, so @ hides no reason that matters.
+    // A file that cannot be opened counts as in use, because only a lock that was got proves its owner gone, so @ hides nothing that matters.
     private function isFree(SplFileInfo $file): bool
     {
         $handle = @fopen($file->getPathname(), 'r');
@@ -117,7 +117,7 @@ final readonly class BuildLoginFile
         return new IOException($reason, path: $file);
     }
 
-    // A failed removal is dropped, because it must hide neither the job's outcome nor its failure, and removeLeftBehind() tries the file again.
+    // A failed removal is dropped, because it must not hide how the job ended, and removeLeftBehind() tries again.
     private function removeQuietly(string $file): void
     {
         try {

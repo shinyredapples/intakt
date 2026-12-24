@@ -10,7 +10,7 @@ use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use LogicException;
 
-// A Claude Code account that is always free, because a build needs a login and most tests of a build are not about which account gives it.
+// A Claude Code account that is always free, because most tests of a build are not about its login.
 final readonly class OneLogin implements AccountLogins
 {
     public const string TOKEN = 'PLANT-build-login';

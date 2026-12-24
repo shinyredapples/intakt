@@ -39,7 +39,7 @@ final class BuildLoginTest extends TestCase
         self::assertSame(OneLogin::TOKEN, new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin)->pick()->token());
     }
 
-    // Read from the file and not from the container, because the tests' own services allow the dummy login.
+    // Read from the file, because the tests' own services allow the dummy login.
     public function testAnInstallShipsWithAutomatedBuildsRefused(): void
     {
         $config = Yaml::parseFile(dirname(__DIR__, 5).'/config/services.yaml', Yaml::PARSE_CONSTANT | Yaml::PARSE_CUSTOM_TAGS);

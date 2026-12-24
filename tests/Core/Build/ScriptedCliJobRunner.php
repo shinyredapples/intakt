@@ -17,7 +17,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Runs the build job's own command on this machine with a scripted `claude` first on its path, so it needs no container engine; with no folder set it serves the scripted output.
+// Runs the build job's own command on this machine with a scripted `claude` first on its path, so it needs no container engine.
 final readonly class ScriptedCliJobRunner implements JobRunner
 {
     public function __construct(
@@ -34,9 +34,9 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             return $this->scripted->run($spec, $watcher);
         }
 
-        // Because an installed CLI, next on the path, would run outside any container.
-        if (!is_file($this->cli.'/claude') || !is_executable($this->cli.'/claude')) {
-            throw new LogicException('BUILD_JOB_CLI holds no executable claude.');
+        // Because the path splits at a colon and is read from the work folder, and an installed CLI on it runs outside any container.
+        if (!str_starts_with($this->cli, '/') || str_contains($this->cli, ':') || !is_file($this->cli.'/claude') || !is_executable($this->cli.'/claude')) {
+            throw new LogicException('BUILD_JOB_CLI is no absolute folder, free of colons, with an executable claude.');
         }
 
         $files = new Filesystem();

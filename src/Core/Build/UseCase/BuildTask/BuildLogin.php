@@ -23,7 +23,7 @@ final readonly class BuildLogin
     ) {
     }
 
-    // Refused before an account is picked, so no pick is recorded for a job that never starts.
+    // Before an account is picked, so no pick is recorded for a job that never starts.
     /**
      * @throws BuildLoginUnprotected
      * @throws EveryAccountCoolingDown

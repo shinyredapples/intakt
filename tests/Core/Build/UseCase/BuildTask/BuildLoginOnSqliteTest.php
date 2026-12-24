@@ -28,7 +28,6 @@ use Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
-use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -118,9 +117,15 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().implode("\n", $this->recordedPayloads()));
     }
 
-    public function testWithoutTheScriptedCliNoInstalledOneRuns(): void
+    #[TestWith(['%s/none'], 'without a CLI')]
+    #[TestWith(['%s/cli:1'], 'split by the path')]
+    #[TestWith(['../../../../../../../../..%s/cli'], 'relative')]
+    public function testAFolderThatCouldStartAnInstalledCliIsRefused(string $cli): void
     {
-        $this->expectExceptionObject(new LogicException('BUILD_JOB_CLI holds no executable claude.'));
+        $this->scriptTheCli();
+        new Filesystem()->mirror($this->folder.'/cli', $this->folder.'/cli:1');
+        $this->setVariables(['BUILD_JOB_CLI' => sprintf($cli, $this->folder)]);
+        $this->expectExceptionMessage('BUILD_JOB_CLI is no');
 
         $this->build();
     }
@@ -202,7 +207,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     private function setVariables(array $variables): void
     {
         foreach ($variables as $name => $value) {
-            $this->saved[$name] = [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
+            $this->saved[$name] ??= [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
             $_SERVER[$name] = $_ENV[$name] = $value;
         }
     }

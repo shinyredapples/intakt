@@ -143,7 +143,7 @@ final readonly class RunBuildJob
         return $this->loginFile->whileMounted($job->login, fn (JobInput ...$login): BuildJobOutcome => $this->ranWith($job, ...array_values($login)))->ofJobHolding($job->login);
     }
 
-    // For a caller that picks a login, because a login picked for a tier on another provider would be a pick for a job that never starts.
+    // For a caller that picks a login, because a tier on another provider starts no job.
     /**
      * @throws TierResolutionFailure
      * @throws DeveloperNotOnClaudeCode

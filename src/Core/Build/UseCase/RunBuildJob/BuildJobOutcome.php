@@ -33,7 +33,7 @@ final readonly class BuildJobOutcome
         public ?ContextFigures $context = null,
         // Only in a built outcome, because only a job that bundled a smaller change leaves work out for size; untrusted until the head passes the checks.
         public ?BuildRemainder $remainder = null,
-        // The login the job held, because a new pick for the checks could name another account and miss the value this job could copy.
+        // The login the job held, because a new pick could name another account and miss the value this job could copy.
         public ?AccountLogin $login = null,
     ) {
     }
