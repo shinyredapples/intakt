@@ -49,6 +49,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\Exception\LockConflictedException;
@@ -543,7 +544,7 @@ final class AuditMainTest extends TestCase
         $records = new MainAuditRecords($this->ledger);
         $blockers = $this->blockers();
         // Without a standing alert, because this ledger answers no read of several kinds; AdvisoryAlertsOfMainTest and AuditMainOnSqliteTest cover them.
-        $alerts = new AdvisoryAlertsOfMain(new LedgerAdvisoryAlerts($this->ledger, new WatchedRepositories([]), $this->logger), $blockers, self::createStub(Notices::class), $this->logger);
+        $alerts = new AdvisoryAlertsOfMain(new LedgerAdvisoryAlerts($this->ledger, new WatchedRepositories([]), $this->logger), $blockers, self::createStub(Notices::class), $this->logger, new EventDispatcher());
         $blocker = new FileAdvisoryBlocker($records, new FiledAdvisoryBlockers($this->ledger), $blockers, $alerts, $this->logger);
 
         new AuditMain(new MainLooks($this->looks, $this->clock, $this->logger), new AuditFailureOnMain([$elsewhere, $forge], $evidence, $openHeads), new TrustedAudit($files, new ComposerAudit($this->filesystem, $this->logger, $this->auditSeconds)), $records, $blocker, $alerts, $this->locks, $this->logger)->auditWhereItsCiFails('alpha');

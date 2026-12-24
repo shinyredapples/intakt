@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlertsChanged;
 use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
 use Intakt\Core\Maintainer\UseCase\AuditMain\AdvisoryAlertsOfMain;
 use Intakt\Plugin\Forge\Contract\AdvisoryBlockers;
@@ -25,6 +26,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
 use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\Exception\LockConflictedException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
@@ -32,6 +34,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(AdvisoryAlertsOfMain::class)]
 #[UsesClass(AdvisoryAlert::class)]
+#[UsesClass(AdvisoryAlertsChanged::class)]
 #[UsesClass(LedgerAdvisoryAlerts::class)]
 #[UsesClass(LedgerNotices::class)]
 #[UsesClass(Notice::class)]
@@ -45,6 +48,10 @@ final class AdvisoryAlertsOfMainTest extends TestCase
     /** @var array<int, bool|RuntimeException> */
     private array $closed = [];
     private ?Closure $duringTheRead = null;
+
+    // The issues that stand at each announcement, because a listener reads the ledger again and must find the change there.
+    /** @var list<list<int>> */
+    private array $standingWhenAnnounced = [];
 
     public function testAFiledBlockerPushesOneOwnerNoticeWithItsLink(): void
     {
@@ -170,6 +177,64 @@ final class AdvisoryAlertsOfMainTest extends TestCase
         self::assertSame([], $this->phone->pushed);
     }
 
+    public function testARaisedAlertIsAnnouncedOnceTheLedgerHoldsIt(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+
+        $this->alerts()->raise('alpha', 5, self::createStub(LockInterface::class));
+
+        self::assertSame([[5]], $this->standingWhenAnnounced);
+    }
+
+    public function testEachEndedAlertIsAnnouncedOnceTheLedgerHoldsItsEnd(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->ledger->fileAdvisoryBlocker('alpha', 6, new DateTimeImmutable('2026-10-28T11:10:00+00:00'));
+        $this->closed = [5 => true, 6 => true];
+
+        $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
+
+        self::assertSame([[6], []], $this->standingWhenAnnounced);
+    }
+
+    public function testALookThatFindsTheIssueStillOpenAnnouncesNothing(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->closed = [5 => false];
+
+        $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
+
+        self::assertSame([], $this->standingWhenAnnounced);
+    }
+
+    public function testAnEndTheLedgerRefusesAnnouncesNothing(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $this->closed = [5 => true];
+        $this->ledger->failNextAppend();
+
+        $this->alerts()->bringUpToDate('alpha', self::createStub(LockInterface::class));
+
+        self::assertSame([], $this->standingWhenAnnounced);
+        self::assertSame(['Could not record that the alert of advisory blocker #{issue} of {project} ended, so the next look tries it again.'], array_column($this->log->cleanLogs(), 1));
+    }
+
+    // Forced at the renewal, because a later look at the same failure raises nothing, so an open page would miss the card.
+    public function testAFilingThatLostItsLockStillAnnouncesTheRecordedAlert(): void
+    {
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:00:00+00:00'));
+        $lost = self::createStub(LockInterface::class);
+        $lost->method('refresh')->willThrowException(new LockConflictedException());
+
+        try {
+            $this->alerts()->raise('alpha', 5, $lost);
+            self::fail('A lost lock must stop the filing.');
+        } catch (LockConflictedException) {
+        }
+
+        self::assertSame([[5]], $this->standingWhenAnnounced);
+    }
+
     protected function setUp(): void
     {
         $this->ledger = new DashboardLedger();
@@ -187,7 +252,12 @@ final class AdvisoryAlertsOfMainTest extends TestCase
             return $answer instanceof RuntimeException ? throw $answer : $answer;
         });
 
-        return new AdvisoryAlertsOfMain($this->standing(), $forge, new LedgerNotices($this->ledger, $this->phone, new LockFactory(new InMemoryStore()), $this->log), $this->log);
+        $events = new EventDispatcher();
+        $events->addListener(AdvisoryAlertsChanged::class, function (): void {
+            $this->standingWhenAnnounced[] = array_column($this->standing()->standingOldestFirst(), 'issue');
+        });
+
+        return new AdvisoryAlertsOfMain($this->standing(), $forge, new LedgerNotices($this->ledger, $this->phone, new LockFactory(new InMemoryStore()), $this->log), $this->log, $events);
     }
 
     private function standing(): LedgerAdvisoryAlerts
