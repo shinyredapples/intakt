@@ -42,7 +42,7 @@ final readonly class ChangeDecision
         return $given instanceof Decision ? $counted ?? $given : Decision::Blocked;
     }
 
-    // Blocked for a reviewer of the round that left no vote at all, for the same reason.
+    // Blocked for a reviewer of the round that left no vote at all, because it too must not help a quorum.
     /**
      * @param list<PanelVerdict> $votes
      *
@@ -55,9 +55,9 @@ final readonly class ChangeDecision
         return [...$votes, ...$silent];
     }
 
-    // The verdict a judged round published, from its ledger rows; null without a recorded quorum, because a policy must never be guessed.
+    // Here, because a reader of the ledger must keep no rule of its own for what a round published; null without a recorded quorum, because a policy must never be guessed.
     /**
-     * @param array<string, VerdictReceived> $verdicts the latest of each reviewer, by reviewer id
+     * @param array<string, VerdictReceived> $verdicts
      */
     public function publishedFromRows(ReviewStarted $started, array $verdicts, VerdictStepDone $judged): ?Decision
     {
