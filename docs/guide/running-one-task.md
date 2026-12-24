@@ -8,7 +8,7 @@ php bin/console intakt:build:task <project> <issue number> --remote=<remote> --b
 
 `<remote>` is where the project's code lives, `<branch>` the branch the work goes on, `<folder>` a new folder for the work (it must not exist yet) and `<image>` the project's job image, the container the Developer works in. The [user guide](../reference/user-manual.md#building-one-task) has the exact rules.
 
-For now every build stops at step 4, before the Developer starts ([why](../reference/user-manual.md#building-one-task)).
+For now every build stops at step 4 ([why](../reference/user-manual.md#building-one-task)).
 
 ## Before you build: is the task ready?
 

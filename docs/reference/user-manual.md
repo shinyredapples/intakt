@@ -3878,7 +3878,7 @@ To read a kept `usage.log` yourself, run `php bin/console intakt:build:usage <lo
 
 No result text, argument or path leaves the job. The file is the Developer's to write, so Intakt accepts only its exact form and records `"reading":"malformed"` otherwise; a line without `context` comes from a job that handed back none (an older build, or one killed during its session). See [Build context](../architecture/build-context.md).
 
-It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). A container started with this command does not get your Claude login, so its build cannot sign in. [`intakt:build:task`](#building-one-task) hands it to its build job, but starts none yet.
+It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). A container started with this command does not get your Claude login, so its build cannot sign in.
 
 ## Landing approved heads
 
