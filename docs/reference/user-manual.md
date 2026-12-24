@@ -83,7 +83,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Only when the check of the workflows finds every job on a forge-hosted runner with a read-only token and no secrets does that row also keep a redacted excerpt of the failed step's log, which the builder's next instructions carry; a workflow it cannot read, or a check that fails, gives the count alone.
 - When an unreplaced cancelled CI run made the head red (a job ran out of time, or someone stopped the run), that row has the cause `ci_cancelled` and the builder's line says the run was cancelled.
 - The same step hands a head over, instead of picking it, once its change has used its review cycles: the reviews of the loop that asked for changes and every third counted red-CI send-back in a row, counted as in [Reworking a sent-back pull request](#reworking-a-sent-back-pull-request). The limit is 4, the `intakt.lanes.review_cycle_limit` parameter in `config/services.yaml` (at least 1). The ledger row `review_cycles_handed_over` names the cause `review_cycles`.
-- In a `reviewer-for-loop` project, or on a pull request handed to Intakt, a head handed over at the cycle limit also gets the `error` status and the one-line comment described in [Reviewer-for-loop mode](#reviewer-for-loop-mode).
+- In a `reviewer-for-loop` project, or on a pull request handed to Intakt, a head handed over at the cycle limit or past the [review size limit](#the-review-size-limit) also gets the `error` status and the one-line comment described in [Reviewer-for-loop mode](#reviewer-for-loop-mode).
 - The count is taken again when the picked head's review starts, so a review that asked for changes in between and used the last cycle hands the head over instead of starting it.
 - `php bin/console intakt:lanes:handed-over` lists such heads, whichever step handed them over; `php bin/console intakt:ledger:events` shows why; once you started CI by hand, `php bin/console intakt:lanes:handed-over <project> <change>` puts the head back in the queue, unless its change has used its review cycles: then it fails and the head stays handed over. No notice tells you yet (planned with the other hand-overs, T67) (see [A missed CI start](../architecture/lanes.md#a-missed-ci-start)).
 - The same list also shows the heads handed back after a failed boot, with their reason ([Checking that an install boots](#checking-that-an-install-boots)).
@@ -2025,7 +2025,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A new commit runs out of cycles too: the change goes to the Maintainer.
 
-  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, and a newer hand-over for a CI that never started publishes nothing.
+  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, a newer one for the head's size (below) shows that size instead, and a newer hand-over for a CI that never started publishes nothing.
 
   A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning).
 
@@ -2034,6 +2034,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   The same pass publishes the answer for a head handed over before answers were published, once and without a new push; it skips a head the pull request has moved from, a closed pull request and a head with a later verdict, and writes nothing when the comment and the status are already shown. A hand-over for a CI that never started keeps its own behavior.
 
   A retry of this hand-over posts only what the head does not show yet: no second comment, and no second status when an `intakt/review` status with the same state and description is already there. A status list GitHub answers in a shape Intakt cannot read fails the try without writing anything, and it is tried again.
+
+  A head handed over because its change is past the [review size limit](#the-review-size-limit) gets `error` and one comment of the same form, with the text `Change over the review size limit (216370 of 200000 characters); handed over to the Maintainer`: the measured size and the limit it was compared with. A change too large to read says `Change over the review size limit (too large to read); handed over to the Maintainer`.
+
+  A retry of it posts nothing twice either. Put back and reviewed, the head gets its verdict as usual, and the verdict's status replaces the `error`. The pass over the open pull requests does not look for a missing size answer: a head handed over for its size before an upgrade to this release gets none.
 
 - for a review decision (`success`, or `failure` when the panel asks for changes), first one pull request comment; a withdrawal publishes its `failure` without a comment. The comment is in the shape of the loop's own reviewer comments: the heading `**Review by Intakt** (head <first 12 characters of the head>)`, one line `[P1] file:line: text` (or `[P2]`, `[P3]`) per finding on the act list, and a fenced `json` block `{"verdict":"approve"|"changes","head":"<the full head>","summary":"..."}`, followed only by an invisible marker `<!-- intakt-verdict: <round id> -->`, after the `json` block. An owner ask on a protected head of a pull request [handed to Intakt](#pull-requests-handed-to-intakt) is not part of this comment: each of its parts is a comment of its own. A finding without a line shows only its file, one without a file shows `(no file)`, and line breaks in a finding become spaces. A `<!--` in a finding is written as `&lt;!--`, so it opens no hidden HTML comment that would hide the rest of the comment.
 
@@ -2568,7 +2572,7 @@ The largest change the review lane takes, as a number of characters. A pushed he
 
 Every new head is measured again, always as the whole change against the base branch. So a rework can take a pull request past the limit, and a later push that makes it smaller gets its review. A merge of main that [landing](#landing-approved-heads) pushed is measured only when it does not land.
 
-`php bin/console intakt:lanes:handed-over` lists such a head, and the ledger records `head_split_requested` with its size and the limit. No build or review starts for it and it is not held. Split the pull request, or raise the limit and put the head back with `php bin/console intakt:lanes:handed-over <project> <change>`.
+`php bin/console intakt:lanes:handed-over` lists such a head, and the ledger records `head_split_requested` with its size and the limit. No build or review starts for it and it is not held. In [reviewer-for-loop mode](#reviewer-for-loop-mode), the pull request shows the size and the limit too. Split the pull request, or raise the limit and put the head back with `php bin/console intakt:lanes:handed-over <project> <change>`.
 
 Each project can set its own limit in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names). Run `php bin/console cache:clear` after a change:
 
