@@ -112,7 +112,9 @@ The steps run with the job's environment unchanged, because they are the project
 
    The option is closed by an argument that is exactly `--`, and the lock-file pairs are skipped whenever the option is present. A script without such an argument after it (a `--` inside a longer argument does not count) prints `the --dependencies option is not closed by --` to its standard error, exits with 1 before any step and writes no `check-result`.
 
-   Each lock file must be a plain file (no link) in the merged tree whose bytes, hashed with `git hash-object --no-filters`, are the blob passed for it, because main can move after the snapshot was chosen and change what the install depends on (for Composer the `vendor-dir` in `composer.json`). A mismatch, a missing blob or no lock file at all logs `the merged tree does not hold the lock files the snapshot was made for, so the check installs its dependencies itself` and copies nothing.
+   Each lock file must be a plain file (no link) in the merged tree whose bytes, hashed with `git hash-object --no-filters`, are the blob passed for it, because main can move after the snapshot was chosen and change what the install depends on (for Composer the `vendor-dir` in `composer.json`).
+
+   A mismatch, a missing blob or no lock file at all logs `the merged tree does not hold the lock files the snapshot was made for, so the check installs its dependencies itself` and copies nothing.
 
    The platform probe then runs again in this job, from `/` with its standard input closed, because the image reference may have moved since the snapshot's platform was probed. Each of these copies nothing:
 
@@ -120,7 +122,9 @@ The steps run with the job's environment unchanged, because they are the project
    - output that is not byte for byte the passed platform (a trailing line break or a NUL byte included, compared as hex) logs `the platform of the check is not the one the snapshot was made for, so the check installs its dependencies itself`;
    - an `od` that fails on either side logs `the platform of the check could not be compared with the one the snapshot was made for, so the check installs its dependencies itself`.
 
-   A snapshot folder that is missing or an empty argument logs `there is no dependency snapshot folder, so the check installs its dependencies itself`, and an empty one `the dependency snapshot holds nothing, so the check installs its dependencies itself`; both copy nothing. When any top-level entry of the snapshot (hidden ones included) already exists in the clone, for example a committed `vendor/`, the script logs `the tree already holds <name>, so the check installs its dependencies itself` and copies nothing.
+   A snapshot folder that is missing or an empty argument logs `there is no dependency snapshot folder, so the check installs its dependencies itself`, and an empty one `the dependency snapshot holds nothing, so the check installs its dependencies itself`; both copy nothing.
+
+   When any top-level entry of the snapshot (hidden ones included) already exists in the clone, for example a committed `vendor/`, the script logs `the tree already holds <name>, so the check installs its dependencies itself` and copies nothing.
 
    Otherwise it logs `$ copy the dependency snapshot <folder>`, runs `cp -R <folder>/. <clone>/` and `chmod -R u+w` on each copied entry, because the snapshot's entries are read-only.
 
