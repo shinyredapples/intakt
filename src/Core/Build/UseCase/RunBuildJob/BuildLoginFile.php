@@ -27,7 +27,7 @@ final readonly class BuildLoginFile
     public function __construct(
         private Filesystem $filesystem,
         private ClockInterface $clock,
-        // Beside the prompts, because the engine mounts host paths and this folder is one it can.
+        // Beside the prompts, because the engine can mount this folder.
         #[Autowire('%kernel.project_dir%/var/prompts')]
         private string $folder,
     ) {
@@ -70,7 +70,7 @@ final readonly class BuildLoginFile
             $leftBehind = new Finder()->files()->in($this->folder)->depth('== 0')->name(self::PREFIX.'*')->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
             $this->filesystem->remove($leftBehind);
         } catch (IOException|AccessDeniedException) {
-            // Ignored, because another worker may be removing it, and a file that stays is tried again before the next build.
+            // Ignored, because another worker may be removing it, and a file that stays is tried again.
         }
     }
 

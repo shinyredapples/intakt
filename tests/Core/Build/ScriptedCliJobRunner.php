@@ -22,7 +22,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
 {
     public function __construct(
         private ScriptedJobRunner $scripted,
-        // A folder with an executable `claude`; it keeps what the job was given, because the caller removes its inputs once the job ended.
+        // Keeps what the job was given, because the caller removes its inputs once the job ended.
         #[Autowire('%env(BUILD_JOB_CLI)%')]
         private string $cli,
     ) {
@@ -34,9 +34,11 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             return $this->scripted->run($spec, $watcher);
         }
 
-        // Because the path splits at a colon and is read from the work folder, and an installed CLI on it runs outside any container.
-        if (!str_starts_with($this->cli, '/') || str_contains($this->cli, ':') || !is_file($this->cli.'/claude') || !is_executable($this->cli.'/claude')) {
-            throw new LogicException('BUILD_JOB_CLI is no absolute folder, free of colons, with an executable claude.');
+        $claude = $this->cli.'/claude';
+
+        // Because the path search passes over a CLI it cannot name or start, and an installed one would run outside any container.
+        if (!str_starts_with($claude, '/') || str_contains($claude, ':') || !is_file($claude) || !is_executable($claude) || !str_starts_with((string) file_get_contents($claude), "#!/bin/sh\n")) {
+            throw new LogicException('BUILD_JOB_CLI is no absolute folder, free of colons, with a claude script.');
         }
 
         $files = new Filesystem();
@@ -61,7 +63,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
         }
     }
 
-    // Each argument that names a mounted input names its host path here, because nothing is mounted.
+    // A mounted input's path becomes its host path, because nothing is mounted.
     /**
      * @return list<string>
      */

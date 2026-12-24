@@ -39,7 +39,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 use Symfony\Component\Process\Process;
 
-// The whole command with SQLite and the real build script, so the login is followed from its variable to the CLI and back through the checks.
+// The whole command with SQLite and the real build script, so the login is followed to the CLI and back through the checks.
 #[Group('persistence')]
 #[CoversClass(BuildTaskCommand::class)]
 #[CoversClass(BuildTask::class)]
@@ -55,10 +55,10 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 {
     private const string BRANCH = 'feat/42';
 
-    // No known shape, so only the comparison with the mounted login can find it, never the secret scan.
+    // No known shape, so only the comparison can find it, never the secret scan.
     private const string LOGIN = 'dummy build login for a scripted cli';
 
-    // Held beside the login, so a job that got more would show one of them.
+    // Beside the login, so a job that got more would show one.
     private const array OTHER_CREDENTIALS = ['ANTHROPIC_API_KEY' => 'PLANT-api-key', 'GITHUB_APP_PRIVATE_KEY' => 'PLANT-forge-key'];
 
     private const string PROJECTS = "projects:\n    acme:\n        tiers:\n            strong: { provider: claude_code, model: claude-opus-5-5 }\n            standard: { provider: claude_code, model: claude-sonnet-5-5 }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
@@ -119,11 +119,14 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
     #[TestWith(['%s/none'], 'without a CLI')]
     #[TestWith(['%s/cli:1'], 'split by the path')]
+    #[TestWith(['%s/crlf'], 'without a usable interpreter')]
     #[TestWith(['../../../../../../../../..%s/cli'], 'relative')]
     public function testAFolderThatCouldStartAnInstalledCliIsRefused(string $cli): void
     {
         $this->scriptTheCli();
         new Filesystem()->mirror($this->folder.'/cli', $this->folder.'/cli:1');
+        new Filesystem()->dumpFile($this->folder.'/crlf/claude', "#!/bin/sh\r\n");
+        new Filesystem()->chmod($this->folder.'/crlf/claude', 0o755);
         $this->setVariables(['BUILD_JOB_CLI' => sprintf($cli, $this->folder)]);
         $this->expectExceptionMessage('BUILD_JOB_CLI is no');
 
@@ -145,7 +148,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         $this->remote = new TemporaryRepository();
         $this->remote->commitFile('a.txt', 'one');
         $files->dumpFile($this->folder.'/intakt.yaml', self::PROJECTS);
-        // The check job's output only, because the build job's comes from the script it runs.
+        // The check job's output only, because the build job's comes from its script.
         $files->dumpFile($this->folder.'/output/'.RunCheckJob::RESULT, "passed\n");
         $files->dumpFile($this->folder.'/output/'.RunCheckJob::LOG, "ok\n");
 

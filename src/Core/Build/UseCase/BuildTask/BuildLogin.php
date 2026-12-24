@@ -13,7 +13,7 @@ use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// Stands between a build and the accounts, because a login configured for the reviews would otherwise reach a build, whose commands can read it.
+// Because a login configured for the reviews would otherwise reach a build, whose commands can read it.
 final readonly class BuildLogin
 {
     public function __construct(
