@@ -187,7 +187,7 @@ Names stay `intakt-job-<id>` and `intakt-egress-<id>`. When two installs run a j
 
 ## Mount probe
 
-The engine looks for a bind mount's source on its own host, so a job folder that is not mounted at the same path there only shows when a job fails with `bind source path does not exist` (#4713). `DockerJobMountProbe::probeEveryFolder()` checks each folder of `DockerJobMountProbe::FOLDERS` (the eight `var/` folders the [user manual](../reference/user-manual.md#running-intakt-in-docker-with-job-containers) lists, under the project folder) in turn:
+The engine looks for a bind mount's source on its own host, so a job folder that is not mounted at the same path there only shows when a job fails with `bind source path does not exist` (#4713). `DockerJobMountProbe::probeEveryFolder()` checks each folder of `DockerJobMountProbe::FOLDERS` (the `var/` folders the [user manual](../reference/user-manual.md#running-intakt-in-docker-with-job-containers) lists, under the project folder) in turn:
 
 1. It writes a marker file `.intakt-mount-probe-<run>` into the folder, holding a token of 32 hex digits and a newline. The run id (16 hex digits) and the token come from `random_bytes()`, new for every folder and every probe, so two probes at once never meet.
 2. It creates the container `intakt-mount-probe-<run>` from the egress proxy image (`JobServices::EGRESS_PROXY_IMAGE`), with the folder as its only mount, a read-only bind at the same path. The entrypoint is `/bin/sh -c 'IFS= read -r seen < "$1" && [ "$seen" = "$2" ]' intakt-mount-probe <marker> <token>`.
