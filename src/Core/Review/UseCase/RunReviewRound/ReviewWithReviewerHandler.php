@@ -147,7 +147,7 @@ final readonly class ReviewWithReviewerHandler
             throw ReviewerMovesToAnotherAccount::now();
         } catch (VerdictUnreadable|ReviewJobFailed $failed) {
             // Not asked of the network, because the agent answered or Intakt saw the job end itself, so neither is an outage.
-            $this->leases->recordFailure($reviewer, $failed->keySafeInWords() ?? $failed::class);
+            $this->leases->recordFailure($reviewer, $failed->keySafeInWords());
 
             return;
         } catch (AgentSessionNotFound) {

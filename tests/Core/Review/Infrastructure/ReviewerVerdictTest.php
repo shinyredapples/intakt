@@ -375,13 +375,24 @@ final class ReviewerVerdictTest extends WebTestCase
         yield 'marks the same id resolved and repeat' => ['F3', VerdictDocument::fromTheDesign()->with('resolved', ['F3'])->withFinding('repeat', true)->json(), 'the verdict marks ids both resolved and repeat: F3.'];
     }
 
-    public function testAnIdThatWasNotOpenAndIsNotShapedLikeALedgerIdLeavesNoKeySafeReason(): void
+    #[DataProvider('idsNotShapedLikeALedgerId')]
+    public function testAnIdThatWasNotOpenAndIsNotShapedLikeALedgerIdGivesTheIdsStageAndNamesNoId(string $id): void
     {
         $this->run->open = [$this->run->openFinding('F1')];
 
-        $refused = $this->run->refused('Add a cart.', [], '{"verdict":"approve","findings":[],"resolved":["F9","F1234567890"],"follow_ups":[]}');
+        $refused = $this->run->refused('Add a cart.', [], '{"verdict":"approve","findings":[],"resolved":["F9","'.$id.'"],"follow_ups":[]}');
 
-        self::assertNull($refused->keySafeInWords());
+        self::assertStringContainsString($id, $refused->getMessage());
+        self::assertSame('the reviewer\'s answer could not be read as a verdict: the verdict named ids that are not ledger ids', $refused->keySafeInWords());
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function idsNotShapedLikeALedgerId(): iterable
+    {
+        yield 'one digit too long' => ['F1234567890'];
+        yield 'words of the model' => ['words-of-the-model'];
     }
 
     #[DataProvider('answersNamingReservedFailureIds')]

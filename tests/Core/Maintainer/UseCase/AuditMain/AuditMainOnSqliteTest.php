@@ -6,6 +6,8 @@ namespace Intakt\Tests\Core\Maintainer\UseCase\AuditMain;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Dashboard\Domain\WaitingItem;
+use Intakt\Core\Dashboard\Infrastructure\WaitingPageReading;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
@@ -84,6 +86,8 @@ use Uri\Rfc3986\Uri;
 #[CoversClass(LedgerAdvisoryAlerts::class)]
 #[UsesClass(AdvisoryAlert::class)]
 #[UsesClass(LedgerNotices::class)]
+#[UsesClass(WaitingPageReading::class)]
+#[UsesClass(WaitingItem::class)]
 #[UsesClass(GitHubForge::class)]
 #[UsesClass(GitHubCiGateEvidence::class)]
 #[UsesClass(GitHubProjectBranches::class)]
@@ -111,6 +115,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     private const string LOCK = '{"packages":[{"name":"twig/twig","version":"3.0.0"}]}';
     private const string LOG_ADDRESS = 'https://logs.example.test/job/9802';
     private const string PUSHED = 'Main of widget has security advisories, and no build starts by itself. Blocker #1 waits for a repair: https://github.com/acme/widget/issues/1';
+    private const array CARD = ['Advisory blocker #1 of widget waits for a repair', 'https://github.com/acme/widget/issues/1'];
     private const string FIXTURES = __DIR__.'/../../../../Plugin/GitHubForge/Fixtures/';
 
     private string $folder;
@@ -173,6 +178,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
         self::assertCount(1, $this->issues);
         self::assertSame([[['widget', 1]], [self::PUSHED]], [$this->alerts(), array_column($this->phone->pushed, 'message')]);
+        self::assertSame([self::CARD], $this->cards());
         self::assertSame([], $builds->messages);
         self::assertSame(0, self::getContainer()->get(EntityManagerInterface::class)->getConnection()->fetchOne('SELECT COUNT(*) FROM build_start'));
         self::assertSame(['No new task of project {project} starts: {open} open pull requests reach its limit of {limit}.'], array_column($logger->cleanLogs(), 1));
@@ -188,6 +194,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $ledger = self::getContainer()->get(Ledger::class);
         self::assertSame([], iterator_to_array($ledger->readOfKind(LedgerEventKind::BuildStepEnded), false), 'No build of this install ran.');
         self::assertSame([[['widget', 1]], [self::PUSHED]], [$this->alerts(), array_column($this->phone->pushed, 'message')]);
+        self::assertSame([self::CARD], $this->cards());
     }
 
     // On one kept ledger and with a later failure, so the second look audits again and only the records keep it from another issue or notice.
@@ -203,19 +210,20 @@ final class AuditMainOnSqliteTest extends KernelTestCase
 
         self::assertCount(2, $this->recorded());
         self::assertSame([1, [['widget', 1]], 1], [count($this->issues), $this->alerts(), count($this->phone->pushed)]);
+        self::assertSame([self::CARD], $this->cards());
     }
 
     public function testAClosedIssueEndsItsAlertAlsoOnceMainAndEveryHeadAreGreenAgain(): void
     {
         $this->composer('echo \''.self::REPORT.'\'; exit 1');
         $this->tick();
-        self::assertCount(1, $this->alerts());
+        self::assertSame([1, [self::CARD]], [count($this->alerts()), $this->cards()]);
 
         $this->issues[0]['state'] = 'closed';
         $this->mainIsGreen = true;
         $this->nextLook();
 
-        self::assertSame([[], 1], [$this->alerts(), count($this->phone->pushed)]);
+        self::assertSame([[], [], 1], [$this->alerts(), $this->cards(), count($this->phone->pushed)]);
     }
 
     public function testATickWhoseAuditCannotRunFilesNoIssueAndRaisesNoAlert(): void
@@ -452,6 +460,15 @@ final class AuditMainOnSqliteTest extends KernelTestCase
     private function alerts(): array
     {
         return array_map(static fn (AdvisoryAlert $alert): array => [$alert->project, $alert->issue], self::getContainer()->get(LedgerAdvisoryAlerts::class)->standingOldestFirst());
+    }
+
+    // What Waiting on you lists, so the way from the filing to the owner's card is proven in one install.
+    /**
+     * @return list<array{string, ?string}>
+     */
+    private function cards(): array
+    {
+        return array_map(static fn (WaitingItem $item): array => [$item->lead, $item->link], self::getContainer()->get(WaitingPageReading::class)->read()->items);
     }
 
     // In the install the last tick left, because a new one would start on an empty ledger; the clock passes the wait between two looks.

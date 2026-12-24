@@ -22,7 +22,7 @@ A `claude_code` or `codex` review for which no review server access can be issue
 
 `retriedOnce()` runs a review once more with more room after a Platform `MaxOutputTokensException` or a `VerdictUnreadable`: the stopped call is left `unsettled` with that class (an unreadable answer is `settled` with its tokens, because the call ended with an answer), and the review runs once more with a new reservation, twice the tier's output limit and a new conversation id from the same `ClockInterface`.
 
-When that call is stopped or unreadable too, the exception propagates and the reviewer ends `failed` (see [Review flow](review-flow.md)), shown as "stopped at its output limit" or "the reviewer's answer could not be read as a verdict" by `FailureInWords` (the latter followed by its reason when the reason is key-safe).
+When that call is stopped or unreadable too, the exception propagates and the reviewer ends `failed` (see [Review flow](review-flow.md)), shown as "stopped at its output limit" or "the reviewer's answer could not be read as a verdict" by `FailureInWords` (the latter followed by its key-safe reason, or by a fixed stage when the reason could quote the model, see [What an unreadable answer records](review-flow.md#what-an-unreadable-answer-records)).
 
 A review whose verdict is `changes` or `blocked` with no finding (`Verdict::withholdsApprovalWithoutFinding()`) is not a valid verdict: its call is settled, `ChangesWithoutFindings` is thrown, and `retriedOnce()` runs the review once more with a new reservation and a new conversation id at the same output limit, the conversation marked `askedToNameFindings` so the prompt shows the reviewer an example finding and asks it to name its findings or approve.
 

@@ -11,8 +11,14 @@ use Symfony\AI\Platform\Exception\RuntimeException;
 use Symfony\AI\Platform\Exception\UnexpectedResultTypeException;
 use Symfony\AI\Platform\Exception\ValidationException;
 use Symfony\Component\Serializer\Exception\ExceptionInterface;
+use Symfony\Component\Serializer\Exception\ExtraAttributesException;
+use Symfony\Component\Serializer\Exception\MissingConstructorArgumentsException;
+use Symfony\Component\Serializer\Exception\NotEncodableValueException;
+use Symfony\Component\Serializer\Exception\NotNormalizableValueException;
 use Symfony\Component\Validator\ConstraintViolationInterface;
 use Symfony\Component\Validator\ConstraintViolationListInterface;
+use Throwable;
+use TypeError;
 
 final readonly class VerdictParser
 {
@@ -36,7 +42,7 @@ final readonly class VerdictParser
         } catch (ValidationException $exception) {
             throw $this->firstViolation($exception);
         } catch (RuntimeException $exception) {
-            throw VerdictUnreadable::because($this->mappingFailure($exception));
+            throw $this->mappingFailure($exception);
         }
     }
 
@@ -52,7 +58,7 @@ final readonly class VerdictParser
         // Key-safe only with property names and list positions in the path and no placeholder left in Intakt's constraint message, because a map key or a filled-in value is the model's own text.
         return 1 === preg_match(self::PROPERTY_PATH, $violation->getPropertyPath()) && !str_contains($template, '{{')
             ? VerdictUnreadable::becauseKeySafe($violation->getPropertyPath().': '.$template)
-            : VerdictUnreadable::because($reason);
+            : VerdictUnreadable::because($reason, VerdictUnreadableStage::FailedValidation);
     }
 
     /**
@@ -68,14 +74,35 @@ final readonly class VerdictParser
     /**
      * @throws RuntimeException
      */
-    private function mappingFailure(RuntimeException $exception): string
+    private function mappingFailure(RuntimeException $exception): VerdictUnreadable
     {
         $cause = $exception->getPrevious();
         if ($exception instanceof UnexpectedResultTypeException || $cause instanceof JsonException || $cause instanceof ExceptionInterface) {
-            return trim($exception->getMessage().' '.$cause?->getMessage());
+            return VerdictUnreadable::because(trim($exception->getMessage().' '.$cause?->getMessage()), $this->stageOf($exception));
         }
 
         // A failed call is not the reviewer's answer, so it stays an error instead of becoming changes.
         throw $exception;
+    }
+
+    // Told from the exception classes only, because a message can quote the model, and from the whole chain, because the serializer's own exception is wrapped before it gets here.
+    private function stageOf(RuntimeException $exception): VerdictUnreadableStage
+    {
+        for ($cause = $exception; $cause instanceof Throwable; $cause = $cause->getPrevious()) {
+            $stage = match (true) {
+                $cause instanceof UnexpectedResultTypeException => VerdictUnreadableStage::NotOneText,
+                $cause instanceof JsonException, $cause instanceof NotEncodableValueException => VerdictUnreadableStage::BrokenJson,
+                $cause instanceof NotNormalizableValueException, $cause instanceof TypeError => VerdictUnreadableStage::WrongType,
+                $cause instanceof ExtraAttributesException => VerdictUnreadableStage::UnknownField,
+                $cause instanceof MissingConstructorArgumentsException => VerdictUnreadableStage::MissingField,
+                default => null,
+            };
+
+            if ($stage instanceof VerdictUnreadableStage) {
+                return $stage;
+            }
+        }
+
+        return VerdictUnreadableStage::NotMapped;
     }
 }

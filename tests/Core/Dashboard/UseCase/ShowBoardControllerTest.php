@@ -48,6 +48,8 @@ use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Maintainer\Contract\AdvisoryAlert;
+use Intakt\Core\Maintainer\Infrastructure\LedgerAdvisoryAlerts;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Server\Contract\EndpointDown;
@@ -63,6 +65,7 @@ use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnection;
 use Intakt\Plugin\GitHubForge\Contract\ForgeConnectionVerdict;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Tests\Core\Dashboard\Domain\RemovedTeamNames;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use PDO;
@@ -117,6 +120,8 @@ use Symfony\Component\HttpFoundation\Response;
 #[UsesClass(ForgeConnectionVerdict::class)]
 #[UsesClass(RememberedForgeVerdict::class)]
 #[UsesClass(DrainNotice::class)]
+#[UsesClass(AdvisoryAlert::class)]
+#[UsesClass(LedgerAdvisoryAlerts::class)]
 final class ShowBoardControllerTest extends DashboardPageTestCase
 {
     use RemovedTeamNames;
@@ -1220,6 +1225,30 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         $page = $this->browser->request('GET', '/?board=1');
 
         self::assertSame(['1 decision', 'Oldest since 11:30 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
+    }
+
+    public function testAFiledAdvisoryBlockerIsADecisionOnNeedsYouAndTheYouBadge(): void
+    {
+        self::clockAt('2026-10-28T13:00:00+00:00');
+        $this->noticesAre();
+        self::getContainer()->set(WatchedRepositories::class, new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertSame(['1 decision', 'Oldest since 11:30 UTC', '1'], [$page->filter('a.needs-you .decisions')->text(), $page->filter('a.needs-you .meta')->text(), $page->filter('a[href="/waiting"]:not(.needs-you) .count')->first()->text('missing')]);
+    }
+
+    public function testAnEndedAdvisoryAlertLeavesNoNeedsYouCardAndNoYouBadge(): void
+    {
+        $this->noticesAre();
+        self::getContainer()->set(WatchedRepositories::class, new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]));
+        $this->ledger->fileAdvisoryBlocker('alpha', 5, new DateTimeImmutable('2026-10-28T11:30:00+00:00'));
+        $this->ledger->closeAdvisoryBlocker('alpha', 5);
+
+        $page = $this->browser->request('GET', '/?board=1');
+
+        self::assertCount(0, $page->filter('.needs-you, .rail a.nav[data-k="waiting"] .count'));
     }
 
     public function testAnOutageAndAHandedOverTaskAreTwoDecisionsSinceTheOlderOne(): void
