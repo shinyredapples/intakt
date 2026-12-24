@@ -422,7 +422,7 @@ final class ReplacedHeadTest extends KernelTestCase
         return null;
     }
 
-    // Every message the round queues until nothing is left: its reviewers, its judging and its publication.
+    // The judging and the publication too, because a round that publishes nothing must be shown to have had the chance.
     private function finish(string $round, Vendor $vendor): void
     {
         $this->deliverAll($round, $vendor);
