@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\ReviewerForLoop\Infrastructure;
 
+use Intakt\Core\Build\Contract\BuildRows;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\OutcomeCause;
@@ -41,13 +42,13 @@ final readonly class LedgerTaskReport
         return new TaskReport(
             $week,
             $this->tasksOf(array_filter($inTheWeek, fn (TaskEvent $event): bool => $this->isBuild($event, $parked))),
-            $this->tasksOf(array_filter($inTheWeek, $this->isSendBack(...))),
+            $this->tasksOf(array_filter($inTheWeek, static fn (TaskEvent $event): bool => BuildRows::isSendBack($event->recorded))),
             $this->handOversIn($events, $week),
             $this->merged->of($project, $week),
         );
     }
 
-    // Told by the usage, because a job that ran and asked a question records what its session used, while a bug task parked for a missing part ran none. Read from rows of any time, because the row can follow the week its clone ended in.
+    // Read from rows of any time, because the row can follow the week its clone ended in.
     /**
      * @param list<TaskEvent> $events
      *
@@ -58,10 +59,9 @@ final readonly class LedgerTaskReport
         $runs = [];
 
         foreach ($events as $event) {
-            $fields = PayloadFields::of($event->recorded);
-            $run = $fields->text('run');
+            $run = PayloadFields::of($event->recorded)->text('run');
 
-            if (null !== $run && BuildStep::BuildJob->value === $fields->text('step') && BuildStepOutcome::Asked->value === $fields->text('outcome') && $fields->lacks('usage')) {
+            if (null !== $run && BuildRows::isParkedBeforeItsJob($event->recorded)) {
                 $runs[$run] = true;
             }
         }
@@ -91,13 +91,6 @@ final readonly class LedgerTaskReport
     private function tasksOf(array $events): array
     {
         return array_values(array_map(static fn (TaskEvent $event): int => $event->task, $events));
-    }
-
-    // Without a merge of main after a blocker, because nothing sent that head back.
-    private function isSendBack(TaskEvent $event): bool
-    {
-        return LedgerEventKind::ReworkAccepted === $event->recorded->event->kind
-            && null === PayloadFields::of($event->recorded)->text('blocker_merge');
     }
 
     // Once per task and cause until the task's next build step, because the lane and a refused rework can both record one outcome, and only a new build makes a new one (docs/architecture/hand-overs.md, Keys).

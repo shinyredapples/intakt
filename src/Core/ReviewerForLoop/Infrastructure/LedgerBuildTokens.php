@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\ReviewerForLoop\Infrastructure;
 
 use Intakt\Core\Build\Contract\BuildJobTokens;
+use Intakt\Core\Build\Contract\BuildRows;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -77,12 +78,10 @@ final readonly class LedgerBuildTokens
         return $steps;
     }
 
-    // Nothing for a task parked for a missing part, because its row is the only one that asks without a usage and no job ran.
+    // Nothing for a task parked for a missing part, because no job ran that could have spent any.
     private function tokensOf(RecordedEvent $job): TaskTokens
     {
-        $fields = PayloadFields::of($job);
-
-        if (BuildStepOutcome::Asked->value === $fields->text('outcome') && $fields->lacks('usage')) {
+        if (BuildRows::isParkedBeforeItsJob($job)) {
             return TaskTokens::counted(0);
         }
 
