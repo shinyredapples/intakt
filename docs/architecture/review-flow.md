@@ -1070,6 +1070,8 @@ A project whose `rerun_transient_ci` is `false` (another controller owns its rer
 
 The rework of a red head that passed its own check before the push and lacks current main merges main first, because CI checks the head merged with main. Its prompt says so. A red head that holds current main is reworked without a merge ([Red CI behind main](build-rework.md#red-ci-behind-main)).
 
+A red-CI send-back counts toward the review cycle limit only when the head held main as its CI ran ([Sending red CI back](lanes.md#sending-red-ci-back)).
+
 ## Retrying a head
 
 `Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::publicationAt()`, which reads from the database on every call. It selects each round's change address, recorded identity and publication as columns, never its diff.
@@ -1290,9 +1292,9 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere.
 
-Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped.
+Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped. So is a row whose `contained_main` is false: the head did not hold main when its CI ran, so the failure may be main's (#5862).
 
-`Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
+`Domain\CycleTally` places each send-back after the `requests_before` requests for changes it saw published, never by time, so a publication and send-backs recorded in the same instant keep their order. Each request for changes is one cycle, two counted red-CI send-backs in a row are free and the third is one cycle. Every counted cycle starts a new row, so the allowance of two comes back after it. `publishedRequests()` gives the requests alone.
 
 An open or unpublished round, an approval, the withdrawal of a head that does not boot (no comment), a blocked, replayed or unreviewed round, and a round of another change or project count zero. The review lane's admission reads the count to hand a head over at the configured limit, and reads it again at the round start ([The review cycle limit](lanes.md#the-review-cycle-limit), issues #4590 and #4650); the rework run limit still counts its own runs.
 

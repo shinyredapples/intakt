@@ -110,7 +110,7 @@ A second run for an issue with an open Intakt pull request, on any branch, stops
 
 The pre-push check refuses commits linking other projects ([reword them](../reference/user-manual.md#references-to-other-projects-in-commit-messages)).
 
-`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks a sent-back pull request, three times at most, unless too big (`past_split_tier`), at the reviewed-head budget (`review_budget_reached`) or `held`. It builds on its branch with task and feedback, and pushes signed, unforced. If CI failed behind main, it merges main first ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
+`intakt:build:rework <project> <number> --remote=<remote> --directory=<folder> --image=<image>` reworks a sent-back pull request, three times at most, unless too big (`past_split_tier`), at the reviewed-head budget (`review_budget_reached`) or `held`. It builds its branch with task and feedback, pushing signed, unforced. Red CI behind main uses no review cycle; rework merges main ([details](../reference/user-manual.md#reworking-a-sent-back-pull-request)).
 
 Config routes and commands unlike or replacing attributes fail `registration` ([fixes](../reference/user-manual.md#when-bincheck-reports-a-registration-finding)).
 
