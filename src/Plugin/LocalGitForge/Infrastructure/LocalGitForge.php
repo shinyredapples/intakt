@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Plugin\LocalGitForge\Infrastructure;
 
 use Closure;
-use DateTimeImmutable;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
@@ -135,9 +134,10 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     public function heldBaseWhen(HeldBaseWhen $asked): bool
     {
         $this->fetchIfMissing($asked->change, $asked->head);
-        $there = [...$this->newestAt($asked->at, $this->currentBaseTip($asked->change, $asked->head)), ...$this->newestAt($asked->at, $asked->named->hash)];
-        $held = array_all($there, fn (CommitId $commit): bool => $this->holds($asked->head, $commit));
-        $this->refuseShallowHistory();
+        $base = new EarlierBase($this->read(...));
+        $there = [...$base->newestAt($asked->at, $this->currentBaseTip($asked->change, $asked->head)), ...$base->newestAt($asked->at, $asked->named->hash)];
+        $held = array_all($there, fn (string $commit): bool => $this->holds($asked->head, $this->commitFrom($commit)));
+        $base->refuseShallowHistory();
 
         return $held;
     }
@@ -378,25 +378,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->exists($commit) && $this->isAncestor($commit->hash, $head->hash);
     }
 
-    // First parents only, because a commit of a merged branch can be older than the merge that brought it into the base. Empty when the base had no commit yet, because a head then lacks nothing.
-    /**
-     * @return list<CommitId>
-     */
-    private function newestAt(DateTimeImmutable $at, string $tip): array
-    {
-        preg_match_all('/^[0-9a-f]+$/m', $this->read(['rev-list', '--first-parent', '--max-count=1', '--min-age='.$at->getTimestamp(), $tip, '--']), $newest);
-
-        return array_map($this->commitFrom(...), $newest[0]);
-    }
-
-    // Because git lists a shallow boundary as parentless, so the walk to an earlier moment can end there without an error. Asked after the reads, so a cut made during them shows too.
-    private function refuseShallowHistory(): void
-    {
-        if ('false' !== trim($this->read(['rev-parse', '--is-shallow-repository']))) {
-            throw new ForgeReadFailed('the repository\'s history is shallow, so what the base held at an earlier moment cannot be told.');
-        }
-    }
-
     private function mergeBase(CommitId $head, string $base): CommitId
     {
         return $this->commitFrom($this->read(['merge-base', $base, $head->hash]));
@@ -551,15 +532,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         return $this->read(['cat-file', 'blob', $id]);
     }
 
-    private function commitFrom(string $output): CommitId
-    {
-        try {
-            return new CommitId(trim($output));
-        } catch (CommitIdMalformed $invalid) {
-            throw new ForgeReadFailed('git printed something other than a commit hash.', $invalid->getCode(), previous: $invalid);
-        }
-    }
-
     // For what a pull request's author can make as large as they like; Symfony's Process would hold git's whole output however large it is (upstream/process-iterator-unbounded-pieces/REPORT.md). The failure names the change's commits, for a blob too, because git says nothing when its time runs out, two changes can share a blob, and the same message for both would count as one failure of the whole install.
     /**
      * @param list<string> $arguments
@@ -627,6 +599,15 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
         }
 
         return $process->getOutput();
+    }
+
+    private function commitFrom(string $output): CommitId
+    {
+        try {
+            return new CommitId(trim($output));
+        } catch (CommitIdMalformed $invalid) {
+            throw new ForgeReadFailed('git printed something other than a commit hash.', $invalid->getCode(), previous: $invalid);
+        }
     }
 
     /**

@@ -93,15 +93,15 @@ final readonly class SendBackRedCi
         }
     }
 
+    private function recordOf(ReviewLaneHead $red, JudgedRedRun $run): RedCiSentBack
+    {
+        return new RedCiSentBack($red->project, $red->change, $red->head, $run->failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $run->cause, $run->failedJobs->excerpt, $run->containedMain);
+    }
+
     /** @param Closure(): RedCiSentBack $record */
     private function sentBackAtomically(ReviewLaneHead $red, int $look, Closure $record): bool
     {
         return $this->heads->atomically(fn (): bool => $this->heads->sendBack($red, $look) && $this->recorded($record()));
-    }
-
-    private function recordOf(ReviewLaneHead $red, JudgedRedRun $run): RedCiSentBack
-    {
-        return new RedCiSentBack($red->project, $red->change, $red->head, $run->failedJobs->count, $this->requests->publishedRequests($red->project, $red->change), $run->cause, $run->failedJobs->excerpt, $run->containedMain);
     }
 
     // With the requests for changes published so far, read in the transaction that writes the row, so the cycle count places the send-back after exactly those.
