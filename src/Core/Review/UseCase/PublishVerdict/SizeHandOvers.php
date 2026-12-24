@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 
 // The ledger, not the queued command, says what a delivery publishes, because the head may have been put back, measured again or handed over for another cause since the command was queued.
 final readonly class SizeHandOvers
@@ -24,23 +25,40 @@ final readonly class SizeHandOvers
     ) {
     }
 
-    // Null once a later decision or verdict stands for the head, because publishing over it would tell the caller a wrong final answer.
+    // For the delivery, under the publication lock, so its log says why a queued answer was dropped.
     public function claimToPublish(PublishSizeHandOver $command): ?SizeHandOverClaim
+    {
+        return $this->publishableClaimOf($command, $this->logger);
+    }
+
+    // For the pass over the open changes, quiet also about an unusable row, because it asks for every open change on every pass and nobody can correct a recorded row.
+    public function claimToCatchUp(PublishSizeHandOver $command): ?SizeHandOverClaim
+    {
+        return $this->publishableClaimOf($command, new NullLogger());
+    }
+
+    // One decision for both, so the pass never queues what the delivery would drop. Null once a later decision or verdict stands for the head, because publishing over it would tell the caller a wrong final answer.
+    private function publishableClaimOf(PublishSizeHandOver $command, LoggerInterface $explained): ?SizeHandOverClaim
     {
         $newest = $this->newestDecisionOn($command);
         if (!$newest instanceof RecordedEvent || LedgerEventKind::HeadSplitRequested !== $newest->event->kind) {
-            $this->logger->info('The newest decision of the lane on {head} is not a hand-over for its size, so the queued answer is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'newest' => $newest?->event->kind->value]);
+            $explained->info('The newest decision of the lane on {head} is not a hand-over for its size, so the queued answer is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'newest' => $newest?->event->kind->value]);
 
             return null;
         }
 
         if ($this->rounds->publishedSince($command, $newest->recordedAt)) {
-            $this->logger->info('A verdict of {head} was published after its hand-over for its size, so the hand-over is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head]);
+            $explained->info('A verdict of {head} was published after its hand-over for its size, so the hand-over is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head]);
 
             return null;
         }
 
-        return $this->claimOf($newest, $command);
+        $claim = $this->claimOf($newest, $command);
+        if (!$claim instanceof SizeHandOverClaim) {
+            $explained->warning('The hand-over {event} of {head} for its size recorded no readable size past a readable limit, so it is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'event' => $newest->id->toRfc4122()]);
+        }
+
+        return $claim;
     }
 
     // A size within the limit counts as a decision too, because the lane records one only for a head it takes up again.
@@ -67,8 +85,6 @@ final readonly class SizeHandOvers
         $isTooLargeToRead = $fields->has('characters') && $fields->lacks('characters');
 
         if (null === $limit || $limit < 1 || (!$isTooLargeToRead && ($characters ?? 0) <= $limit)) {
-            $this->logger->warning('The hand-over {event} of {head} for its size recorded no readable size past a readable limit, so it is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'event' => $split->id->toRfc4122()]);
-
             return null;
         }
 

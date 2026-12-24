@@ -40,6 +40,7 @@ Building Intakt led to 15 pull requests of this project merged upstream in Symfo
 | symfony/ai | [`#[NotNull]` leaves `null` in a promoted property's type](ai-platform-not-null-promoted-property/) | [#3034](https://github.com/symfony/ai/issues/3034) already reported, fix open in [#3053](https://github.com/symfony/ai/pull/3053) |
 | symfony/ai | [Claude Code: a failed run is reported as "success"](ai-claude-code-platform-failure-reason/) | draft, not filed: fix pull request ready (no duplicate found, checked 2026-12-24) |
 | symfony/symfony | [Messenger: a parallel worker drops the stamps of a failed dispatch](messenger-parallel-worker-drops-failure-stamps/) | draft, not filed (no duplicate found, checked 2026-12-22) |
+| symfony/symfony | [Messenger, Amazon SQS: `reset()` releases messages another worker holds](messenger-sqs-reset-releases-expired-messages/) | draft, not filed (no duplicate found, checked 2026-12-24) |
 | PHPStan | [Trait alias missed when the trait is named in another case](phpstan-trait-alias-qualifier-case/) | draft, not filed (no duplicate found, fails at 2.4.1, checked 2026-12-23) |
 | PHPStan | [Readonly type kept after `clone with`](phpstan-clone-with-readonly-constructor-type/) | [phpstan#14838](https://github.com/phpstan/phpstan/issues/14838) already reported |
 | FrankenPHP | [`php-cli` crashes on SIGTERM](frankenphp-messenger-consume-sigterm/) | [frankenphp#2479](https://github.com/php/frankenphp/issues/2479) already reported, still fails on 1.14.0 (checked 2026-11-22) |
