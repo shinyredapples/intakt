@@ -75,7 +75,7 @@ php bin/console intakt:reviewer-for-loop:task-report alpha
 
 It prints one line per task for the last seven days: how often Intakt built it, how often a rework of its pull request was accepted, and how often it was handed over to a person, by cause. Totals follow. A head that was sent back and not reworked is not counted. A build that failed is not a hand-over by itself.
 
-For a task merged in the week it also prints the cycles to merge (1 when the first build was merged as it was) and the tokens the task used. The last total gives both per merged task. Intakt asks GitHub when its pull requests were merged, so the report needs the GitHub App from the setup.
+For a task merged in the week it also prints the cycles to merge (1 when the first pull request was merged without a rework) and the tokens the task used. The last total gives both per merged task. Intakt asks GitHub when its pull requests were merged, so the report needs the GitHub App from the setup.
 
 The report shows no limits and no reset times. It covers Intakt's tasks only, not those of your other loop. [The reference](../reference/user-manual.md#the-task-report) says exactly what is counted.
 

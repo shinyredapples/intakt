@@ -35,6 +35,8 @@ The count is shown as `at least` a number when a part of it is unknown: a build 
 
 The averages divide by the merged tasks only. The token average is rounded to the nearest whole number. When one task's count is `at least`, the average is too, and it is rounded down.
 
-**When the forge does not answer.** `ForgeRateLimited` and `ForgeReadFailed` end the command with 1 and no report, because a part would read as the whole. The message for a rate limit leaves out the reset time. A pull request the project's repository does not hold (`ChangeNotFound`) adds no merge, cycle or review tokens, and a last line says how many there were.
+**When the forge does not answer.** `ForgeRateLimited` and `ForgeReadFailed` end the command with 1 and no report, because a part would read as the whole. The message for a rate limit leaves out the reset time. A pull request that GitHub does not find in the project's own repository is a `ForgeReadFailed` too.
+
+Only a pull request whose address names another repository (`ChangeNotFound`) is left out: it adds no merge, cycle or review tokens, and a last line says how many there were.
 
 Tests: `TaskReportTest` (the totals), `LedgerTaskReportTest` (the counting rules), `LedgerMergedTasksTest` (merges, cycles and tokens), `TaskReportOnSqliteTest` (the command over a recorded ledger on SQLite and a recorded forge).
