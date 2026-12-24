@@ -683,11 +683,6 @@ final readonly class RoundFixture
         return new ReviewerLeases($entities, $moves, $this->clock);
     }
 
-    private function checkoutsOn(EntityManagerInterface $entities): EndedRoundCheckouts
-    {
-        return new EndedRoundCheckouts(new ReviewerPanels($entities), $this->discards, $this->log);
-    }
-
     private function escalationHandler(EscalationReviews $reviews, LockFactory $locks, Ledger $handOverReads): EscalateRecurringP1Handler
     {
         $agent = new EscalationAgent(new EscalationPrompt(new Fence()), new VerdictPerRole(), $reviews, $this->container->get(Redactor::class));
@@ -700,6 +695,11 @@ final readonly class RoundFixture
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange
     {
         return new EscalationsOfChange($this->rounds($entities), new KeptVerdicts($entities, $this->clock), $ledger, $this->ledgerPayloads(), new StandingHandOvers($handOverReads ?? $ledger, $this->ledgerPayloads()), new BudgetHandOvers($this->ledgerPayloads()));
+    }
+
+    private function checkoutsOn(EntityManagerInterface $entities): EndedRoundCheckouts
+    {
+        return new EndedRoundCheckouts(new ReviewerPanels($entities), $this->discards, $this->log);
     }
 
     private function subject(): ReviewSubject

@@ -10,7 +10,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Throwable;
 
-// Only the judging removes a round's checkout, and a round that ended with its replaced head is never judged.
+// Gives up the checkout of a round that ended with its replaced head, because only the judging removes one otherwise and such a round is never judged.
 final readonly class EndedRoundCheckouts
 {
     public function __construct(

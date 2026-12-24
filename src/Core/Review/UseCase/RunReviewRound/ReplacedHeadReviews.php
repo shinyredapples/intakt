@@ -64,7 +64,7 @@ final readonly class ReplacedHeadReviews
         }
     }
 
-    // The watcher first and the reviewers after its answer, never the other way round: a head that returns replaces the watcher's record, and a reviewer that ended with this head before that is the proof that stays. Read in the other order, both could miss a move that was proved all along.
+    // The reviewers are read after the watcher's answer, because a head that returns replaces the watcher's record, and only a reviewer that already ended with this head still proves the move then; read before it, both could miss a move that was proved all along.
     /**
      * @throws Exception
      */
