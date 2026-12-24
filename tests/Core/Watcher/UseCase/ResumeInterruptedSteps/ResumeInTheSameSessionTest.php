@@ -23,6 +23,7 @@ use Intakt\Core\Ai\Infrastructure\StartedCodexThread;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\UseCase\RunReviewRound\InterruptedReviewers;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
@@ -255,7 +256,7 @@ final class ResumeInTheSameSessionTest extends KernelTestCase
     private function agent(string $cli, Closure $whileRunning): CommandLineAgent
     {
         if ('claude' === $cli) {
-            return new CommandLineAgent(new ConfinedClaudeCodeClient(new IsolatedClaudeCodeCli($this->homeOf($cli), 'login')), new ClaudeCode('sonnet'), new Account(Provider::ClaudeCode, Account::DEFAULT), $whileRunning);
+            return new CommandLineAgent(new ConfinedClaudeCodeClient(new IsolatedClaudeCodeCli($this->homeOf($cli), 'login'), self::createStub(Redactor::class)), new ClaudeCode('sonnet'), new Account(Provider::ClaudeCode, Account::DEFAULT), $whileRunning);
         }
 
         $logins = new CodexLogins($this->root.'/codex', new CodexTokenRefresh(new MockHttpClient(), new MockClock('2026-11-02 12:00:00', 'UTC')), new LockFactory(new InMemoryStore()));

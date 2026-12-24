@@ -131,10 +131,11 @@ Built in issue #5488 (part 4 of #5417). The `advisory_blocker_filed` line is the
 - **Kept:** each later look first asks the forge whether the issue is closed (`AdvisoryBlockers::isClosed()`). An open one sends the notice again, for a tick that died after the record; the notice's key keeps it to one push. A failed read is logged, changes nothing and does not stop the filing.
 - **The lock:** it is renewed before a notice is sent or the end is recorded, after the issue was filed or read. A tick that lost it does neither.
 - **Ended:** a closed issue, or one no longer in the repository, appends `advisory_blocker_closed`. This happens before main's CI is asked, because the merged fix also turns main green. An issue reopened and found again stands again without a second push.
+- **Announced (#5866):** each `advisory_blocker_filed` and `advisory_blocker_closed` line, once the ledger holds it, dispatches `Contract/AdvisoryAlertsChanged`, so an open Waiting on you page changes ([Live updates](live-updates.md)). A raise is announced before the lock is renewed, because a later look at the same failure raises nothing. A refused line and a look that finds the issue still open announce nothing.
 
-`Contract/AdvisoryAlerts::standingOldestFirst()` is the same read for other modules (#5865). The dashboard uses it for the card on Waiting on you, the You badge and the Needs you card ([Dashboard](dashboard.md)). A page already open does not follow a raised or ended alert by itself yet; #5866 adds that live update.
+`Contract/AdvisoryAlerts::standingOldestFirst()` is the same read for other modules (#5865). The dashboard uses it for the card on Waiting on you, the You badge and the Needs you card ([Dashboard](dashboard.md)).
 
-The card names the Security engineer, who owns an advisory blocker. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`, which also reads the card after the filing and after the end.
+The card names the Security engineer, who owns an advisory blocker. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`, which also reads the card and the published page after the filing and after the end.
 
 Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, a slow tick below the forge's reserve, and a project at its open pull-request limit).
 

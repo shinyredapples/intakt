@@ -619,7 +619,7 @@ An answer with 100 or more runs or suites for one head, a completed entry withou
 
 The watcher's own tests use `RecordedChecks` (`tests/Core/Watcher/UseCase/AdmitHeads/`), which maps recorded GitHub responses (`recorded/*.json`) and keeps the runs of the asked sha; `failed-dependabot-suite.json` holds green Actions runs and suites next to a failed `dependabot` suite, and `AdmitHeadsTest` expects that head to be `Red`.
 
-`CiState::decidingState()` folds a state into the one `CiRunState` that decides the head, the rule the watcher and the lanes share.
+`CiState::decidingState()` folds a state into the one `CiRunState` that decides the head, the rule the watcher and the lanes share. `CiState::decidingSince()` gives the start of the first run in that state, at which the red-CI count asks whether the head held main ([Sending red CI back](lanes.md#sending-red-ci-back)).
 
 It first drops a cancelled or queued run when the head has a run of the same origin (same workflow or check, event and pull request) that was created later, or in the same second with a higher run number when both runs carry one (`CiRun::isNewerRunOf`; a rerun replaced it); an older run, or one of another workflow, event or pull request, does not.
 

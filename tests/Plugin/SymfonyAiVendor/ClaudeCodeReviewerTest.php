@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AgentSession;
+use Intakt\Core\Ai\Contract\ClaudeCodeErrorReason;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\ReviewServerAccess;
@@ -31,6 +32,8 @@ use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
@@ -84,10 +87,13 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\AI\Platform\Bridge\ClaudeCode\ClaudeCode;
+use Symfony\AI\Platform\Bridge\ClaudeCode\RawProcessResult;
 use Symfony\AI\Platform\Exception\IncompleteStreamException;
 use Symfony\AI\Platform\Exception\InvalidArgumentException;
 use Symfony\AI\Platform\Exception\RuntimeException;
@@ -104,9 +110,11 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
 use Symfony\Component\Uid\UuidV7;
+use Throwable;
 
 #[CoversClass(ConfinedClaudeCodeClient::class)]
 #[CoversClass(FinishedProcessResult::class)]
@@ -120,6 +128,8 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(SendFailures::class)]
 #[UsesClass(TypedRejectionConverter::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(ClaudeCodeErrorReason::class)]
+#[UsesClass(Redaction::class)]
 #[UsesClass(Verdict::class)]
 #[UsesClass(ReviewServerAccess::class)]
 #[UsesClass(IssuedReviewServerAccesses::class)]
@@ -173,6 +183,20 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
     readfile(%s);
 
     PHP_WRAP;
+
+    // Reads the login from its own environment, because a provider's error can only echo the one the CLI was started with.
+    private const string ECHOING_CLI = <<<'SH_WRAP'
+    #!/bin/sh
+    printf '{"type":"result","subtype":"success","is_error":true,"result":"API Error: 401 %s was refused"}\n' "$CLAUDE_CODE_OAUTH_TOKEN"
+    exit 1
+
+    SH_WRAP;
+
+    private const string LOGIN_VARIABLE = 'CLAUDE_CODE_OAUTH_TOKEN';
+
+    private const string LOGIN = 'PLANT-login-token';
+
+    private ?LoggerInterface $logger = null;
 
     public function testACompleteRecordedStreamYieldsATypedVerdict(): void
     {
@@ -245,7 +269,7 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         $cli = RecordedClaudeCodeCli::replaying('complete');
 
         try {
-            new ConfinedClaudeCodeClient($cli)->request(new ClaudeCode('sonnet'), 'Review.', [PlatformSubscriber::RESPONSE_FORMAT => ['type' => 'json_schema', 'json_schema' => ['name' => 'Verdict']]]);
+            new ConfinedClaudeCodeClient($cli, $this->redactor())->request(new ClaudeCode('sonnet'), 'Review.', [PlatformSubscriber::RESPONSE_FORMAT => ['type' => 'json_schema', 'json_schema' => ['name' => 'Verdict']]]);
             self::fail('A response format without a schema started the CLI.');
         } catch (InvalidArgumentException $refused) {
             self::assertStringContainsString('no JSON schema', $refused->getMessage());
@@ -532,6 +556,95 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         self::fail('A failed CLI run gave a verdict.');
     }
 
+    public function testAFailureTheCliCallsASuccessNamesTheReasonInItsResultText(): void
+    {
+        try {
+            $this->vendor(RecordedClaudeCodeCli::exitingAfter('failed-as-success', 1))->review('alpha', Tier::Strong, $this->request());
+            self::fail('A failed CLI run gave a verdict.');
+        } catch (RuntimeException $failure) {
+            self::assertNotInstanceOf(IncompleteStreamException::class, $failure);
+            self::assertSame('Claude Code CLI process failed: "Not logged in · Please run /login"', $failure->getMessage());
+            self::assertSame('Claude Code CLI process failed: "success"', $failure->getPrevious()?->getMessage());
+        }
+    }
+
+    // The ledger keeps only a failure's class, so the log is the one place that tells why the call failed.
+    public function testAFailureTheCliCallsASuccessLogsTheReasonInItsResultText(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        try {
+            $this->vendor(RecordedClaudeCodeCli::exitingAfter('failed-as-success', 1))->review('alpha', Tier::Strong, $this->request());
+            self::fail('A failed CLI run gave a verdict.');
+        } catch (RuntimeException) {
+        }
+
+        $logged = array_filter(array_column(array_column($logger->cleanLogs(), 2), 'exception'), static fn (mixed $exception): bool => $exception instanceof RuntimeException);
+        self::assertSame(['Claude Code CLI process failed: "Not logged in · Please run /login"'], array_values(array_map(static fn (RuntimeException $exception): string => $exception->getMessage(), $logged)));
+    }
+
+    // The real CLI client and the container's redactor, because the login the CLI runs with is the one a provider's error can echo.
+    public function testAFailureThatEchoesTheLoginHoldsItNeitherInItsMessagesNorInTheLog(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $failure = $this->failureOfACliThatEchoesItsLogin();
+
+        $logged = array_values(array_filter(array_column(array_column($logger->cleanLogs(), 2), 'exception'), static fn (mixed $exception): bool => $exception instanceof RuntimeException));
+        self::assertSame(['Claude Code CLI process failed: "API Error: 401 [redacted] was refused"', 'Claude Code CLI process failed: "success"'], $this->messagesOf($failure));
+        self::assertCount(1, $logged);
+        self::assertSame($this->messagesOf($failure), $this->messagesOf($logged[0]));
+    }
+
+    #[TestWith(['{"type":"result","subtype":"success","is_error":true,"errors":["PLANT-login-token was refused"],"result":"Retry with PLANT-login-token"}', 'Claude Code CLI process failed: "Retry with [redacted]"'], 'in the errors and the result text')]
+    #[TestWith(['{"type":"result","subtype":"success","is_error":true,"errors":["PLANT-login-token was refused"],"result":"PLANT-login-token was refused"}', 'Claude Code CLI process failed: "[redacted] was refused"'], 'in a text the bridge names already')]
+    #[TestWith(['{"type":"result","subtype":"error_during_execution","errors":["PLANT-login-token was refused"]}', 'Claude Code CLI process failed: "[redacted] was refused"'], 'in the errors alone')]
+    #[TestWith(['{"type":"result","subtype":"success","is_error":true,"result":"PLANT-login-token was refused"}', 'Claude Code CLI process failed: "[redacted] was refused"'], 'in an escaped result text')]
+    public function testNoMessageOfAFailureHoldsALoginTheCliReported(string $event, string $message): void
+    {
+        $failure = $this->failureOf(['sh', '-c', 'printf "%s\n" "$0"; exit 1', $event]);
+
+        self::assertSame($message, $failure->getMessage());
+        self::assertStringNotContainsString('PLANT', implode("\n", $this->messagesOf($failure)));
+    }
+
+    public function testACutOffStreamDoesNotRepeatALoginFromTheClisErrorOutput(): void
+    {
+        $failure = $this->failureOf(['sh', '-c', 'echo "PLANT-login-token was refused" >&2; exit 1']);
+
+        self::assertInstanceOf(IncompleteStreamException::class, $failure);
+        self::assertStringContainsString('[redacted] was refused', $failure->getMessage());
+        self::assertStringNotContainsString('PLANT', implode("\n", $this->messagesOf($failure)));
+    }
+
+    /**
+     * @param array<string, mixed> $event
+     */
+    #[DataProvider('resultsWithoutAReason')]
+    public function testAFailureWhoseResultGivesNoReasonKeepsTheBridgesMessage(array $event): void
+    {
+        $process = new Process(['sh', '-c', 'printf "%s\n" "$0"; exit 1', json_encode(['type' => 'result', 'subtype' => 'error_during_execution', ...$event], JSON_THROW_ON_ERROR)]);
+        $process->start();
+
+        $this->expectExceptionObject(new RuntimeException('Claude Code CLI process failed: "error_during_execution"'));
+
+        new FinishedProcessResult(new RawProcessResult($process), $this->redactor())->getData();
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function resultsWithoutAReason(): iterable
+    {
+        yield 'no result text' => [['is_error' => true]];
+        yield 'a blank result text' => [['is_error' => true, 'result' => " \n"]];
+        yield 'a result that is no text' => [['is_error' => true, 'result' => ['text' => 'Not logged in']]];
+        yield 'an answer not marked as an error' => [['is_error' => false, 'result' => 'The answer.']];
+        yield 'an error flag that is no boolean' => [['is_error' => 'true', 'result' => 'The answer.']];
+    }
+
     public function testATruncatedRecordedStreamMakesTheBridgeRaiseIncompleteStream(): void
     {
         $platform = $this->claudeCodePlatform(RecordedClaudeCodeCli::replaying('truncated'));
@@ -609,11 +722,72 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
         }
     }
 
+    private function failureOfACliThatEchoesItsLogin(): RuntimeException
+    {
+        $root = sys_get_temp_dir().'/intakt-claude-code-'.bin2hex(random_bytes(6));
+        $files = new Filesystem();
+        $files->dumpFile($root.'/bin/claude', self::ECHOING_CLI);
+        $files->chmod($root.'/bin/claude', 0o700);
+        // Before the login is set, because a kernel booted with it would compile a claude_code account into the container the other tests share.
+        $vendor = $this->vendor(new IsolatedClaudeCodeCli($root.'/home', self::LOGIN));
+        $path = (string) getenv('PATH');
+        $login = getenv(self::LOGIN_VARIABLE);
+        putenv('PATH='.$root.'/bin:'.$path);
+        putenv(self::LOGIN_VARIABLE.'='.self::LOGIN);
+
+        try {
+            $vendor->review('alpha', Tier::Strong, $this->request());
+        } catch (RuntimeException $failure) {
+            return $failure;
+        } finally {
+            putenv('PATH='.$path);
+            putenv(false === $login ? self::LOGIN_VARIABLE : self::LOGIN_VARIABLE.'='.$login);
+            $files->remove($root);
+        }
+
+        self::fail('A failed CLI run gave a verdict.');
+    }
+
+    /**
+     * @param list<string> $command
+     */
+    private function failureOf(array $command): RuntimeException
+    {
+        $process = new Process($command);
+        $process->start();
+
+        try {
+            new FinishedProcessResult(new RawProcessResult($process), $this->redactor())->getData();
+        } catch (RuntimeException $failure) {
+            return $failure;
+        }
+
+        self::fail('A failed CLI run gave an answer.');
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function messagesOf(Throwable $failure): array
+    {
+        $previous = $failure->getPrevious();
+
+        return [$failure->getMessage(), ...($previous instanceof Throwable ? $this->messagesOf($previous) : [])];
+    }
+
+    private function redactor(): Redactor
+    {
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnCallback(static fn (string $text): string => str_replace(self::LOGIN, Redaction::MARKER, $text));
+
+        return $redactor;
+    }
+
     private function claudeCodePlatform(ModelClientInterface $cli): PlatformInterface
     {
         $models = new ProjectModelCatalog(['alpha' => ['tiers' => ['strong' => ['provider' => 'claude_code', 'model' => 'sonnet']]]])->models(Provider::ClaudeCode);
 
-        return new ClaudeCodePlatformFactory(ScriptedReviewer::in(self::getContainer())->dispatcher)->create($cli, $models);
+        return new ClaudeCodePlatformFactory(ScriptedReviewer::in(self::getContainer())->dispatcher, self::getContainer()->get(Redactor::class))->create($cli, $models);
     }
 
     private function stringOption(RecordedClaudeCodeCli $cli, string $name): string
@@ -678,6 +852,6 @@ final class ClaudeCodeReviewerTest extends KernelTestCase
 
         $limit = new VendorAccountLimit(new SemaphoreFactory(new LockStore(new LockFactory(new InMemoryStore()))), 1);
 
-        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock(self::NOW)), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), $servers ?? $this->servers());
+        return new SymfonyAiVendor(new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), new MockClock(self::NOW)), $resolver, $reviewer, new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger($ledger, new MockClock(self::NOW), $this->logger ?? new NullLogger(), StoredSerializerFactory::create()), $limit, new MockClock(self::NOW), $servers ?? $this->servers());
     }
 }
