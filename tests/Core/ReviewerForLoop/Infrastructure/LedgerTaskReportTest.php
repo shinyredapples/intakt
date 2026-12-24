@@ -274,9 +274,11 @@ final class LedgerTaskReportTest extends TestCase
             $this->rows,
             static fn (RecordedEvent $row): bool => in_array($row->event->kind, $kinds, true),
         ))));
+        // No opened pull request, because LedgerMergedTasksTest covers the merges.
+        $ledger->method('readOfKindsMentioning')->willReturn(new RecordedEvents([]));
         $issues = self::createStub(IssueOfChange::class);
         $issues->method('issueOf')->willReturnCallback(static fn (string $project, ChangeId $change): ?int => 'alpha' === $project && ChangeAddress::sameChange(self::CHANGE, $change->value) ? 42 : null);
 
-        return new LedgerTaskReport(new LedgerTaskEvents($ledger, $issues))->of('alpha', Week::endingAt(new DateTimeImmutable('2026-12-21T00:00:00Z')));
+        return new LedgerTaskReport(new LedgerTaskEvents($ledger, $issues), new RecordedMerges()->over($ledger))->of('alpha', Week::endingAt(new DateTimeImmutable('2026-12-21T00:00:00Z')));
     }
 }

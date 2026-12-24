@@ -414,7 +414,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('acme', new ReviewSizeLimit(2))]);
 
-        return new SizePushedHead($this->queries(), $this->watched(), $limits, new ReviewLaneHeads($entities), $this->ledger(), self::createStub(IssueOfChange::class), new MockClock(), new NullLogger());
+        return new SizePushedHead($this->queries(), $this->watched(), $limits, new ReviewLaneHeads($entities), $this->ledger(), self::createStub(IssueOfChange::class), self::getContainer()->get(MessageBusInterface::class), new MockClock(), new NullLogger());
     }
 
     private function queries(): MessageBusInterface

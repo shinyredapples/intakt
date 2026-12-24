@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Domain\BuildRemainder;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
@@ -34,15 +35,15 @@ final readonly class HandBackCheck
     }
 
     // The accepted hand-back for the push, otherwise the refusal's fixed text or the failure's message, never anything of the bundle, because what the build handed back is untrusted.
-    public function check(BuildTaskRequest $request, string $bundle, ?BuildRemainder $remainder = null): AcceptedHandBack|EndedStep|string
+    public function check(BuildTaskRequest $request, BuildJobOutcome $built): AcceptedHandBack|EndedStep|string
     {
-        return $this->files->check($request, $bundle, fn (HandBack $handBack): AcceptedHandBack|EndedStep|string => $this->acceptedOf($request, $handBack, $remainder));
+        return $this->files->check($request, $built, fn (HandBack $handBack): AcceptedHandBack|EndedStep|string => $this->acceptedOf($request, $handBack, $built));
     }
 
-    private function acceptedOf(BuildTaskRequest $request, HandBack $handBack, ?BuildRemainder $remainder): AcceptedHandBack|EndedStep|string
+    private function acceptedOf(BuildTaskRequest $request, HandBack $handBack, BuildJobOutcome $built): AcceptedHandBack|EndedStep|string
     {
         try {
-            $result = $this->resultOf($handBack, $remainder);
+            $result = $this->resultOf($handBack, $built);
 
             if ($result instanceof RefusedHandBack) {
                 return EndedStep::ofFailedChecks(BuildStep::HandBackCheck, $result->reason());
@@ -74,18 +75,23 @@ final readonly class HandBackCheck
         return $result;
     }
 
-    // The remainder with the bundle, because the build wrote both and a secret in either must stop the run before anything reaches the forge.
-    private function resultOf(HandBack $handBack, ?BuildRemainder $remainder): AcceptedHandBack|RefusedHandBack
+    // The pull request text and the remainder with the bundle, because the build wrote all three and a secret in any must stop the run before anything reaches the forge.
+    private function resultOf(HandBack $handBack, BuildJobOutcome $built): AcceptedHandBack|RefusedHandBack
     {
         $result = $this->checks->check($handBack);
 
-        if ($result instanceof RefusedHandBack || !$remainder instanceof BuildRemainder) {
+        if ($result instanceof RefusedHandBack) {
             return $result;
         }
 
-        $refusal = $this->checks->refusalOfRemainder($handBack, $remainder->title."\n\n".$remainder->body);
+        $refusal = $this->checks->refusalOfText($handBack, (string) $built->pullRequestText) ?? $this->refusalOfRemainder($handBack, $built->remainder);
 
         return $refusal instanceof HandBackRefusal ? new RefusedHandBack($refusal) : $result;
+    }
+
+    private function refusalOfRemainder(HandBack $handBack, ?BuildRemainder $remainder): ?HandBackRefusal
+    {
+        return $remainder instanceof BuildRemainder ? $this->checks->refusalOfRemainder($handBack, $remainder->title."\n\n".$remainder->body) : null;
     }
 
     private function stoppedBy(ExceptionInterface $stopped): string
