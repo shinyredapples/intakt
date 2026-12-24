@@ -407,11 +407,14 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   - `stillRunningOldestFirst()` (the Budget contract's `OwnerNotices::stillRunningOldestFirst()`), passed as `waiting`;
   - `handedOver()` (see Handed-over tasks below), passed as `handed_over`;
-  - `stalledBlockers()` (see Stalled blockers below), passed as `stalled_blockers`.
+  - `stalledBlockers()` (see Stalled blockers below), passed as `stalled_blockers`;
+  - `advisoryAlerts()` (see Advisory blockers below), passed as `advisory_alerts`.
 
-  It passes the sum of the three counts as `waiting_listed`, the rail's You badge, so the card and the badge come from one reading.
+  It passes the sum of the four counts as `waiting_listed`, the rail's You badge, so the card and the badge come from one reading.
 
-  While one of the three is not empty, `board.html.twig` renders `_board_needs_you.html.twig` after the banners: one `a.needs-you` to `dashboard_list_waiting` with the kicker "Needs you", the decision count ("1 decision", "3 decisions"), "Oldest since" and the oldest wait of all kinds (a notice's `noticedAt`, or the `since` of a hand-over or a stall) as `H:i UTC`, after its date as `j M, ` when that date (UTC) is not the day of `now`.
+  While one of the four is not empty, `board.html.twig` renders `_board_needs_you.html.twig` after the banners: one `a.needs-you` to `dashboard_list_waiting` with the kicker "Needs you" and the decision count ("1 decision", "3 decisions").
+
+  It also says "Oldest since" and the oldest wait of all kinds (a notice's `noticedAt`, or the `since` of a hand-over, a stall or an advisory alert) as `H:i UTC`, after its date as `j M, ` when that date (UTC) is not the day of `now`.
 
   The card also holds the waiting octopus (96 px, shown at 144 px from 1024 px), the one character on an amber-tint surface, since it conducts the page from there; a sibling rule in `components.css` (`.needs-you ~ #board-octopus`) hides the board's own octopus beside it, also a pushed one. With nothing waiting there is no card.
 
@@ -438,7 +441,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   With no open round the opening has no link, except on a fresh install (`Headline::isFirstDay()`, no card and no build task at all), where the whole opening is one link to `dashboard_run_setup` (`/setup`, the setup wizard's first step), the wizard whose Ready step starts the first review it asks for (#2067, decision D3).
 
-  The line names only what runs, never what waits on the owner: the Needs you card counts the owner notices, the handed-over tasks and the stalled blockers, which a pushed line cannot see, so the line leaves them to the card (#3386). With no card and no build task at all (a fresh install) it says "Nothing is running yet. Start the first review."
+  The line names only what runs, never what waits on the owner: the Needs you card counts the owner notices, the handed-over tasks, the stalled blockers and the advisory blockers, which a pushed line cannot see, so the line leaves them to the card (#3386). With no card and no build task at all (a fresh install) it says "Nothing is running yet. Start the first review."
 
   Otherwise it names the running changes, one per project and change however many reviewers run on it (compared as exact strings, so `1` and `01` are two changes; a round from before the ledger named its change is one place of its own, named "round <id> of <project>" as on its board card), as the Code reviewers': "The Code reviewers are reviewing change 3 of sample."
 
@@ -533,7 +536,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Pinned Waiting on you (#1674, part 1 of #1671, decisions D1, D3 and D4): the first column, `Waiting on you`, also carries the class `col-needs`, which `components.css` gives a larger share of the width and a wider minimum (`.board .col.col-needs`: `flex-grow: 1.25`, `min-width: 224px`, the mock's values), and its empty line says "What only you can decide appears here when Intakt asks you".
 
-  It holds the cards that wait for the owner: a review whose status is `WaitingOnYou` (see Shared status above). The Waiting on you page lists the owner notices, the handed-over tasks and the stalled blockers, which are no card. With no such review its count is 0 and not amber, and the mock's "Also waiting" line above its cards is not rendered.
+  It holds the cards that wait for the owner: a review whose status is `WaitingOnYou` (see Shared status above). The Waiting on you page lists the owner notices, the handed-over tasks, the stalled blockers and the advisory blockers, which are no card. With no such review its count is 0 and not amber, and the mock's "Also waiting" line above its cards is not rendered.
 
   While `coming_next` is not empty, `board.html.twig` renders above the `div.board-wrap` one `p.coming-next`, plain text with no control: the Chip component (`on_page`) with "Coming next", then the names of `coming_next` joined with commas and a final "and".
 
@@ -654,7 +657,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 - **Crowded column in the design mock (#4863):** the mock (`docs/design/mocks/index.html?demo=stress`) reveals one page per click: `pageColumn()` of `docs/design/mocks/assets/intakt.js` starts `data-page-limit` at 12 (`PAGE`) and adds 12 per click; `paginate()` hides the shown cards past that limit, writes the number still hidden on the button (31, 19, 7 for 43 cards) and hides it once none are. A project choice keeps the revealed pages. Test: `mock-board-pagination.test.mjs`.
 - **Banner toggle without the import map (#1754, part 2 of #1699):** `assets/banner-toggle.js` exports `toggleBanners(page)`, a plain module like `assets/column-fold.js`, so a phone opens a banner on a board with or without live updates. It listens on the document's clicks once; a click on a `.banner-toggle` toggles `open` on its `.banner` and sets the toggle's `aria-expanded`. `base.html.twig` imports it by its `asset()` address after `column-fold.js` and calls `toggleBanners(document)`. The banner component carries no `data-controller`, and the `disclosure` Stimulus controller is gone. Tests: `ShowBoardControllerTest` (a board without live updates loads no import map, its banner has no controller or action and the head script imports `banner-toggle.js`; the install serves it), `banner-toggle.test.mjs` (open, close, a click elsewhere).
 - **Copy command script (#2798, part 1 of #2631):** `assets/copy-command.js` exports `copyCommands(page, view)`, a plain module like `assets/banner-toggle.js`, so a command copies on a page with or without live updates. `base.html.twig` imports it by its `asset()` address after `tour-caption.js` and calls `copyCommands(document, window)`. It listens on the document once. A click on a `button[data-copy]` writes the attribute's value with `navigator.clipboard.writeText()`, keeps the button's own label (read only while it shows no message), and shows `Copied`, or `Copy failed` when the browser has no `navigator.clipboard` (it offers one only in a secure context it allows: HTTPS or a loopback address such as localhost) or `writeText()` rejects; the button carries `data-copy-message` meanwhile. After 2 s the label goes back. A press while a message shows clears the running timer and starts a new 2 s one at the press, and the outcome of that press's write restarts it again when it arrives; a write still pending 2 s after its press lets the label go back first and then shows its outcome, which is reset 2 s later too, so the label always returns and no timer is left. Only the latest click on a button shows its outcome: a write that settles after a newer click on the same button, or after the page entered Turbo's cache, changes nothing. On `turbo:before-cache` every `button[data-copy]` forgets its pending click, and each one with `data-copy-message` gets its label back and loses its timer, so a page restored with Back shows `Copy`. Tab, Enter, Space and the focus ring come from the native `button` and the global `:focus-visible` rule of `base.css`. The shared `copy` component's button carries `data-copy` with its whole `text` (#2893), so every command it shows copies on `/components` (the Waiting on you page no longer shows one). Tests: `copy-command.test.mjs` (copy, reset, missing and refusing clipboard, a second click, `turbo:before-cache` with a timer and with a write still pending, writes settling out of order, a click elsewhere), `ShowBoardControllerTest` (a board without live updates imports the script; the install serves it), `ReviewPageWithoutHubTest` (the head script's imports).
-- **Waiting on you page (#2893, part 2 of #2889, decisions D2 to D7; redesigned by UX2, #3327):** `UseCase/ListWaiting/ListWaitingController` serves `dashboard_list_waiting` (`GET /waiting`) through `LivePageRendering` with `templates/dashboard/waiting.html.twig`. Its items are the tasks still handed over (see Handed-over items below), the stalled blockers (see Stalled blockers below) and the Budget module's owner notices still in force (outages and a drain older than two hours); all of them count toward the board's Needs you card and the You badge (`WaitingCount::now()`).
+- **Waiting on you page (#2893, part 2 of #2889, decisions D2 to D7; redesigned by UX2, #3327):** `UseCase/ListWaiting/ListWaitingController` serves `dashboard_list_waiting` (`GET /waiting`) through `LivePageRendering` with `templates/dashboard/waiting.html.twig`.
+
+  Its items are the tasks still handed over (see Handed-over items below), the stalled blockers and the advisory blockers (see both below) and the Budget module's owner notices still in force (outages and a drain older than two hours). All of them count toward the board's Needs you card and the You badge (`WaitingCount::now()`).
 
   The notices are read through the Budget contract `Budget\Contract\OwnerNotices::waitingAndEndedOnTheDayOf()` (its `waitingOldestFirst`, by `Infrastructure/WaitingPageReading`, see the panels below) as `Budget\Contract\OutageNotice` (account, last reading, noticed at) or `Budget\Contract\DrainNotice` (placed at, until, noticed at; see [Measured use](measured-use.md) for which notices are in force), never from the Budget tables.
 
@@ -689,12 +694,19 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   `ListWaitingControllerTest`: the item's parts including the Maintainer label, the octopus once, the `h2` heading, no disclosure and no command, oldest first, the empty state, an unknown and a known project filter, the current rail entry, the status page link per provider, the link without `rel` or `target`.
 
   `WaitingCurrentPageRenderTest`: only You is current in either navigation under a known project filter; the You count agrees with the listed items when a notice ends while the page renders. `WaitingItemTest`: no promise that builds keep running at the limit, the link and its outcome line, the Maintainer, and a hand-over's two texts (completed, not finished). `DashboardShellTest`: the rail's entries.
-- **Handed-over tasks (#1572, part 2 of #349):** the board, the You badge and Waiting on you also show each hand-over still waiting ([Hand-overs](hand-overs.md)). They come from `LedgerHandedOverTasks` through `WaitingCount::handedOver()`, one item per build-step-keyed hand-over, and count beside the owner notices and the stalled blockers.
+- **Handed-over tasks (#1572, part 2 of #349):** the board, the You badge and Waiting on you also show each hand-over still waiting ([Hand-overs](hand-overs.md)). They come from `LedgerHandedOverTasks` through `WaitingCount::handedOver()`, one item per build-step-keyed hand-over, and count beside the owner notices, the stalled blockers and the advisory blockers.
 - **Stalled blockers (#5473 and #5474, parts 1 and 2 of #4885):** the board, the You badge and Waiting on you also show each blocker the Maintainer's timed check found stalled ([The Maintainer](maintainer.md#the-blocker-stall-check)), read through the Maintainer's contract `StalledBlockers` (`WaitingCount::stalledBlockers()`, `WaitingPageReading`).
 
   `WaitingItem::ofStalledBlocker()` is the card: the lead "Blocker #<n> of <project> is held by <hold>", the Maintainer, the project, the green time, and "Open the pull request" with the pull request's address. The hold reads "an open finding: <severity>: <title>", "a missing approval" or "a red check", and the text and the button's outcome line follow it. It waits from the moment the check raised it. Twig escapes the finding, because a model wrote it.
 
   A stall that ended is not listed under You handled today.
+- **Advisory blockers (#5865, part 2 of #5488):** the board, the You badge and Waiting on you also show each standing alert of a filed advisory blocker ([The alert](maintainer.md#the-alert)), one per issue, read through the Maintainer's contract `AdvisoryAlerts` (`WaitingCount::advisoryAlerts()`, `WaitingPageReading`).
+
+  `WaitingItem::ofAdvisoryBlocker()` is the card: the lead "Advisory blocker #<n> of <project> waits for a repair", the Security engineer, the project, that no build starts by itself, and "Open the issue" with the issue's address. It waits since the first filing.
+
+  The card leaves once the alert has ended, and is not listed under You handled today. Raising or ending an alert publishes nothing, so an open page follows on its next load or its next push for another reason (#5866 adds the live update).
+
+  Tests: `ListWaitingControllerTest`, `ShowBoardControllerTest`, `WaitingCountTest`, `WaitingItemTest` and `AuditMainOnSqliteTest` (from the watcher's tick to the item).
 - **Handed-over items on Waiting on you (#1572):** `WaitingPageReading` adds `WaitingItem::ofHandOver()` per hand-over: the lead "Issue <n> of <project> was handed over to you (<cause>)", the Developer, the project in place of "All projects", and the board link.
 
   Its consequence says Intakt labelled the issue and commented once only when `HandOverItem::$completedAt` is set (a `hand_over_completed` row); before that it says the hand-over is not finished: Intakt has not confirmed the label and the comment, which may be missing (#4504, D3). Items of all kinds are listed oldest first. Tests: `WaitingCountTest`, `ShowBoardControllerTest`, `ListWaitingControllerTest`, `WaitingItemTest`.
@@ -955,9 +967,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   `rail_items` is the UX2 frame of #3325:
 
   - Now, keyed `board`, with the home icon.
-  - You, keyed `waiting`, whose `count` is `waiting_count()` (`Infrastructure/WaitingCount` over `OwnerNotices::stillRunningOldestFirst()` plus `WaitingCount::handedOver()` and `WaitingCount::stalledBlockers()`, the same items the You page shows). It is rendered only when above zero, as an amber `span.count.needs` hidden from screen readers, with the link named "You, N waiting".
+  - You, keyed `waiting`, whose `count` is `waiting_count()` (`Infrastructure/WaitingCount` over `OwnerNotices::stillRunningOldestFirst()` plus `WaitingCount::handedOver()`, `WaitingCount::stalledBlockers()` and `WaitingCount::advisoryAlerts()`, the same items the You page shows). It is rendered only when above zero, as an amber `span.count.needs` hidden from screen readers, with the link named "You, N waiting".
 
-    On the You page itself `ListWaitingController` passes `waiting_listed`, the count of the list it renders, so one response reads the notices and the hand-overs once and never shows an item without its count.
+    On the You page itself `ListWaitingController` passes `waiting_listed`, the count of the list it renders, so one response reads each kind of item once and never shows an item without its count.
   - History, keyed `history`, current on `/history` and, through `rail_section`, on its Trends sub-tab.
 
   `more_items` holds Projects, then Team keyed `team` with the `team` icon and `phone_bar: true`, then Settings keyed `settings` with the `settings` icon, as DESIGN.md's rail orders them.
@@ -1010,7 +1022,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Apart from a `FormIsRefused`, the page never shows the exception message or a trace, also in debug mode.
 
-  The shell reads the ledger for the handed-over tasks and the stalled blockers of the You count, which `WaitingCount` logs and counts as none when the read fails.
+  The shell reads the ledger for the handed-over tasks, the stalled blockers and the advisory blockers of the You count, which `WaitingCount` logs and counts as none when the read fails.
 
   It also reads the ledger for the project filter's `filter_projects()`, and the ledger may be what failed. So the controller reads the names itself through `FilterProjects` and passes them as `project_names`, which `base.html.twig` prefers to `filter_projects()`. When that read fails it logs a warning and the filter offers only All projects, so the shell still renders. The demo caption reads the ledger too, so `error.html.twig` empties the `tour` block and the page has no caption (#2058).
 

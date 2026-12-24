@@ -2,7 +2,7 @@
 
 In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
-It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and sends the owner one notice of it ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -132,7 +132,9 @@ Built in issue #5488 (part 4 of #5417). The `advisory_blocker_filed` line is the
 - **The lock:** it is renewed before a notice is sent or the end is recorded, after the issue was filed or read. A tick that lost it does neither.
 - **Ended:** a closed issue, or one no longer in the repository, appends `advisory_blocker_closed`. This happens before main's CI is asked, because the merged fix also turns main green. An issue reopened and found again stands again without a second push.
 
-The dashboard does not show the alert yet: #5865 adds its card on Waiting on you and counts it in the You badge and in Needs you, and #5866 adds the live update. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`.
+`Contract/AdvisoryAlerts::standingOldestFirst()` is the same read for other modules (#5865). The dashboard uses it for the card on Waiting on you, the You badge and the Needs you card ([Dashboard](dashboard.md)). A page already open does not follow a raised or ended alert by itself yet; #5866 adds that live update.
+
+The card names the Security engineer, who owns an advisory blocker. Tests: `AdvisoryAlertsOfMainTest`, `LedgerAdvisoryAlertsTest` and `AuditMainOnSqliteTest`, which also reads the card after the filing and after the end.
 
 Tests: `AuditMainOnSqliteTest` (the watcher's tick through the container to the ledger and the filed issue, with GitHub scripted and a CI log that names another advisory, from main's red CI and from two open heads beside its green CI, a slow tick below the forge's reserve, and a project at its open pull-request limit).
 
