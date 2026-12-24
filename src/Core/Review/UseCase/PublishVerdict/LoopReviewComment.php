@@ -40,7 +40,7 @@ final readonly class LoopReviewComment
     ) {
     }
 
-    // Shared with the hand-over at the review cycle limit, so the loop finds Intakt's answer for a head by one heading.
+    // Shared with the hand-overs at the review cycle limit and past the review size limit, so the loop finds Intakt's answer for a head by one heading.
     public static function headingOf(CommitId $head): string
     {
         return sprintf(self::HEADING, substr($head->hash, 0, self::SHORT_HEAD));

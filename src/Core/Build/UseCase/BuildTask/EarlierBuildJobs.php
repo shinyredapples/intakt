@@ -5,12 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\BuildJobTokens;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Domain\BuildLimits;
-use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\TaskSoFar;
-use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -94,15 +93,7 @@ final readonly class EarlierBuildJobs
     // None for a usage that was not read, because a token count only brings a stop forward and the time holds whatever it says.
     private function tokensOf(?RecordedEvent $job): int
     {
-        $usage = $job instanceof RecordedEvent ? PayloadFields::of($job)->within('usage') : null;
-
-        if (!$usage instanceof PayloadFields || UsageReading::Read->value !== $usage->text('reading')) {
-            return 0;
-        }
-
-        $counts = BuildUsage::fromCounts(array_combine(BuildUsage::COUNTS, array_map($usage->number(...), BuildUsage::COUNTS)));
-
-        return $counts?->total() ?? 0;
+        return $job instanceof RecordedEvent ? BuildJobTokens::in($job) ?? 0 : 0;
     }
 
     // Held at PHP's largest integer, because a sum past it would turn into a float, and a configured total can be any whole number up to it.

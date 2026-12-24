@@ -79,7 +79,7 @@ The code under test runs in the same job and can write its output directory, so 
 - The command reads the repository as it is, so run `intakt:mirror:update` first to check the latest main.
 - It prints the log's end and the verdict like `intakt:check:run`. A path that is no folder, or a repository whose `HEAD` names no commit, is refused with `MainNotChecked` before any job, and so is a head whose lock files git cannot read.
 
-Tests: `CheckMainHeadCommandTest` with a stubbed `JobRunner`, and the `testACheckOfMain...` cases of `CheckScriptTest`, which run the script with `sh` on a temporary mirror.
+Tests: `CheckMainHeadCommandTest` and, for the stored result, `CheckMainHeadResultsTest`, both with a stubbed `JobRunner`, and the `testACheckOfMain...` cases of `CheckScriptTest`, which run the script with `sh` on a temporary mirror.
 
 ## In the container
 

@@ -208,7 +208,7 @@ final class PushedHeadSizeOnSqliteTest extends KernelTestCase
         });
         $limits = new ReviewSizeLimits([new ProjectSizeLimit(self::PROJECT, new ReviewSizeLimit(self::LIMIT))]);
 
-        return new SizePushedHead($pushedWhileRead, $watched, $limits, new ReviewLaneHeads($this->service(EntityManagerInterface::class)), $this->service(Ledger::class), $this->service(IssueOfChange::class), $this->service(ClockInterface::class), new NullLogger());
+        return new SizePushedHead($pushedWhileRead, $watched, $limits, new ReviewLaneHeads($this->service(EntityManagerInterface::class)), $this->service(Ledger::class), $this->service(IssueOfChange::class), $this->service(MessageBusInterface::class), $this->service(ClockInterface::class), new NullLogger());
     }
 
     // A head within the limit gets its round, so the next one is a rework of a reviewed pull request.

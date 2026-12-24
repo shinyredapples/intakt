@@ -48,6 +48,8 @@ framework:
             Intakt\Core\Review\Contract\PublishHandedOverChange: async
             # Queued in the hand-over's transaction, so a hand-over the lane rolled back publishes nothing and the forge write runs outside the lane's locks.
             Intakt\Core\Review\Contract\PublishReviewCyclesHandOver: async
+            # Queued in the hand-over's transaction too, so a split request the ledger refused publishes nothing and the watcher's tick never waits on the forge write.
+            Intakt\Core\Review\Contract\PublishSizeHandOver: async
             # A replay sleeps at the recorded pace for minutes, so it runs in a queue worker and never in a web worker.
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async
             # A push waits for the hub, so a queue worker takes the turns past a caller's own.

@@ -18,6 +18,13 @@ interface HandBackChecks
     #[NoDiscard]
     public function check(HandBack $handBack): AcceptedHandBack|RefusedHandBack;
 
+    // Apart from the bundle, because the pull request text never enters it and the forge's own scan knows no value a job held.
+    /**
+     * @throws HandBackNotChecked
+     */
+    #[NoDiscard]
+    public function refusalOfText(HandBack $handBack, string $pullRequestText): ?HandBackRefusal;
+
     // The rules of the pull request text for the title and body of the work the build left out, because they go to the forge as an issue and no other check reads them.
     /**
      * @throws HandBackNotChecked

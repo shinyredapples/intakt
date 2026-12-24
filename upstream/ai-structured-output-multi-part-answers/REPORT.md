@@ -46,3 +46,4 @@ In `StructuredOutput\ResultConverter`, return a `MultiPartResult` that holds a `
 - **Related upstream:** symfony/ai#2771 had the same first-text pick for OpenAI commentary, solved on `main` by #2578 with a `CommentaryResult`; Anthropic has no such marker for text before a tool call. The open pull requests #2448 and #2527 edit the same files for other reasons. None of them fixes these cases.
 - **Decision:** `filed as` https://github.com/symfony/ai/issues/2945 (2026-11-14), an issue with the text of `ISSUE.md` as posted, approved by the owner.
 - **Status:** filed as issue [symfony/ai#2945](https://github.com/symfony/ai/issues/2945): watch it for a maintainer reply. Once a release fixes it: record that release here, and revisit the workarounds named in "Effect in Intakt". Checked 2026-11-22: #2945 is open, label `Platform`, no replies.
+- **State on 2026-12-07:** issue `symfony/ai#2945` open, no comments (GitHub REST API, #5874).
