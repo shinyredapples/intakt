@@ -25,6 +25,7 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FlagProjectAsReplay;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
+use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
@@ -48,9 +49,12 @@ use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublicationBusy;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishHandedOverChangeHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishSizeHandOverHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\QueuePublicationOfDecidedRound;
+use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOverAnswer;
+use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOvers;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\RecoverOwnerFindings\OwnerFindingsRecovery;
@@ -125,6 +129,9 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OwnerAsk::class)]
 #[CoversClass(OwnerAskNotRecorded::class)]
 #[CoversClass(PublishHandedOverChangeHandler::class)]
+#[UsesClass(PublishSizeHandOverHandler::class)]
+#[UsesClass(SizeHandOvers::class)]
+#[UsesClass(SizeHandOverAnswer::class)]
 #[UsesClass(PublishHandedOverChange::class)]
 #[UsesClass(ChangesHandedToIntakt::class)]
 #[UsesClass(WatcherLedger::class)]
@@ -1570,6 +1577,21 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([HeadStatus::Success, OwnerFindings::Open], $this->recordedPublication($roundId));
     }
 
+    public function testAHeadHandedOverForItsSizePutBackAndApprovedEndsWithASuccessStatus(): void
+    {
+        $this->github->pullHead = SampleIdentity::HEAD;
+        $row = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => SampleIdentity::HEAD, 'characters' => 216370, 'limit' => 200000], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadSplitRequested, $row, 'alpha'))->succeeded());
+        $this->deliverSizeHandOver();
+        $this->fixture->clock->modify('+1 hour');
+
+        $this->publishRoundJudgedOn([]);
+        $this->deliverSizeHandOver();
+
+        self::assertSame([self::COMMENT, self::STATUS, self::COMMENT, self::STATUS], $this->github->stored);
+        self::assertSame(['error', 'success'], array_column(array_column($this->github->writes, 1), 'state'));
+    }
+
     // The stored columns read for both kinds, so the upgraded row reads only what the recovery wrote into them, as every later reader will.
     /**
      * @return iterable<string, array{Closure(self, string): void}>
@@ -1588,6 +1610,14 @@ final class PublishVerdictTest extends KernelTestCase
         $this->protectedChanges = ProtectedChanges::touching(new Paths());
         $this->labels = new RecordingStatusLabels(['status:in-review']);
         $this->events = new EventDispatcher();
+    }
+
+    private function deliverSizeHandOver(): void
+    {
+        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($this->fixture->ledger()));
+        $handler = new PublishSizeHandOverHandler($published, $this->github->forge(), new ChangePublications($this->locks), new SizeHandOvers($this->fixture->ledger(), $this->fixture->transactions(), $this->fixture->log), new SizeHandOverAnswer(), $this->fixture->log);
+
+        $handler(new PublishSizeHandOver('alpha', self::PULL, SampleIdentity::HEAD));
     }
 
     // The application's command bus, so the publication the mark queues lands on the application's queue.

@@ -30,8 +30,17 @@ use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Platform\Contract\QueryMessage;
 use Intakt\Core\Review\Contract\ProjectSizeLimit;
+use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishSizeHandOverHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOverAnswer;
+use Intakt\Core\Review\UseCase\PublishVerdict\SizeHandOvers;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Plugin\Forge\Contract\Change;
 use Intakt\Plugin\Forge\Contract\ChangedFiles;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -44,24 +53,34 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
+use Symfony\Component\Messenger\Exception\TransportException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 
 #[Group('persistence')]
 #[CoversClass(SizePushedHead::class)]
+#[UsesClass(PublishSizeHandOverHandler::class)]
+#[UsesClass(SizeHandOvers::class)]
+#[UsesClass(SizeHandOverAnswer::class)]
 final class SizePushedHeadTest extends KernelTestCase
 {
     private const string HEAD = '1111111111111111111111111111111111111111';
     private const string NEXT = '2222222222222222222222222222222222222222';
     private const string BASE = '3333333333333333333333333333333333333333';
+    private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const int LIMIT = 10;
     private const string LOCK_NOT_AVAILABLE = '55P03';
 
@@ -69,6 +88,8 @@ final class SizePushedHeadTest extends KernelTestCase
     private ?Connection $second = null;
     private ?Ledger $ledger = null;
     private ?IssueOfChange $issues = null;
+    private ?MessageBusInterface $commands = null;
+    private QueuedSizeHandOvers $handOvers;
 
     public function testAHeadExactlyAtTheLimitProceedsAndStaysInTheLane(): void
     {
@@ -77,6 +98,7 @@ final class SizePushedHeadTest extends KernelTestCase
         $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT)))->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame([PushedHeadScreening::Within, false, [], [[self::LIMIT, self::LIMIT]]], [$screening, $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested), $this->recorded(LedgerEventKind::HeadSized)]);
+        self::assertSame([], $this->handOvers->queued);
     }
 
     public function testAHeadOneCharacterPastTheLimitIsHandedOverWithItsMeasuredSizeAndTheLimit(): void
@@ -86,6 +108,53 @@ final class SizePushedHeadTest extends KernelTestCase
         $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)))->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame([PushedHeadScreening::PastSplitTier, true, [[self::LIMIT + 1, self::LIMIT]]], [$screening, $this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+    }
+
+    public function testAScreenedHeadPastTheLimitIsHandedOverAndGetsExactlyOneErrorStatusAndOneCommentNamingItsSize(): void
+    {
+        $pushed = new PushedHead('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
+        $this->heads()->queue($pushed, $this->clock->now());
+        $github = new ScriptedGitHub();
+        $github->pullHead = self::HEAD;
+
+        $screening = $this->sizing($this->answering(self::HEAD, str_repeat('a', 216370)), 200000)->screen('alpha', $pushed->change, $pushed->head);
+        $this->deliverTo($github);
+
+        $line = 'Change over the review size limit (216370 of 200000 characters); handed over to the Maintainer';
+        self::assertSame([PushedHeadScreening::PastSplitTier, true], [$screening, $this->heads()->isHandedOver($pushed)]);
+        self::assertSame(['POST https://api.github.com/repos/acme/widgets/issues/7/comments', 'POST https://api.github.com/repos/acme/widgets/statuses/'.self::HEAD], $github->stored);
+        self::assertSame(['state' => 'error', 'context' => 'intakt/review', 'description' => $line], $github->writes[1][1]);
+        self::assertStringStartsWith('**Review by Intakt** (head 111111111111) '.$line."\n\n<!-- ", is_string($github->writes[0][1]['body'] ?? null) ? $github->writes[0][1]['body'] : '');
+    }
+
+    public function testTheInstallsCommandBusQueuesThePublicationForAWorker(): void
+    {
+        $this->queue(self::HEAD);
+        $commands = self::getContainer()->get('command.bus');
+        self::assertInstanceOf(MessageBusInterface::class, $commands);
+        $this->commands = $commands;
+
+        $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
+
+        $queue = self::getContainer()->get('messenger.transport.async');
+        self::assertInstanceOf(InMemoryTransport::class, $queue);
+        self::assertEquals([new PublishSizeHandOver('alpha', '7', self::HEAD)], array_map(static fn (Envelope $sent): object => $sent->getMessage(), $queue->getSent()));
+    }
+
+    public function testAPublicationTheQueueRefusesLeavesTheHeadInTheLaneWithoutASplitRequest(): void
+    {
+        $this->queue(self::HEAD);
+        $refusing = self::createStub(MessageBusInterface::class);
+        $refusing->method('dispatch')->willThrowException(new TransportException('the queue is down'));
+        $this->commands = $refusing;
+
+        try {
+            $this->screened($this->answering(self::HEAD, str_repeat('a', self::LIMIT + 1)));
+            self::fail('A hand-over nobody will hear of was answered.');
+        } catch (TransportException) {
+        }
+
+        self::assertSame([false, []], [$this->isHandedOver(self::HEAD), $this->recorded(LedgerEventKind::HeadSplitRequested)]);
     }
 
     public function testAPushDuringTheDiffReadLeavesTheReadHeadUnreadAndTheNewHeadUntouched(): void
@@ -100,6 +169,7 @@ final class SizePushedHeadTest extends KernelTestCase
         $screening = $this->sizing($bus)->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame([PushedHeadScreening::Unread, false, []], [$screening, $this->isHandedOver(self::NEXT), $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+        self::assertSame([], $this->handOvers->queued);
     }
 
     public function testAPushDuringAReadWithinTheLimitLeavesTheReplacedHeadUnreadAndUnrecorded(): void
@@ -183,6 +253,7 @@ final class SizePushedHeadTest extends KernelTestCase
         $screening = $this->screened($bus);
 
         self::assertSame([PushedHeadScreening::PastSplitTier, PushedHeadScreening::PastSplitTier, [[self::LIMIT + 1, self::LIMIT]]], [$screening, $other, $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+        self::assertCount(1, $this->handOvers->queued);
     }
 
     public function testAMeasuredHeadIsMeasuredAgainOnceItsMergeBaseMovedAndItsChangeGrew(): void
@@ -291,7 +362,7 @@ final class SizePushedHeadTest extends KernelTestCase
             self::assertStringContainsString('the disk is full', $refused->getMessage());
         }
 
-        self::assertFalse($this->isHandedOver(self::HEAD));
+        self::assertSame([false, []], [$this->isHandedOver(self::HEAD), $this->handOvers->queued]);
     }
 
     #[TestWith([self::LIMIT])]
@@ -380,6 +451,7 @@ final class SizePushedHeadTest extends KernelTestCase
         $second = $sizing->screen('alpha', new ChangeId('7'), new CommitId(self::HEAD));
 
         self::assertSame([PushedHeadScreening::PastSplitTier, PushedHeadScreening::PastSplitTier, [[self::LIMIT + 1, self::LIMIT]]], [$first, $second, $this->recorded(LedgerEventKind::HeadSplitRequested)]);
+        self::assertEquals([new PublishSizeHandOver('alpha', '7', self::HEAD)], $this->handOvers->queued);
     }
 
     public function testAHeadOfAProjectThatIsNotWatchedIsUnreadWithoutARead(): void
@@ -484,6 +556,7 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-21 10:00:00 UTC');
+        $this->handOvers = new QueuedSizeHandOvers();
     }
 
     protected function tearDown(): void
@@ -589,7 +662,18 @@ final class SizePushedHeadTest extends KernelTestCase
     {
         $limits = new ReviewSizeLimits([new ProjectSizeLimit('alpha', new ReviewSizeLimit($limit))]);
 
-        return new SizePushedHead($bus, $watched, $limits, $this->heads(), $this->ledger ?? self::getContainer()->get(Ledger::class), $this->issues ?? self::createStub(IssueOfChange::class), $this->clock, new NullLogger());
+        return new SizePushedHead($bus, $watched, $limits, $this->heads(), $this->ledger ?? self::getContainer()->get(Ledger::class), $this->issues ?? self::createStub(IssueOfChange::class), $this->commands ?? $this->handOvers, $this->clock, new NullLogger());
+    }
+
+    // As a worker takes them from the queue, over the install's ledger and rounds, because the publication reads the recorded size there.
+    private function deliverTo(ScriptedGitHub $github): void
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($ledger));
+        $handler = new PublishSizeHandOverHandler($published, $github->forge(), new ChangePublications(new LockFactory(new InMemoryStore())), new SizeHandOvers($ledger, self::getContainer()->get(ReviewRounds::class), new NullLogger()), new SizeHandOverAnswer(), new NullLogger());
+        foreach ($this->handOvers->queued as $handOver) {
+            $handler($handOver);
+        }
     }
 
     private function changeAt(string $head, string $addedLine, string $base = self::BASE): WholeChange
