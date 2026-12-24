@@ -6,7 +6,7 @@
 
 Your team already has a loop that builds issues. You want Intakt to take a few of them, without both building the same one. A label decides: Intakt builds only issues that carry its eligibility label. Everything else stays with your loop.
 
-**Not on a real provider yet.** A build job holds no login for the model provider, so a real build stops at its build step. The task is then marked `failed` and is not picked again. You can set the share up and check the list today. Wait with filling slots until build logins are built.
+**Not on a real provider yet.** A build's commands could read your Claude login, so Intakt stops every build at its build step until [#5877](https://github.com/shinyredapples/intakt/issues/5877) is done. The task is then marked `failed` and is not picked again. You can set the share up and check the list today. Wait with filling slots until then.
 
 ## Decide what is Intakt's
 
