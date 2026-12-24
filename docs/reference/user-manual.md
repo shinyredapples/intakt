@@ -35,6 +35,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's own reviewers; its verdicts count, and it writes to the forge only the verdict on each head, a split approval's open P2 section, the `status:` label (with a restoration comment) and, on a handed-over pull request, an owner ask (see [below](#reviewer-for-loop-mode))
 - Running a job in a fresh container of its own, with its own memory limit and a start check of its folders and allowed hosts, and cleaning up after a crash with `intakt:job:sweep` (also run at every Docker image start with `INTAKT_CONTAINER_ENGINE=docker`); build jobs and `intakt:check:run` run in one, and so does every `claude_code` review with `INTAKT_CONTAINER_ENGINE` set (see [Job containers](#job-containers))
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
+- Checking the head of main with `intakt:check:main`: the project's check in a fresh clone, without a build's bundle (see [The check of main's head](#the-check-of-mains-head))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
 - Building a project's job image with `intakt:job:build-image`, from its devcontainer, its Dockerfile or `composer.json`, and checking that it has the project's PHP and extensions, and with `--kind=review` the image of a review job, which a project names in its `review_job` section; with `INTAKT_CONTAINER_ENGINE` set the `claude_code` reviews run in that image (see [Job images](#job-images))
 - Taking tasks from GitHub issues: the code that chooses the next task feeds the build lane, which starts the build of each new task it claims (reworks come later; [Running a build](#running-a-build)). `intakt:queue:show` ([Showing the queue of tasks](#showing-the-queue-of-tasks)) and `intakt:umbrellas:close` ([Closing finished umbrellas](#closing-finished-umbrellas)) read it too.
@@ -740,7 +741,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, or a stalled blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker or a filed advisory blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -754,7 +755,7 @@ Each notice is sent at most once per item and state: a hand-over run again, or a
 
 Every attempt is a `notice_sending` event, followed by `notice_delivered` or `notice_delivery_failed` (`php bin/console intakt:ledger:events`). When the ledger cannot record the attempt, nothing is sent. When it records the attempt but then refuses the result, the attempt counts as sent and the notice is not pushed again.
 
-The Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task. With the variables empty, nothing is sent and each notice is recorded as not delivered.
+For a hand-over or a stalled blocker, the Needs-you item appears on the Waiting on you page before the push. A failed push never stops the hand-over and is not tried again; the Needs-you item still shows the task or pull request. A filed advisory blocker has no item there yet: after a failed push, find its issue on GitHub. With the variables empty, nothing is sent and each notice is recorded as not delivered.
 
 ## Running the container image
 
@@ -2219,7 +2220,9 @@ If that audit cannot run, for example because the package repository does not an
 
 When it finds advisories, Intakt files one issue, labelled `blocker` and named for the packages to update. The same advisories found again file nothing more while that issue is open; a different set gets its own issue. This also works in an install that only reviews. It needs the App's `issues:write`; without it, Intakt logs a warning and tries again.
 
-Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked. No alert is raised yet.
+Filing starts no build: add the project's eligibility label to make the issue a task. Your fix is not marked through a `Closes` line in its text, because only pull requests a build of this install opened are marked.
+
+With Home Assistant set up, the filed issue also pushes one notice to your phone with its link, so a person can start the repair without a free build slot. This also works at the limit of open pull requests and in an install that only reviews. The Waiting on you page does not list the issue yet.
 
 Roles: the Security engineer owns an advisory blocker from the audit finding to the merge, and the Maintainer owns the stall check of every blocker.
 
@@ -2643,6 +2646,21 @@ To run that round by hand, add the repository and the branch: `php bin/console i
 
 A ledger that does not take the line or cannot be read, a lock that cannot be taken, a repository that does not exist, and a repository given without a branch are errors and exit with 1.
 
+### The check of main's head
+
+To learn whether main itself passes the project's check, run it on main's head in a job container:
+
+```
+php bin/console intakt:mirror:update my-project https://git.example.com/my-project.git
+php bin/console intakt:check:main var/mirrors/my-project.git intakt-job/my-project:main
+```
+
+The arguments are the project's mirror and its job image ([Job images](#job-images)). The command checks the commit the mirror's `HEAD` points to and uses the mirror as it is, so the first line fetches the latest main. That commit stays the one checked, also when main moves while the job starts.
+
+The job runs the same steps as [the check before a push](#the-check-before-a-push), with the same limits, network and saved dependency installs, and takes `--check-command` too. It needs no branch and no bundle, and it merges nothing.
+
+It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
+
 ## Measured use of subscription windows
 
 Intakt can keep, for each AI account, the latest use of its five-hour and weekly windows as the AI company measured it, with the time the window resets and how old the reading is. A reading belongs to its account only: another account, of the same company or another one, never sees it. A reading whose reset time has already passed, or lies further ahead than the window is long, is not kept, and the previous reading stays. The table is created with `php bin/console doctrine:migrations:migrate`.
@@ -2706,7 +2724,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs and stalled blockers are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers and filed advisory blockers are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 

@@ -507,6 +507,24 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::BlockerStallEnded, ['project' => 'alpha', 'change' => 'https://github.com/acme/widget/pull/4871']);
     }
 
+    public function fileAdvisoryBlocker(string $project, int $issue, DateTimeImmutable $at): void
+    {
+        $this->add(LedgerEventKind::AdvisoryBlockerFiled, ['project' => $project, 'main' => 'm', 'failed_at' => $at->format(DATE_ATOM), 'advisories' => ['PKSA-aaaa'], 'issue' => $issue], $at);
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    public function recordAdvisoryBlocker(array $fields): void
+    {
+        $this->add(LedgerEventKind::AdvisoryBlockerFiled, $fields);
+    }
+
+    public function closeAdvisoryBlocker(string $project, int $issue): void
+    {
+        $this->add(LedgerEventKind::AdvisoryBlockerClosed, ['project' => $project, 'issue' => $issue]);
+    }
+
     public function keepHeadPending(string $project, string $change, string $head): void
     {
         $this->add(LedgerEventKind::HeadPending, ['project' => $project, 'change' => $change, 'head' => $head, 'read_again_at' => '2026-10-28T12:01:00+00:00']);

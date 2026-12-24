@@ -1,6 +1,7 @@
 #!/bin/sh
 # The check job's command, so the builder's own run of the checks is never what lets a change through.
 # Usage: check.sh <mirror> <bundle> <branch> [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
+#    or: check.sh <mirror> --main <commit> [--dependencies ...] -- <step> [step ...], for main's head, which no bundle brings
 # The result goes to files in INTAKT_JOB_OUTPUT, the job's only way to hand its result back.
 set -u
 
@@ -64,9 +65,15 @@ apply() {
     (
         INTAKT_MIRROR="$mirror"
         export INTAKT_MIRROR
-        own_git -c safe.directory="$mirror" clone --template= --quiet --no-hardlinks \
+        # No checkout, because the mirror's HEAD can name a tree that cannot be written here, which says nothing about the commit to check; the checkouts below write the files.
+        own_git -c safe.directory="$mirror" clone --template= --quiet --no-checkout --no-hardlinks \
             --upload-pack='git -c safe.directory="$INTAKT_MIRROR" upload-pack' -- "$mirror" "$clone"
     ) || return 1
+    # The given commit and never the clone's HEAD, because main can move between the start of the job and the clone; the variable main stays empty, so nothing is merged into the commit.
+    if [ "$bundle" = '--main' ]; then
+        own_git -C "$clone" checkout --quiet --force --detach "$branch"
+        return
+    fi
     # Read before the checkout moves HEAD; an empty mirror has no main to merge.
     main=$(own_git -C "$clone" rev-parse --verify --quiet HEAD) || main=''
     own_git -C "$clone" fetch --quiet --update-head-ok -- "$bundle" "+refs/heads/$branch:refs/heads/$branch" \

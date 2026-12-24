@@ -368,7 +368,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event that might need attention is sorted by one question: who can act on it. Most of the diagram is planned; today a hand-over or a stalled blocker also notifies your phone, and other alerts stay on the dashboard.
+Every event is sorted by who can act on it. Most of the diagram is planned; today only a hand-over, a stalled blocker and an issue filed for a security advisory (not on the dashboard yet) also notify your phone.
 
 ```mermaid
 flowchart TD
