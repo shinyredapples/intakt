@@ -55,6 +55,8 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
 - Running builds on their own (the build lane) is partly in place: a new task that takes a build slot is built, and its slot takes the next task when that build ends; reworks get no build yet. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
+  For now every build stops at its build job step ([Building one task](#building-one-task)).
+
   Work that waits for CI, whose CI failed, that did not start, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work whose pull request closed or merged leaves the queue at the next listing. Work being reviewed leaves the queue when its review starts and does not count yet, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
@@ -824,7 +826,7 @@ Each start first removes what jobs of the last run left behind ([Job containers]
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
-- `var/prompts`: a review's or a build's prompt, the copy of a Codex login a review job reads, and the copy of the diff reader a Codex review job given a diff file runs
+- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review or a build job reads, and the copy of the diff reader a Codex review job given a diff file runs
 - `var/review-checkouts`: the checkout a review job reads
 - `var/boot-inputs`: the head snapshot and the harness of a boot job
 - `var/mirrors`: the project's mirror a check or regression job reads
@@ -1728,7 +1730,7 @@ A caller that already runs `bin/probe` without network access and in its own pro
 
 ## Configuring providers and API keys
 
-Intakt knows five providers: `anthropic`, `openai`, `openai_compatible` (any endpoint that speaks the OpenAI API), `claude_code` (a reviewer or the Code reviewers' verdict step on a Claude subscription, see below) and `codex` (a Codex subscription, which uses a login file instead of a variable, see [A Codex subscription login](#a-codex-subscription-login); the image does not ship `codex`, and a tier on it with a caller in Intakt's own process stops the start, see [Capability tiers per project](#capability-tiers-per-project)).
+Intakt knows five providers: `anthropic`, `openai`, `openai_compatible` (any endpoint that speaks the OpenAI API), `claude_code` (a reviewer, the Code reviewers' verdict step or a build on a Claude subscription, see below) and `codex` (a Codex subscription, which uses a login file instead of a variable, see [A Codex subscription login](#a-codex-subscription-login); the image does not ship `codex`, and a tier on it with a caller in Intakt's own process stops the start, see [Capability tiers per project](#capability-tiers-per-project)).
 
 Each of the first four reads its key from Symfony secrets (`php bin/console secrets:set ANTHROPIC_API_KEY`) or from the environment (`.env.local` or the real environment), never from a plain committed file; a non-empty environment value wins over the secret:
 
@@ -2414,7 +2416,7 @@ The `owner_asked` event also records the cause `protected_paths`.
 
 ## Job containers
 
-Intakt runs a build job and the check before a push ([below](#the-check-before-a-push)) in a container of its own; so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)). A build job holds no login for its model provider yet, so a real build cannot sign in.
+Intakt runs a build job and the check before a push ([below](#the-check-before-a-push)) in a container of its own; so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)). Intakt refuses every automated build for now ([why](#building-one-task)).
 
 Each job gets a fresh container that is thrown away afterwards: its system files cannot be changed, it works in a scratch area that is gone when it ends (its home folder and caches live there too, so every job starts clean), the inputs it is given are read-only, and the only thing it can hand back is what it leaves in its own output folder, which no other job can see.
 
@@ -3635,13 +3637,21 @@ Right before the build job, after the mirror and the clone, Intakt checks the fo
 
 Nothing posts the question to the issue yet. A complete bug task's Developer prompt tells the Developer to write the failing regression test first, commit it on its own and only then fix the bug; a bug that no test can reproduce belongs in an issue without the `bug` label, which keeps the usual Evidence rules, because a labeled head with no new test fails the pre-push check.
 
+The build job signs in with your Claude subscription. It gets a read-only copy of the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and no other key or token. With no such account, or with every one cooling down, the build job step fails and names the reason.
+
+**This command starts no build yet**, and neither do `intakt:build:rework` and the build lane, which run the same steps. The build job step fails and says why, because the commands the model runs in the job could read the login, and the checks below find only an unchanged copy of it. The protection is [#5877](https://github.com/shinyredapples/intakt/issues/5877).
+
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
 A valid question parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
 
 If the database does not store the question, the step fails with `Issue <n> of project "<project>" was not parked: the database did not store its question`. A later run of the same issue whose build job passes removes the stored question; if the database does not remove it, the step fails with `Issue <n> of project "<project>" is still parked: the database did not remove its question`. A question that breaks the question rule fails the step.
 
-Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`). A project without a `build:` section also fails this step. Then it checks the bundle the build handed back against the project's mirror, as `intakt:hand-back:check` does for the bundle (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without the pull request text and without sending a refusal back to the Developer.
+Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`). A project without a `build:` section also fails this step.
+
+Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
+
+The login the job held is taken out of commit messages. In a file, a file name, the pull request text or the work the build left out, it fails this step, and nothing is pushed.
 
 A refused bundle fails this step with the refusal's reason (for example `the bundle cannot be read as a git bundle`); an accepted one moves the branch of the build clone in `<folder>` to the checked commits, because the build job commits in a copy of its own inside the container (if the clone cannot take them, this step fails too).
 
@@ -3724,6 +3734,8 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 ### Reworking a sent-back pull request
 
 `php bin/console intakt:build:rework <project> <pull request number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request may be reworked, and records the decision in the ledger. When it may, the command builds again on the pull request's own branch and pushes the new head to it, so the same pull request shows it. Nothing runs it on its own yet. It opens no pull request and merges and reviews nothing; at the run limit it hands the task over (below).
+
+For now that build stops at its build job step ([Building one task](#building-one-task)), so nothing is pushed.
 
 The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records no decision (only a stopped hand-over it finishes first, below, may add its rows). A remote that is not the project's configured GitHub repository is refused the same way, with `rework not built: <reason>`, before anything is decided or counted.
 
@@ -3969,7 +3981,7 @@ To read a kept `usage.log` yourself, run `php bin/console intakt:build:usage <lo
 
 No result text, argument or path leaves the job. The file is the Developer's to write, so Intakt accepts only its exact form and records `"reading":"malformed"` otherwise; a line without `context` comes from a job that handed back none (an older build, or one killed during its session). See [Build context](../architecture/build-context.md).
 
-It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). The container does not get your Claude login yet, so a real build cannot sign in; running one is not possible until that part is built.
+It needs a Docker engine (see [Job containers](../architecture/job-containers.md)). A container started with this command does not get your Claude login, so its build cannot sign in.
 
 ## Landing approved heads
 
