@@ -134,20 +134,15 @@ final readonly class LedgerCallTokens
     // A minimum without a prompt or completion count, because the row keeps null for a value the vendor did not report.
     private function tokensIn(TokenUsageRow $usage): TaskTokens
     {
-        $reported = $this->sumOf($usage->prompt, $usage->completion);
+        // Added part by part and not read from figures(), because its sums are plain integers and a vendor's counts can be larger than they hold.
+        $cache = $usage->cacheBesidePrompt();
+        $total = $this->sumOf($usage->prompt ?? 0, $usage->completion ?? 0, $cache->cacheRead, $cache->cacheWrite, $cache->cached);
 
-        // Read before figures(), because its sums are plain integers and a vendor's counts can be larger than they hold.
-        if (!$this->sumOf($usage->prompt, $usage->completion, $usage->cached, $usage->cacheRead, $usage->cacheCreation)->complete) {
-            return TaskTokens::atLeast($reported->count);
-        }
-
-        $total = $usage->figures()->total();
-
-        return null === $usage->prompt || null === $usage->completion ? TaskTokens::atLeast($total) : TaskTokens::counted($total);
+        return null === $usage->prompt || null === $usage->completion ? TaskTokens::atLeast($total->count) : $total;
     }
 
-    private function sumOf(?int ...$counts): TaskTokens
+    private function sumOf(int ...$counts): TaskTokens
     {
-        return TaskTokens::sumOf(...array_map(static fn (?int $count): TaskTokens => TaskTokens::counted($count ?? 0), $counts));
+        return TaskTokens::sumOf(...array_map(TaskTokens::counted(...), $counts));
     }
 }

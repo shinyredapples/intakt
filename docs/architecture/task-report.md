@@ -29,7 +29,7 @@ A pull request no build of this install opened has no task, and its rows are lef
 **Tokens** are everything the ledger holds for the task before the week's end, from any week, with cached tokens included:
 
 - the `usage` of its `build_job` rows (`Infrastructure/LedgerBuildTokens`, read by `Build/Contract/BuildJobTokens`);
-- its sizing calls, and the calls of the review rounds of its pull requests (`Infrastructure/LedgerCallTokens`). Only a call's `started` row names the task or round, and its ending row has the tokens, so they are read in two steps.
+- its sizing calls, and the calls of the review rounds of its pull requests (`Infrastructure/LedgerCallTokens`). Only a call's `started` row names the task or round, and its ending row has the tokens, so they are read in two steps. Cached tokens are added only for a provider whose prompt count leaves them out (`TokenUsageRow::cacheBesidePrompt()`, see [Token figures](vendor.md#token-figures)).
 
 The count is shown as `at least` a number when a part of it is unknown: a build job without a readable usage or without a `build_job` row, or a call that did not settle, or settled without a usage or with one that lacks its prompt or completion count. A sum past PHP's largest integer stays at that integer and is `at least` too. A task parked before its job ran adds nothing.
 

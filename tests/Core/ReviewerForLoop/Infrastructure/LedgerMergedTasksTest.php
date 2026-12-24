@@ -189,6 +189,10 @@ final class LedgerMergedTasksTest extends TestCase
      */
     #[TestWith([['prompt' => PHP_INT_MAX, 'completion' => 1]])]
     #[TestWith([['account' => 'anthropic.main', 'prompt' => PHP_INT_MAX, 'completion' => 0, 'cache_read' => 1]])]
+    #[TestWith([['account' => 'anthropic.main', 'prompt' => PHP_INT_MAX - 1, 'completion' => 0, 'cache_read' => 2]])]
+    #[TestWith([['account' => 'anthropic.main', 'prompt' => PHP_INT_MAX - 1, 'completion' => 0, 'cache_creation' => 2]])]
+    #[TestWith([['account' => 'claude_code.main', 'prompt' => PHP_INT_MAX - 1, 'completion' => 0, 'cached' => 2]])]
+    #[TestWith([['account' => 'anthropic.main', 'prompt' => 0, 'completion' => 0, 'cache_read' => PHP_INT_MAX, 'cache_creation' => PHP_INT_MAX]])]
     public function testCountsWhoseSumNoIntegerHoldsAreAMinimum(array $usage): void
     {
         $this->opened(self::CHANGE);
@@ -196,6 +200,22 @@ final class LedgerMergedTasksTest extends TestCase
         $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'settled', 'usages' => [$usage]]);
 
         self::assertEquals(TaskTokens::atLeast(PHP_INT_MAX), $this->merged()->of(42)?->tokens);
+    }
+
+    /**
+     * @param array<string, int|string> $usage
+     */
+    #[TestWith([['account' => 'anthropic.main', 'prompt' => 4, 'completion' => 700, 'cached' => 39500, 'cache_read' => 38000, 'cache_creation' => 1500], 40204])]
+    #[TestWith([['account' => 'openai.main', 'prompt' => 40000, 'completion' => 700, 'cached' => 38000], 40700])]
+    #[TestWith([['account' => 'anthropic.main', 'prompt' => PHP_INT_MAX - 2, 'completion' => 0, 'cache_read' => 2], PHP_INT_MAX])]
+    #[TestWith([['account' => 'openai.main', 'prompt' => PHP_INT_MAX - 1, 'completion' => 0, 'cached' => 2], PHP_INT_MAX - 1])]
+    public function testCachedTokensAreAddedOnlyWhereThePromptLeavesThemOut(array $usage, int $tokens): void
+    {
+        $this->opened(self::CHANGE);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'started', 'task' => '42']);
+        $this->row(LedgerEventKind::UsageRecorded, ['call' => 'sizing', 'phase' => 'settled', 'usages' => [$usage]]);
+
+        self::assertEquals(TaskTokens::counted($tokens), $this->merged()->of(42)?->tokens);
     }
 
     public function testACallWithoutAnEndingRowMakesTheCountAMinimum(): void
