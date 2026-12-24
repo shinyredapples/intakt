@@ -36,14 +36,19 @@ final readonly class FinishedGates
         for ($start = 0; [] !== $missing && $start < $length; $start = $end + 1) {
             $end = strpos($this->stepOutput, "\n", $start);
             $end = false === $end ? $length : $end;
-            unset($missing[$this->gateEndedIn($start, $end) ?? '']);
+            $gate = $this->gateEndedIn($start, $end);
+
+            if (null !== $gate) {
+                unset($missing[$gate]);
+            }
         }
 
         return [] === $missing;
     }
 
+    // Keyed by name, so a gate that ended is struck off without a search.
     /**
-     * @return array<true> by the name of the gate
+     * @return array<true>
      */
     private static function staticGatesOf(string $listing): array
     {

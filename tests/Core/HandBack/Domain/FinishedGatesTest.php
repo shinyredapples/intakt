@@ -61,6 +61,7 @@ final class FinishedGatesTest extends TestCase
     #[TestWith(['{"static":[],"order":["cs"]}'])]
     #[TestWith(['{"static":{"0":"cs"}}'])]
     #[TestWith(['{"static":[1]}'])]
+    #[TestWith(['{"static":[""]}'])]
     #[TestWith(['{"error":"unknown argument --static-gates"}'])]
     #[TestWith(['["cs"]'])]
     public function testAListingOfAnotherShapeProvesNothing(string $listing): void

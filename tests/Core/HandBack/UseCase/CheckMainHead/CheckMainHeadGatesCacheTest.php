@@ -275,8 +275,9 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         }
 
         $main = $this->givenMainLocks();
-        $leftover = $this->history->folder.'/gates-cache-runs/'.$main.'/closed';
-        new Filesystem()->mkdir($leftover, 0o000);
+        $leftover = $this->history->folder.'/gates-cache-runs/'.$main;
+        new Filesystem()->mkdir($leftover);
+        mkdir($leftover.'/closed', 0o000);
 
         self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
         self::assertNull($this->ranCheck()->kept);
