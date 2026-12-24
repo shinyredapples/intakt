@@ -29,12 +29,12 @@ final class WeeklyMergesTest extends TestCase
         self::assertSame([2, 0, 1], $chart->series[0]->values);
     }
 
-    public function testTheChartSaysThatItsWeeksAreCountedAndHowTheyAreNamed(): void
+    public function testTheChartSaysThatItsMergesAreCountedAndWhereTheyComeFrom(): void
     {
         $chart = new WeeklyMerges(new DateTimeImmutable('2026-11-13T10:00:00Z'))->chart(new Moments([]));
 
         self::assertSame('Pull requests merged per week (counted)', $chart->caption());
-        self::assertSame('Counted: from the pull requests the GitHub API lists, by the UTC day of their merge, in weeks from Monday to Sunday, each named by its last day; the last one runs to the day the page was generated.', $chart->source->line());
+        self::assertSame('Counted: the pull requests merged in each week, from the GitHub API.', $chart->source->line());
     }
 
     public function testAMergeInTheLastSecondOfSundayBelongsToTheWeekThatEnds(): void

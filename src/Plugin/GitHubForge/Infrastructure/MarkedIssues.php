@@ -36,6 +36,17 @@ final readonly class MarkedIssues
         return $this->recordedIssue($path, $own, $recorded) ?? $this->listedIssue($path, $own);
     }
 
+    // Without the mark, because an issue whose marker a person edited away is still open work.
+    /**
+     * @throws ForgeReadFailed
+     */
+    public function isClosed(string $path, int $number): bool
+    {
+        $issue = $this->issueAt($path, $number);
+
+        return null === $issue || 'closed' === $issue['state'];
+    }
+
     // The label goes into the create alone, because an update that named labels would drop the ones a person added.
     /**
      * @param array{title: string, body: string} $fields
@@ -61,6 +72,25 @@ final readonly class MarkedIssues
         return $number;
     }
 
+    // Null only for an issue that is certainly gone, because any other failed read may hide the open one.
+    /**
+     * @return array<mixed>|null
+     *
+     * @throws ForgeReadFailed
+     */
+    private function issueAt(string $path, int $number): ?array
+    {
+        try {
+            $body = $this->calls->readInPlace($path.'/'.$number, [])->body;
+        } catch (ForgeReadFailed $failure) {
+            return $failure->getPrevious() instanceof IssueNotThere ? null : throw $failure;
+        }
+
+        $issue = $this->entryOf($this->decoded($body));
+
+        return $number === $this->numberOf($issue) ? $issue : throw new ForgeReadFailed(sprintf('GitHub answered the read of issue #%d with another issue.', $number));
+    }
+
     /**
      * @param array<mixed> $issue
      */
@@ -81,29 +111,14 @@ final readonly class MarkedIssues
         return is_array($labels) && in_array($label, array_column($labels, 'name'), true);
     }
 
-    // Only an issue that is certainly gone falls through to the search, because any other failed read may hide the open one.
     /**
      * @throws ForgeReadFailed
      */
     private function recordedIssue(string $path, OwnMark $own, ?int $recorded): ?int
     {
-        if (null === $recorded) {
-            return null;
-        }
+        $issue = null === $recorded ? null : $this->issueAt($path, $recorded);
 
-        try {
-            $body = $this->calls->readInPlace($path.'/'.$recorded, [])->body;
-        } catch (ForgeReadFailed $failure) {
-            return $failure->getPrevious() instanceof IssueNotThere ? null : throw $failure;
-        }
-
-        $issue = $this->entryOf($this->decoded($body));
-
-        if ($this->numberOf($issue) !== $recorded) {
-            throw new ForgeReadFailed(sprintf('GitHub answered the read of issue #%d with another issue.', $recorded));
-        }
-
-        return $own->isOn($issue) ? $recorded : null;
+        return null !== $issue && $own->isOn($issue) ? $recorded : null;
     }
 
     /**
