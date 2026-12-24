@@ -35,11 +35,11 @@ Results of `reproduce.php` on emulators (2026-12-24), the same on all four versi
 | standard | LocalStack 3.0.2 | 4 of 4 buffered messages taken from the holder | 0 of 4 |
 | FIFO | ElasticMQ 1.7.1 | 0 taken, `ReceiptHandleIsInvalidException` thrown | see below |
 
-The FIFO case was run again for this report on ElasticMQ 1.7.1 (2026-12-24), only with 8.2.0, `symfony/messenger` 8.2.2, `async-aws/sqs` 2.9.0 and PHP 8.5.12, this time with the control. The first line is with `reset()`, its error message shortened here; the second is with `NO_RESET=1`, where the words "after A's reset()" are fixed text:
+The runs in both tables used an earlier copy of the script: its header comment differed, and its control output also said "after A's reset()". The FIFO case was run again with the script as it is here, on ElasticMQ 1.7.1 (2026-12-24), only with 8.2.0, `symfony/messenger` 8.2.2, `async-aws/sqs` 2.9.0 and PHP 8.5.12. The first line is with `reset()`, its error message shortened here; the second is the control with `NO_RESET=1`:
 
 ```
 fifo: A got 1, buffered 4; B holds 5; after A's reset() C received 0 of those; AsyncAws\Sqs\Exception\ReceiptHandleIsInvalidException: HTTP 400 returned [...]
-fifo: A got 1, buffered 4; B holds 5; after A's reset() C received 0 of those; nothing thrown
+fifo: A got 1, buffered 4; B holds 5; without A's reset() C received 0 of those; nothing thrown
 ```
 
 The emulators differ on an old receipt handle: LocalStack accepts it, as AWS does on a standard queue, and ElasticMQ refuses it, as AWS does on a FIFO queue. So `std` needs LocalStack and `fifo` needs ElasticMQ.
@@ -57,7 +57,8 @@ None: Intakt does not use the Amazon SQS transport.
 - **Released versions:** fails on 6.4.51, 7.4.24 and 8.2.0 (emulators, 2026-12-24). Older branches were not tried.
 - **Development branch:** fails on `8.3.x-dev` (`3aa21b095ad`, emulators, 2026-12-24), run outside Intakt's `composer.json`.
 - **Existing issues:** none found (checked 2026-12-24). `symfony/symfony#50342` is a different, closed issue.
-- **Pull requests and commits:** no pull request found (checked 2026-12-24); the commits on the development branch were not searched. Searched symfony/symfony issues and pull requests: `sqs reset changeMessageVisibility`, `sqs "receipt handle has expired"`, `AmazonSqs Connection reset buffer visibility`, `sqs reset buffered messages expired`.
+- **Pull requests:** none found (checked 2026-12-24). Searched symfony/symfony issues and pull requests: `sqs reset changeMessageVisibility`, `sqs "receipt handle has expired"`, `AmazonSqs Connection reset buffer visibility`, `sqs reset buffered messages expired`.
+- **Commits and changelog:** no fix found (checked 2026-12-24). In the bridge's repository `symfony/amazon-sqs-messenger`, the commits from `v8.2.0` to `8.3` (`3aa21b095ad`) that touch `Transport/Connection.php` are one fix for a dead long-poll connection and its two merges. It does not change how `reset()` releases buffered messages. `CHANGELOG.md` is the same on both.
 - **Related:** `symfony/symfony#69523` (`upstream/messenger-sqs-stopped-worker-hides-fetched-batch/`) does not cause this: the bug is in released versions, and that pull request leaves the visibility change in `reset()` as it is.
 - **Decision:** draft, not filed.
 - **Next step:** a fix pull request. The target branch (the lowest one that still gets bug fixes), the fix and its tests are still to be worked out in an owner session. Filing needs the owner's OK.

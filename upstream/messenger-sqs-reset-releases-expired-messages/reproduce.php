@@ -1,9 +1,7 @@
 <?php
 // usage: SQS_ENDPOINT=host:port php reproduce.php <autoload> [std|fifo]
 // Needs an SQS endpoint: LocalStack for std (accepts an expired receipt handle, like AWS), ElasticMQ for fifo (refuses it, like AWS).
-// Worker A fetches one message and buffers others with visibility_timeout=2. The timeout ends, worker B receives
-// all messages for 60 s, then A resets its connection (what a worker does when it stops). Worker C polls:
-// every message it gets is one that B still holds.
+// A's visibility timeout must end before B receives, so that A's reset() acts on messages that B already holds.
 require $argv[1];
 
 use AsyncAws\Sqs\SqsClient;
@@ -34,7 +32,8 @@ $buffered = count((new ReflectionProperty($a, 'buffer'))->getValue($a));
 sleep(3);
 $b = $receive(2);
 $error = 'nothing thrown';
-if (!getenv('NO_RESET')) {
+$reset = !getenv('NO_RESET');
+if ($reset) {
     try {
         $a->reset();
         gc_collect_cycles();
@@ -43,4 +42,4 @@ if (!getenv('NO_RESET')) {
     }
 }
 $c = $receive(2);
-printf("%s: A got %d, buffered %d; B holds %d; after A's reset() C received %d of those; %s\n", $fifo ? 'fifo' : 'std', $got ? 1 : 0, $buffered, count($b), count(array_intersect($c, $b)), $error);
+printf("%s: A got %d, buffered %d; B holds %d; %s C received %d of those; %s\n", $fifo ? 'fifo' : 'std', $got ? 1 : 0, $buffered, count($b), $reset ? "after A's reset()" : "without A's reset()", count(array_intersect($c, $b)), $error);
