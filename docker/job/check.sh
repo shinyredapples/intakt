@@ -65,7 +65,8 @@ apply() {
     (
         INTAKT_MIRROR="$mirror"
         export INTAKT_MIRROR
-        own_git -c safe.directory="$mirror" clone --template= --quiet --no-hardlinks \
+        # No checkout, because the mirror's HEAD can name a tree that cannot be written here, which says nothing about the commit to check; the checkouts below write the files.
+        own_git -c safe.directory="$mirror" clone --template= --quiet --no-checkout --no-hardlinks \
             --upload-pack='git -c safe.directory="$INTAKT_MIRROR" upload-pack' -- "$mirror" "$clone"
     ) || return 1
     # The given commit and never the clone's HEAD, because main can move between the start of the job and the clone; the variable main stays empty, so nothing is merged into the commit.

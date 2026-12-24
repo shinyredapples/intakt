@@ -952,6 +952,20 @@ final class CheckScriptTest extends TestCase
         self::assertStringNotContainsString('git merge', $this->outputFile('check.log'));
     }
 
+    public function testACheckOfMainRunsOnTheGivenCommitWhenMainMovedToATreeThatCannotBeCheckedOut(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->history->checkout('main');
+        // Past the 4096 bytes Linux allows a path, so no checkout can write the newer tree.
+        $this->history->commitDeepFiles(1, 17, 'Move main to a tree no checkout can write');
+        $this->history->push('main');
+
+        $run = $this->whenMainIsChecked($main, [], 'test "$(git rev-parse HEAD)" = '.$main, 'test -f added-on-main.txt', 'test -z "$(git status --porcelain)"');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+    }
+
     public function testACheckOfMainWithACommitTheMirrorDoesNotHoldLeavesNotAppliedAndRunsNoStep(): void
     {
         $run = $this->whenMainIsChecked(str_repeat('a', 40), [], 'echo never');
