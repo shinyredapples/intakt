@@ -36,9 +36,9 @@ A pull request merged or closed before its verdict is posted gets no comment or 
 
 Intakt reposts a refused verdict after 5, 15 and 45 minutes, then hourly, until posted or the head is replaced. A restarted review resumes likewise ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
-## Out of review cycles, or too large
+## Handed to the Maintainer
 
-A loop change then shows the `intakt/review` error "Review cycles used up (4 of 4); handed over to the Maintainer" or "Change over the review size limit (216370 of 200000 characters); handed over to the Maintainer", and a comment saying the same ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
+A loop change then shows the `intakt/review` error starting "Review cycles used up (4 of 4)" or "Change over the review size limit (216370 of 200000 characters)", and a comment saying the same ([details](../reference/user-manual.md#reviewer-for-loop-mode)).
 
 ## The list To fix
 
