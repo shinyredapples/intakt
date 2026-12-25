@@ -27,20 +27,26 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\Panels;
+use Intakt\Core\Review\Contract\PublishBootHandOver;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
+use Intakt\Core\Review\UseCase\PublishVerdict\BootHandOverAnswer;
+use Intakt\Core\Review\UseCase\PublishVerdict\BootHandOvers;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishBootHandOverHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
+use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\HandedBackBoots;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
@@ -65,6 +71,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
@@ -91,6 +98,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\KernelInterface;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -100,6 +108,10 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[CoversClass(SettleHead::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
 #[CoversClass(WatchedProject::class)]
+#[UsesClass(PublishBootHandOverHandler::class)]
+#[UsesClass(BootHandOvers::class)]
+#[UsesClass(BootHandOverAnswer::class)]
+#[UsesClass(HandedBackBoots::class)]
 #[UsesClass(BootResults::class)]
 #[UsesClass(BootRecord::class)]
 #[UsesClass(BootKey::class)]
@@ -485,15 +497,24 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     public function testAHeadWhoseDownloadStaysRefusedIsHandedBackOnceNamingTheDownloadAndStartsNoRound(): void
     {
+        $this->publishOnTheRecordingForge();
         $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
         $this->tickAfter(120);
         $this->tickAfter(600);
-        $beforeTheLast = [$this->headBoots(), str_contains($this->handedOverHeads(), $this->head)];
+        $this->deliverBootHandOvers();
+        $beforeTheLast = [$this->headBoots(), str_contains($this->handedOverHeads(), $this->head), $this->publishedOnTheForge()];
         $this->tickAfter(1800);
+        $this->deliverBootHandOvers();
+        $this->tickAfter(60);
+        $this->deliverBootHandOvers();
 
         $received = $this->handedOverHeads();
         $this->exportRetry('download-exhausted.txt');
-        self::assertSame([3, false], $beforeTheLast);
+        $this->exportPublished('download-exhausted-on-the-pull-request.txt');
+        self::assertSame([3, false, []], $beforeTheLast);
+        self::assertSame([[$this->head, HeadStatus::Error, 'This head failed to boot; handed over to the Maintainer']], $this->publishedOnTheForge());
+        self::assertStringContainsString('codeload.github.com/phpstan/phpstan', $this->commentsOnTheForge());
+        self::assertStringContainsString('the last of its 3 retries did not recover it', $this->commentsOnTheForge());
         self::assertSame(1, substr_count($received, $this->head));
         self::assertStringContainsString('codeload.github.com/phpstan/phpstan', $received);
         self::assertStringContainsString('the last of its 3 retries did not recover it', (string) preg_replace('/\s+/', ' ', $received));
@@ -518,12 +539,18 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     public function testADefiniteInstallFailureIsHandedBackAtOnceAndNotBootedAgain(): void
     {
+        $this->publishOnTheRecordingForge();
         $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
         $received = $this->handedOverHeads();
+        $this->deliverBootHandOvers();
         $this->tickAfter(120);
         $this->tickAfter(600);
+        $this->deliverBootHandOvers();
 
         $this->exportRetry('install-definite.txt');
+        $this->exportPublished('install-definite-on-the-pull-request.txt');
+        self::assertSame([[$this->head, HeadStatus::Error, 'This head failed to boot; handed over to the Maintainer']], $this->publishedOnTheForge());
+        self::assertStringContainsString("\n| composer install failed: Required package \"foo/bar\" is not present in the lock file.\n", $this->commentsOnTheForge());
         self::assertSame(1, $this->receiptsOf($received, 'composer install failed: Required package "foo/bar" is not present in the lock file.'));
         self::assertSame([1, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
     }
@@ -1205,6 +1232,55 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     private function publishedOnTheForge(): array
     {
         return array_map(static fn (array $published): array => [$published['verdict']->head->hash, $published['verdict']->status, $published['verdict']->description], $this->forge->published);
+    }
+
+    private function commentsOnTheForge(): string
+    {
+        return implode("\n\n", array_map(static fn (array $published): string => (string) $published['verdict']->comment, $this->forge->published));
+    }
+
+    // Before the first tick, because a service the tick already made cannot be replaced; the installed project publishes no reviews of its own, so its hand-back would reach no pull request.
+    private function publishOnTheRecordingForge(): void
+    {
+        $container = self::getContainer();
+        $container->set(ProjectModes::class, new ConfiguredProjectModes([self::PROJECT => ProjectMode::ReviewerForLoop->value]));
+        $container->set(PublishedAnswers::class, new RecordedAnswers($this->forge));
+    }
+
+    // From the installed queue, over the installed services, so the ledger line the watcher wrote is the one that gets published; only the forge is given, because the installed one also reads files and cannot be replaced.
+    private function deliverBootHandOvers(): void
+    {
+        $queue = self::getContainer()->get('messenger.transport.async');
+        self::assertInstanceOf(InMemoryTransport::class, $queue);
+        $publish = new PublishBootHandOverHandler(
+            $this->service(PublishedReviews::class),
+            $this->forge,
+            $this->service(ChangePublications::class),
+            $this->service(BootHandOvers::class),
+            $this->service(BootHandOverAnswer::class),
+            $this->service(LoggerInterface::class),
+        );
+
+        foreach ($queue->get() as $waiting) {
+            $handOver = $waiting->getMessage();
+            if ($handOver instanceof PublishBootHandOver) {
+                $publish($handOver);
+                $queue->ack($waiting);
+            }
+        }
+    }
+
+    // Opt-in like exportEvidence(), so the pull request's evidence shows what the pull request shows.
+    private function exportPublished(string $file): void
+    {
+        $folder = getenv(self::EVIDENCE_VARIABLE);
+
+        if (!is_string($folder) || '' === $folder) {
+            return;
+        }
+
+        $statuses = implode('', array_map(static fn (array $published): string => sprintf("intakt/review on %s: %s, %s\n", $published[0], $published[1]->value, $published[2]), $this->publishedOnTheForge()));
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("%s\ncomments:\n%s\n\nround_queued lines: %d\n", $statuses, $this->commentsOnTheForge(), count($this->payloadsOf(LedgerEventKind::RoundQueued))));
     }
 
     /**
