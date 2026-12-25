@@ -130,7 +130,7 @@ final readonly class GatesCaches
         return $names;
     }
 
-    // Only with the pin taken exclusively, which fails while any check holds its shared pin.
+    // Only with the pin taken exclusively, because a check that still mounts the entry holds it shared.
     private function removeUnlessLeased(string $project, string $name): void
     {
         $pin = $this->pins->of($project, $name);

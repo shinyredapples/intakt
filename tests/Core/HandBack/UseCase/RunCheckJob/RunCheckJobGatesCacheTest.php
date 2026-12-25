@@ -258,14 +258,6 @@ final class RunCheckJobGatesCacheTest extends TestCase
         return false === $entries ? [] : $entries;
     }
 
-    private function whenTheHeadIsChecked(JobRunner $runner, ?string $command = null): ?CheckVerdict
-    {
-        $job = new CheckJob(new HandBack($this->history->mirror, 'task', $this->history->bundle('main..task'), false, new JobCredentials()), 'job-image', $command, new Paths());
-        $outcome = new CheckJobsFor($this->history->folder, logger: $this->logger)->runCheckJob($runner)->run($job);
-
-        return $outcome instanceof CheckJobOutcome ? $outcome->verdict : null;
-    }
-
     // Leaves all that would make a check of main save its cache, so only the head it ran on keeps the store as it is.
     /**
      * @param ?callable(): void $during
@@ -303,6 +295,14 @@ final class RunCheckJobGatesCacheTest extends TestCase
         });
 
         return $runner;
+    }
+
+    private function whenTheHeadIsChecked(JobRunner $runner, ?string $command = null): ?CheckVerdict
+    {
+        $job = new CheckJob(new HandBack($this->history->mirror, 'task', $this->history->bundle('main..task'), false, new JobCredentials()), 'job-image', $command, new Paths());
+        $outcome = new CheckJobsFor($this->history->folder, logger: $this->logger)->runCheckJob($runner)->run($job);
+
+        return $outcome instanceof CheckJobOutcome ? $outcome->verdict : null;
     }
 
     private function ranCheck(): JobSpec

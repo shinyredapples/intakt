@@ -1091,7 +1091,7 @@ final class CheckScriptTest extends TestCase
         self::assertStringEndsWith("\nmain's results\nmain's fixes\n", $this->outputFile('check.log'));
         self::assertStringEqualsFile($saved.'/phpstan/resultCache.php', "main's results\n");
         self::assertStringEqualsFile($kept.'/phpstan/resultCache.php', "changed\n");
-        // The list only decides whether a cache is saved, and only main's check saves one.
+        // No list, because it only decides whether a cache is saved, and only main's check saves one.
         self::assertFileDoesNotExist($this->output.'/static-gates');
     }
 

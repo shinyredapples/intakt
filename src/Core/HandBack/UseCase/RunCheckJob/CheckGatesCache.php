@@ -214,15 +214,6 @@ final readonly class CheckGatesCache
         $this->logger->warning($message, ['head' => $commit, 'exception' => $failure]);
     }
 
-    private function release(LockInterface $lock, string $commit): void
-    {
-        try {
-            $lock->release();
-        } catch (ExceptionInterface $failure) {
-            $this->warn('The gates cache lock of a check could not be released.', $commit, $failure);
-        }
-    }
-
     // Main starts from its own key only, as in CI, because what it saves under that key must not carry another key's results along.
     private function leaseFor(CheckedHead $head, GatesCacheKey $key): ?GatesCacheLease
     {
@@ -241,6 +232,15 @@ final readonly class CheckGatesCache
             $run->lease?->release();
         } catch (ExceptionInterface $failure) {
             $this->warn('The gates cache a check started from could not be released.', $run->origin->commit, $failure);
+        }
+    }
+
+    private function release(LockInterface $lock, string $commit): void
+    {
+        try {
+            $lock->release();
+        } catch (ExceptionInterface $failure) {
+            $this->warn('The gates cache lock of a check could not be released.', $commit, $failure);
         }
     }
 }

@@ -241,7 +241,7 @@ final class GatesCachesTest extends TestCase
         new Filesystem()->dumpFile($this->entriesOf(self::PROJECT)[0].'/entry.json', $record);
 
         $this->expectException(IOException::class);
-        $this->expectExceptionMessage('is damaged');
+        $this->expectExceptionMessageMatches('/is damaged/');
 
         (void) $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
     }
@@ -252,7 +252,7 @@ final class GatesCachesTest extends TestCase
         new Filesystem()->remove($this->entriesOf(self::PROJECT)[0].'/cache');
 
         $this->expectException(IOException::class);
-        $this->expectExceptionMessage('is damaged');
+        $this->expectExceptionMessageMatches('/is damaged/');
 
         (void) $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
     }
@@ -281,14 +281,6 @@ final class GatesCachesTest extends TestCase
             $this->clock->sleep(60);
             $this->save($commit);
         }
-    }
-
-    // A new store each time, because the save and the leases come from different processes.
-    private function caches(): GatesCaches
-    {
-        $filesystem = new Filesystem();
-
-        return new GatesCaches($this->store(), new LockFactory(new FlockStore($this->folder.'/locks')), $filesystem, new DependencySnapshotLinks($filesystem), new DependencySnapshotPins($filesystem), $this->clock);
     }
 
     /**
@@ -323,6 +315,14 @@ final class GatesCachesTest extends TestCase
     private function anotherKey(): GatesCacheKey
     {
         return GatesCacheKey::of("100644 blob def\tcomposer.lock\0", '8.5.12');
+    }
+
+    // A new store each time, because the save and the leases come from different processes.
+    private function caches(): GatesCaches
+    {
+        $filesystem = new Filesystem();
+
+        return new GatesCaches($this->store(), new LockFactory(new FlockStore($this->folder.'/locks')), $filesystem, new DependencySnapshotLinks($filesystem), new DependencySnapshotPins($filesystem), $this->clock);
     }
 
     private function store(): string

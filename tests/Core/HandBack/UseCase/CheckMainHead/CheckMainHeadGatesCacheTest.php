@@ -445,16 +445,16 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         return $main;
     }
 
+    private function keyOfMain(): GatesCacheKey
+    {
+        return GatesCacheKey::of($this->history->inMirror('ls-tree', '-r', '-z', '--full-tree', 'main', '--', 'composer.lock', 'config/gates'), '8.5.12');
+    }
+
     private function givenAnEntrySavedUnder(GatesCacheKey $key, string $commit): void
     {
         $saved = $this->history->folder.'/saved';
         new Filesystem()->dumpFile($saved.'/cs.cache', "saved before\n");
         new CheckJobsFor($this->history->folder)->gatesCaches('2026-11-20 09:00:00 UTC')->save($saved, new GatesCacheOrigin((string) realpath($this->history->mirror), $commit, $key));
-    }
-
-    private function keyOfMain(): GatesCacheKey
-    {
-        return GatesCacheKey::of($this->history->inMirror('ls-tree', '-r', '-z', '--full-tree', 'main', '--', 'composer.lock', 'config/gates'), '8.5.12');
     }
 
     /**
