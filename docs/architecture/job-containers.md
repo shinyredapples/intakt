@@ -96,13 +96,21 @@ A job with `JobEgress::none()` (a probe job, or a check job whose gate names no 
 
 The proxy and the job's container name the job's network by the id its create returned, not by its name, because the engine does not keep network names unique when two are created at once.
 
-The proxy is started before the job's container, and that container is created only once the proxy is healthy: its health check (`bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128'`, every 250 ms during a 30-second start period, which needs Engine API 1.44) passes once Squid accepts connections.
+The proxy is started before the job's container, and that container is created only once the proxy is healthy: its health check (`bash -c 'exec 3<>/dev/tcp/127.0.0.1/3128'`, every 250 ms during a 30-second start period, which needs Engine API 1.44) passes once Squid accepts connections and, for a job with a login, once the gateway on port 3129 does too.
 
 `EgressProxy::around()` reads `State.Health.Status` through `DockerEngine::health()` every 250 ms, measured with the `ClockInterface`. A proxy that stopped, is `unhealthy` or still `starting` after 30 seconds fails the run with `DockerEngineFailed::proxyNotReady()` (no job container, no `job_ended`), and a state without a health status with `DockerEngineFailed::unexpected()`. The proxy and the network are removed in both cases.
 
 The proxy's tmpfs at `/run/squid` belongs to its `proxy` user with mode 0700 (`uid=13,gid=13,mode=0700`, from `EgressProxyDefinition::PROXY_UID` and `PROXY_GID`), because Docker otherwise creates it for root with mode 755 and the proxy could not write its config. The image runs as `USER 13:13` and checks at build that Debian's `proxy` user has these ids.
 
 The proxy is the job's only way out. `Infrastructure/EgressProxyDefinition::squidConfigOf()` writes its whole Squid config, which reaches the container in `INTAKT_EGRESS_SQUID_CONF`; `docker/egress-proxy/entrypoint.sh` (copied into the image with `COPY --chmod=0755`, so it stays executable whatever mode the checkout gave it) writes it to `/run/squid/squid.conf` and runs `squid -N`. The config allows exactly one thing, a `CONNECT` to port 443 of a host on the allowlist (`dstdomain -n`, so an address in a request is never looked up to match a name), and ends with `http_access deny all`: a plain HTTP request, another port, an address or any other host is refused with 403. The image holds no allowlist of its own.
+
+### The login gateway
+
+A job whose `JobEgress` holds an `EgressLogin` (a build with a login; `JobEgress::signedInWith()` refuses a host outside the allowlist) gets a second listener in the same proxy container: `docker/egress-proxy/login-gateway.mjs`, run by `node` on port 3129. `EgressProxyDefinition` passes the port, the vendor's `https://` origin, the job's pass and the login in the proxy's environment. The entrypoint pipes the pass and the login to the gateway's standard input and unsets the login.
+
+The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names. It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached. A job without a login gets none of this.
+
+### Refused requests
 
 Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). After the job's container is removed, `EgressProxy::recordedRefusals()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
 

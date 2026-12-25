@@ -50,7 +50,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    The tier's provider is checked before a login is picked, so a tier on another provider fails with `DeveloperNotOnClaudeCode` also without a Claude Code account.
 
-   Then `BuildLogin` refuses the build with `BuildLoginUnprotected`, before it picks an account, because the model's commands could read the login (#5877). The container parameter `intakt.build.automated_builds` (`BuildServices::AUTOMATED_BUILDS`) is `AutomatedBuilds::Refused` in every install; only the tests' services set it, for a dummy login.
+   Then `BuildLogin` refuses the build with `BuildLoginUnprotected`, before it picks an account, because the model's commands could still use the account through the job's login gateway, though they cannot read the login (#5877). The container parameter `intakt.build.automated_builds` (`BuildServices::AUTOMATED_BUILDS`) is `AutomatedBuilds::Refused` in every install; only the tests' services set it, for a dummy login.
 
    A failing engine (`DockerEngineFailed`) or a job event the ledger did not record (`JobEventNotRecorded`) after the runner was called reaches `BuildTask` as `BuildJobEndFailed`, which fails it with the original's unchanged message and the job's stop cause.
 
