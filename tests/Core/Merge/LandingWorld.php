@@ -70,6 +70,9 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public bool $pullDraft = false;
 
+    // Null leaves the state to $pullOpen, because only what follows a landing has to see a pull request reported merged.
+    public ?BranchChangeState $pullState = null;
+
     /** @var list<CiRunState> */
     public array $ci = [CiRunState::Succeeded];
 
@@ -119,6 +122,9 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public bool $pullMissing = false;
 
+    /** @var Closure(BranchMerge): MainStanding */
+    public Closure $standing;
+
     public ?ProtectedChanges $protectedChanges = null;
 
     // Null answers with $protectedChanges, because only a test of the check itself needs real git or a moment inside it.
@@ -127,6 +133,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public function __construct()
     {
+        $this->standing = static fn (): MainStanding => MainStanding::Unsettled;
         $this->taskLabels = new Labels('ready');
         $this->pullLabels = new Labels();
         $this->taskUpdatedAt = new DateTimeImmutable('2026-12-19T09:00:00+00:00');
@@ -143,7 +150,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
             throw ChangeNotFound::named($change);
         }
 
-        return new LandingPullRequest($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged, new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent, $this->pullOpenedByIntakt, $this->pullDraft);
+        return new LandingPullRequest($this->pullState ?? ($this->pullOpen ? BranchChangeState::Open : BranchChangeState::ClosedUnmerged), new CommitId($this->pullHeads[$change->value] ?? LandingRig::FIRST), $this->base, $this->pullUpdatedAt, $this->pullLabels, $this->pullBranches[$change->value] ?? $this->pullBranch, $this->pullContent, $this->pullOpenedByIntakt, $this->pullDraft);
     }
 
     public function taskOf(string $project, int $number): LandingTask
@@ -229,7 +236,11 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public function standingOnMain(BranchMerge $landing): MainStanding
     {
-        throw new LogicException('The landing step asked where main stands.');
+        try {
+            return ($this->standing)($landing);
+        } catch (BranchNotPushed $failed) {
+            throw new ForgeWriteFailed($failed->getMessage(), 0, $failed);
+        }
     }
 
     #[NoDiscard]
