@@ -9,6 +9,11 @@ use RuntimeException;
 
 final class DockerEngineFailed extends RuntimeException implements ReportableFailure
 {
+    private function __construct(string $message, private readonly string $refusedCall = '')
+    {
+        parent::__construct($message);
+    }
+
     // Takes the client's words and not its exception, because the trace of that one holds the whole request, and a request that creates a proxy may hold a login.
     public static function unreachable(string $socket, string $reason): self
     {
@@ -22,7 +27,7 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
 
     public static function refused(string $call, int $status, string $message): self
     {
-        return new self(sprintf('The Docker Engine refused %s with status %d: %s', $call, $status, $message));
+        return new self(sprintf('The Docker Engine refused %s with status %d: %s', $call, $status, $message), $call);
     }
 
     public static function notStoppedAfterKill(string $container, int $graceSeconds): self
@@ -43,5 +48,11 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
     public static function unexpected(string $call): self
     {
         return new self(sprintf('The Docker Engine answered %s with an unexpected body.', $call));
+    }
+
+    // Only an engine that answered with a refusal, because one that broke off can have started the job, and a caller must not run it twice.
+    public function refusedTheContainer(): bool
+    {
+        return 1 === preg_match('#\Acontainers/(?:create|[^/]+/start)\z#', $this->refusedCall);
     }
 }

@@ -20,10 +20,10 @@ use Intakt\Core\HandBack\UseCase\CheckHandBack\RepositoryGit;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\StrippedCommits;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckDependencies;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedLockFiles;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckGatesCache;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckHeadInJob;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\DependencyJobs;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\LostContentCheck;
-use Intakt\Core\HandBack\UseCase\RunCheckJob\MainGatesCache;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Plugin\Gate\Contract\Gate;
@@ -64,7 +64,7 @@ final readonly class CheckJobsFor
 
         return new CheckHeadInJob(
             $this->dependencies($runner, $gate),
-            $this->mainGatesCache($runner, $gate),
+            $this->gatesCache($runner, $gate),
             $runner,
             $gate,
             new Filesystem(),
@@ -85,18 +85,23 @@ final readonly class CheckJobsFor
         return new CheckDependencies($gate, new CheckedLockFiles(new RepositoryGit(new HardenedGit())), $this->dependencyJobs($runner, $gate), $this->snapshots());
     }
 
-    public function mainGatesCache(JobRunner $runner, Gate $gate): MainGatesCache
+    public function gatesCache(JobRunner $runner, Gate $gate): CheckGatesCache
     {
-        return new MainGatesCache(
+        return new CheckGatesCache(
             $gate,
             new RepositoryGit(new HardenedGit()),
             $this->dependencyJobs($runner, $gate),
-            new GatesCaches($this->folder.'/gates-caches', $this->locks(), new Filesystem(), new DependencySnapshotLinks(new Filesystem()), new MockClock('2026-11-20 10:00:00 UTC')),
+            $this->gatesCaches('2026-11-20 10:00:00 UTC'),
             new Filesystem(),
             $this->gatesCacheRunLocks ?? $this->locks(),
             $this->logger,
             $this->folder.'/gates-cache-runs',
         );
+    }
+
+    public function gatesCaches(string $now): GatesCaches
+    {
+        return new GatesCaches($this->folder.'/gates-caches', $this->locks(), new Filesystem(), new DependencySnapshotLinks(new Filesystem()), new DependencySnapshotPins(new Filesystem()), new MockClock($now));
     }
 
     public function snapshots(): DependencySnapshots

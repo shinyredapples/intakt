@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\HandBack\UseCase\RunCheckJob;
 
 use Intakt\Core\HandBack\Domain\GatesCacheOrigin;
+use Intakt\Core\HandBack\Infrastructure\GatesCacheLease;
 use Intakt\Core\Job\Contract\JobKeptFolder;
 use Intakt\Plugin\Gate\Contract\GatesCacheStep;
 use Symfony\Component\Lock\LockInterface;
@@ -17,6 +18,7 @@ final readonly class GatesCacheRun
         public GatesCacheOrigin $origin,
         public JobKeptFolder $folder,
         public LockInterface $lock,
+        public ?GatesCacheLease $lease,
     ) {
     }
 
@@ -26,6 +28,8 @@ final readonly class GatesCacheRun
      */
     public function scriptArguments(): array
     {
-        return ['--gates-cache', $this->step->variable, $this->step->gateStep, $this->step->staticGatesCommand];
+        $warmFrom = $this->lease instanceof GatesCacheLease ? ['--warm-from', CheckHeadInJob::GATES_CACHE, $this->lease->commit, (string) $this->lease->ageInMinutes] : [];
+
+        return ['--gates-cache', $this->step->variable, $this->step->gateStep, $this->step->staticGatesCommand, ...$warmFrom];
     }
 }
