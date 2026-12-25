@@ -108,7 +108,11 @@ final class LoginGatewayTest extends TestCase
     #[TestWith([self::PASS."\n".self::LOGIN."\x01\n"], 'a login no header can hold')]
     public function testAGatewayWithoutAUsablePassAndLoginDoesNotStart(string $input): void
     {
-        $gateway = new Process(['node', self::GATEWAY, '0', 'http://127.0.0.1:9'], input: $input, timeout: 20);
+        $gateway = new Process(
+            ['node', self::GATEWAY, '0', 'http://127.0.0.1:9'],
+            input: $input,
+            timeout: 20,
+        );
 
         self::assertSame(1, $gateway->run());
         self::assertSame("login gateway: no usable pass and login were given\n", $gateway->getOutput().$gateway->getErrorOutput());
