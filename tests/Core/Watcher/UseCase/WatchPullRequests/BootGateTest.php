@@ -299,6 +299,57 @@ final class BootGateTest extends KernelTestCase
         self::assertSame(1, $this->headBoots);
     }
 
+    public function testAnOwedRetryDoesNotAdmitTheHeadWhenMainsBootNowCrashes(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->mainCommit = new CommitId(str_repeat('e', 40));
+        $this->main = BootOutcome::crashed('composer could not run');
+
+        $this->assertHandedBackBecause('main does not boot now, so the head was not booted again', $this->gate()->admit($this->project(), $this->green()));
+    }
+
+    // Asked three times, because a wait that used up a retry would leave none for the head's own refusals below.
+    public function testAnOwedRetryIsKeptAndNotCountedWhileMainsDownloadIsRefused(): void
+    {
+        $this->refuseTheDownloadTimes(1);
+        $this->mainCommit = new CommitId(str_repeat('e', 40));
+        $this->main = BootOutcome::failedDownload(self::REFUSED);
+
+        $waits = [$this->bootAndRecord(120), $this->bootAndRecord(60), $this->bootAndRecord(60)];
+        $whileMainWaits = [$this->headBoots, count($this->linesOf(LedgerEventKind::HeadRed))];
+        $this->main = BootOutcome::booted();
+
+        self::assertSame(['2026-11-13T10:03:00+00:00', '2026-11-13T10:04:00+00:00', '2026-11-13T10:05:00+00:00'], $waits);
+        self::assertSame([1, 1], $whileMainWaits);
+        self::assertSame(
+            ['2026-11-13T10:19:00+00:00', '2026-11-13T10:49:00+00:00', null],
+            [$this->bootAndRecord(300), $this->bootAndRecord(600), $this->bootAndRecord(1800)],
+        );
+    }
+
+    // Red CI between makes the watcher write the kept promise again, which must name the promised time and not the next look.
+    public function testAKeptRetryWrittenAgainAfterRedCiStillCountsOnce(): void
+    {
+        $this->refuseTheDownloadTimes(1);
+        $this->mainCommit = new CommitId(str_repeat('e', 40));
+        $this->main = BootOutcome::failedDownload(self::REFUSED);
+        $this->bootAndRecord(120);
+        $this->record(new HeadDecision($this->green()->change, HeadAdmission::Red, $this->clock->now()->modify('+60 seconds')));
+
+        $this->bootAndRecord(60);
+
+        self::assertSame(['2026-11-13T10:02:00+00:00', '2026-11-13T10:03:00+00:00', '2026-11-13T10:02:00+00:00'], array_column($this->linesOf(LedgerEventKind::HeadRed), 'read_again_at'));
+    }
+
+    public function testAHeadWithoutAnOwedRetryIsReviewedUnbootedWhileMainsDownloadIsRefused(): void
+    {
+        $this->main = BootOutcome::failedDownload(self::REFUSED);
+        $green = $this->green();
+
+        self::assertSame($green, $this->gate()->admit($this->project(), $green));
+        self::assertSame(0, $this->headBoots);
+    }
+
     public function testAnOwedRetryDoesNotAdmitTheHeadWhenItsAuthorIsNoLongerTrusted(): void
     {
         $this->failWithAnEmptyLogAndWait();
