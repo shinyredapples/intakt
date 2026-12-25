@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -32,6 +33,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictStep;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Contract\VerdictUnreadableStage;
+use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenUsageRow;
 use Intakt\Plugin\SymfonyAiVendor\Contract\UsageSettled;
@@ -45,7 +47,9 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageReservation;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
+use Intakt\Plugin\SymfonyAiVendor\Infrastructure\TypedProviderFailure;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -53,6 +57,8 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use Symfony\AI\Platform\Exception\AuthenticationException;
+use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\TokenUsage\TokenUsage;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
@@ -68,6 +74,8 @@ use Symfony\Component\Uid\UuidV7;
 #[CoversClass(JobRoute::class)]
 #[CoversClass(UsageLedger::class)]
 #[CoversClass(JobReportedNoUsage::class)]
+#[CoversClass(TypedProviderFailure::class)]
+#[UsesClass(ReviewJobFailure::class)]
 #[UsesClass(ConfiguredTierResolver::class)]
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(AnsweringTier::class)]
@@ -237,6 +245,43 @@ final class JobReviewVendorTest extends TestCase
 
         self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [$this->spent()], null)));
         self::assertSame('settled', $this->ledger->payloads()[1]['phase']);
+    }
+
+    public function testAJobThatEndedOnAPlanLimitSettlesItsReportedUsageAndIsThrownAsRateLimited(): void
+    {
+        $limit = new RateLimitExceededException();
+
+        $thrown = $this->failureOf($this->endedOn($limit));
+
+        self::assertInstanceOf(ProviderRateLimited::class, $thrown);
+        self::assertSame($limit, $thrown->getPrevious());
+        self::assertSame(10, $this->settledRow()['prompt']);
+    }
+
+    public function testAJobThatEndedOnARejectedLoginIsThrownAsARejectedKeyWithTheRejectionAsItsCause(): void
+    {
+        $rejected = new KeyRejected(new Account(Provider::Codex, 'team'));
+
+        $thrown = $this->failureOf($this->endedOn($rejected));
+
+        self::assertInstanceOf(ProviderRejectedTheKey::class, $thrown);
+        // The direct cause, because AccountLimitedVendor moves to another account only for it.
+        self::assertSame($rejected, $thrown->getPrevious());
+    }
+
+    public function testAJobWhoseEveryAccountIsOutCarriesTheWaitOfTheFirstFreeOne(): void
+    {
+        $thrown = $this->failureOf($this->endedOn(new EveryAccountCoolingDown(Provider::Codex, 30)));
+
+        self::assertInstanceOf(ProviderRateLimited::class, $thrown);
+        self::assertSame(30, $thrown->retryAfterSeconds);
+    }
+
+    public function testAJobFailureWithoutAnAccountErrorIsThrownUnchanged(): void
+    {
+        $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
+
+        self::assertSame($failure, $this->failureOf(new JobVerdict($failure, false, [], null)));
     }
 
     public function testAFailedJobWhoseCliRanAndReportedNoUsageLeavesTheCallUnsettledForThatReason(): void
@@ -485,6 +530,11 @@ final class JobReviewVendorTest extends TestCase
             return $failure;
         }
         self::fail('A failed job was taken as a verdict.');
+    }
+
+    private function endedOn(RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown $error): JobVerdict
+    {
+        return new JobVerdict(ReviewJobFailure::onAccountError(ReviewJobFailure::cliFailed(Provider::Codex, 1, [$this->spent()]), $error), false, [$this->spent()], null);
     }
 
     private function approve(): Verdict

@@ -6,14 +6,20 @@ namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\EveryKeyRejected;
+use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexCliAccountErrors;
 use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
+use Symfony\AI\Platform\Exception\RateLimitExceededException;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(CodexCliAccountErrors::class)]
 #[UsesClass(CodexAccountFailure::class)]
@@ -23,31 +29,81 @@ final class CodexCliAccountErrorsTest extends TestCase
 {
     private const string USAGE_LIMIT = 'You\'ve hit your usage limit. Upgrade to Pro or try again in 3 days.';
 
+    private const string LOST_LOGIN = 'Your access token could not be refreshed because your refresh token was already used.';
+
+    private const string MODEL_NOT_IN_PLAN = 'To use Codex with your ChatGPT plan, upgrade to Plus.';
+
     public function testASpentPlanWaitsForThePlansMeasuredReset(): void
     {
         $cooldowns = $this->createMock(AccountCooldowns::class);
         $cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($this->codex());
         $cooldowns->expects(self::never())->method('coolDownRejected');
+        $cooldowns->method('isCoolingDown')->willReturn(true);
 
-        self::assertTrue(new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), self::USAGE_LIMIT));
+        self::assertInstanceOf(RateLimitExceededException::class, new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), self::USAGE_LIMIT));
     }
 
-    public function testALostLoginTakesTheAccountOut(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function rejections(): iterable
     {
-        $cooldowns = $this->createMock(AccountCooldowns::class);
-        $cooldowns->expects(self::once())->method('coolDownRejected')->with($this->codex());
+        yield 'a lost login' => [self::LOST_LOGIN];
+        yield 'a model outside the plan' => [self::MODEL_NOT_IN_PLAN];
+    }
 
-        self::assertTrue(new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), 'Your access token could not be refreshed because your refresh token was already used.'));
+    #[DataProvider('rejections')]
+    public function testARejectionTakesTheOnlyAccountOutAndLeavesNothingToWaitFor(string $error): void
+    {
+        $cooldowns = $this->windows('team');
+
+        $rejected = new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), $error);
+
+        self::assertInstanceOf(EveryKeyRejected::class, $rejected);
+        self::assertTrue($cooldowns->isRejected($this->codex()));
+    }
+
+    // As in the app's own process, where the reviewer starts again on the free account.
+    public function testARejectionBesideAFreeAccountNamesTheRejectedAccountOnly(): void
+    {
+        self::assertInstanceOf(KeyRejected::class, new CodexCliAccountErrors($this->windows('team', 'spare'), new NullLogger())->coolDownAfter($this->codex(), self::LOST_LOGIN));
+    }
+
+    public function testARejectionBesideALimitedAccountWaitsForThatAccount(): void
+    {
+        $cooldowns = $this->windows('team', 'spare');
+        $cooldowns->coolDownLimited(new Account(Provider::Codex, 'spare'), 30);
+
+        $waits = new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), self::LOST_LOGIN);
+
+        self::assertInstanceOf(EveryAccountCoolingDown::class, $waits);
+        self::assertSame(30, $waits->secondsUntilAnAccountIsFree);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function accountErrors(): iterable
+    {
+        yield 'a spent plan' => [self::USAGE_LIMIT];
+        yield from self::rejections();
+    }
+
+    // Null, because the reviewer would start again at once on the account no store holds back.
+    #[DataProvider('accountErrors')]
+    public function testAnAccountErrorWhoseCooldownWasNotStoredIsNotNamed(string $error): void
+    {
+        self::assertNull(new CodexCliAccountErrors(new NoCooldowns(), new NullLogger())->coolDownAfter($this->codex(), $error));
     }
 
     public function testAnErrorThatIsNoAccountErrorLeavesTheAccountAsItIs(): void
     {
-        self::assertFalse($this->withoutAnyCooldown()->coolDownAfter($this->codex(), 'stream disconnected before completion: '.self::USAGE_LIMIT));
+        self::assertNull($this->withoutAnyCooldown()->coolDownAfter($this->codex(), 'stream disconnected before completion: '.self::USAGE_LIMIT));
     }
 
     public function testTheSameTextFromAnotherProvidersAccountLeavesItAsItIs(): void
     {
-        self::assertFalse($this->withoutAnyCooldown()->coolDownAfter(new Account(Provider::ClaudeCode, 'team'), self::USAGE_LIMIT));
+        self::assertNull($this->withoutAnyCooldown()->coolDownAfter(new Account(Provider::ClaudeCode, 'team'), self::USAGE_LIMIT));
     }
 
     public function testTheRefreshTargetIsTheOneTheTokenRefreshConnectsTo(): void
@@ -58,6 +114,11 @@ final class CodexCliAccountErrorsTest extends TestCase
     private function codex(): Account
     {
         return new Account(Provider::Codex, 'team');
+    }
+
+    private function windows(string ...$accounts): AccountWindowsOnAClock
+    {
+        return new AccountWindowsOnAClock(new MockClock('2026-12-24 10:00:00'), [Provider::Codex->value => array_values($accounts)]);
     }
 
     private function withoutAnyCooldown(): CodexCliAccountErrors

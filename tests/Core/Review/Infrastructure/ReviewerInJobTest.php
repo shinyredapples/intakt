@@ -85,6 +85,7 @@ use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use stdClass;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
@@ -535,7 +536,7 @@ final class ReviewerInJobTest extends TestCase
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
         $this->accountErrors->method('refreshTarget')->willReturn(CodexTokenRefresh::connectTarget());
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), self::REFRESH_NOT_REACHED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), self::REFRESH_NOT_REACHED)->willReturn(new AuthenticationException('rejected'));
         $runner = $this->refusingTheRefreshInTurn($this->refreshRefusedAsCodex(), $this->refreshRefusedAsCodex());
 
         $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
@@ -551,7 +552,7 @@ final class ReviewerInJobTest extends TestCase
     {
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(new AuthenticationException('rejected'));
         $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->expiredAsCodex());
 
         $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
@@ -569,7 +570,7 @@ final class ReviewerInJobTest extends TestCase
     {
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(new AuthenticationException('rejected'));
         $runner = $this->answeringInTurnAndExitingCleanly($this->expiredAsCodex(), $this->expiredAsCodex());
 
         $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
@@ -605,9 +606,14 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertSame([1, 1], [$endpoint->getRequestsCount(), count($this->jobIds)]);
         self::assertSame([], array_values(array_diff((array) scandir($this->folder.'/clones'), ['.', '..'])));
-        $this->expectException(ReviewJobFailure::class);
 
-        $answer->verdict();
+        try {
+            $answer->verdict();
+            self::fail('A job whose login could not be refreshed was taken as a verdict.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame('The reviewer\'s CLI codex exited with 1.', $failure->getMessage());
+            self::assertInstanceOf(AuthenticationException::class, $failure->accountError());
+        }
     }
 
     // The job's Codex has no tool that reads a file, so its events show no read and only a cited changed line can count its approval (#3401).

@@ -126,12 +126,10 @@ final readonly class ReviewJob
         }
     }
 
-    // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure fails the reviewer.
+    // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure carries it.
     public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure
     {
-        $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
-
-        return $expired->failure;
+        return $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
     }
 
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
@@ -396,13 +394,16 @@ final readonly class ReviewJob
     // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
     /**
      * @param list<string> $errors
+     *
+     * @return ($failure is ReviewJobFailure ? ReviewJobFailure : ReviewJobFailure|UnreadableJobAnswer)
      */
     private function cooledDownAfter(Account $account, #[SensitiveParameter] array $errors, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
     {
         try {
             foreach ($errors as $error) {
-                if ($this->accountErrors->coolDownAfter($account, $error)) {
-                    return $failure;
+                $accountError = $this->accountErrors->coolDownAfter($account, $error);
+                if ($accountError instanceof Throwable) {
+                    return ReviewJobFailure::onAccountError($failure, $accountError);
                 }
             }
             // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.

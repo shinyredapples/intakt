@@ -136,7 +136,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // Once only, so a login whose fresh token the backend expires again fails the reviewer as any account error does.
+    // Once only, so a login whose fresh token the backend expires again ends the job as any account error does.
     /**
      * @return array{ReviewJobRequest, ReviewJobAnswer}
      *
@@ -153,7 +153,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // A refused refresh has taken the account out already, so the reviewer fails with what its expired job reported.
+    // A refused refresh has taken the account out already, so what the expired job reported is thrown with the rejection, which the vendor handles as one met at the pick.
     /**
      * @throws ReviewJobFailure
      */
@@ -161,8 +161,8 @@ final readonly class ReviewerInJob implements JobReviewer
     {
         try {
             return $this->logins->codexRefreshed($expired->login);
-        } catch (AuthenticationException) {
-            throw $expired->failure;
+        } catch (AuthenticationException $refused) {
+            throw ReviewJobFailure::onAccountError($expired->failure, $refused);
         }
     }
 
