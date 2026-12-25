@@ -121,6 +121,14 @@ final readonly class LandHandler
             return;
         }
 
+        // Asked again, because the reads and git's fetches since the job began take long enough for a drain or a halt to start.
+        $decision = $this->guard->decideMerge();
+        if (!$decision->admits()) {
+            $this->comeBackLater($land, LandingHeld::by($decision, $land->project));
+
+            return;
+        }
+
         if (!$this->mainPush->lands($land, $outcome)) {
             $this->comeBackLater($land, LandingHeld::untilMainAnswers($land->project));
         }

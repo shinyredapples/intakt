@@ -544,6 +544,27 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame([null, [], [], ['landing_slot_taken alpha 7']], [$this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->rig->world->reads, $this->rig->world->moved, $this->rig->lines()]);
     }
 
+    // The hold starts inside the protected-path check, because that is the last slow step before the push of a head that already holds main.
+    #[DataProvider('mergeHolds')]
+    public function testAHoldThatStartsAfterTheFirstLookKeepsMainAndTheHeadLandsWhenItEnds(StartDecision $hold): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->protecting = function () use ($hold): ProtectedChanges {
+            $this->rig->world->merges = $hold;
+
+            return ProtectedChanges::touching(new Paths());
+        };
+
+        self::assertInstanceOf(LandingHeld::class, $this->rig->deliver(new Land('alpha', '7', LandingRig::FIRST, 1)));
+        self::assertSame([null, [], ['landing_slot_taken alpha 7']], [$this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->rig->world->moved, $this->rig->lines()]);
+
+        $this->rig->world->protecting = null;
+        $this->rig->world->merges = StartDecision::Start;
+
+        self::assertNull($this->rig->deliver(new Land('alpha', '7', LandingRig::FIRST, 1)));
+        self::assertSame([1, 'landing_slot_released alpha 7 merged'], [count($this->rig->world->moved), array_last($this->rig->lines())]);
+    }
+
     public function testAHeldJobWhoseTurnEndedIsNotRetried(): void
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);

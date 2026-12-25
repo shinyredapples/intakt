@@ -123,7 +123,7 @@ Once `left_to_landing_head` is empty, a message that comes late or twice changes
 
 A refusal records `landing_refused` and releases as `no_longer_ready`; `ForgeRateLimited` keeps the head and retries the job at the reset. The reads, the merge and the push run outside the database transaction, and the release is checked against the turn, so a turn that ends meanwhile records nothing.
 
-Each delivery first asks `StartGuard::decideMerge()`. A budget back-off and a pause let approved heads land. A drain, a failure back-off and a watchdog halt hold the landing, and the job comes back every minute.
+Each delivery asks `StartGuard::decideMerge()` first and again right before the push to main, so a drain or a halt that starts during the reads still holds the head. A budget back-off and a pause let approved heads land. A drain, a failure back-off and a watchdog halt hold the landing, and the job comes back every minute.
 
 The worker marks the start only for the current turn. A landing frees that turn, records `head_landed`, releases as `merged` and passes the slot on (`UseCase\Land\TurnEnd`). Finally the worker releases the lock. `landing_handed_off` is no longer written; only older ledger rows carry it.
 
