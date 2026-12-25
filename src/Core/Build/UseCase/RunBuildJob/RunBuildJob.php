@@ -21,6 +21,7 @@ use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\RemainderRefused;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -73,6 +74,9 @@ final readonly class RunBuildJob
 
     // An exit code for the same reason: a remainder the script could not collect must not read as none, or the smaller bundle would be pushed and the work left out lost.
     public const int REMAINDER_NOT_COLLECTED = 4;
+
+    // An exit code of its own, because the CLI never ran then, and an empty output alone would read as a build that made no commit.
+    public const int LOGIN_NOT_READ = 5;
 
     // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
     public const int SECONDS = self::ALLOWANCE_SECONDS + 600;
@@ -258,7 +262,9 @@ final readonly class RunBuildJob
     {
         $egress = JobEgress::to(new EgressHosts(self::VENDOR_HOST, ...$this->gate->registryHosts()));
 
-        return new JobSpec($job->jobId(), $job->image, $command, array_values($inputs), new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress);
+        $heldLogin = $job->login instanceof AccountLogin ? new HeldLogin($job->login->token()) : null;
+
+        return new JobSpec($job->jobId(), $job->image, $command, array_values($inputs), new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress, heldLogin: $heldLogin);
     }
 
     private function outcomeOfRunning(BuildJob $job, JobSpec $spec, string $clone): BuildJobOutcome
@@ -296,10 +302,11 @@ final readonly class RunBuildJob
         return match ($result->end->cause) {
             JobCause::MemoryKilled => new BuildJobOutcome(BuildVerdict::MemoryKilled, log: $log),
             JobCause::TimedOut => new BuildJobOutcome(BuildVerdict::TimedOut, log: $log),
-            // The builder cannot set the script's exit code, so the two codes that say its files may still be in the output or its remainder was lost are trusted; what a build hands back is read from the output only.
+            // The builder cannot set the script's exit code, so the codes that say its files may still be in the output, its remainder was lost or its login could not be read are trusted; what a build hands back is read from the output only.
             JobCause::Exited => match ($result->end->exitCode) {
                 self::OUTPUT_NOT_CLEARED => new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n"),
                 self::REMAINDER_NOT_COLLECTED => new BuildJobOutcome(BuildVerdict::RemainderNotCollected, log: $log),
+                self::LOGIN_NOT_READ => new BuildJobOutcome(BuildVerdict::LoginNotRead, log: $log),
                 default => $this->handedBack($result->output, $log),
             },
         };
