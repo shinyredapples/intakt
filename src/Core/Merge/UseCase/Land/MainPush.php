@@ -56,8 +56,13 @@ final readonly class MainPush
         return $this->pushes->during($land, function () use ($land, $landing): bool {
             $isFirst = $this->slots->inTurnOf($land->project, fn (): bool => $this->records->open($land, $landing));
             $attempt = $this->attempts->of(new ChangeHead($land->project, $land->change, $landing->head), $landing->main);
+            if (!$attempt instanceof LandingAttempt) {
+                return false;
+            }
 
-            return $attempt instanceof LandingAttempt && $this->settles($land, $attempt, $isFirst ? $this->standingAfterTheOnlyPush($attempt) : $this->standingAfterAnotherPush($landing));
+            $standing = $isFirst ? $this->standingAfterTheOnlyPush($attempt) : $this->standingAfterAnotherPush($landing);
+
+            return $this->settles($land, $attempt, $standing);
         });
     }
 
