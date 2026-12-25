@@ -203,7 +203,9 @@ It also scripts main's install log with a 429 from `codeload.github.com`: main b
 
 After the failed boot, the same test runs the installed `intakt:lanes:handed-over` on that SQLite database. It lists the head with its full commit and reason; the head's lane entry has no finished mark and is due a year later, and the head was booted once. With `WATCH_TASK_EVIDENCE` set, the test writes both to `hand-back.txt`.
 
-The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A pending or red head is not booted. A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals; only a requested retry waits for its admission (above). The boot runs inside the tick, while the head's lock is held.
+The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A pending or red head is not booted.
+
+A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals; only a requested retry waits for its admission (above). The boot runs inside the tick, while the head's lock is held.
 
 A `FailedBoot` decision goes back like red CI (`HeadDecision::goesBack()` is true for red CI, cancelled CI and a failed boot), but unlike red or cancelled CI it carries no read-again time (`HeadDecision::isReadAgain()` is false), because a CI rerun can turn red CI green on the same head while it does not change whether the head boots. Only a boot that is retried has one, the time of its next look ([retries](#the-boot-retries)):
 

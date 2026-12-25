@@ -4414,7 +4414,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tick();
     }
 
-    // As intakt:review:retry leaves the head: the ask on the ended round's row, and the head due again.
+    // Made due again as intakt:review:retry does, because otherwise no tick would look at the head and nothing would try to boot it.
     private function retryTheEndedRoundOfAHeadThatConflictsWithMain(): void
     {
         $this->startRoundOnGreenHead();
