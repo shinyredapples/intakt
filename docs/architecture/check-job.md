@@ -7,7 +7,7 @@ The check job is the pre-push check: it runs the project's check command on what
 Worth knowing:
 
 - `intakt:build:task` calls it through `CheckJobs`; the push does not call it yet. For a bug it then runs the head's [regression tests](#regression-tests-of-a-bug) on the base and the head, logs both results, and `PrePushCheck` judges the pair: a head with no new test, or whose new test also passes on the base, fails the step like a red check; a pair that passes the check is written into the pull request body by the push step ([how](build-task.md)).
-- `intakt:check:main` runs the same job on the head of main, without a bundle ([Check of main's head](#check-of-mains-head)), and saves the analysers' results of it, which later check jobs start from ([The gates cache store](#the-gates-cache-store)).
+- `intakt:check:main` runs the same job on the head of main, without a bundle ([Check of main's head](#check-of-mains-head)), and saves the analysers' results of it, which later check jobs start from ([The gates cache store](#the-gates-cache-store)). Intakt runs that check itself when main moves ([When main is checked](#when-main-is-checked)).
 - The pull request text check records a first miss as sent back and stops the build before its push, and sends a second miss in a row on to the reviewers, counted apart from the hand-back round; `intakt:build:task` runs it after a passed check job, and the command runs it only when given a repository and a branch.
 - The job gets 4 GiB of memory, 2 CPUs and 1800 seconds, and no network beyond the gate's registry hosts.
 - A second check of the same head while one runs is refused as already running.
@@ -72,7 +72,7 @@ The code under test runs in the same job and can write its output directory, so 
 
 ## Check of main's head
 
-`php bin/console intakt:check:main <repository> <image> [--check-command=<command>]` (`UseCase/CheckMainHead/CheckMainHeadCommand`) checks the commit the repository's `HEAD` names, without a bundle. It has no hand-back or lost-content check and nothing to merge. Nothing runs it on its own yet.
+`php bin/console intakt:check:main <repository> <image> [--check-command=<command>]` (`UseCase/CheckMainHead/CheckMainHeadCommand`) checks the commit the repository's `HEAD` names, without a bundle. It has no hand-back or lost-content check and nothing to merge.
 
 `CheckHeadInJob` runs the job for both checks: `RunCheckJob` calls it once the hand-back is accepted, `CheckMainHead` once it has read main's commit. So the limits, the network, the job id, the dependency snapshot, the reading of the result and its storing under the checked commit are the same.
 
@@ -81,6 +81,19 @@ The code under test runs in the same job and can write its output directory, so 
 - It prints the log's end and the verdict like `intakt:check:run`. A path that is no folder, or a repository whose `HEAD` names no commit, is refused with `MainNotChecked` before any job, and so is a head whose lock files git cannot read.
 
 Tests: `CheckMainHeadCommandTest` and, for the stored result, `CheckMainHeadResultsTest`, both with a stubbed `JobRunner`, and the `testACheckOfMain...` cases of `CheckScriptTest`, which run the script with `sh` on a temporary mirror.
+
+### When main is checked
+
+`UseCase/CheckMovedMains` runs this check on its own, so the gates cache keeps up with main:
+
+- **The look:** `MainCheckSchedule` (`scheduler_main_check`) sends `QueueMainChecks` every five minutes. Its handler queues one `CheckMovedMains` on `async`, unless one still waits or runs.
+- **One at a time:** `CheckMovedMainsHandler` holds one install-wide lock, tried without waiting, and checks the projects one after another. A check started by hand does not take it. No check slot is taken, because they are not built yet (plan task T95).
+- **Which projects:** those with a `review_job` image and a GitHub repository, when the gate has a gates cache step. Main's tree must hold the lock file.
+- **When:** `MovedMainCheck` updates the mirror and reads main's head. It checks that head unless the project's newest entry came from it, or its last check here ended (`GatesCaches::areCurrentWith()`).
+- **A red main:** the end of the check is marked in `.ended-check` beside the entries, whatever the verdict. So a head whose check saved nothing is not checked again until main moves.
+- **Failures:** a failed fetch, a store that takes no write or a job that never ran is logged as a warning and leaves no mark. The next look tries again, and the other projects are still checked.
+
+Tests: `CheckMovedMainsHandlerTest`, `QueueMainChecksHandlerTest` and the `areCurrentWith()` cases of `GatesCachesTest`.
 
 ## In the container
 
@@ -104,7 +117,7 @@ The steps run with the job's environment unchanged, because they are the project
 
    For a check of main, `git checkout --quiet --force --detach <commit>` follows, and steps 2 and 3 are left out. Otherwise `git rev-parse --verify --quiet HEAD` reads the commit of current main (the mirror's `HEAD`, also a detached one); a mirror whose `HEAD` names no commit has no main to merge.
 
-   The job reads the mirror as it is: `intakt:check:run` and `intakt:check:main` do not update it, while `intakt:build:task` updates it right before its pre-push check ([Build task](build-task.md));
+   The job reads the mirror as it is: `intakt:check:run` and `intakt:check:main` do not update it, while `intakt:build:task` updates it right before its pre-push check ([Build task](build-task.md)) and the scheduled check of main before each look ([When main is checked](#when-main-is-checked));
 2. `git fetch --quiet --update-head-ok <bundle> +refs/heads/<branch>:refs/heads/<branch>` and `git checkout --quiet --force <branch>`, which applies the bundle. The bundle's commits keep their attribution lines; the head the hand-back check accepted has the same tree.
 3. `git merge-base --is-ancestor <main> HEAD`: when the branch already holds current main (also a branch with no commits of its own), the steps run on its head as it is. Otherwise the branch is merged into current main as CI merges a pull request, because CI runs on that merge, and a change can fail only together with commits main gained after the branch last merged it: `git rev-parse --verify HEAD` keeps the branch's head, `git reset --quiet --hard <main>` puts the checked-out branch on main, and `LC_ALL=C git -c core.hooksPath=/dev/null -c commit.gpgSign=false -c user.name=intakt-check -c user.email=check@intakt.invalid merge --no-ff --commit --no-squash --no-edit -m 'chore(check): merge the branch into current main' <head>` merges the head into it, with git's output kept for the conflict test below and copied to the log. `--commit` and `--no-squash` are given because git applies the merge options of a configuration (`branch.<name>.mergeOptions`) before the command line's, and the clone's own configuration, which the isolation above does not shut out, could otherwise end a clean merge without its merge commit. After a merge that exits with 0 the script confirms the commit: `git rev-parse --verify --quiet HEAD^1` must be current main and `HEAD^2` the branch's head; otherwise it logs `the merge left no merge commit of <main> and <head>` and the merge counts as failed, so no step runs on main alone. No git hook runs in this merge (`core.hooksPath=/dev/null`) and its commit is not signed (`commit.gpgSign=false`), as CI's merge has neither. `LC_ALL=C` keeps git's messages in English, because the conflict test reads them. So main is the first parent, as in CI's merge, and a merge driver that orders the two sides (such as `merge=union`) gives the file CI checks. The identity is given on the command line, because the clone and `HOME` hold no git config; the subject follows Conventional Commits, because `bin/check`'s commit-subject gate reads every commit from main to `HEAD`, this merge included. The merge commit stays in the job's clone: the pushed head is the accepted head, and the [push](branch-push.md) checks its own merge with main. A merge that fails ends the check before any step. It is a conflict only when git itself reports one: the index has unmerged paths (`git diff --name-only --diff-filter=U` prints a path), or the merge's output has a line starting with `CONFLICT (`, which also catches a conflict that leaves no unmerged path (`CONFLICT (directory rename split)`, when main renamed a directory to two places while the branch added a file to it). Every other failed merge is `not-merged`: git refused it (for example `refusing to merge unrelated histories` for a branch with no history in common with main), its commit failed, it exited with 0 without leaving the merge commit, or anything else. The script does not read git's `MERGE_HEAD` state, because a clean merge whose commit fails leaves it too.
 4. With the option `--dependencies <folder> <platform> <platform probe> <check install> <generate> <lock file> <blob> [<lock file> <blob> ...]` before `-- <step> ...`, the snapshot in `<folder>` is copied into the clone before the first step, after the checks below, in this order.

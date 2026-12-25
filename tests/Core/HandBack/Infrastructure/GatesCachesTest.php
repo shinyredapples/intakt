@@ -257,6 +257,51 @@ final class GatesCachesTest extends TestCase
         (void) $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
     }
 
+    public function testTheStoreIsCurrentWithTheCommitItsNewestEntryCameFrom(): void
+    {
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'older'));
+
+        $this->save('older');
+        $this->saveOneMinuteApart('newer');
+
+        self::assertTrue($this->caches()->areCurrentWith(self::PROJECT, 'newer'));
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'older'));
+        self::assertFalse($this->caches()->areCurrentWith('/mirrors/other.git', 'newer'));
+    }
+
+    #[DataProvider('damagedRecords')]
+    public function testADamagedNewestEntryLeavesTheStoreBehindMain(string $record): void
+    {
+        $this->save('first');
+        new Filesystem()->dumpFile($this->entriesOf(self::PROJECT)[0].'/entry.json', $record);
+
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+    }
+
+    public function testACommitWhoseCheckEndedCountsAsCurrentUntilTheNextCheckStarts(): void
+    {
+        $this->caches()->startCheckOf(self::PROJECT);
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+
+        $this->caches()->endCheckOf(self::PROJECT, 'first');
+        self::assertTrue($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'second'));
+
+        $this->caches()->startCheckOf(self::PROJECT);
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+    }
+
+    public function testTheMarkOfAnEndedCheckIsNoEntryAndASaveKeepsIt(): void
+    {
+        $this->caches()->endCheckOf(self::PROJECT, 'checked');
+        self::assertNull($this->caches()->leaseOfTheKeyOrTheNewest(self::PROJECT, $this->key()));
+
+        $this->saveOneMinuteApart('one', 'two', 'three', 'four');
+
+        self::assertSame(['two', 'three', 'four'], $this->commitsOf(self::PROJECT));
+        self::assertTrue($this->caches()->areCurrentWith(self::PROJECT, 'checked'));
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-gates-caches-'.bin2hex(random_bytes(6));

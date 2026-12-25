@@ -32,6 +32,9 @@ final readonly class GatesCaches
     // A few and not one, because the newest entry can come from a check that ended before an analyser wrote its results.
     public const int KEPT = 3;
 
+    // The commit of main whose check last ended, beside the project's entries, because a check that saved nothing leaves no entry to tell it by.
+    private const string ENDED_CHECK = '.ended-check';
+
     private const string STORE_LOCK = 'intakt-gates-caches';
 
     // The save time first, so the names sort by age.
@@ -79,6 +82,23 @@ final readonly class GatesCaches
     public function leaseOfTheKey(string $repository, GatesCacheKey $key): ?GatesCacheLease
     {
         return $this->leaseOfTheNewest($repository, static fn (string $name): bool => str_ends_with($name, '-'.$key->value));
+    }
+
+    // Also for a commit whose check ended without a cache to save, because the same commit would only fail to leave one again.
+    public function areCurrentWith(string $repository, string $commit): bool
+    {
+        return $commit === $this->endedCheckOf($repository) || $commit === $this->newestCommitOf($repository);
+    }
+
+    // Written before the check too, because a store that takes no write could keep neither its cache nor its end, and the same commit would be checked at every look.
+    public function startCheckOf(string $repository): void
+    {
+        $this->markEndedCheck($repository, '');
+    }
+
+    public function endCheckOf(string $repository, string $commit): void
+    {
+        $this->markEndedCheck($repository, $commit);
     }
 
     private function projectFolderOf(string $repository): string
@@ -208,5 +228,44 @@ final readonly class GatesCaches
         }
 
         return [$commit, $moment];
+    }
+
+    private function endedCheckOf(string $repository): ?string
+    {
+        $mark = $this->projectFolderOf($repository).'/'.self::ENDED_CHECK;
+
+        return is_file($mark) ? $this->filesystem->readFile($mark) : null;
+    }
+
+    private function newestCommitOf(string $repository): ?string
+    {
+        $project = $this->projectFolderOf($repository);
+
+        if (!is_dir($project)) {
+            return null;
+        }
+
+        // The lock a save trims under, so the entry is not removed between its choice and its reading.
+        $lock = $this->locks->createLock(self::STORE_LOCK, ttl: null);
+        $lock->acquire(true);
+
+        try {
+            $name = array_first($this->entriesNewestFirst($project));
+
+            return null === $name ? null : $this->recordOf($project.'/'.$name)[0];
+        } catch (IOException) {
+            // Counts as behind main, because no check can start from a damaged entry and a new one takes its place.
+            return null;
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Without the store lock, because only one look at main runs at a time and the file is replaced by a rename.
+    private function markEndedCheck(string $repository, string $commit): void
+    {
+        $project = $this->projectFolderOf($repository);
+        $this->filesystem->mkdir($project, 0o700);
+        $this->filesystem->dumpFile($project.'/'.self::ENDED_CHECK, $commit);
     }
 }
