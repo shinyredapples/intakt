@@ -4,8 +4,18 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\LeftOutCause;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\ReadingOutcome;
+use Intakt\Core\Budget\Contract\Usage;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
@@ -39,6 +49,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
@@ -68,10 +79,13 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     // No known shape, so only the comparison can find it, never the secret scan.
     private const string LOGIN = 'dummy build login for a scripted cli';
 
-    // Beside the login, so a job that got more would show one.
-    private const array OTHER_CREDENTIALS = ['ANTHROPIC_API_KEY' => 'PLANT-api-key', 'GITHUB_APP_PRIVATE_KEY' => 'PLANT-forge-key'];
+    private const string TEAM_LOGIN = 'dummy team login for a scripted cli';
 
-    private const string PROJECTS = "projects:\n    acme:\n        tiers:\n            strong: { provider: claude_code, model: claude-opus-5-5 }\n            standard: { provider: claude_code, model: claude-sonnet-5-5 }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
+    // Beside the login, so a job that got more would show one.
+    private const array OTHER_CREDENTIALS = ['ANTHROPIC_API_KEY' => 'PLANT-api-key', 'GITHUB_APP_PRIVATE_KEY' => 'PLANT-forge-key', 'CLAUDE_CODE_OAUTH_TOKEN_TEAM' => self::TEAM_LOGIN];
+
+    // Without a stored reading the owner's order decides, so the tests that store none sign in with the first account.
+    private const string PROJECTS = "accounts:\n    claude_code: [default, team]\nprojects:\n   acme:\n        tiers:\n            strong: { provider: claude_code, model: claude-opus-5-5 }\n            standard: { provider: claude_code, model: claude-sonnet-5-5 }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
 
     /** @var array<string, array{mixed, mixed}> */
     private array $saved = [];
@@ -173,6 +187,49 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
         self::assertSame(['asked', 1], [array_last($this->recordedSteps('outcome')), $this->parkedTasks()]);
+    }
+
+    public function testABuildWhoseFirstAccountIsAtItsWeeklyCeilingStartsOnTheSecondWithNoRefusedCallFirst(): void
+    {
+        $this->storeWeeklyUse(Account::DEFAULT, 95.0, $this->in('+2 days'));
+        $this->storeWeeklyUse('team', 20.0, $this->in('+3 days'));
+        $this->scriptTheCli($this->askTheVendor(), 'commit "feat: build task 42"', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
+        self::assertSame([], [...$this->ledger()->readOfKind(LedgerEventKind::AccountCooledDown)]);
+    }
+
+    public function testABuildStartAppendsOnePickedRowNamingTheAccountItStartedOnAndTheOneLeftOut(): void
+    {
+        $reset = $this->in('+2 days');
+        $this->storeWeeklyUse(Account::DEFAULT, 95.0, $reset);
+        $this->storeWeeklyUse('team', 20.0, $this->in('+3 days'));
+        $this->scriptTheCli('commit "feat: build task 42"', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame([['picked' => 'team', 'left_out' => [$this->atItsWeeklyCeiling(Account::DEFAULT, $reset)]]], $this->recordedPicks());
+    }
+
+    public function testABuildWithEveryAccountAtItsCeilingStartsNoJobAndRecordsARowWithNoPick(): void
+    {
+        $first = $this->in('+2 days');
+        $second = $this->in('+3 days');
+        $this->storeWeeklyUse(Account::DEFAULT, 95.0, $first);
+        $this->storeWeeklyUse('team', 95.0, $second);
+        $this->scriptTheCli('commit "feat: build task 42"', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(['build_job', 'failed'], [array_last($this->recordedSteps('step')), array_last($this->recordedSteps('outcome'))]);
+        self::assertFileDoesNotExist($this->folder.'/cli/container.json');
+        self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
+        self::assertSame([['picked' => null, 'left_out' => [$this->atItsWeeklyCeiling(Account::DEFAULT, $first), $this->atItsWeeklyCeiling('team', $second)]]], $this->recordedPicks());
     }
 
     #[TestWith(['%s/none'], 'without a CLI')]
@@ -371,6 +428,50 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Ledger::class, $ledger);
 
         return $ledger;
+    }
+
+    // On the container's clock and cut to the second, because the ledger keeps a reset without its fraction.
+    private function in(string $time): DateTimeImmutable
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $now = $clock->now()->setTimezone(new DateTimeZone('UTC'));
+
+        return $now->setTimestamp($now->getTimestamp())->modify($time);
+    }
+
+    private function storeWeeklyUse(string $account, float $usedPercent, DateTimeImmutable $resetsAt): void
+    {
+        $measured = self::getContainer()->get(MeasuredUse::class);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+
+        self::assertSame(ReadingOutcome::Recorded, $measured->record(new WindowReading(new Account(Provider::ClaudeCode, $account), UsageWindow::Weekly, new Usage($usedPercent, $resetsAt))));
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function atItsWeeklyCeiling(string $account, DateTimeImmutable $resetsAt): array
+    {
+        return ['provider' => Provider::ClaudeCode->value, 'account' => $account, 'cause' => LeftOutCause::AtWeeklyCeiling->value, 'resets_at' => $resetsAt->format(DATE_ATOM)];
+    }
+
+    /**
+     * @return list<array{picked: mixed, left_out: mixed}>
+     */
+    private function recordedPicks(): array
+    {
+        $picks = [];
+
+        foreach ($this->ledger()->readOfKind(LedgerEventKind::AccountPicked) as $row) {
+            $payload = json_decode($row->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+            self::assertSame(Provider::ClaudeCode->value, $payload['provider'] ?? null);
+            self::assertArrayHasKey('picked', $payload);
+            $picks[] = ['picked' => $payload['picked'], 'left_out' => $payload['left_out'] ?? null];
+        }
+
+        return $picks;
     }
 
     private function parkedTasks(): int
