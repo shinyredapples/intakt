@@ -193,13 +193,13 @@ final class LoopTasksTest extends TestCase
         self::assertSame(['review_cycles' => 2], $this->report()->handOversByCause());
     }
 
+    /**
+     * @param array<string, int> $handOvers
+     */
     #[TestWith(['2026-12-13T23:59:59Z', []])]
     #[TestWith(['2026-12-14T00:00:00Z', ['review_cycles' => 1]])]
     #[TestWith(['2026-12-20T23:59:59Z', ['review_cycles' => 1]])]
     #[TestWith(['2026-12-21T00:00:00Z', []])]
-    /**
-     * @param array<string, int> $handOvers
-     */
     public function testAHandOverCountsOnlyInTheWeekItWasFirstRecordedIn(string $at, array $handOvers): void
     {
         $this->pull(7, ['opened' => self::LAST_WEEK]);

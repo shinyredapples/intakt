@@ -123,7 +123,7 @@ final readonly class LoopTaskReport
         $merge = $this->mergeInTheWeek($pulls);
 
         return match (true) {
-            null === $merge => new LoopTaskOutcomes($task, $builds, $sendBacks, $handOvers),
+            !$merge instanceof DateTimeImmutable => new LoopTaskOutcomes($task, $builds, $sendBacks, $handOvers),
             $this->complete => new LoopTaskOutcomes($task, $builds, $sendBacks, $handOvers, $this->cyclesUntil($merge, $pulls), RecordedCount::atLeast($this->tokensOf($pulls)->count)),
             default => new LoopTaskOutcomes($task, $builds, $sendBacks, $handOvers, RecordedCount::notRecorded(), RecordedCount::notRecorded()),
         };
