@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Merge\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingAttempt;
+use Intakt\Core\Merge\Domain\LandingIdentity;
 use Intakt\Core\Merge\Infrastructure\AttemptRecords;
 use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding;
@@ -46,6 +48,7 @@ final class LandingAttemptsTest extends KernelTestCase
     {
         yield 'a refusal' => [MainStanding::PushRefused];
         yield 'a push that never ran' => [MainStanding::NotPushed];
+        yield 'a main that moved elsewhere' => [MainStanding::Moved];
     }
 
     #[DataProvider('endsWithNothingLeftToArrive')]
@@ -61,15 +64,45 @@ final class LandingAttemptsTest extends KernelTestCase
         self::assertCount(2, $this->rig->finishing);
     }
 
-    // Counted as the same push, because its answer has to be read back before a refusal of the second one means anything.
-    public function testAnAttemptWhosePushMayStillArriveStaysOpenAndNeedsNoSecondJob(): void
+    // Counted as the same push in the ledger, because its answer has to be read back before a refusal of the second one means anything; an hour and a job of its own, because the first job may have given up already.
+    public function testANewTurnOnAnOpenAttemptRenewsItsHourAndQueuesOneMoreJob(): void
     {
         $this->openInTurn(1, 'task');
+        $this->rig->clock->sleep(2 * 60 * 60);
 
         self::assertFalse($this->openInTurn(2, 'renamed'));
 
-        self::assertSame([2, 'renamed', null], [$this->stored()->turn, $this->stored()->branch, $this->stored()->outcome]);
-        self::assertCount(1, $this->rig->finishing);
+        self::assertEquals([2, 'renamed', null, $this->rig->clock->now()], [$this->stored()->turn, $this->stored()->branch, $this->stored()->outcome, $this->stored()->recordedAt]);
+        self::assertCount(2, $this->rig->finishing);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7'], $this->rig->lines());
+    }
+
+    // The landing job opens its attempt on each delivery, so an hour renewed every time would never end.
+    public function testASecondCallOfTheSameTurnKeepsTheHourAndQueuesNoJob(): void
+    {
+        $this->openInTurn(1, 'task');
+        $this->rig->clock->sleep(60);
+        $this->openInTurn(2, 'task');
+        $renewed = $this->rig->clock->now();
+        $this->rig->clock->sleep(60);
+
+        self::assertFalse($this->openInTurn(2, 'task'));
+
+        self::assertEquals($renewed, $this->stored()->recordedAt);
+        self::assertCount(2, $this->rig->finishing);
+    }
+
+    // Main moved between two deliveries of one turn, and the older attempt is written last, so neither the row order nor the last write can stand in for the newest push.
+    public function testATurnWithAnAttemptPerMainAnswersTheNewest(): void
+    {
+        $older = $this->rig->clock->now();
+        $this->rig->clock->sleep(60);
+        $this->rig->attempts()->open($this->attemptOnto(LandingRig::THIRD, $this->rig->clock->now()));
+        $this->rig->attempts()->open($this->attemptOnto(LandingWorld::MAIN, $older));
+
+        self::assertSame(LandingRig::THIRD, $this->rig->attempts()->ofTurn('alpha', 1)?->main);
+        self::assertNull($this->rig->attempts()->ofTurn('alpha', 2));
+        self::assertNull($this->rig->attempts()->ofTurn('beta', 1));
     }
 
     public function testALandedAttemptKeepsItsOutcomeAndTheBranchThatLanded(): void
@@ -101,6 +134,11 @@ final class LandingAttemptsTest extends KernelTestCase
     {
         $this->rig = new LandingRig(self::getContainer());
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
+    }
+
+    private function attemptOnto(string $main, DateTimeImmutable $recordedAt): LandingAttempt
+    {
+        return new LandingAttempt('alpha', '7', LandingRig::FIRST, $main, 'task', 'main', LandingIdentity::App, 1, $recordedAt);
     }
 
     private function openInTurn(int $turn, string $branch): bool

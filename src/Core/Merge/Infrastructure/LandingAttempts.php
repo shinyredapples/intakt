@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Merge\Domain\AttemptOpening;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandedBranchDecision;
 use Intakt\Core\Merge\Domain\LandingAttempt;
@@ -27,26 +28,24 @@ final readonly class LandingAttempts
     ) {
     }
 
-    // Run inside LandingSlots::inTurnOf. False while an earlier push of the same head onto the same main may still arrive, because its answer then has to be read back before anything counts as a refusal. An attempt that ended in a refusal, or whose push never ran, has no such push, so it starts again. The branches are the new push's unless main already holds the head, because either can be renamed between two turns and the read-back and the cleanup use the stored names.
-    public function open(LandingAttempt $attempt): bool
+    // Run inside LandingSlots::inTurnOf. Not started again while an earlier push of the same head onto the same main may still arrive, because its answer then has to be read back before anything counts as a refusal. An attempt whose push cannot arrive anymore (refused, never run, or main moved elsewhere) starts again. The branches are the new push's unless main already holds the head, because either can be renamed between two turns and the read-back and the cleanup use the stored names.
+    public function open(LandingAttempt $attempt): AttemptOpening
     {
         $known = $this->of(new ChangeHead($attempt->project, $attempt->change, $attempt->head), $attempt->main);
         if (!$known instanceof LandingAttempt) {
             $this->insert($attempt);
 
-            return true;
+            return AttemptOpening::Started;
         }
 
         if (MainStanding::Landed === $known->outcome) {
             $this->connection->executeStatement('UPDATE landing_attempt SET turn = ? WHERE '.self::KEY, [$attempt->turn, ...$this->keyOf($attempt)]);
 
-            return false;
+            return AttemptOpening::Known;
         }
 
         if (!$known->outcome instanceof MainStanding) {
-            $this->connection->executeStatement('UPDATE landing_attempt SET turn = ?, branch = ?, main_branch = ? WHERE '.self::KEY, [$attempt->turn, $attempt->branch, $attempt->mainBranch, ...$this->keyOf($attempt)]);
-
-            return false;
+            return $this->openedAgain($known, $attempt);
         }
 
         $this->connection->executeStatement(
@@ -55,7 +54,7 @@ final readonly class LandingAttempts
             [Types::INTEGER, self::UTC_INSTANT],
         );
 
-        return true;
+        return AttemptOpening::Started;
     }
 
     public function of(ChangeHead $landed, string $main): ?LandingAttempt
@@ -127,6 +126,19 @@ final readonly class LandingAttempts
     private function keyOf(LandingAttempt $attempt): array
     {
         return [$attempt->project, $attempt->change, $attempt->head, $attempt->main];
+    }
+
+    // Only a new turn counts from now, because it pushes again and its answer gets an hour of its own; the job of one turn opens its attempt on every delivery and would put the end of that hour off forever.
+    private function openedAgain(LandingAttempt $known, LandingAttempt $attempt): AttemptOpening
+    {
+        $isNewTurn = $known->turn !== $attempt->turn;
+        $this->connection->executeStatement(
+            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ? WHERE '.self::KEY,
+            [$attempt->turn, $isNewTurn ? $attempt->recordedAt : $known->recordedAt, $attempt->branch, $attempt->mainBranch, ...$this->keyOf($attempt)],
+            [Types::INTEGER, self::UTC_INSTANT],
+        );
+
+        return $isNewTurn ? AttemptOpening::JoinedByANewTurn : AttemptOpening::Known;
     }
 
     /**

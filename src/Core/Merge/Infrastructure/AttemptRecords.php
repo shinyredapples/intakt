@@ -7,6 +7,7 @@ namespace Intakt\Core\Merge\Infrastructure;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Merge\Domain\AttemptOpening;
 use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Domain\LandingIdentity;
 use Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding;
@@ -29,16 +30,19 @@ final readonly class AttemptRecords
     ) {
     }
 
-    // The finishing job is queued before the push and not after it, because a worker killed in between must leave somebody who reads main back.
+    // True only when no earlier push may still arrive. The finishing job is queued before the push and not after it, because a worker killed in between must leave somebody who reads main back; a new turn on an open attempt queues another, because the first one may have given up already, and two of them finish a landing once.
     public function open(Land $land, BranchMerge $landing): bool
     {
-        $isFirst = $this->attempts->open(new LandingAttempt($land->project, $land->change, $landing->head, $landing->main, $landing->branch, $landing->mainBranch, LandingIdentity::App, $land->turn, $this->clock->now()));
-        if ($isFirst) {
+        $opening = $this->attempts->open(new LandingAttempt($land->project, $land->change, $landing->head, $landing->main, $landing->branch, $landing->mainBranch, LandingIdentity::App, $land->turn, $this->clock->now()));
+        if (AttemptOpening::Started === $opening) {
             $this->turns->record(LedgerEventKind::LandingAttempted, $land->project, ['change' => $land->change, 'head' => $landing->head, 'main' => $landing->main, 'identity' => LandingIdentity::App->value]);
+        }
+
+        if (AttemptOpening::Known !== $opening) {
             $this->commands->dispatch(new FinishLanding($land->project, $land->change, $landing->head, $landing->main), [new DelayStamp(self::FIRST_LOOK_AFTER_MILLISECONDS)]);
         }
 
-        return $isFirst;
+        return AttemptOpening::Started === $opening;
     }
 
     public function settle(LandingAttempt $attempt, MainStanding $outcome): void
