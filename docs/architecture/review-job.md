@@ -113,7 +113,7 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 
 ### Account errors of a Codex job
 
-**Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJob` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). It hands each distinct message to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
+**Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJob` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). `JobAccountErrors` hands each distinct message to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
 
 **A spent plan is no failed reviewer** (#5982). `coolDownAfter()` returns the error typed as the platform's own, and `ReviewJobFailure::onAccountError()` adds it to the job's failure (`ReviewJobFailed::accountError()`) beside the job's usage and stage. An `UnreadableJobAnswer` becomes a failure here too, so the vendor tries no new job on the same account.
 

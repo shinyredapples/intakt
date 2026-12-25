@@ -65,6 +65,7 @@ use Intakt\Core\Review\Infrastructure\CodexTokenExpired;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\HeadClones;
+use Intakt\Core\Review\Infrastructure\JobAccountErrors;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ProbeFolder;
@@ -152,6 +153,7 @@ use Throwable;
 #[UsesClass(DiffAddedLines::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(CodexTokenExpired::class)]
+#[UsesClass(JobAccountErrors::class)]
 #[UsesClass(CodexLogins::class)]
 #[UsesClass(CodexLogin::class)]
 #[UsesClass(CodexTokenRefresh::class)]

@@ -31,6 +31,7 @@ use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\HeadClones;
+use Intakt\Core\Review\Infrastructure\JobAccountErrors;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
@@ -94,6 +95,7 @@ use Symfony\Component\Validator\Validation;
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
+#[CoversClass(JobAccountErrors::class)]
 #[CoversClass(CodexCliAccountErrors::class)]
 #[CoversClass(SymfonyAiVendor::class)]
 #[CoversClass(TypedProviderFailure::class)]

@@ -31,6 +31,7 @@ use Intakt\Core\Review\Contract\JobProbes;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Intakt\Core\Review\Infrastructure\ClaudeCodeJobEvents;
 use Intakt\Core\Review\Infrastructure\CodexTokenExpired;
+use Intakt\Core\Review\Infrastructure\JobAccountErrors;
 use Intakt\Core\Review\Infrastructure\ReportedUsage;
 use Intakt\Core\Review\Infrastructure\ReviewJob;
 use Intakt\Core\Review\Infrastructure\ReviewJobAnswer;
@@ -66,6 +67,7 @@ use Throwable;
 #[CoversClass(ReviewJob::class)]
 #[CoversClass(ReviewJobFailure::class)]
 #[CoversClass(ReviewJobWarnings::class)]
+#[CoversClass(JobAccountErrors::class)]
 #[CoversClass(CodexTokenExpired::class)]
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ReviewJobAnswer::class)]

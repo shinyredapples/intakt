@@ -4,12 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
-use Closure;
 use DateTimeInterface;
-use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
-use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Build\Contract\BuildLoginFiles;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -37,8 +34,6 @@ use Psr\Log\NullLogger;
 use SensitiveParameter;
 use SplFileInfo;
 use SplFileObject;
-use Symfony\AI\Platform\Exception\AuthenticationException;
-use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -46,7 +41,6 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
-use Throwable;
 
 final readonly class ReviewJob
 {
@@ -133,15 +127,12 @@ final readonly class ReviewJob
     // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure carries it.
     public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure
     {
-        return $this->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
+        return $this->accountErrorsOfAJob()->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
     }
 
-    // The refused refresh took the account out, so no message of the CLI is matched: only that rejection is named, typed as after a lost login.
     public function failureAfterARefusedRefresh(CodexTokenExpired $expired): ReviewJobFailure
     {
-        $account = $expired->login->account;
-
-        return $this->carryingTheAccountError($account, $expired->failure, fn () => $this->accountErrors->rejectionOfTakenOut($account));
+        return $this->accountErrorsOfAJob()->afterARefusedRefresh($expired);
     }
 
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
@@ -400,47 +391,12 @@ final readonly class ReviewJob
             return CodexTokenExpired::afterARefusedRefresh($errors, $failure, $login);
         }
 
-        return CodexTokenExpired::among($errors, $failure, $login) ?? $this->cooledDownAfter($login->account, $errors, $failure);
+        return CodexTokenExpired::among($errors, $failure, $login) ?? $this->accountErrorsOfAJob()->cooledDownAfter($login->account, $errors, $failure);
     }
 
-    // Each message once, because the CLI writes one in both its error events and an unstored cooldown names no error that ends the search.
-    /**
-     * @param list<string> $errors
-     *
-     * @return ($failure is ReviewJobFailure ? ReviewJobFailure : ReviewJobFailure|UnreadableJobAnswer)
-     */
-    private function cooledDownAfter(Account $account, #[SensitiveParameter] array $errors, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
+    private function accountErrorsOfAJob(): JobAccountErrors
     {
-        return $this->carryingTheAccountError($account, $failure, function () use ($account, $errors) {
-            foreach (array_unique($errors) as $error) {
-                $accountError = $this->accountErrors->coolDownAfter($account, $error);
-                if ($accountError instanceof Throwable) {
-                    return $accountError;
-                }
-            }
-
-            return null;
-        });
-    }
-
-    // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.
-    /**
-     * @param Closure(): (RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null) $cooledDown
-     *
-     * @return ($failure is ReviewJobFailure ? ReviewJobFailure : ReviewJobFailure|UnreadableJobAnswer)
-     */
-    private function carryingTheAccountError(Account $account, ReviewJobFailure|UnreadableJobAnswer $failure, Closure $cooledDown): ReviewJobFailure|UnreadableJobAnswer
-    {
-        try {
-            $accountError = $cooledDown();
-
-            return $accountError instanceof Throwable ? ReviewJobFailure::onAccountError($failure, $accountError) : $failure;
-            // Boundary: the job's failure, with its usage and stage, which the caller must get whatever the cooldown store does.
-        } catch (Throwable $unwritten) {
-            new ReviewJobWarnings($this->logger)->ofAnUnwrittenCooldown($account, $unwritten);
-
-            return $failure;
-        }
+        return new JobAccountErrors($this->accountErrors, $this->logger);
     }
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.
