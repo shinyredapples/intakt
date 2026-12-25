@@ -83,9 +83,15 @@ final readonly class LocalEgressProxy
         return is_file($this->folder.'/requests') ? explode("\n", trim(new Filesystem()->readFile($this->folder.'/requests'))) : [];
     }
 
-    public function stop(): void
+    // Before stop(), so a test sees what the gateway answers once the vendor is gone.
+    public function stopVendor(): void
     {
         $this->vendor->stop(0);
+    }
+
+    public function stop(): void
+    {
+        $this->stopVendor();
         $session = $this->proxy->getPid();
 
         if (null !== $session) {

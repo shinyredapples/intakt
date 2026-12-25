@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(EgressProxyDefinition::class)]
 #[CoversClass(EgressLog::class)]
+#[UsesClass(EgressLogin::class)]
 #[UsesClass(EgressRefusal::class)]
 #[UsesClass(JobEgress::class)]
 #[UsesClass(JobId::class)]
@@ -70,6 +72,27 @@ final class EgressProxyTest extends TestCase
             'StartPeriod' => 30_000_000_000,
             'StartInterval' => 250_000_000,
         ], $definition['Healthcheck']);
+    }
+
+    public function testTheProxyOfAJobWithALoginGetsTheLoginAndIsHealthyOnlyOnceTheGatewayListensToo(): void
+    {
+        $login = new EgressLogin('api.vendor.example', 'dummy login');
+        $egress = JobEgress::to(new EgressHosts('api.vendor.example', 'repo.packagist.org'));
+        $config = 'INTAKT_EGRESS_SQUID_CONF='.new EgressProxyDefinition('intakt-egress-proxy')->squidConfigOf($egress);
+
+        $without = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress), 'intakt-job-build-1');
+        $with = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress->signedInWith($login)), 'intakt-job-build-1');
+
+        self::assertSame([$config], $without['Env']);
+        self::assertSame([
+            $config,
+            'INTAKT_EGRESS_LOGIN_PORT=3129',
+            'INTAKT_EGRESS_LOGIN_UPSTREAM=https://api.vendor.example',
+            'INTAKT_EGRESS_LOGIN_PASS='.$login->pass,
+            'INTAKT_EGRESS_LOGIN_TOKEN=dummy login',
+        ], $with['Env']);
+        self::assertIsArray($with['Healthcheck']);
+        self::assertSame(['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/3128 && exec 3<>/dev/tcp/127.0.0.1/3129'], $with['Healthcheck']['Test']);
     }
 
     public function testTheProxysEntrypointIsExecutable(): void

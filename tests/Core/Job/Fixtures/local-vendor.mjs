@@ -2,16 +2,30 @@
 import { appendFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
-const record = process.argv[2];
+const file = process.argv[2];
 
 createServer((request, response) => {
+    // Never ended here, so a test sees the first part arrive alone and what becomes of a request its sender gave up.
+    if (request.url === '/held') {
+        response.on('close', () => record({ gone: request.url }));
+        response.write('first part');
+        return;
+    }
+    if (request.url === '/broken') {
+        response.write('first part', () => response.destroy());
+        return;
+    }
     const parts = [];
     request.on('data', (part) => parts.push(part));
     request.on('end', () => {
-        appendFileSync(record, `${JSON.stringify({ method: request.method, path: request.url, headers: request.headers, body: Buffer.concat(parts).toString() })}\n`);
+        record({ method: request.method, path: request.url, headers: request.headers, body: Buffer.concat(parts).toString() });
         response.writeHead(200, { 'content-type': 'application/json' });
         response.end('{"answered":true}');
     });
 }).listen(0, '127.0.0.1', function () {
     process.stdout.write(`${this.address().port}\n`);
 });
+
+function record(line) {
+    appendFileSync(file, `${JSON.stringify(line)}\n`);
+}
