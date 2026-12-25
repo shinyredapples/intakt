@@ -901,7 +901,7 @@ Built in issue #5294 (part 4 of #5262). Every watcher pass over a project calls 
 
 The same pass calls `VerdictPublicationRecovery::recoverFor()` for each open change, which retries a judged round whose verdict is not published (see [Review flow](review-flow.md)).
 
-It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)), and `SizeHandOverRecovery::recoverFor()`, which catches up [a hand-over for the head's size](#the-published-size-hand-over). The rest of this section is about the cycle hand-over.
+It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)), and `SizeHandOverRecovery::recoverFor()`, which catches up [a hand-over for the head's size](#the-published-size-hand-over). `BootHandOverRecovery::recoverFor()` does so for [a failed boot](boot-step.md#the-published-boot-hand-over). The rest of this section is about the cycle hand-over.
 
 `RecoverReviewCyclesHandOver` asks `ReviewCycleHandOvers::claimToCatchUp()`, the same decision the delivery takes through `claimToPublish()`, only without the info logs, since it asks for every open change.
 
