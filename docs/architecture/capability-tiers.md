@@ -80,9 +80,9 @@ The mark is a record only (issue #1476, part 1 of #1433). `RunReviewRoundHandler
 
 The Budget module has no shadow ceilings and no shadow start guard (issue #1477, part 2 of #1433): `BudgetConfiguration` has no `shadow_ceilings` key, so a file that still sets `budget.shadow_ceilings` stops the boot as an unknown key (`tests/Core/Budget/Infrastructure/BudgetConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
 
-Part of the [reviewer for the loop](../plan.md#reviewer-for-the-loop-issue-1251) stage: the watcher starts a round for every green head (T38) whatever the project's mode. A verdict is counted in three places only: `VerdictsOfRoundHandler`, `intakt:review` (`ReviewChange`) and the reviewer-for-loop publication (`VerdictForTheLoop`). The [landing step](merge.md) counts none: it lands a head that was handed to it.
+Part of the [reviewer for the loop](../plan.md#reviewer-for-the-loop-issue-1251) stage: the watcher starts a round for every green head (T38) whatever the project's mode. A verdict is counted in three places only: `VerdictsOfRoundHandler`, `intakt:review` (`ReviewChange`) and the reviewer-for-loop publication (`VerdictForTheLoop`). Each leaves a replay out ([Review flow](review-flow.md#a-replay)). The [landing step](merge.md) counts none: it lands a head that was handed to it.
 
-Each leaves a replay out ([Review flow](review-flow.md#a-replay)). The dashboard's review page shows the decision a round's ledger rows give, a replay's too, and counts it for nothing.
+The dashboard's review page shows the decision a round's ledger rows give, a replay's too, and counts it for nothing.
 
 Tests: `tests/Application/ProjectTiersTest.php` (the container reads `reviewer-for-loop` for a project that sets it and `live` for one without a mode; `mode: shadow` stops the boot), `tests/Core/ReviewerForLoop/Infrastructure/ProjectModeConfigurationTest.php` (the mode tree accepts `reviewer-for-loop` and refuses an unknown mode such as `quiet`) and `tests/Core/Review/UseCase/RunReviewRound/RoundLedgerPayloadsTest.php` (the mode written into a `verdict_received` row).
 

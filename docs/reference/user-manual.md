@@ -2794,9 +2794,11 @@ Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below)
 
 Nothing places a cooldown or a budget back-off yet: the AI company answers that place them come in later changes.
 
-Nothing checks a hold before a call or a merge yet either, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+A landing checks the holds that stop merges, when its job starts and again right before the push to main: a watchdog halt, a drain and a failure back-off keep the approved head waiting ([Landing approved heads](#landing-approved-heads)). A pause and a budget back-off let it go on.
 
-The exceptions are the build lane, which reads a pause or a drain to keep free slots free, and the review lane, which reads a pause: during one, no new review round opens and a queued reviewer waits, asking again every minute.
+Before a call to an AI company, nothing checks a hold yet, the failure back-off and a watchdog halt included: only `intakt:budget:replay` (below) reads them for that. The replay reads the cards that stand on your install now, not the ones the scripted day had, so while a card stands every start and merge of the replay answers `halted`.
+
+Two lanes read holds before they start work, though: the build lane reads a pause or a drain to keep free slots free, and the review lane reads a pause. During a pause, no new review round opens and a queued reviewer waits, asking again every minute.
 
 Every review round start (the watcher's, a re-review after a rejected escalation, and the dashboard's button) also reads a deploy's mark: once a deploy finds the install idle, no new round opens until `intakt:undrain` lifts its drain. The watcher and a re-review try again later; the button says why nothing started.
 
