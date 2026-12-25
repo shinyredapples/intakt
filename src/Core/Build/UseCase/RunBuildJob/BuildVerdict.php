@@ -14,6 +14,7 @@ enum BuildVerdict: string
     case QuestionRefused = 'question_refused';
     case RemainderRefused = 'remainder_refused';
     case RemainderNotCollected = 'remainder_not_collected';
+    case LoginNotRead = 'login_not_read';
     case TimedOut = 'timed_out';
     case NoResult = 'no_result';
 
@@ -27,7 +28,8 @@ enum BuildVerdict: string
             self::QuestionRefused => 'the build ended with a question that breaks the question rule',
             self::RemainderRefused => 'the build handed back a remainder that breaks the remainder rule',
             self::RemainderNotCollected => 'the build job could not collect the work the build left out for size',
-            self::MemoryKilled => 'the build job ran out of memory',
+            self::LoginNotRead => 'the build job could not read its login',
+            self::MemoryKilled =>'the build job ran out of memory',
             self::TimedOut => 'the build job ran out of time',
             self::NoResult => 'the build job left an output the runner refuses to read or could not clear its output',
         };

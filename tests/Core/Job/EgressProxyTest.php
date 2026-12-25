@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Job;
 
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\EgressRefusal;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobId;
@@ -14,11 +15,13 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(EgressProxyDefinition::class)]
 #[CoversClass(EgressLog::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(EgressRefusal::class)]
 #[UsesClass(JobEgress::class)]
 #[UsesClass(JobId::class)]
@@ -151,6 +154,48 @@ final class EgressProxyTest extends TestCase
         $refusals = new EgressLog()->refusalsIn(str_replace('http://outside.example/upload', $long, self::REFUSED_PLAIN_REQUEST).PHP_EOL);
 
         self::assertSame(substr($long, 0, 255), array_first($refusals)?->target);
+    }
+
+    public function testATargetThatHoldsTheJobsLoginIsReadWithTheLoginRedacted(): void
+    {
+        $refusals = new EgressLog()->refusalsIn($this->refusedRequestTo('http://outside.example/PLANT-login/upload'), new HeldLogin('PLANT-login'));
+
+        self::assertEquals([new EgressRefusal('GET', 'http://outside.example/[redacted]/upload')], $refusals);
+    }
+
+    // The proxy logs a host in lower case, whatever the job asked for.
+    public function testALoginInTheHostOfARefusedTunnelIsRedactedInTheLowerCaseOfTheLog(): void
+    {
+        $refusals = new EgressLog()->refusalsIn(str_replace('outside', 'plant-login', self::REFUSED_TUNNEL).PHP_EOL, new HeldLogin('PLANT-Login'));
+
+        self::assertEquals([new EgressRefusal('CONNECT', '[redacted].example:443')], $refusals);
+    }
+
+    // The cut falls after the first, a middle and the last but one byte of the login, and right before and after it.
+    #[TestWith([244])]
+    #[TestWith([245])]
+    #[TestWith([250])]
+    #[TestWith([254])]
+    #[TestWith([255])]
+    public function testALoginAtTheLengthCutLeavesNoPartOfItsValue(int $before): void
+    {
+        $start = str_pad('http://outside.example/', $before, 'a');
+
+        $refusals = new EgressLog()->refusalsIn($this->refusedRequestTo($start.'PLANT-login/upload'), new HeldLogin('PLANT-login'));
+
+        self::assertSame(substr($start.'[redacted]/upload', 0, 255), array_first($refusals)?->target);
+    }
+
+    public function testTargetsThatDifferOnlyInTheSpellingOfTheLoginAreReadOnce(): void
+    {
+        $refusals = new EgressLog()->refusalsIn($this->refusedRequestTo('http://outside.example/PLANT-login').$this->refusedRequestTo('http://outside.example/PLANT%2Dlogin'), new HeldLogin('PLANT-login'));
+
+        self::assertEquals([new EgressRefusal('GET', 'http://outside.example/[redacted]')], $refusals);
+    }
+
+    private function refusedRequestTo(string $address): string
+    {
+        return str_replace('http://outside.example/upload', $address, self::REFUSED_PLAIN_REQUEST).PHP_EOL;
     }
 
     /**
