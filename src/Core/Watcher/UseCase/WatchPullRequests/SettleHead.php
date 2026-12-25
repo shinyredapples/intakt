@@ -79,7 +79,7 @@ final readonly class SettleHead
         }
     }
 
-    // Booted also when the head already has a round, because a head that stopped booting must lose its approvals; a fresh head waiting for a slot holds none, so the admission boots it.
+    // Booted also when the head already has a round, because a head that stopped booting must lose its approvals; a fresh head, or one asked to retry its review, holds none while it waits for a slot, so the admission boots it.
     private function bootedIfGreen(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): HeadDecision
     {
         if (!$decision->startsRound() || $this->waitsForAdmission($project, $decision, $admitted)) {
@@ -89,7 +89,7 @@ final readonly class SettleHead
         return $this->gate->admit($project, $decision);
     }
 
-    // A promised retry waits for its slot like a fresh head, also after a withdrawn round, because without one its boot could start no round and would run again on every tick; an exhausted one needs no slot, because it is handed back without a boot.
+    // A promised boot retry and a requested review retry wait for their slot like a fresh head, also after a withdrawn round, because without one the boot could start no round and would run again on every tick; an exhausted boot retry needs no slot, because the head is handed back without a boot.
     private function waitsForAdmission(WatchedProject $project, HeadDecision $decision, ?AdmittedReviewHead $admitted): bool
     {
         if ($admitted instanceof AdmittedReviewHead || !$decision->hasGreenCi()) {
@@ -99,7 +99,7 @@ final readonly class SettleHead
         return match ($this->retries->of($project->name, $decision->change)->state) {
             BootRetryState::Owed => true,
             BootRetryState::Exhausted => false,
-            BootRetryState::Available, BootRetryState::Spent => $this->starts->isFreshHead($project, $decision->change),
+            BootRetryState::Available, BootRetryState::Spent => $this->starts->canWaitForAdmission($project, $decision->change),
         };
     }
 
