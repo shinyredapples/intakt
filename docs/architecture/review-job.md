@@ -60,7 +60,7 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 3. **Checkout:** resolved with `realpath`; a path that is no folder is an `InvalidArgumentException`. It must be a clone with a `.git` folder of its own (a worktree's `.git` file is refused by the script), made read-only by the job's mount.
 4. **Prompt:** written to a file of its own, `var/prompts/review-<random>.md`, removed after the job, also when it throws, and at once when writing it fails; a failed removal leaves it. Its mode is 0600, as the login file's, under the usual umask 022; `var/prompts/` is created with mode 0700. A umask that takes the owner's read or write away leaves a file the worker cannot open, so the job fails before it starts.
 
-   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*`, `reader-*` and `probes-*` files in `var/prompts/` (a `probes-*` file with its `.d` folder) that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`).
+   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*`, `reader-*`, `probes-*` and `build-login-*` files in `var/prompts/` (a `probes-*` file with its `.d` folder, `build-login-*` from a [build job](build-job.md#in-the-container)) that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`).
 
    The worker holds that lock until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
 
@@ -353,7 +353,7 @@ It also covers a canary the job's time limit cut short and one stopped at its ow
 
 `ReviewerInJobTest` covers evidence replaced by the recorded run and evidence naming no run that showed the head dropped; `ReviewInJobOrInProcessTest` covers the target from the round's repository, none without one, a budget per reviewer and the same budget after `within()`.
 
-`ReviewJobTest` covers the reader's mount: its copy under `var/prompts/` while the job runs and its removal, the eighth argument after the name, none for `codex` without a file or for `claude_code`, and the sweep of an old `reader-*` file.
+`ReviewJobTest` covers the reader's mount: its copy under `var/prompts/` while the job runs and its removal, the eighth argument after the name, none for `codex` without a file or for `claude_code`, and the sweep of an old `reader-*` file. It also shows an old `build-login-*` file removed, a fresh one kept, and an old one kept while its lock is held.
 
 `tests/Core/Review/Infrastructure/ReviewerInJobTest.php` runs a `claude_code` review over the ceiling through the real script: the clone's root holds the whole lane diff (the docs diff for the Technical writer) under the name the cut notice gives, the command names it, and an approval counts after a whole read of that file but is `Verdict::cutApproval()` after a partial read, a whole read of another file, no read of it or a cut task too.
 
