@@ -110,6 +110,17 @@ A job whose `JobEgress` holds an `EgressLogin` (a build with a login; `JobEgress
 
 The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names. It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached. A job without a login gets none of this.
 
+A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
+
+#### The owner's check
+
+No real login has been tried through the gateway, and no engine has run the image with it. Only the owner can check both, before #5877 lets builds start:
+
+1. Build the image: `docker build -t intakt-egress-proxy docker/egress-proxy`.
+2. Write a file with two lines: any pass, then the real login. Start the gateway with it: `docker run --rm -i --entrypoint node -p 127.0.0.1:3129:3129 intakt-egress-proxy /usr/local/lib/intakt/login-gateway.mjs 3129 https://api.anthropic.com < <file>`.
+3. In another shell, set `ANTHROPIC_BASE_URL` to `http://127.0.0.1:3129` and `CLAUDE_CODE_OAUTH_TOKEN` to the pass, then run `claude -p "say ok"`.
+4. Expect an answer, and `login gateway: listens on port 3129` as the gateway's only output. Then stop the container and delete the file.
+
 ### Refused requests
 
 Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). After the job's container is removed, `EgressProxy::recordedRefusals()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
@@ -218,5 +229,7 @@ Tests run against `tests/Core/Job/FakeDockerEngine.php`, a `MockHttpClient` call
 For a mount probe the fake refuses a bind source a test names with the engine's `bind source path does not exist` message, and passes the check only when the marker the entrypoint names is in the container's one mount and holds its token (`FakeMountProbes`). `tests/Core/Job/DockerJobMountProbeTest.php` runs the probe against it and runs its check with the host's `/bin/sh`.
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
+
+`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the refusals, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.
