@@ -838,7 +838,7 @@ So every folder below must sit at the same path on the host as in the container,
 - `var/gates-cache-runs`: the folder a check job's analysers keep their results in while it runs
 - `var/gates-caches`: the saved results of main's checks that a check job starts from
 
-A check job still runs without the last two. When the engine refuses it over one of them, Intakt logs a warning and runs it again without both: its analysers then start from nothing, and a check of main saves no results.
+A check job still runs without the last two. When the engine refuses to start it, one of them may be the cause, so Intakt logs a warning and runs it again without both. Its analysers then start from nothing, and a check of main saves no results.
 
 When you upgrade an install that kept `var/gates-caches` on a volume of its own, replace that volume with the mount below, at the same path on the host. Until then every check starts its analysers from nothing.
 

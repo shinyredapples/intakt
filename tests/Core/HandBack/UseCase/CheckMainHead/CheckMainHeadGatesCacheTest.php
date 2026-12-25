@@ -347,7 +347,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         self::assertSame(CheckVerdict::Passed, $verdict);
         self::assertNull($this->ranCheck()->kept);
         self::assertSame([], $this->entries());
-        self::assertSame(['The container engine refused a check with its gates cache, so the check runs again without one.'], $this->warnings());
+        self::assertSame(['The container engine refused a check. Its gates cache may be the cause, so the check runs again without one.'], $this->warnings());
     }
 
     public function testALockStoreThatIsDownLeavesTheCheckWithoutAGatesCache(): void
@@ -459,18 +459,6 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         return $main;
     }
 
-    private function keyOfMain(): GatesCacheKey
-    {
-        return GatesCacheKey::of($this->history->inMirror('ls-tree', '-r', '-z', '--full-tree', 'main', '--', 'composer.lock', 'config/gates'), '8.5.12');
-    }
-
-    private function givenAnEntrySavedUnder(GatesCacheKey $key, string $commit): void
-    {
-        $saved = $this->history->folder.'/saved';
-        new Filesystem()->dumpFile($saved.'/cs.cache', "saved before\n");
-        new CheckJobsFor($this->history->folder)->gatesCaches('2026-11-20 09:00:00 UTC')->save($saved, new GatesCacheOrigin((string) realpath($this->history->mirror), $commit, $key));
-    }
-
     /**
      * @param ?callable(string): void $fillsTheFolder
      */
@@ -546,6 +534,18 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     private function passingRunner(?callable $fillsTheFolder = null): JobRunner
     {
         return $this->runnerLeaving(self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED, ['check-result' => "passed\n"]), $fillsTheFolder);
+    }
+
+    private function keyOfMain(): GatesCacheKey
+    {
+        return GatesCacheKey::of($this->history->inMirror('ls-tree', '-r', '-z', '--full-tree', 'main', '--', 'composer.lock', 'config/gates'), '8.5.12');
+    }
+
+    private function givenAnEntrySavedUnder(GatesCacheKey $key, string $commit): void
+    {
+        $saved = $this->history->folder.'/saved';
+        new Filesystem()->dumpFile($saved.'/cs.cache', "saved before\n");
+        new CheckJobsFor($this->history->folder)->gatesCaches('2026-11-20 09:00:00 UTC')->save($saved, new GatesCacheOrigin((string) realpath($this->history->mirror), $commit, $key));
     }
 
     /**

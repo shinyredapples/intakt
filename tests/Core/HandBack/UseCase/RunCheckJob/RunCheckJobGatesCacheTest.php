@@ -218,7 +218,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
         self::assertNull($ran->kept);
         self::assertCount(2, $ran->inputs);
         self::assertContains('--no-gates-cache', [...$ran->command]);
-        self::assertSame(['The container engine refused a check with its gates cache, so the check runs again without one.'], $this->warnings());
+        self::assertSame(['The container engine refused a check. Its gates cache may be the cause, so the check runs again without one.'], $this->warnings());
     }
 
     public function testAnEngineThatRefusesTheCheckAlsoWithoutTheCacheFailsIt(): void

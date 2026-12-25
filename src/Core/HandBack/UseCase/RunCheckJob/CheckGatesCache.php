@@ -101,7 +101,8 @@ final readonly class CheckGatesCache
 
     public function warnRefused(GatesCacheRun $run, DockerEngineFailed $refusal): void
     {
-        $this->warn('The container engine refused a check with its gates cache, so the check runs again without one.', $run->origin->commit, $refusal);
+        // Worded as a guess, because the engine also refuses a container for reasons the cache has no part in, such as a missing image.
+        $this->warn('The container engine refused a check. Its gates cache may be the cause, so the check runs again without one.',$run->origin->commit, $refusal);
     }
 
     public function discard(GatesCacheRun $run): void
@@ -219,18 +220,6 @@ final readonly class CheckGatesCache
         $this->logger->warning($message, ['head' => $commit, 'exception' => $failure]);
     }
 
-    // Main starts from its own key only, as in CI, because what it saves under that key must not carry another key's results along.
-    private function leaseFor(CheckedHead $head, GatesCacheKey $key): ?GatesCacheLease
-    {
-        try {
-            return $head->isMain() ? $this->caches->leaseOfTheKey($head->repository, $key) : $this->caches->leaseOfTheKeyOrTheNewest($head->repository, $key);
-        } catch (IOException|UnexpectedValueException|ExceptionInterface $failure) {
-            $this->warn('A check starts from an empty gates cache, because the saved one could not be read.', $head->commit, $failure);
-
-            return null;
-        }
-    }
-
     private function releaseTheLease(GatesCacheRun $run): void
     {
         try {
@@ -246,6 +235,18 @@ final readonly class CheckGatesCache
             $lock->release();
         } catch (ExceptionInterface $failure) {
             $this->warn('The gates cache lock of a check could not be released.', $commit, $failure);
+        }
+    }
+
+    // Main starts from its own key only, as in CI, because what it saves under that key must not carry another key's results along.
+    private function leaseFor(CheckedHead $head, GatesCacheKey $key): ?GatesCacheLease
+    {
+        try {
+            return $head->isMain() ? $this->caches->leaseOfTheKey($head->repository, $key) : $this->caches->leaseOfTheKeyOrTheNewest($head->repository, $key);
+        } catch (IOException|UnexpectedValueException|ExceptionInterface $failure) {
+            $this->warn('A check starts from an empty gates cache, because the saved one could not be read.', $head->commit, $failure);
+
+            return null;
         }
     }
 }
