@@ -108,6 +108,14 @@ final class EgressProxyTest extends TestCase
         self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
     }
 
+    // Without recommended packages and with a base image that has no certificates, the login gateway could trust no vendor.
+    public function testTheProxyImageInstallsTheCertificatesTheLoginGatewayChecksTheVendorWith(): void
+    {
+        $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
+
+        self::assertMatchesRegularExpression('/ apt-get install [^&]* ca-certificates /', $dockerfile);
+    }
+
     // Docker creates a tmpfs for root with mode 755, so without these ids the proxy could not write its config there (#4659).
     public function testTheProxyImageRunsAsTheUserThatOwnsItsConfigDirectory(): void
     {

@@ -2,8 +2,9 @@
 # Tag only, like .github/ci/databases.Dockerfile, because the build sandbox has no registry access: whoever has it appends @sha256:<index digest>.
 FROM debian:trixie-slim
 
+# ca-certificates by name, because the login gateway checks the vendor's certificate, and neither the base image nor a package that only recommends them brings them.
 RUN apt-get update \
-    && apt-get install --yes --no-install-recommends nodejs squid \
+    && apt-get install --yes --no-install-recommends ca-certificates nodejs squid \
     && rm -rf /var/lib/apt/lists/*
 
 # With its mode set here, because COPY keeps the mode of the checkout, and a checkout without the executable bit would stop the entrypoint from running.

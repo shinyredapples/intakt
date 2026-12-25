@@ -109,7 +109,7 @@ The proxy is the job's only way out. `Infrastructure/EgressProxyDefinition::squi
 
 A job whose `JobEgress` holds an `EgressLogin` (a build with a login; `JobEgress::signedInWith()` refuses a host outside the allowlist) gets a second listener in the same proxy container: `docker/egress-proxy/login-gateway.mjs`, run by `node` on port 3129. `EgressProxyDefinition` passes the port, the vendor's `https://` origin, the job's pass and the login in the proxy's environment. The entrypoint pipes the pass and the login to the gateway's standard input and unsets the login.
 
-The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names. It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached. A job without a login gets none of this.
+The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names. It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 
@@ -120,7 +120,8 @@ No real login has been tried through the gateway, and no engine has run the imag
 1. Build the image: `docker build -t intakt-egress-proxy docker/egress-proxy`.
 2. Write a file with two lines: any pass, then the real login. Start the gateway with it: `docker run --rm -i --entrypoint node -p 127.0.0.1:3129:3129 intakt-egress-proxy /usr/local/lib/intakt/login-gateway.mjs 3129 https://api.anthropic.com < <file>`.
 3. In another shell, set `ANTHROPIC_BASE_URL` to `http://127.0.0.1:3129` and `CLAUDE_CODE_OAUTH_TOKEN` to the pass, then run `claude -p "say ok"`.
-4. Expect an answer, and `login gateway: listens on port 3129` as the gateway's only output. Then stop the container and delete the file.
+4. Expect an answer, and `login gateway: listens on port 3129` as the gateway's only output. An answer 502 means that the gateway got no trusted connection to the vendor. Then stop the container and delete the file.
+5. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
 
 ### Refused requests
 
