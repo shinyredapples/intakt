@@ -69,7 +69,7 @@ When it completes a change, it hands back two things, and nothing else leaves th
 - **the change itself**, as commits in a sealed package (a git *bundle*);
 - **a short description** for the pull request: a summary, the evidence (for example test output), and any new packages it needs.
 
-If it cannot go on without a decision from you, it hands back **a question** instead: the question, its choices and its recommendation. A question comes first: no package is sent then, whatever else it did, unless the build ran out of memory or time. Intakt then parks the task: it stores the question and stops, without checking or pushing anything. The task's page on the dashboard shows the question. (Planned: going on once you answer.)
+If it cannot go on without a decision from you, it hands back **a question** instead: the question, its choices and its recommendation. A question comes first: no package is sent then, whatever else it did, unless the build ran out of memory or time. Unless it holds the build's login, Intakt parks the task, stores the question and pushes nothing. The task's page on the dashboard shows the question. (Planned: going on once you answer.)
 
 Before it finishes, it runs a **self-check**, a small tool Intakt puts in its workspace: at least one new commit on the task's branch, no merge commits, nothing rewritten that the branch already held, and a description written. That is far cheaper than a refusal afterwards. (Planned: the self-check also looks for anything that looks like a password or key, and for a description that is too long.)
 
