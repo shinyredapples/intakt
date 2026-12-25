@@ -34,6 +34,7 @@ use Intakt\Plugin\LocalGitForge\Infrastructure\LocalGitForge;
 use Intakt\Plugin\LocalGitForge\Infrastructure\NameStatusParser;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\InstanceBoot;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\RefusedDownload;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -69,6 +70,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(LocalGitForge::class)]
 #[UsesClass(LocalRepository::class)]
 #[UsesClass(NameStatusParser::class)]
+#[UsesClass(RefusedDownload::class)]
 #[UsesClass(RepositoryNotFound::class)]
 final class InstanceBootTest extends TestCase
 {
@@ -169,6 +171,29 @@ final class InstanceBootTest extends TestCase
         $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::InstallFailed, ['install.log' => "the lock file does not match\n"]), $head);
 
         self::assertSame([BootState::Failed, 'composer install failed: the lock file does not match'], [$outcome->state, $outcome->reason]);
+        self::assertFalse($outcome->downloadRefused);
+    }
+
+    public function testAnInstallThatEndedOnARefusedDownloadIsAFailedBootMarkedAsSuch(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $log = ComposerLog::answered('HTTP/2 429 ');
+
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::InstallFailed, ['install.log' => $log]), $head);
+
+        self::assertSame([BootState::Failed, 'composer install failed: '.trim($log), true], [$outcome->state, $outcome->reason, $outcome->downloadRefused]);
+    }
+
+    // The head's code can write both texts, so outside a failed install a claimed 429 must buy nothing.
+    public function testARefusedDownloadClaimedAtALaterStepIsNotMarked(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $log = ComposerLog::answered('HTTP/2 429 ');
+        $line = json_encode(['status' => 'failed', 'reason' => $log], JSON_THROW_ON_ERROR);
+
+        $outcome = $this->bootWith(RecordingBootJobs::reaching(BootStep::HarnessExitedNonZero, ['install.log' => $log, 'boot-status' => $line]), $head);
+
+        self::assertSame([BootState::Failed, false], [$outcome->state, $outcome->downloadRefused]);
     }
 
     public function testAComposerThatCannotRunIsACrashOfTheBootStepNotAFailureOfTheHead(): void

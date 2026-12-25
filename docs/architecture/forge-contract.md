@@ -661,7 +661,7 @@ It does so on every listing, so a reopening the release before recorded only as 
 
 Red and cancelled CI are the exception to the removal above (#4780): `AdmitHeads` gives either decision a `readAgainAt` too, the pending head's 60 seconds, and `HeadsWithoutRound` keeps every decision that has one (`HeadDecision::isReadAgain()`) through the same conditional `UPDATE`, with no lock, lane or new row. So such a head stays queued while it is the pull request's head, and a CI rerun that turns it green starts its round once the lane admits it, possibly a later tick.
 
-A head that waits for its [one boot retry](boot-step.md#the-one-retry) stays queued the same way.
+A head that waits for its [boot retry](boot-step.md#the-boot-retries) stays queued the same way.
 
 A head whose newest state line is a `head_pending` line for its commit, due and not caused by `head_not_fetched`, but whose `watcher_pending_head` row is gone, is stored again by `ChangedHeads` in the listing's transaction (`WatcherLedger::waitsForItsCi()`, `PendingHeads::restoreMissing()`), also on a 304. The row is due at once, so the locked CI read, the lane admission and the settlement decide it as for any pending head.
 
@@ -685,7 +685,7 @@ Before it asks, `SettleHeads::offerEach()` has Lanes queue each head it read gre
 
 `WatcherLedger` writes no new `head_red` line while the pull request's latest state line (`head_pending`, `head_red`, `head_failed`, `head_handed_over`, `round_queued` or `head_forgotten`) is already red CI on that head without a `cause`, so a head that stays red writes one line. Tests: `WatchPullRequestsHandlerTest`.
 
-A head handed back for a failed boot carries no read-again time and is removed, because a CI rerun does not change whether it boots. Only one that waits for its [one boot retry](boot-step.md#the-one-retry) carries the time of that retry and stays queued until then. Tests: `WatchTickWithFailedBootTest`.
+A head handed back for a failed boot carries no read-again time and is removed, because a CI rerun does not change whether it boots. Only one that waits for its [boot retry](boot-step.md#the-boot-retries) carries the time of that retry and stays queued until then. Tests: `WatchTickWithFailedBootTest`.
 
 For a GitHub watch's pull request, `LocalGitForge` fetches the base into `refs/remotes/origin/<base>` before each diff and diffs against it, and fetches a missing head into `refs/intakt/pull/<n>` (`PullRequestHeadFetch`, https and local-path origins only). A head still missing, or a fetch that fails, chains `HeadNotFetched` under the `ForgeReadFailed`; `FailedHeads` reads it as a wait (`head_pending`, cause `head_not_fetched`), counts no failure and tries the head again a minute later. The boot gate passes the same wait through ([Boot step](boot-step.md)).
 

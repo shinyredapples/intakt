@@ -522,6 +522,8 @@ So the install's home, keys and database are out of its reach. The job runs in t
 
 The step a boot reached is the exit code of the job's script, the container's first process, which the commit's processes can neither kill nor make exit otherwise; the output directory they can write only explains the step. A host kernel that lets a process trace another of the same user would still let the commit's code tamper with the script. Main's result is kept per image id, so a rebuilt image boots main again.
 
+One text the commit can write has an effect: an install log that names a refused package download buys the head up to three more boots. It cannot start a review: the failure stays a failure, and only a boot that passes clears it ([Boot step](../../architecture/boot-step.md#a-refused-download)).
+
 The status line comes from the harness, which boots the head's code in its own process, so a head can always report itself ready: the boot checks a broken head, not a hostile one. A harness that exits with an error is a failed boot whatever the line says, so writing the line cannot turn that failure into a crash. A trusted author whose account is taken over, or a dependency the head pulls in, carries this risk.
 
 The probe canary that runs after a head's boot passed ([Boot step](../../architecture/boot-step.md#the-probe-canary)) is not part of the boot job: it runs the head through the local probe sandbox ([Instance and probes](../../architecture/instance-and-probes.md)), whose `composer install` keeps network access and runs the head's Composer plugins as the install's user.
