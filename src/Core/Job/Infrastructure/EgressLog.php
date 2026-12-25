@@ -4,10 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\HeldLogin;
+use Intakt\Core\Job\Contract\VendorLimit;
 
-// Reads Squid's native access log format (https://wiki.squid-cache.org/Features/LogFormat), because that is what the proxy writes.
+// Reads Squid's native access log format (https://wiki.squid-cache.org/Features/LogFormat) and the limit lines of the login gateway beside it, because that is what the proxy's container writes.
 final readonly class EgressLog
 {
     // The last lines only, because the job decides how much the proxy logs and the orchestrator holds the log in memory.
@@ -20,6 +22,22 @@ final readonly class EgressLog
 
     // Printable ASCII targets only, so what the job asked for can always be stored as JSON.
     private const string REFUSAL = '#^\d+\.\d{3} +-?\d+ +\S+ +TCP_DENIED/\d{3} +\d+ +([A-Z]+) +([\x21-\x7E]+) #m';
+
+    // A line of its own from its start, because Squid starts each of its lines with a time and encodes a line end in what the job asked for.
+    private const string LIMIT = '/^login gateway: the vendor (?:limits the account (?:until (?<end>\d{1,11})|with no end named)|(?<over>answers the account again))$/m';
+
+    // The last word of the job's login gateway (docker/egress-proxy/login-gateway.mjs), because the vendor can answer the account again after a short limit.
+    public function limitIn(string $log): ?VendorLimit
+    {
+        preg_match_all(self::LIMIT, $log, $lines, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+        $last = array_last($lines);
+
+        if (null === $last || null !== $last['over']) {
+            return null;
+        }
+
+        return new VendorLimit(null === $last['end'] ? null : new DateTimeImmutable('@'.$last['end']));
+    }
 
     /**
      * @return list<EgressRefusal>

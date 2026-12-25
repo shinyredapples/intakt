@@ -57,7 +57,7 @@ final readonly class ContainerJobRunner implements JobRunner
             $failedStartChecks = $this->recordStartCheck($spec, $ended);
             $this->ledger->jobEnded($spec->id, $ended->end);
 
-            return new JobResult($ended->end, $this->outputs->read($directory), $failedStartChecks, $ended->egressRefusals);
+            return new JobResult($ended->end, $this->outputs->read($directory), $failedStartChecks, $ended->egressRefusals, $ended->vendorLimit);
         } finally {
             $this->outputs->remove($spec->id);
         }

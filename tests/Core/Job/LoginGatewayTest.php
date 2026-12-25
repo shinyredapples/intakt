@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Job;
 
+use Intakt\Core\Job\Contract\VendorLimit;
+use Intakt\Core\Job\Infrastructure\EgressLog;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
@@ -103,6 +105,80 @@ final class LoginGatewayTest extends TestCase
         }
     }
 
+    /**
+     * @param array<string, string> $headers
+     */
+    #[TestWith([['retry-after' => '3600'], 3600], 'by its delay')]
+    #[TestWith([['anthropic-ratelimit-unified-reset' => '4102444800'], null], 'by the reset of the plan')]
+    public function testManyLimitedAnswersWriteOneLineWithTheEndOfTheLimitAndNothingOfTheLogin(array $headers, ?int $delay): void
+    {
+        $this->limitTheAccount($headers);
+        $before = time();
+
+        foreach (range(1, 3) as $ignored) {
+            self::assertStringStartsWith("HTTP/1.1 429 Too Many Requests\r\n", $this->answerTo('POST /v1/messages?beta=true', self::SIGNED_IN));
+        }
+
+        $limit = new EgressLog()->limitIn($this->proxy->standardOutput());
+        self::assertSame(1, substr_count($this->proxy->output(), 'the vendor limits the account'));
+        self::assertInstanceOf(VendorLimit::class, $limit);
+        $end = (int) $limit->resetsAt?->getTimestamp();
+        null === $delay ? self::assertSame(4102444800, $end) : self::assertContains($end - $before - $delay, range(0, 20));
+        self::assertStringNotContainsString(self::LOGIN, $this->proxy->output());
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    #[TestWith([[]], 'none')]
+    #[TestWith([['retry-after' => 'Wed, 21 Oct 2026 07:28:00 GMT']], 'a date')]
+    #[TestWith([['retry-after' => '-5']], 'a negative delay')]
+    #[TestWith([['retry-after' => '99999999999999']], 'a delay past any limit')]
+    public function testALimitWithoutAUsableEndIsWrittenWithoutOne(array $headers): void
+    {
+        $this->limitTheAccount($headers);
+
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+
+        self::assertEquals(new VendorLimit(null), new EgressLog()->limitIn($this->proxy->standardOutput()));
+    }
+
+    public function testAnAccountTheVendorAnswersAgainIsNoLongerLimited(): void
+    {
+        $this->limitTheAccount(['retry-after' => '1']);
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        new Filesystem()->remove($this->folder.LocalEgressProxy::LIMITS);
+
+        // Another address first, because only an answered message shows that the account may spend again.
+        $this->answerTo('GET /v1/models', self::SIGNED_IN);
+        self::assertInstanceOf(VendorLimit::class, new EgressLog()->limitIn($this->proxy->standardOutput()));
+
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        self::assertNull(new EgressLog()->limitIn($this->proxy->standardOutput()));
+    }
+
+    public function testALimitOnAnotherAddressThanTheMessagesIsNotTheAccounts(): void
+    {
+        $this->limitTheAccount([]);
+
+        $this->answerTo('GET /v1/messages', self::SIGNED_IN);
+        $this->answerTo('POST /v1/messages/batches', self::SIGNED_IN);
+
+        self::assertNull(new EgressLog()->limitIn($this->proxy->standardOutput()));
+    }
+
+    public function testAJobThatIsLimitedOverAndOverCannotFloodTheLog(): void
+    {
+        foreach (range(1, 25) as $ignored) {
+            $this->limitTheAccount([]);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+            new Filesystem()->remove($this->folder.LocalEgressProxy::LIMITS);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        }
+
+        self::assertSame([20, 20], [substr_count($this->proxy->output(), 'limits the account'), substr_count($this->proxy->output(), 'answers the account again')]);
+    }
+
     #[TestWith([self::PASS."\n"], 'no login')]
     #[TestWith(["\n".self::LOGIN."\n"], 'no pass')]
     #[TestWith([self::PASS."\n".self::LOGIN."\x01\n"], 'a login no header can hold')]
@@ -137,7 +213,15 @@ final class LoginGatewayTest extends TestCase
     protected function tearDown(): void
     {
         $this->proxy->stop();
-        new Filesystem()->remove($this->folder);
+        new Filesystem()->remove([$this->folder, $this->folder.LocalEgressProxy::LIMITS]);
+    }
+
+    /**
+     * @param array<string, string> $headers
+     */
+    private function limitTheAccount(array $headers): void
+    {
+        new Filesystem()->dumpFile($this->folder.LocalEgressProxy::LIMITS, json_encode(['Bearer '.self::LOGIN => $headers], JSON_THROW_ON_ERROR | JSON_FORCE_OBJECT));
     }
 
     private function answerTo(string $request, string ...$lines): string
