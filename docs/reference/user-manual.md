@@ -3452,11 +3452,13 @@ A task of the other loop is an issue that one of its pull requests closes (`Clos
 
 - `builds`: pull requests opened in the week plus send-backs, always `at least`, because a run that pushed nothing leaves no trace.
 - `send-backs`: heads that Intakt's review or a failed CI run sent back and that a newer head followed. Intakt's review counts only in a project with the mode `reviewer-for-loop`. What the loop's own reviewers sent back is not recorded.
+- `hand-overs by cause`: those Intakt recorded on the loop's pull requests, once per commit and cause, always `at least`. What the loop itself handed over is not recorded.
 - `cycles to merge`: as above, from the loop's pull requests and send-backs.
+- `tokens`: for a merged task, those of Intakt's reviews that counted for the loop, always `at least`. What the loop itself used is not recorded.
 
-`not recorded` means that neither Intakt's records nor GitHub holds the figure. The report never estimates one. Hand-overs and tokens of the other loop are not shown.
+`not recorded` means that the report finds the figure neither in Intakt's records nor in GitHub's list of pull requests. It never estimates one.
 
-The table of both sides counts each pull request and each send-back once, also when it closes two issues. The report reads that project's newest 5000 pull requests. When there are more, it says so, shows send-backs as `at least`, and shows merged tasks and their cycles as `not recorded`.
+The table of both sides counts each pull request and each send-back once, also when it closes two issues. The report reads that project's newest 5000 pull requests. When there are more, it says so, shows send-backs as `at least`, and shows merged tasks, their cycles and their tokens as `not recorded`.
 
 A week with nothing recorded, or a project Intakt knows nothing about, says so and exits with 0. An `--until` that is not such a moment, or a blank `--loop`, is refused with exit code 2. When GitHub cannot be read, accepts no more reads for now, or does not find a pull request in the project's own repository, the command says so, prints no report and exits with 1.
 

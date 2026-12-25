@@ -54,9 +54,13 @@ The totals count each pull request and each send-back once, also when it closes 
 
 **`not recorded`** stands for a figure neither source holds, and for a minimum of 0. Without a counted round by the end of the week (for cycles, by the merge), a pull request's send-backs are unknown. A sum with them is `at least` the rest (`Domain/RecordedCount`). A pull request closed before the week adds nothing unknown to the week's send-backs.
 
-The listing ends after 50 pages of 100 pull requests, newest first. When GitHub has more, a line says so and the send-backs are `at least`. Merged tasks, cycles and their average are `not recorded`, because a missing pull request may have merged a task first.
+The listing ends after 50 pages of 100 pull requests, newest first. When GitHub has more, a line says so and the send-backs are `at least`. Merged tasks, cycles, tokens and their averages are `not recorded`, because a missing pull request may have merged a task first.
 
-The other loop's hand-overs by cause and its tokens are not shown.
+**Hand-overs by cause** are those Intakt recorded on the loop's pull requests, always `at least`, because what the loop itself handed over is in no row. They come from `review_cycles_handed_over`, `ci_start_handed_over`, `head_split_requested` and `recurring_p1_handed_over` rows, with the causes named as above (`Infrastructure/HandOverCause`). A cause counts once per head, in the week of its first row, and changes no send-back.
+
+The first three name no mode and count in any project. A `recurring_p1_handed_over` row counts only when its round has a `reviewer-for-loop` verdict.
+
+**Tokens** of a task first merged in the week are those of Intakt's review rounds of its pull requests with a `reviewer-for-loop` verdict, up to the week's end (`LedgerCallTokens::ofRounds()`). They are always `at least`, because the loop's own builds and reviews are in no row. The average counts a pull request that closes two merged tasks once and is rounded down.
 
 ### Failures and tests
 

@@ -83,7 +83,7 @@ To see your other loop beside Intakt, name the account that opens its pull reque
 php bin/console intakt:reviewer-for-loop:task-report alpha --loop='my-loop[bot]'
 ```
 
-This adds that loop's builds, send-backs and cycles to merge, and a table with both sides. `at least` marks a minimum, and `not recorded` a figure nobody wrote down.
+This adds the same figures for that loop, and a table with both sides. Its hand-overs and tokens are only the ones Intakt recorded while reviewing its pull requests. `at least` marks a minimum, and `not recorded` a figure the report cannot find.
 
 The report shows no limits and no reset times. [The reference](../reference/user-manual.md#the-task-report) says exactly what is counted.
 
