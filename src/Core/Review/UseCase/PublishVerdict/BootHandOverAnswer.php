@@ -59,6 +59,14 @@ final readonly class BootHandOverAnswer
         return $cut <= 0 ? $reason : mb_substr($reason, 0, $half).sprintf("\n[%d characters left out]\n", $cut).mb_substr($reason, -$half);
     }
 
+    // A code block, so no mention, link or issue reference in it works. Each line behind a bar and without a backtick or a comment opener, because the calling loop reads this App's comments as text and must find no verdict block, finding line or marker the head wrote.
+    private function quoted(string $reason): string
+    {
+        $inert = str_replace(['`', '<!--'], ["'", '< !--'], $reason);
+
+        return "```text\n| ".str_replace("\n", "\n| ", $inert)."\n```";
+    }
+
     // Without repeating its status, so a redelivery writes only what the head does not show yet; only while the change stands at the head, so a push between the hand-back and the post publishes nothing.
     private function saying(PublishBootHandOver $command, string $why): PublishedVerdict
     {
@@ -72,13 +80,5 @@ final readonly class BootHandOverAnswer
     private function tokenOf(PublishBootHandOver $command): ReviewToken
     {
         return new ReviewToken('boot-hand-over-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));
-    }
-
-    // A code block, so no mention, link or issue reference in it works. Each line behind a bar and without a backtick or a comment opener, because the calling loop reads this App's comments as text and must find no verdict block, finding line or marker the head wrote.
-    private function quoted(string $reason): string
-    {
-        $inert = str_replace(['`', '<!--'], ["'", '< !--'], $reason);
-
-        return "```text\n| ".str_replace("\n", "\n| ", $inert)."\n```";
     }
 }

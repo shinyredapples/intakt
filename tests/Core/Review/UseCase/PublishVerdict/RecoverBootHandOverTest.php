@@ -148,6 +148,11 @@ final class RecoverBootHandOverTest extends KernelTestCase
         $this->rounds = new RoundFixture(self::getContainer());
     }
 
+    private function handedBack(string $reason, string $head = self::HEAD): void
+    {
+        $this->record(LedgerEventKind::HeadRed, ['head' => $head, 'read_again_at' => null, 'cause' => 'boot_failed', 'reason' => $reason]);
+    }
+
     private function passAndDeliver(): void
     {
         $this->pass();
@@ -165,11 +170,6 @@ final class RecoverBootHandOverTest extends KernelTestCase
         $recovery = new RecoverBootHandOver($published, $handOvers, new BootHandOverAnswer(), $this->github->publishedAnswers(), $this->queue);
 
         $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD), new DateTimeImmutable('2026-12-24T10:00:00Z')));
-    }
-
-    private function handedBack(string $reason, string $head = self::HEAD): void
-    {
-        $this->record(LedgerEventKind::HeadRed, ['head' => $head, 'read_again_at' => null, 'cause' => 'boot_failed', 'reason' => $reason]);
     }
 
     /**
