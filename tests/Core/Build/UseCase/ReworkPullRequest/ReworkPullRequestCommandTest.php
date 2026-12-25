@@ -74,7 +74,6 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
@@ -1983,7 +1982,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
         $runner = new ScriptedJobRunner($this->folder.'/output', $this->folder.'/received');
-        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()), new BuildLoginFile(new Filesystem(), new MockClock(), $this->folder.'/prompts'));
+        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()));
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->folder);
         $checkout->method('makeClone')->willReturnCallback(function (string $project, string|BranchHead $branch): void {

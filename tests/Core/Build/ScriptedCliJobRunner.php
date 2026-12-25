@@ -11,15 +11,22 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
+use Intakt\Core\Job\Infrastructure\EgressRoute;
+use Intakt\Core\Job\Infrastructure\JobContainerDefinition;
 use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
+use Intakt\Tests\Core\Job\LocalEgressProxy;
 use LogicException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Runs the build job's own command on this machine with a scripted `claude` first on its path, so it needs no container engine.
+// Runs the build job's own command on this machine with a scripted `claude` first on its path, and the job's own proxy beside it, so it needs no container engine.
 final readonly class ScriptedCliJobRunner implements JobRunner
 {
+    private const string PROXY_IN_THE_JOB = 'http://egress-proxy:3128';
+    private const string GATEWAY_IN_THE_JOB = 'http://egress-proxy:3129';
+
     public function __construct(
         private ScriptedJobRunner $scripted,
         // Keeps what the job was given, because the caller removes its inputs once the job ended.
@@ -42,12 +49,21 @@ final readonly class ScriptedCliJobRunner implements JobRunner
         }
 
         $files = new Filesystem();
-        $files->remove([$this->cli.'/work', $this->cli.'/output', $this->cli.'/received']);
+        $files->remove([$this->cli.'/work', $this->cli.'/output', $this->cli.'/received', $this->cli.'/proxy']);
         $files->mkdir([$this->cli.'/work', $this->cli.'/output', $this->cli.'/received']);
         $this->keep($spec, $files);
-        $script = new Process($this->onThisMachine($spec), $this->cli.'/work', $this->environment(), timeout: 120);
+        $proxy = LocalEgressProxy::start($this->cli.'/proxy', $this->proxyEnvironment($spec));
 
-        return new JobResult(new JobEnd(JobCause::Exited, $script->run()), new JobOutputDirectories($this->cli)->read($this->cli.'/output'));
+        try {
+            $script = new Process($this->onThisMachine($spec, $proxy), $this->cli.'/work', $this->environment(), timeout: 120);
+            $ended = new JobEnd(JobCause::Exited, $script->run());
+            $files->dumpFile($this->cli.'/vendor-requests', implode("\n", $proxy->requests()));
+            $files->dumpFile($this->cli.'/proxy-output', $proxy->output());
+        } finally {
+            $proxy->stop();
+        }
+
+        return new JobResult($ended, new JobOutputDirectories($this->cli)->read($this->cli.'/output'));
     }
 
     private function keep(JobSpec $spec, Filesystem $files): void
@@ -55,26 +71,44 @@ final readonly class ScriptedCliJobRunner implements JobRunner
         // Without the script's text, because it would hide the arguments that matter.
         $given = ['arguments' => array_slice([...$spec->command], 3), 'inputs' => array_map(static fn (JobInput $input): string => $input->containerPath, $spec->inputs)];
         $files->dumpFile($this->cli.'/job.json', json_encode($given, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");
+        // What the engine would be asked for, the script's text included.
+        $container = new JobContainerDefinition(dirname(__DIR__, 3).'/docker/job/start-check.sh')->of($spec, '/output', EgressRoute::through('intakt-job', self::PROXY_IN_THE_JOB))->definition;
+        $files->dumpFile($this->cli.'/container.json', json_encode($container, JSON_THROW_ON_ERROR | JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES)."\n");
 
         foreach ($spec->inputs as $input) {
-            if (is_file($input->hostPath)) {
-                $files->copy($input->hostPath, $this->cli.'/received/'.basename($input->containerPath));
-            }
+            $kept = $this->cli.'/received/'.basename($input->containerPath);
+            is_file($input->hostPath) ? $files->copy($input->hostPath, $kept) : $files->mirror($input->hostPath, $kept);
         }
     }
 
-    // A mounted input's path becomes its host path, because nothing is mounted.
+    /**
+     * @return array<string, string>
+     */
+    private function proxyEnvironment(JobSpec $spec): array
+    {
+        $variables = new EgressProxyDefinition('intakt-egress-proxy')->of($spec, 'intakt-job')['Env'];
+        $environment = [];
+
+        foreach (is_array($variables) ? $variables : [] as $variable) {
+            [$name, $value] = explode('=', is_string($variable) ? $variable : '', 2) + ['', ''];
+            $environment[$name] = $value;
+        }
+
+        return $environment;
+    }
+
+    // A mounted input's path becomes its host path and the gateway its local address, because nothing is mounted and no container has a name here.
     /**
      * @return list<string>
      */
-    private function onThisMachine(JobSpec $spec): array
+    private function onThisMachine(JobSpec $spec, LocalEgressProxy $proxy): array
     {
-        $hostPaths = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
+        $local = array_column(array_map(static fn (JobInput $input): array => [$input->containerPath, $input->hostPath], $spec->inputs), 1, 0);
 
-        return array_map(static fn (string $argument): string => $hostPaths[$argument] ?? $argument, [...$spec->command]);
+        return array_map(static fn (string $argument): string => self::GATEWAY_IN_THE_JOB === $argument ? $proxy->address() : $local[$argument] ?? $argument, [...$spec->command]);
     }
 
-    // Only what a job container sets, because any other variable would pass for one the job was given.
+    // Only what a job container sets, because any other variable would pass for one the job was given; its proxy is a closed port, so only a request that goes past it to the gateway arrives.
     /**
      * @return array<string, string|false>
      */
@@ -82,6 +116,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
     {
         return [
             ...array_fill_keys(array_filter(array_keys([...getenv(), ...$_ENV, ...$_SERVER]), is_string(...)), false),
+            ...array_fill_keys(['HTTP_PROXY', 'HTTPS_PROXY', 'http_proxy', 'https_proxy'], 'http://127.0.0.1:9'),
             'HOME' => $this->cli.'/work',
             'TMPDIR' => $this->cli.'/work',
             'INTAKT_JOB_OUTPUT' => $this->cli.'/output',

@@ -9,7 +9,7 @@ use SensitiveParameter;
 use SensitiveParameterValue;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The secret values of the login a job was given, kept to redact them from what the job leaves in records; in a SensitiveParameterValue, because a trace that holds the job's spec shows this object.
+// The secret values of the login a job signs in with, kept to redact them from what the job leaves in records; in a SensitiveParameterValue, because a trace that holds the job's spec shows this object.
 #[Exclude]
 final readonly class HeldLogin
 {
