@@ -10,6 +10,8 @@ final readonly class BootOutcome
     private function __construct(
         public BootState $state,
         public string $reason,
+        // Only a failed install has it set, because it is a failure like any other that may be tried again, never a crash.
+        public bool $downloadRefused = false,
     ) {
     }
 
@@ -23,8 +25,18 @@ final readonly class BootOutcome
         return new self(BootState::Failed, $reason);
     }
 
+    public static function failedDownload(string $reason): self
+    {
+        return new self(BootState::Failed, $reason, downloadRefused: true);
+    }
+
     public static function crashed(string $reason): self
     {
         return new self(BootState::Crashed, $reason);
+    }
+
+    public function withReason(string $reason): self
+    {
+        return clone ($this, ['reason' => $reason]);
     }
 }

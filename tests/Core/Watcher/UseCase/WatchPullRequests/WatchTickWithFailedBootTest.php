@@ -70,11 +70,13 @@ use Intakt\Plugin\Forge\Contract\StatusLabels;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\RefusedDownload;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\Infrastructure\ScriptedReviewRun;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
+use Intakt\Tests\Plugin\LocalGitForge\ComposerLog;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\Log\AssertsLoggedErrors;
@@ -109,6 +111,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[UsesClass(BootOutcome::class)]
 #[UsesClass(BootHarnessHandler::class)]
 #[UsesClass(BootHarnessAtMainHandler::class)]
+#[UsesClass(RefusedDownload::class)]
 #[UsesClass(WatchedTaskText::class)]
 #[UsesClass(ReviewerPrompt::class)]
 #[UsesClass(ReviewerAgent::class)]
@@ -151,6 +154,9 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     private bool $bootStepCrashes = false;
 
     private string $headFailure = self::HEAD_FAILURE;
+
+    // Set, the head's install fails with it instead of its harness.
+    private ?string $installLog = null;
 
     // Run once, inside the next boot job, as another worker would act while the head boots.
     private ?Closure $whileTheHeadBoots = null;
@@ -460,6 +466,68 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame(1, $this->headBoots());
     }
 
+    public function testAHeadWhoseDownloadWasRefusedGetsItsRoundOnTheSameHeadOnceARetryBoots(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->tickAfter(119);
+        $early = $this->headBoots();
+        $this->tickAfter(1);
+        $whileRefused = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head)];
+
+        $this->headBoots = true;
+        $this->tickAfter(600);
+
+        $this->exportRetry('download-recovered.txt');
+        self::assertSame([1, [2, [], false]], [$early, $whileRefused]);
+        self::assertSame([3, [$this->head]], [$this->headBoots(), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')]);
+        self::assertSame([], $this->publishedOnTheForge(), 'The retry itself publishes no approval.');
+    }
+
+    public function testAHeadWhoseDownloadStaysRefusedIsHandedBackOnceNamingTheDownloadAndStartsNoRound(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->tickAfter(120);
+        $this->tickAfter(600);
+        $beforeTheLast = [$this->headBoots(), str_contains($this->handedOverHeads(), $this->head)];
+        $this->tickAfter(1800);
+
+        $received = $this->handedOverHeads();
+        $this->exportRetry('download-exhausted.txt');
+        self::assertSame([3, false], $beforeTheLast);
+        self::assertSame(1, substr_count($received, $this->head));
+        self::assertStringContainsString('codeload.github.com/phpstan/phpstan', $received);
+        self::assertStringContainsString('the last of its 3 retries did not recover it', (string) preg_replace('/\s+/', ' ', $received));
+        self::assertSame([4, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+    }
+
+    // The head keeps failing whatever its log claims, also when it is listed again after the retries ran out.
+    public function testALogThatClaimsA429WhileTheHeadKeepsFailingNeverStartsARound(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        foreach ([120, 600, 1800, 1800] as $wait) {
+            $this->tickAfter($wait);
+        }
+
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(1800);
+        $this->tickAfter(86_400);
+
+        self::assertSame([4, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+        self::assertSame(1, substr_count($this->handedOverHeads(), $this->head));
+    }
+
+    public function testADefiniteInstallFailureIsHandedBackAtOnceAndNotBootedAgain(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $received = $this->handedOverHeads();
+        $this->tickAfter(120);
+        $this->tickAfter(600);
+
+        $this->exportRetry('install-definite.txt');
+        self::assertSame(1, $this->receiptsOf($received, 'composer install failed: Required package "foo/bar" is not present in the lock file.'));
+        self::assertSame([1, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+    }
+
     public function testAReviewedHeadIsWithdrawnAtItsFirstEmptyLogTimeoutAndGetsAFreshRoundOnceItsRetryBoots(): void
     {
         $this->headFailure = self::EMPTY_LOG_TIMEOUT;
@@ -755,6 +823,10 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
                 return RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value);
             }
 
+            if (end($this->carriedBreakage) && !$this->headBoots && null !== $this->installLog) {
+                return RecordingBootJobs::resultOf(['install.log' => $this->installLog], exitCode: BootStep::InstallFailed->value);
+            }
+
             return end($this->carriedBreakage) && !$this->headBoots
             ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
             : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
@@ -980,6 +1052,14 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     {
         self::mockTime();
         $this->headFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->tick();
+    }
+
+    // The clock stands still from here too, and the job script's own exit code says that the install failed, because the log alone decides no step.
+    private function failItsInstallWith(string $log): void
+    {
+        self::mockTime();
+        $this->installLog = $log;
         $this->tick();
     }
 
