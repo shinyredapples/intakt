@@ -58,6 +58,7 @@ flowchart TD
    - the image given, as the project's job image ([Job images](job-images.md));
    - two read-only inputs, the repository at `/input/mirror` and the bundle at `/input/handback.bundle` (both resolved with `realpath`);
    - when `CheckDependencies::leaseFor()` returns a snapshot, a third read-only input, the leased folder at `/input/dependencies`, and the arguments `--dependencies /input/dependencies <platform> <platform probe> <check install> <generate> <lock file> <blob> ...` before `--` (see [In the container](#in-the-container));
+   - for a gate with a gates cache step, the option `--gates-cache` or `--no-gates-cache` before `--dependencies`, a kept folder and, when the store has an entry for it, the entry's `cache` folder read-only at `/input/gates-cache` ([The gates cache store](#the-gates-cache-store));
    - the command `/bin/sh -c <docker/job/check.sh> intakt-check /input/mirror /input/handback.bundle <branch> -- <step> ...`, the script's text read from the project folder for each job, and the steps from the `Gate` plugin;
    - an allowlist of the gate's registry hosts (`JobEgress::to()`), or no network (`JobEgress::none()`) for a gate that names none;
    - the limits 4 GiB of memory, 2 CPUs and 1800 seconds, and the job id `check-<first 40 characters of the head>`, so a second check of the same head while one runs is refused as already running.
@@ -83,7 +84,7 @@ Tests: `CheckMainHeadCommandTest` and, for the stored result, `CheckMainHeadResu
 
 ## In the container
 
-`docker/job/check.sh` (POSIX `sh`, with `git`, `env`, `sed`, `grep`, `wc` and `rm`, with `cp`, `chmod` and `od` for a dependency snapshot, and with `head` and `cp` for the list of static gates of [a gates cache](#the-gates-cache-store)) runs as the job's command after the [start check](job-containers.md#start-check).
+`docker/job/check.sh` (POSIX `sh`, with `git`, `env`, `sed`, `grep`, `wc` and `rm`, with `cp`, `chmod` and `od` for a dependency snapshot, and with `cp`, `chmod` and `head` for [a gates cache](#the-gates-cache-store) and its list of static gates) runs as the job's command after the [start check](job-containers.md#start-check).
 
 Each git command of the script itself (the clone, fetch, checkout, `rev-parse`, `merge-base`, reset, merge, the conflict test's `diff` and the lock files' `hash-object`) runs through its function `own_git`, which, in a subshell, unsets every exported `GIT_*` variable (among them `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` and `GIT_TEMPLATE_DIR`), sets `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_ATTR_NOSYSTEM=1`, and passes `-c core.attributesFile=/dev/null`, because git reads the user's attributes file even with `GIT_CONFIG_GLOBAL` set.
 
@@ -145,7 +146,7 @@ Only a step whose `wc -c` gave a number writes it. A failed count removes the ea
 - `isTestFile(string $path): bool` and `testSteps(Paths $tests): CheckSteps`: which repository-relative paths are test files, and one step for each given test file, for the [regression runs](#regression-tests-of-a-bug) (the PHP gate: a path under `tests/` ending in `Test.php`, `tests/Test.php` included, and `PhpGateSteps::REGRESSION_TEST`, a `vendor/bin/phpunit` run of the path judged from its JUnit report).
 - `registryHosts(): EgressHosts`: the hosts the steps fetch dependencies from (the Job module's `Contract\EgressHosts`, the allowlist the job is given; none means no network).
 - `dependencyStep(?string $configuredCommand): ?DependencyStep`: the dependency step of a check, or null when the gate names no lock inputs, so the check installs every time. `Plugin/Gate/Contract/DependencyStep` holds `lockFiles` (a `LockFiles`: the files the locked install depends on, at least one), `platformProbe` (a command that prints the platform version inside the job image), `install` (the install of the locked packages in a clean environment, with scripts and plugins off), `generate` (the command that makes the files that depend on the tree, run on the check's own tree after the install) and `checkInstall` (the install a check runs when it has no copied install, which a check that copied one swaps for `generate`; for the PHP gate the first of its own check steps, `PhpGateSteps::INSTALL`).
-- `gatesCacheStep(?string $configuredCommand): ?GatesCacheStep`: where the gate's analysers keep their results and how to tell that every static gate has ended, or null for a gate that cannot say, so no cache is saved ([The gates cache store](#the-gates-cache-store)).
+- `gatesCacheStep(?string $configuredCommand): ?GatesCacheStep`: where the gate's analysers keep their results and how to tell that every static gate has ended, or null for a gate that cannot say, so its checks neither read nor save a cache ([The gates cache store](#the-gates-cache-store)).
 
 `Plugin/PhpGate/Infrastructure/PhpGate` is the only implementation, so the container autowires it. Without a configured command (null, or only white space) its steps are `composer install --no-interaction --no-progress` and `bin/check --fast` (`Plugin/PhpGate/Contract/PhpGateSteps::INSTALL` and `CHECK`); a configured command (`--check-command`) is the only step, and installs what it needs itself. Its hosts are `repo.packagist.org`, `api.github.com` and `codeload.github.com`. The files a gate protects are not part of the contract yet.
 
@@ -182,7 +183,7 @@ A [check of main's head](#check-of-mains-head) saves the analysers' results (PHP
 
 `phpstan` runs the change's code, so it is not a static gate and can still be running when a check times out in its tests; such an entry may lack PHPStan's results. A save that fails is logged as a warning and never changes the verdict.
 
-Tests: `CheckMainHeadGatesCacheTest` (one case runs the real `check.sh`), `CheckScriptTest`, `GatesCachesTest`, `GatesCacheKeyTest` and `FinishedGatesTest`.
+Tests: `CheckMainHeadGatesCacheTest` and `RunCheckJobGatesCacheTest` (one case of each runs the real `check.sh`), `CheckScriptTest`, `GatesCachesTest`, `GatesCacheKeyTest` and `FinishedGatesTest`.
 
 ## Regression tests of a bug
 
