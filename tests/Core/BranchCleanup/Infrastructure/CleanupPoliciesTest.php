@@ -27,4 +27,11 @@ final class CleanupPoliciesTest extends TestCase
 
         self::assertEquals(new CleanupPolicy(false, []), $policies->of('gamma'));
     }
+
+    public function testAnotherModuleMayTouchAPersonsBranchOnlyInAProjectThatOptedIn(): void
+    {
+        $policies = new CleanupPolicies(['beta' => ['clean_other_branches' => true, 'keep_branches' => []]]);
+
+        self::assertSame([true, false, true], [$policies->mayTouch('beta', 'feature-x'), $policies->mayTouch('gamma', 'feature-x'), $policies->mayTouch('gamma', 'intakt/7')]);
+    }
 }

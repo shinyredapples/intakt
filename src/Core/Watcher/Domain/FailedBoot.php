@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\Domain;
 
 use Intakt\Core\Review\Contract\BootOutcome;
+use Intakt\Core\Review\Contract\BootState;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Holds the reason a head did not boot while main booted, because the ledger line and the send-back show it; the reason arrives already redacted from BootResults.
@@ -21,7 +22,19 @@ final readonly class FailedBoot
         public string $reason,
         // Taken from the boot's outcome and never read from the reason, because the head's own code can word a reason at any step (issue #5968).
         public bool $downloadRefused = false,
+        // Only when the head was not booted for main's refused download, because then nothing was learned about the head and its retry stays owed (issue #5991).
+        public bool $mainWaitsForADownload = false,
     ) {
+    }
+
+    // Null when main boots, because only then is the head's own boot asked.
+    public static function becauseOfMain(BootOutcome $main): ?self
+    {
+        return match (true) {
+            BootState::Booted === $main->state => null,
+            $main->downloadRefused => new self("main's boot waits for a refused package download, so the head was not booted again", mainWaitsForADownload: true),
+            default => new self('main does not boot now, so the head was not booted again'),
+        };
     }
 
     public static function of(BootOutcome $failed): self

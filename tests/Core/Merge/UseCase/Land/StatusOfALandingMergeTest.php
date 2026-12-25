@@ -62,15 +62,15 @@ final class StatusOfALandingMergeTest extends KernelTestCase
     /**
      * @return iterable<string, array{bool, ReviewStatus, RoundStatusLabel}>
      */
-    public static function protectedHeads(): iterable
+    public static function ownerAsks(): iterable
     {
         yield 'approved by the owner' => [true, ReviewStatus::Approved, RoundStatusLabel::InReview];
         yield 'handed over by hand while the ask is still open' => [false, ReviewStatus::WaitingOnYou, RoundStatusLabel::WaitingOnYou];
     }
 
     // Listed between the push and the green answer, because that is when the watcher reads the status at a commit no review, ask or approval names.
-    #[DataProvider('protectedHeads')]
-    public function testAProtectedChangeListedAtItsMergeKeepsItsStatusAndLandsOnGreenCi(bool $approved, ReviewStatus $status, RoundStatusLabel $label): void
+    #[DataProvider('ownerAsks')]
+    public function testAChangeWithAnOwnerAskListedAtItsMergeKeepsItsStatusAndLandsOnGreenCi(bool $approved, ReviewStatus $status, RoundStatusLabel $label): void
     {
         $this->protectedHeadIsLanding($approved);
         $before = $this->rig->world->pullUpdatedAt;

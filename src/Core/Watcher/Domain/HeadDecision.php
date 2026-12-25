@@ -20,6 +20,8 @@ final readonly class HeadDecision
         public ?FailedBoot $failedBoot = null,
         // Only a head the review lane admitted by age, because its round may start while the watcher reads its CI pending.
         public bool $admittedByAge = false,
+        // Only a head that keeps its boot retry past its time has one, because the ledger must go on naming that time while the head is read again later.
+        private ?DateTimeImmutable $promisedAt = null,
     ) {
     }
 
@@ -33,6 +35,12 @@ final readonly class HeadDecision
     public function bootsAgainAt(FailedBoot $boot, DateTimeImmutable $retryAt): self
     {
         return clone ($this->sentBackFor($boot), ['readAgainAt' => $retryAt]);
+    }
+
+    // Still the retry promised before, because the head could not be tried through no fault of its own, so the wait must not count as another one.
+    public function keepsItsRetry(FailedBoot $boot, DateTimeImmutable $promisedAt, DateTimeImmutable $readAgainAt): self
+    {
+        return clone ($this->bootsAgainAt($boot, $readAgainAt), ['promisedAt' => $promisedAt]);
     }
 
     // Read again like a pending head, also when the watcher read it green, because the lane read it pending and a red run may still follow on the same commit.
@@ -61,5 +69,10 @@ final readonly class HeadDecision
     public function isReadAgain(): bool
     {
         return $this->readAgainAt instanceof DateTimeImmutable;
+    }
+
+    public function promisedAt(): ?DateTimeImmutable
+    {
+        return $this->promisedAt ?? $this->readAgainAt;
     }
 }

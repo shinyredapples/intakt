@@ -19,6 +19,14 @@ Migration `Version20261221110000` adds `landing_slot.merged`, the clean merge of
 
 Migration `Version20261222180000` adds `landing_slot.content_before_push`, a digest of the pull request's content read before that merge is pushed, and `merge_shown_at`, its update time when it first showed the merge. Recording a merge clears both, so neither counts for a later turn.
 
+Migration `Version20261223120000` adds the table `landing_attempt` (`Domain\LandingAttempt`), one row per push to main. `Infrastructure\AttemptRecords::open()` stores the row, records `landing_attempted` and queues the job that [finishes the landing](#after-main-moved), all in the caller's transaction.
+
+An attempt's key is the project, the change, the commit main moves to (`head`) and the commit it leaves (`main_commit`). The row also names both branches, the identity that pushes (`app`), the turn, the `outcome` (a `MainStanding`, null while the push may still arrive) and when it was recorded, settled and finished. `task_done_at` and `branch_decision` (`delete` or `keep`) hold the steps [after the landing](#after-main-moved) that must not be decided twice.
+
+A later push of the same head onto the same main reuses the row. After a refusal, a push that never ran (`not_pushed`) or a main that moved elsewhere (`moved`), it starts again. While an earlier push may still arrive, it stays open. Either way it takes over both branch names, because either branch can be renamed between two turns.
+
+A new turn on an open attempt also renews `recorded_at` and queues one more finishing job, because the first job may have given up already. It records no second `landing_attempted`. Another call from the same turn does neither.
+
 `Infrastructure\LandingSlots::take()` updates only a free row. Only the winner receives a turn. `free()` checks the change and any supplied head. `freeTurn()` matches a single turn, protecting later takes of the same head from stale jobs and checks.
 
 ## Handing a head to landing
@@ -51,9 +59,19 @@ The slot, its ledger events (`LandingSlotTaken`, `LandingHandedOff`, `LandingSlo
 
 It returns a `LandingRefusal` cause, or a `Git\Contract\BranchMerge` of the pull request's branch, the handed head, main's name and the main commit it read; a pull request whose `LandingPullRequest::$branch` is null (a head in another repository) is `branch_unavailable`.
 
-The handler then checks again that its turn still holds the slot, because the reads are slow, and calls `Forge\Contract\LandingBranches::prepareMerge()` with that `BranchMerge` (see [Merging main into the branch](#merging-main-into-the-branch)).
+A pull request that Intakt's own App did not open (`LandingPullRequest::$openedByIntakt`) is `not_opened_by_intakt`, before anything is pushed. It lands by the forge's [merge call](../design/05-architecture/08-merge.md#merging-others-pull-requests), which is not built yet (T65), so its branch gets no merge of main either. This covers people, the Maintainer's App and every other bot.
 
-`MainConflicts` is `main_conflicts`: no registry-file list is configured yet, so every conflict is refused. `ForgeWriteFailed` (a tip that moved since the reads, also forward to an ancestor of the head or during the fetch, or a check the merge refuses) is `merge_not_prepared`. A head that already holds main goes on to the hand-off.
+A draft (`LandingPullRequest::$isDraft`) is `pull_request_draft` at every read of the pull request, also when it already was one at the hand-over, because a draft is how the owner parks a pull request. A GitHub answer without a boolean `draft` fails the read.
+
+`UseCase\Land\LastMergeOfMain` then checks again that its turn still holds the slot, because the reads are slow, and calls `Forge\Contract\LandingBranches::prepareMerge()` with that `BranchMerge` (see [Merging main into the branch](#merging-main-into-the-branch)).
+
+`MainConflicts` is `main_conflicts`: no registry-file list is configured yet, so every conflict is refused. `ForgeWriteFailed` (a tip that moved since the reads, also forward to an ancestor of the head or during the fetch, or a check the merge refuses) is `merge_not_prepared`.
+
+A head that touches a protected path, or whose changes cannot be read, is `protected_paths` (`Git\Contract\ProtectedHeads`), whoever approved it, until the owner's approval of a protected head is built (T64).
+
+The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
+
+A head that already holds main goes on to the hand-off.
 
 A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, and the step records `landing_merge_prepared` with the change, the head and the merged commit. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
@@ -61,9 +79,7 @@ A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `Landing
 
 The turn is checked after these reads, under the [lock of the push](#while-the-merge-is-pushed) and after the read that follows the push. A turn that ended by then raises `LandingTurnEnded`: the job stops without pushing, reading CI of the merged commit or coming back.
 
-A pull request of another bot (`LandingPullRequest::$ofAnotherBot`) gets no push and is `branch_left_to_its_bot`, because a [dependency bot](../design/05-architecture/08-merge.md#dependency-bots) rebases its own branch. A bot's branch that already holds main is handed off.
-
-On GitHub, another bot is a login ending in `[bot]` that is neither the Maintainer's App (`GITHUB_MAINTAINER_APP_SLUG`) nor this App. Both of these get main merged in like a person's pull request, because no bot brings their branches up to date. The Maintainer is asked about first, without a read; a bot that cannot be told from this App fails the read.
+On GitHub, a pull request is Intakt's when its author's login ends in `[bot]` and is this App's own. A bot that cannot be told from this App fails the read.
 
 The pull request is read again right after the push. After a failed push, the merged commit there counts as pushed and anything else is refused (`merge_not_published`).
 
@@ -136,6 +152,7 @@ Main is read back after the push, whatever git answered, and the result is a `Ma
 | `push_refused` | the push was rejected, by the remote or by git's own lease check before it sent anything, and main was read at the recorded commit |
 | `not_fast_forward` | the head does not build on the recorded commit; nothing is pushed |
 | `unsigned` | a commit new to main lacks the push key's signature; nothing is pushed |
+| `not_pushed` | only recorded on an attempt, never answered: the push could not run |
 
 Main is judged by one read. For a commit that is neither the recorded one nor the head, `AdvanceMain` fetches main and looks for the head below that commit, even if main has moved on since. When the mirror lacks the commit after the fetch, because main was rewritten, main counts as not readable.
 
@@ -144,6 +161,30 @@ Main is judged by one read. For a commit that is neither the recorded one nor th
 `LandingBranches::moveMain()` and `standingOnMain()` are the forge's side of both. `GitHubLandingBranches` sends them to the project's push address with the App's token and reports a call that could not run as `ForgeWriteFailed`.
 
 `AdvanceMainTest` runs each standing against a temporary bare remote, moves main between the last check and the push, moves the branch before the landing, during the fetch and during the push, moves main again after the read-back's fetch, loses the push's answer, fails the read after a push that was accepted, rejected or up to date, rewrites the remote's address in the mirror's config, and has `git verify-commit` check main's signature.
+
+## After main moved
+
+The landing step records no attempt yet: that and its push come with the rest of [#5316](https://github.com/shinyredapples/intakt/issues/5316). Until then nothing queues this job.
+
+`UseCase\FinishLanding\FinishLandingHandler` runs apart from the landing job, so the next head does not wait for it. Its message is queued with the attempt and comes 10 seconds later, so a worker killed during the push still leaves a job that reads main back.
+
+1. **Settle:** an open attempt is asked about through `standingOnMain()`, every minute until main answers. `moved` closes it with nothing more to do. Whichever job settles first records `head_landed`, once.
+2. **Close the task** (`LandedTask`): only the task Intakt's build record names, with one comment naming the landed commit. A task that is already closed is left as it is. `task_done_at` then records the step, so a retry of the next one never closes a task that a person reopened, also when the forge had closed it without a comment.
+3. **Delete the branch** (`LandedBranch`): once the forge reports the pull request merged, the head is [archived](branch-cleanup.md#archive) and the branch deleted.
+
+A branch that is gone, moved past the landed commit, is protected or carries another pull request that is not merged is left alone.
+
+A branch without Intakt's prefix (`intakt/`) stays too, without a comment, unless the project sets `clean_other_branches: true`. The [cleanup rules](branch-cleanup.md#cleanup-rules) answer that through `Core/BranchCleanup/Contract/CleanupBounds`.
+
+Only a report the job sees within 5 minutes after Intakt recorded the landing (`settled_at`) deletes the branch. The first look after that keeps it, whatever the forge says by then, and the pull request gets one comment naming the head that landed. So a job held up that long after it recorded the landing keeps the branch too.
+
+`branch_decision` is stored before it is carried out. A late report, or a crash after the comment, therefore never deletes a branch the comment called kept, and a delete that failed is retried after the 5 minutes as well.
+
+`finished_at` ends the job, so another delivery repeats nothing. Each step can also run again after a crash: the comments are posted once per commit, and a close or a delete already done is skipped.
+
+A forge rate limit brings the job back at the reset. A failed call to the forge or the archive, a database error and a refused ledger line are retried every minute for an hour, and then reach the failure transport. The hour counts from `settled_at`, and from `recorded_at` while the attempt is open. A main that can be read and has not moved is asked again without a limit.
+
+When the attempt cannot be read again after a failure, the hour counts from the attempt as last read. A job that could not read its attempt at all does not know its age, so the transport's few retries decide.
 
 ## The timed check
 
@@ -170,13 +211,17 @@ Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
 
+It also runs the protected-path check with real git on a mirror behind main, on a branch that merged an earlier main, and on an edit that main's rename carries into a protected path.
+
 `LandingPublicationTest` pushes for real. Two heads ready at once take their turns after green CI and after failed CI on the first merged head, with one merge of main each. The second runs the job its promotion queued. A job delivered again while CI is pending, after the hand-off or after failed CI changes no branch.
+
+`FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
 `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it.
 
-`MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells another bot from Intakt, the Maintainer's App and a person.
+`MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells Intakt's own pull requests from those of another bot, the Maintainer's App and a person.
 
-`WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued. It also delivers the message only after the round of the merge started, in three orders. `ReviewUnlandedMergeHandlerTest` covers a replaced head, a running listing, an unchanged listing before the message and a second delivery. `StatusOfALandingMergeTest` lists the merge of a protected change during its turn, runs the label pass and lands it on green CI.
+`WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued. It also delivers the message only after the round of the merge started, in three orders. `ReviewUnlandedMergeHandlerTest` covers a replaced head, a running listing, an unchanged listing before the message and a second delivery. `StatusOfALandingMergeTest` lists the merge of a change with an owner ask during its turn, runs the label pass and lands it on green CI.
 
 `LandingPreparationTest` also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
 

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Git\UseCase\ListProtectedChanges;
 
+use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\ProtectedChanges;
@@ -19,12 +20,14 @@ use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(ProtectedHeadsOfMirrors::class)]
-#[UsesClass(ListProtectedChanges::class)]
+#[CoversClass(ListProtectedChanges::class)]
+#[UsesClass(BranchMerge::class)]
 #[UsesClass(ChangedPaths::class)]
 #[UsesClass(ChangedPath::class)]
 #[UsesClass(ChangeNotRead::class)]
@@ -82,6 +85,51 @@ final class ProtectedHeadsOfMirrorsTest extends TestCase
         self::assertStringContainsString('"../outside" is not a protected path', (string) $changes->unreadable);
     }
 
+    // The mirror's own main stays at the first commit, because a landing fetches main without writing a ref.
+    public function testAHeadThatHoldsAMainNewerThanTheMirrorsIsCheckedAgainstTheMainOfItsLanding(): void
+    {
+        $this->repository->checkoutNewBranch('newer-main');
+        $main = $this->repository->commitFile('bin/check', 'changed on main by somebody else');
+        $head = $this->repository->commitFile('src/widget.txt', 'one');
+        $heads = $this->heads(['alpha' => ['bin/check']]);
+
+        self::assertSame([], [...$heads->ofLanding($this->landing($head, $main))->paths]);
+        self::assertSame(['bin/check'], [...$heads->of('alpha', $head)->paths]);
+    }
+
+    public function testAProtectedChangeOfTheHeadsOwnIsListedOnAMirrorBehindMain(): void
+    {
+        $this->repository->checkoutNewBranch('newer-main');
+        $main = $this->repository->commitFile('src/widget.txt', 'one');
+        $head = $this->repository->commitFile('bin/check', 'two');
+
+        self::assertSame(['bin/check'], [...$this->heads(['alpha' => ['bin/check']])->ofLanding($this->landing($head, $main))->paths]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function mainsThatCannotBeRead(): iterable
+    {
+        yield 'a commit the mirror lacks' => [str_repeat('a', 40), 'is not a commit of the repository'];
+        yield 'a branch name' => ['main', '"main" is not a full commit name'];
+        yield 'an option' => ['--all', '"--all" is not a full commit name'];
+    }
+
+    #[DataProvider('mainsThatCannotBeRead')]
+    public function testALandingWhoseMainCannotBeReadCountsAsProtected(string $main, string $reason): void
+    {
+        $changes = $this->heads([])->ofLanding($this->landing($this->repository->objectAt('HEAD'), $main));
+
+        self::assertTrue($changes->touchesProtectedPaths());
+        self::assertStringContainsString($reason, (string) $changes->unreadable);
+    }
+
+    public function testALandingWhoseHeadIsNoFullCommitNameCountsAsProtected(): void
+    {
+        self::assertTrue($this->heads([])->ofLanding($this->landing('feat/side', $this->repository->objectAt('HEAD')))->touchesProtectedPaths());
+    }
+
     public function testTheCheckedAnswerStillThrowsARefusalForTheCommand(): void
     {
         $this->expectException(CommitNameRefused::class);
@@ -102,6 +150,11 @@ final class ProtectedHeadsOfMirrorsTest extends TestCase
     {
         new Filesystem()->remove($this->mirrors);
         $this->repository->remove();
+    }
+
+    private function landing(string $head, string $main): BranchMerge
+    {
+        return new BranchMerge('alpha', 'feat/side', $head, 'main', $main);
     }
 
     /**
