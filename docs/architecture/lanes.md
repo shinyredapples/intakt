@@ -784,7 +784,7 @@ It returns `Contract\AdmittedReviewHead` values: the project, the change, the co
 
 Built in issue #4856 (part 3 of #4752). `LookAtHeads` (in `Core/Watcher`) holds the locks of the project's due heads, decides each head on its own CI read, offers each green head to the lane, then calls `admit(project, changes, freeSlots)` once with the changes it holds and the install's free review slots. A tick that holds no head asks nothing.
 
-A fresh green head the admission did not name (no stored round for its exact commit, no withdrawal owed), or one owed a boot retry, is not booted in that tick: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
+A green head the admission did not name is not booted in that tick when it has no stored round for its exact commit or carries a requested [review retry](forge-contract.md#retrying-a-review) (both only with no withdrawal owed), or when it is owed a boot retry: its boot runs once, at its admission, before its round starts ([Boot step](boot-step.md#in-the-watcher)).
 
 Only held changes are admitted, because every admission chooses its heads again, which would make stale the admission another tick's start is still taking for a head that tick holds.
 
