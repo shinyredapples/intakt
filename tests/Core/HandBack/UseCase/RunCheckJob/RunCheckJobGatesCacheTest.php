@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\HandBack\UseCase\RunCheckJob;
 
+use Closure;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\HandBack\Contract\CheckJob;
 use Intakt\Core\HandBack\Contract\CheckJobOutcome;
@@ -30,6 +31,7 @@ use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Core\HandBack\CheckJobsFor;
 use Intakt\Tests\Core\Job\OutputFiles;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\ErrorHandler\BufferingLogger;
@@ -200,6 +202,56 @@ final class RunCheckJobGatesCacheTest extends TestCase
         self::assertSame(['A check starts from an empty gates cache, because the saved one could not be read.'], $this->warnings());
     }
 
+    #[TestWith(['gates-caches'], 'the store')]
+    #[TestWith(['gates-cache-runs'], 'the folder of the run')]
+    public function testAFolderOfTheCacheTheEngineCannotSeeCostsTheWarmStartAndNotTheVerdict(string $unseen): void
+    {
+        $this->givenMainLocks();
+        $this->givenMainSaved('main', '09:00:00');
+        $this->history->commit('Build work');
+
+        $verdict = $this->whenTheHeadIsChecked($this->passingRunner($this->refusesMountsUnder($this->history->folder.'/'.$unseen)));
+
+        self::assertSame(CheckVerdict::Passed, $verdict);
+        [$refused, $ran] = $this->ranChecks();
+        self::assertDirectoryDoesNotExist($refused->kept->hostPath ?? '');
+        self::assertNull($ran->kept);
+        self::assertCount(2, $ran->inputs);
+        self::assertContains('--no-gates-cache', [...$ran->command]);
+        self::assertSame(['The container engine refused a check with its gates cache, so the check runs again without one.'], $this->warnings());
+    }
+
+    public function testAnEngineThatRefusesTheCheckAlsoWithoutTheCacheFailsIt(): void
+    {
+        $this->givenMainLocks();
+        $this->history->commit('Build work');
+
+        try {
+            $this->whenTheHeadIsChecked($this->passingRunner($this->refusesMountsUnder((string) realpath($this->history->mirror))));
+            self::fail('The refusal did not reach the caller.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertStringContainsString('bind source path does not exist', $failure->getMessage());
+        }
+
+        self::assertCount(2, $this->ranChecks());
+    }
+
+    public function testAnEngineThatFailsOnceTheJobMayHaveRunIsNotGivenItAgain(): void
+    {
+        $this->givenMainLocks();
+        $this->history->commit('Build work');
+
+        try {
+            $this->whenTheHeadIsChecked($this->passingRunner(static function (): never {
+                throw DockerEngineFailed::refused('containers/abc123/json', 500, 'the disk is full');
+            }));
+            self::fail('The failure did not reach the caller.');
+        } catch (DockerEngineFailed) {
+        }
+
+        self::assertCount(1, $this->ranChecks());
+    }
+
     // The real script in the place of the container, so the options and mounts of the orchestrator and what the script reads are proven to fit.
     public function testTheCheckScriptReadsMainsCacheAndNamesItInTheLog(): void
     {
@@ -260,7 +312,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
 
     // Leaves all that would make a check of main save its cache, so only the head it ran on keeps the store as it is.
     /**
-     * @param ?callable(): void $during
+     * @param ?callable(JobSpec): void $during
      */
     private function passingRunner(?callable $during = null): JobRunner
     {
@@ -270,7 +322,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
             }
 
             if (null !== $during) {
-                $during();
+                $during($spec);
             }
 
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([
@@ -353,6 +405,30 @@ final class RunCheckJobGatesCacheTest extends TestCase
 
             return $record['commit'];
         }, $this->entries());
+    }
+
+    // Worded as the engine words it, because an engine on another host refuses a container over a bind source it lacks.
+    /**
+     * @return Closure(JobSpec): void
+     */
+    private function refusesMountsUnder(string $folder): Closure
+    {
+        return static function (JobSpec $spec) use ($folder): void {
+            $sources = [...array_map(static fn (JobInput $input): string => $input->hostPath, $spec->inputs), $spec->kept->hostPath ?? ''];
+            $missing = array_find($sources, static fn (string $source): bool => str_starts_with($source, $folder));
+
+            if (null !== $missing) {
+                throw DockerEngineFailed::refused('containers/create', 400, 'invalid mount config for type "bind": bind source path does not exist: '.$missing);
+            }
+        };
+    }
+
+    /**
+     * @return list<JobSpec>
+     */
+    private function ranChecks(): array
+    {
+        return array_values(array_filter($this->ran, static fn (JobSpec $spec): bool => str_starts_with($spec->id->value, 'check-')));
     }
 
     private function logOfTheRealScript(): string

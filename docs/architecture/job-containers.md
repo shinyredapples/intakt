@@ -206,6 +206,8 @@ A folder that does not exist is reported as `the folder does not exist` and is n
 
 Any other failure is the message of `DockerEngineFailed` (the engine's refusal with its message, an engine that does not answer), of Symfony Filesystem's exception when the marker cannot be written or removed, of Symfony Lock's exception when the lock store fails, `the lock of <job> is held by another process`, `marker not found` when the check exits with anything but 0, or `the probe container did not finish within 30 seconds`. A failure never stops the folders after it.
 
+A job that meets such a folder fails with the engine's refusal. `DockerEngineFailed::refusedTheContainer()` is true for a refused create or start only, so a caller knows that none of the job ran and may run it again. Only the check job does, without [its gates cache](check-job.md#the-gates-cache-store).
+
 `tests/Core/Job/JobMountSourcesTest.php` keeps `FOLDERS` equal to the folders the job-building classes take from their settings.
 
 ## The engine client

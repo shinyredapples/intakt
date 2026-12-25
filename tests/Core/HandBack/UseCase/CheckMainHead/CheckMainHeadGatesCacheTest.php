@@ -336,6 +336,20 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         self::assertSame(['A check runs without a gates cache.'], $this->warnings());
     }
 
+    public function testARunFolderTheEngineCannotSeeLeavesMainsVerdictAndSavesNothing(): void
+    {
+        $this->givenMainLocks();
+
+        $verdict = $this->whenMainIsChecked($this->passingRunner(static function (string $folder): never {
+            throw DockerEngineFailed::refused('containers/create', 400, 'invalid mount config for type "bind": bind source path does not exist: '.$folder);
+        }));
+
+        self::assertSame(CheckVerdict::Passed, $verdict);
+        self::assertNull($this->ranCheck()->kept);
+        self::assertSame([], $this->entries());
+        self::assertSame(['The container engine refused a check with its gates cache, so the check runs again without one.'], $this->warnings());
+    }
+
     public function testALockStoreThatIsDownLeavesTheCheckWithoutAGatesCache(): void
     {
         $this->givenMainLocks();

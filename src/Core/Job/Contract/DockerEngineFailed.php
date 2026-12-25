@@ -10,6 +10,11 @@ use Throwable;
 
 final class DockerEngineFailed extends RuntimeException implements ReportableFailure
 {
+    private function __construct(string $message, private readonly string $refusedCall = '', ?Throwable $previous = null)
+    {
+        parent::__construct($message, previous: $previous);
+    }
+
     public static function unreachable(string $socket, Throwable $previous): self
     {
         return new self(sprintf('The Docker Engine is not reachable at %s: %s', $socket, $previous->getMessage()), previous: $previous);
@@ -22,7 +27,7 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
 
     public static function refused(string $call, int $status, string $message): self
     {
-        return new self(sprintf('The Docker Engine refused %s with status %d: %s', $call, $status, $message));
+        return new self(sprintf('The Docker Engine refused %s with status %d: %s', $call, $status, $message), $call);
     }
 
     public static function notStoppedAfterKill(string $container, int $graceSeconds): self
@@ -43,5 +48,11 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
     public static function unexpected(string $call): self
     {
         return new self(sprintf('The Docker Engine answered %s with an unexpected body.', $call));
+    }
+
+    // Only an engine that answered with a refusal, because one that broke off can have started the job, and a caller must not run it twice.
+    public function refusedTheContainer(): bool
+    {
+        return 1 === preg_match('#\Acontainers/(?:create|[^/]+/start)\z#', $this->refusedCall);
     }
 }

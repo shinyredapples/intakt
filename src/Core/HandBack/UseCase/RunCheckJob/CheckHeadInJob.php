@@ -107,36 +107,58 @@ final readonly class CheckHeadInJob
     {
         $cache = $this->gatesCache->runFor($head, $dependencies);
 
+        if (!$cache instanceof GatesCacheRun) {
+            return $this->checkedWith($head, $dependencies, null);
+        }
+
         try {
-            $spec = new JobSpec(
-                new JobId('check-'.substr($head->commit, 0, 40)),
-                $head->image,
-                $this->commandOf($head, $dependencies, $cache),
-                $this->inputsOf($head, $dependencies, $cache),
-                new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
-                $this->egress(),
-                $cache?->folder,
-            );
-
-            $started = $this->clock->now();
-            $result = $this->ranJob($spec, $started);
-            $microseconds = $this->microsecondsSince($started);
-            $outcome = $this->outcomeOf($result, intdiv($microseconds, 1_000_000));
-            $lastStep = $this->lastStepOf($result, $outcome->log);
-            $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
-
-            // Main's own head only, because later checks run what the store holds and nobody approved a pull request's yet.
-            if ($cache instanceof GatesCacheRun && $head->isMain()) {
-                $this->gatesCache->save($cache, $result, $lastStep);
+            return $this->checkedWith($head, $dependencies, $cache);
+        } catch (DockerEngineFailed $failure) {
+            if (!$failure->refusedTheContainer()) {
+                throw $failure;
             }
 
-            return $outcome;
+            $this->gatesCache->warnRefused($cache, $failure);
         } finally {
             // Only once the job is gone, because it mounts the leased entry and fills the folder.
-            if ($cache instanceof GatesCacheRun) {
-                $this->gatesCache->discard($cache);
-            }
+            $this->gatesCache->discard($cache);
         }
+
+        // Once more without the cache's folders, because an engine that cannot see them on its own host must cost the warm start and not the check.
+        return $this->checkedWith($head, $dependencies, null);
+    }
+
+    /**
+     * @throws JobRefused
+     * @throws DockerEngineFailed
+     * @throws JobEventNotRecorded
+     * @throws CheckJobNotRecorded
+     */
+    private function checkedWith(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): CheckJobOutcome
+    {
+        $spec = new JobSpec(
+            new JobId('check-'.substr($head->commit, 0, 40)),
+            $head->image,
+            $this->commandOf($head, $dependencies, $cache),
+            $this->inputsOf($head, $dependencies, $cache),
+            new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
+            $this->egress(),
+            $cache?->folder,
+        );
+
+        $started = $this->clock->now();
+        $result = $this->ranJob($spec, $started);
+        $microseconds = $this->microsecondsSince($started);
+        $outcome = $this->outcomeOf($result, intdiv($microseconds, 1_000_000));
+        $lastStep = $this->lastStepOf($result, $outcome->log);
+        $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
+
+        // Main's own head only, because later checks run what the store holds and nobody approved a pull request's yet.
+        if ($cache instanceof GatesCacheRun && $head->isMain()) {
+            $this->gatesCache->save($cache, $result, $lastStep);
+        }
+
+        return $outcome;
     }
 
     private function commandOf(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): JobCommand
