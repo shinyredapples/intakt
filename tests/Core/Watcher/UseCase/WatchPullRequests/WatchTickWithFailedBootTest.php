@@ -629,6 +629,20 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertStringNotContainsString($this->head, $this->handedOverHeads());
     }
 
+    // Past the time of its retry, because only then does main's refusal and not the back-off keep the head waiting, and a hand-over published now would name a failure that is not the head's.
+    public function testAHeadThatWaitsForMainsRefusedDownloadShowsNoHandOverOnThePullRequest(): void
+    {
+        $this->publishOnTheRecordingForge();
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->repository->commitFile('README.md', 'Main moved.');
+        $this->mainInstallLog = $this->installLog;
+        $this->tickAfter(120);
+        $this->tickAfter(60);
+        $this->deliverBootHandOvers();
+
+        self::assertSame([[false, true, false], []], [$this->carriedBreakage, $this->publishedOnTheForge()]);
+    }
+
     public function testAReviewedHeadIsWithdrawnAtItsFirstEmptyLogTimeoutAndGetsAFreshRoundOnceItsRetryBoots(): void
     {
         $this->headFailure = self::EMPTY_LOG_TIMEOUT;

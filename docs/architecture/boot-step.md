@@ -257,6 +257,8 @@ Also in that order: a withdrawal Review refuses stays owed beside the one receip
 
 Where Intakt publishes its reviews (`Watcher/Contract/PublishedReviews`), the pull request shows the hand-back too (issue #5969). After each pass has settled its heads, `RecoverBootHandOver` asks `HandedBackBoots` for every open pull request: is the newest `head_red` line a failed boot of this head without a `read_again_at`, and has no round of the head been queued since? When the forge does not show the answer yet, it queues `PublishBootHandOver`.
 
+A head that still waits for a retry shows nothing, also while [main waits for a refused download](#the-boot-retries), because its line names the time of that retry.
+
 Only the newest hand-over of a head stands, so no two answers overwrite each other's status. A later hand-over by the review lane ([cycle limit](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) or a missed CI start) ends the hand-back, and a later hand-back ends the lane's. Red CI after a hand-back brings no older answer back.
 
 So a head parked by an older release is caught up as well. `PublishBootHandOverHandler` decides again under the change's publication lock. It then posts one comment with the recorded reason and the `intakt/review` status `error`, `This head failed to boot; handed over to the Maintainer`. A verdict of the head published after the hand-back, unless withdrawn, keeps both from being posted.
