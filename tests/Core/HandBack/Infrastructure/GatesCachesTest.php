@@ -7,8 +7,11 @@ namespace Intakt\Tests\Core\HandBack\Infrastructure;
 use Intakt\Core\HandBack\Domain\GatesCacheKey;
 use Intakt\Core\HandBack\Domain\GatesCacheOrigin;
 use Intakt\Core\HandBack\Infrastructure\DependencySnapshotLinks;
+use Intakt\Core\HandBack\Infrastructure\DependencySnapshotPins;
+use Intakt\Core\HandBack\Infrastructure\GatesCacheLease;
 use Intakt\Core\HandBack\Infrastructure\GatesCaches;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
@@ -18,8 +21,10 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\FlockStore;
 
 #[CoversClass(GatesCaches::class)]
+#[CoversClass(GatesCacheLease::class)]
 #[CoversClass(GatesCacheOrigin::class)]
 #[UsesClass(GatesCacheKey::class)]
+#[UsesClass(DependencySnapshotPins::class)]
 #[UsesClass(DependencySnapshotLinks::class)]
 final class GatesCachesTest extends TestCase
 {
@@ -125,6 +130,133 @@ final class GatesCachesTest extends TestCase
         self::assertSame([], $this->commitsOf(self::PROJECT));
     }
 
+    public function testALeaseTakesTheNewestEntryOfItsKeyAlsoWhenAnotherKeyHasANewerOne(): void
+    {
+        $this->save('older', key: $this->key());
+        $this->clock->sleep(60);
+        $this->save('newer', key: $this->key());
+        $this->clock->sleep(60);
+        $this->save('newest', key: $this->anotherKey());
+
+        $lease = $this->caches()->leaseOfTheKeyOrTheNewest(self::PROJECT, $this->key());
+
+        self::assertSame('newer', $lease?->commit);
+        self::assertStringEqualsFile($lease->folder.'/results', "newer\n");
+    }
+
+    public function testAKeyWithoutAnEntryFallsBackToTheProjectsNewestEntry(): void
+    {
+        $this->save('older');
+        $this->clock->sleep(60);
+        $this->save('newer');
+
+        self::assertSame('newer', $this->caches()->leaseOfTheKeyOrTheNewest(self::PROJECT, $this->anotherKey())?->commit);
+    }
+
+    public function testALeaseOfTheKeyAloneTakesNoEntryOfAnotherKey(): void
+    {
+        $this->save('first');
+
+        self::assertNull($this->caches()->leaseOfTheKey(self::PROJECT, $this->anotherKey()));
+        self::assertSame('first', $this->caches()->leaseOfTheKey(self::PROJECT, $this->key())?->commit);
+    }
+
+    public function testAProjectWithoutAnEntryLeasesNothingAlsoWhenAnotherProjectHasOne(): void
+    {
+        self::assertNull($this->caches()->leaseOfTheKeyOrTheNewest(self::PROJECT, $this->key()));
+
+        $this->save('other', '/mirrors/other.git');
+
+        self::assertNull($this->caches()->leaseOfTheKeyOrTheNewest(self::PROJECT, $this->key()));
+    }
+
+    public function testALeasedEntryStaysPastTheCountAndGoesWithTheFirstSaveAfterItsRelease(): void
+    {
+        $this->save('leased');
+        $lease = $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
+        self::assertNotNull($lease);
+
+        $this->saveOneMinuteApart('one', 'two', 'three', 'four');
+
+        self::assertSame(['leased', 'two', 'three', 'four'], $this->commitsOf(self::PROJECT));
+        self::assertStringEqualsFile($lease->folder.'/results', "leased\n");
+
+        $lease->release();
+        $this->saveOneMinuteApart('five');
+
+        self::assertSame(['three', 'four', 'five'], $this->commitsOf(self::PROJECT));
+        self::assertDirectoryDoesNotExist($this->projectFolder(self::PROJECT).'/.pins/'.basename(dirname($lease->folder)));
+    }
+
+    public function testAnEntryLeasedTwiceStaysUntilBothLeasesAreReleased(): void
+    {
+        $this->save('leased');
+        $first = $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
+        $second = $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
+        self::assertNotNull($first);
+        self::assertNotNull($second);
+
+        $first->release();
+        $this->saveOneMinuteApart('one', 'two', 'three');
+
+        self::assertSame(['leased', 'one', 'two', 'three'], $this->commitsOf(self::PROJECT));
+        $second->release();
+    }
+
+    /**
+     * @return iterable<string, array{string, int}>
+     */
+    public static function agesOfAnEntry(): iterable
+    {
+        yield 'one second before the minute' => ['+59 seconds', 0];
+        yield 'the whole minute' => ['+60 seconds', 1];
+        yield 'two hours' => ['+2 hours', 120];
+        yield 'a clock set back' => ['-1 hour', 0];
+    }
+
+    #[DataProvider('agesOfAnEntry')]
+    public function testALeaseNamesTheAgeOfItsEntryInWholeMinutes(string $later, int $minutes): void
+    {
+        $this->save('first');
+        $this->clock->modify($later);
+
+        self::assertSame($minutes, $this->caches()->leaseOfTheKey(self::PROJECT, $this->key())?->ageInMinutes);
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function damagedRecords(): iterable
+    {
+        yield 'no JSON' => ['{'];
+        yield 'no commit' => ['{"saved_at":"2026-11-20T10:00:00.000000Z"}'];
+        yield 'no save time' => ['{"commit":"first"}'];
+        yield 'a save time that is none' => ['{"commit":"first","saved_at":"yesterday"}'];
+    }
+
+    #[DataProvider('damagedRecords')]
+    public function testAnEntryWithADamagedRecordIsNotLeased(string $record): void
+    {
+        $this->save('first');
+        new Filesystem()->dumpFile($this->entriesOf(self::PROJECT)[0].'/entry.json', $record);
+
+        $this->expectException(IOException::class);
+        $this->expectExceptionMessage('is damaged');
+
+        (void) $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
+    }
+
+    public function testAnEntryWithoutItsCacheFolderIsNotLeasedBecauseTheEngineWouldRefuseTheMount(): void
+    {
+        $this->save('first');
+        new Filesystem()->remove($this->entriesOf(self::PROJECT)[0].'/cache');
+
+        $this->expectException(IOException::class);
+        $this->expectExceptionMessage('is damaged');
+
+        (void) $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-gates-caches-'.bin2hex(random_bytes(6));
@@ -137,12 +269,26 @@ final class GatesCachesTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    private function save(string $commit, string $repository = self::PROJECT): void
+    private function save(string $commit, string $repository = self::PROJECT, ?GatesCacheKey $key = null): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/run/results', $commit."\n");
+        $this->caches()->save($this->folder.'/run', new GatesCacheOrigin($repository, $commit, $key ?? $this->key()));
+    }
+
+    private function saveOneMinuteApart(string ...$commits): void
+    {
+        foreach ($commits as $commit) {
+            $this->clock->sleep(60);
+            $this->save($commit);
+        }
+    }
+
+    // A new store each time, because the save and the leases come from different processes.
+    private function caches(): GatesCaches
     {
         $filesystem = new Filesystem();
-        $filesystem->dumpFile($this->folder.'/run/results', $commit."\n");
-        $caches = new GatesCaches($this->store(), new LockFactory(new FlockStore($this->folder.'/locks')), $filesystem, new DependencySnapshotLinks($filesystem), $this->clock);
-        $caches->save($this->folder.'/run', new GatesCacheOrigin($repository, $commit, $this->key()));
+
+        return new GatesCaches($this->store(), new LockFactory(new FlockStore($this->folder.'/locks')), $filesystem, new DependencySnapshotLinks($filesystem), new DependencySnapshotPins($filesystem), $this->clock);
     }
 
     /**
@@ -172,6 +318,11 @@ final class GatesCachesTest extends TestCase
     private function key(): GatesCacheKey
     {
         return GatesCacheKey::of("100644 blob abc\tcomposer.lock\0", '8.5.12');
+    }
+
+    private function anotherKey(): GatesCacheKey
+    {
+        return GatesCacheKey::of("100644 blob def\tcomposer.lock\0", '8.5.12');
     }
 
     private function store(): string

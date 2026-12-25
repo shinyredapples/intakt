@@ -12,6 +12,7 @@ use Intakt\Core\HandBack\Contract\HandBackNotChecked;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
 use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\HandBack\Domain\CheckResultLine;
+use Intakt\Core\HandBack\Infrastructure\GatesCacheLease;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
@@ -41,6 +42,8 @@ final readonly class CheckHeadInJob
 
     public const string DEPENDENCIES = '/input/dependencies';
 
+    public const string GATES_CACHE = '/input/gates-cache';
+
     public const string RESULT = 'check-result';
 
     public const string LOG = 'check.log';
@@ -61,7 +64,7 @@ final readonly class CheckHeadInJob
 
     public function __construct(
         private CheckDependencies $dependencies,
-        private MainGatesCache $gatesCache,
+        private CheckGatesCache $gatesCache,
         private JobRunner $jobs,
         private Gate $gate,
         private Filesystem $filesystem,
@@ -109,7 +112,7 @@ final readonly class CheckHeadInJob
                 new JobId('check-'.substr($head->commit, 0, 40)),
                 $head->image,
                 $this->commandOf($head, $dependencies, $cache),
-                $this->inputsOf($head, $dependencies),
+                $this->inputsOf($head, $dependencies, $cache),
                 new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
                 $this->egress(),
                 $cache?->folder,
@@ -122,12 +125,14 @@ final readonly class CheckHeadInJob
             $lastStep = $this->lastStepOf($result, $outcome->log);
             $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
 
-            if ($cache instanceof GatesCacheRun) {
+            // Main's own head only, because later checks run what the store holds and nobody approved a pull request's yet.
+            if ($cache instanceof GatesCacheRun && $head->isMain()) {
                 $this->gatesCache->save($cache, $result, $lastStep);
             }
 
             return $outcome;
         } finally {
+            // Only once the job is gone, because it mounts the leased entry and fills the folder.
             if ($cache instanceof GatesCacheRun) {
                 $this->gatesCache->discard($cache);
             }
@@ -137,7 +142,7 @@ final readonly class CheckHeadInJob
     private function commandOf(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): JobCommand
     {
         $script = $this->filesystem->readFile($this->checkScript);
-        $options = $cache?->scriptArguments() ?? [];
+        $options = $this->gatesCache->scriptArguments($head, $cache);
 
         if ($dependencies instanceof CheckSnapshot) {
             // The script probes the platform again and swaps the install for the generate step only once it copied the snapshot, so a check that cannot use it still installs.
@@ -159,9 +164,13 @@ final readonly class CheckHeadInJob
     /**
      * @return list<JobInput>
      */
-    private function inputsOf(CheckedHead $head, ?CheckSnapshot $dependencies): array
+    private function inputsOf(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): array
     {
         $inputs = [new JobInput($head->repository, self::MIRROR), ...$head->inputs];
+
+        if ($cache?->lease instanceof GatesCacheLease) {
+            $inputs[] = new JobInput($cache->lease->folder, self::GATES_CACHE);
+        }
 
         if ($dependencies instanceof CheckSnapshot) {
             $inputs[] = new JobInput($dependencies->lease->folder, self::DEPENDENCIES);

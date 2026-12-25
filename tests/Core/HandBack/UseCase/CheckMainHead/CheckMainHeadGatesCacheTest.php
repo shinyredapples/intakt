@@ -13,9 +13,9 @@ use Intakt\Core\HandBack\Infrastructure\GatesCaches;
 use Intakt\Core\HandBack\UseCase\CheckHandBack\RepositoryGit;
 use Intakt\Core\HandBack\UseCase\CheckMainHead\CheckMainHead;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckedHead;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckGatesCache;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\CheckHeadInJob;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\GatesCacheRun;
-use Intakt\Core\HandBack\UseCase\RunCheckJob\MainGatesCache;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -42,7 +42,7 @@ use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Process\Process;
 use Throwable;
 
-#[CoversClass(MainGatesCache::class)]
+#[CoversClass(CheckGatesCache::class)]
 #[CoversClass(GatesCacheRun::class)]
 #[CoversClass(CheckHeadInJob::class)]
 #[UsesClass(CheckMainHead::class)]
@@ -151,6 +151,30 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         self::assertDirectoryDoesNotExist($check->kept->hostPath);
     }
 
+    public function testACheckOfMainStartsFromTheEntryOfItsOwnKeyAndSavesItsResultsAsANewOne(): void
+    {
+        $main = $this->givenMainLocks();
+        $this->givenAnEntrySavedUnder($this->keyOfMain(), 'one hour ago');
+
+        $this->whenMainIsChecked($this->passingRunner());
+
+        $command = [...$this->ranCheck()->command];
+        self::assertSame(['--warm-from', '/input/gates-cache', 'one hour ago', '60'], array_slice($command, (int) array_search('--warm-from', $command, true), 4));
+        self::assertCount(2, $this->entries());
+        self::assertStringContainsString($main, new Filesystem()->readFile($this->entries()[1].'/entry.json'));
+    }
+
+    public function testACheckOfMainStartsFromNoEntryOfAnotherKeyBecauseItWouldSaveItsResultsUnderItsOwn(): void
+    {
+        $this->givenMainLocks();
+        $this->givenAnEntrySavedUnder(GatesCacheKey::of('other gates', '8.5.12'), 'one hour ago');
+
+        $this->whenMainIsChecked($this->passingRunner());
+
+        self::assertNotContains('--warm-from', [...$this->ranCheck()->command]);
+        self::assertCount(2, $this->entries());
+    }
+
     public function testACheckWithADependencySnapshotTakesItsPlatformAndProbesOnce(): void
     {
         $this->givenMainLocks();
@@ -201,7 +225,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($runner));
         self::assertNull($this->ranCheck()->kept);
-        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+        self::assertSame(['A check runs without a gates cache.'], $this->warnings());
     }
 
     public function testAMainWhoseGatesGitCannotListLeavesTheCheckWithoutAGatesCacheAndIsLogged(): void
@@ -216,7 +240,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
         self::assertNull($this->ranCheck()->kept);
-        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+        self::assertSame(['A check runs without a gates cache.'], $this->warnings());
     }
 
     /**
@@ -241,7 +265,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($runner));
         self::assertNull($this->ranCheck()->kept);
-        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+        self::assertSame(['A check runs without a gates cache.'], $this->warnings());
     }
 
     public function testTheKeyFollowsTheFilesOfTheGates(): void
@@ -281,7 +305,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         }));
 
         self::assertSame(CheckVerdict::Passed, $verdict);
-        self::assertSame(['Saving the gates cache of a check of main failed.', 'The gates cache folder of a check of main could not be removed.'], $this->warnings());
+        self::assertSame(['Saving the gates cache of a check of main failed.', 'The gates cache folder of a check could not be removed.'], $this->warnings());
         self::assertSame([], $this->entries());
     }
 
@@ -298,7 +322,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
         self::assertNull($this->ranCheck()->kept);
-        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+        self::assertSame(['A check runs without a gates cache.'], $this->warnings());
         self::assertTrue(new CheckJobsFor($this->history->folder)->locks()->createLock('intakt-gates-cache-run-'.$main, ttl: null)->acquire());
     }
 
@@ -309,7 +333,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
         self::assertNull($this->ranCheck()->kept);
-        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+        self::assertSame(['A check runs without a gates cache.'], $this->warnings());
     }
 
     public function testALockStoreThatIsDownLeavesTheCheckWithoutAGatesCache(): void
@@ -318,7 +342,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->verdictWithRunLocksOn(new FailingLockStore()));
         self::assertNull($this->ranCheck()->kept);
-        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+        self::assertSame(['A check runs without a gates cache.'], $this->warnings());
     }
 
     public function testALockThatCannotBeReleasedLeavesTheVerdictAndTheSavedCache(): void
@@ -327,7 +351,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->verdictWithRunLocksOn(new UnreleasableLockStore()));
         self::assertCount(1, $this->entries());
-        self::assertSame(['The gates cache lock of a check of main could not be released.'], $this->warnings());
+        self::assertSame(['The gates cache lock of a check could not be released.'], $this->warnings());
     }
 
     public function testASecondCheckOfTheSameCommitLeavesTheRunningOnesFolderAlone(): void
@@ -419,6 +443,18 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         $this->history->push('main');
 
         return $main;
+    }
+
+    private function givenAnEntrySavedUnder(GatesCacheKey $key, string $commit): void
+    {
+        $saved = $this->history->folder.'/saved';
+        new Filesystem()->dumpFile($saved.'/cs.cache', "saved before\n");
+        new CheckJobsFor($this->history->folder)->gatesCaches('2026-11-20 09:00:00 UTC')->save($saved, new GatesCacheOrigin((string) realpath($this->history->mirror), $commit, $key));
+    }
+
+    private function keyOfMain(): GatesCacheKey
+    {
+        return GatesCacheKey::of($this->history->inMirror('ls-tree', '-r', '-z', '--full-tree', 'main', '--', 'composer.lock', 'config/gates'), '8.5.12');
     }
 
     /**

@@ -4,9 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\HandBack\Infrastructure;
 
+use Closure;
+use DateTimeImmutable;
 use DateTimeZone;
 use FilesystemIterator;
+use Intakt\Core\HandBack\Domain\GatesCacheKey;
 use Intakt\Core\HandBack\Domain\GatesCacheOrigin;
+use NoDiscard;
 use SplFileInfo;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -14,7 +18,7 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 
-// Only the orchestrator's own process writes here, because a later check is to trust what it holds: a check job fills a folder of its own, which is copied in once the job is gone.
+// Only the orchestrator's own process writes here, because a later check trusts what it holds: a check job gets one entry's cache as a read-only bind and fills a folder of its own, and only that of main's check is copied in once the job is gone.
 final readonly class GatesCaches
 {
     public const string INCOMING = '.incoming';
@@ -33,12 +37,15 @@ final readonly class GatesCaches
     // The save time first, so the names sort by age.
     private const string NAME = '/\A\d{8}T\d{6}\.\d{6}Z-[0-9a-f]{64}\z/D';
 
+    private const string SAVED_AT = 'Y-m-d\TH:i:s.u\Z';
+
     public function __construct(
         #[Autowire('%kernel.project_dir%/var/gates-caches')]
         private string $directory,
         private LockFactory $locks,
         private Filesystem $filesystem,
         private DependencySnapshotLinks $links,
+        private DependencySnapshotPins $pins,
         private ClockInterface $clock,
     ) {
     }
@@ -50,14 +57,33 @@ final readonly class GatesCaches
         $lock->acquire(true);
 
         try {
-            $project = $this->directory.'/'.hash('sha256', $origin->repository);
+            $project = $this->projectFolderOf($origin->repository);
             $this->filesystem->mkdir($project, 0o700);
             // What an interrupted save or removal left, because nothing else ever reclaims it.
             $this->filesystem->remove([$this->directory.'/'.self::INCOMING, $this->directory.'/'.self::OUTGOING]);
+            $this->pins->removeTheOrphansIn($project);
             $this->trimAllBut($this->published($cache, $origin, $project), $project);
         } finally {
             $lock->release();
         }
+    }
+
+    // For a head that saves nothing, so any entry of the project will do: each analyser drops the results its own inputs no longer match.
+    #[NoDiscard('the lease pins the entry and must be released')]
+    public function leaseOfTheKeyOrTheNewest(string $repository, GatesCacheKey $key): ?GatesCacheLease
+    {
+        return $this->leaseOfTheKey($repository, $key) ?? $this->leaseOfTheNewest($repository, static fn (): bool => true);
+    }
+
+    #[NoDiscard('the lease pins the entry and must be released')]
+    public function leaseOfTheKey(string $repository, GatesCacheKey $key): ?GatesCacheLease
+    {
+        return $this->leaseOfTheNewest($repository, static fn (string $name): bool => str_ends_with($name, '-'.$key->value));
+    }
+
+    private function projectFolderOf(string $repository): string
+    {
+        return $this->directory.'/'.hash('sha256', $repository);
     }
 
     // Published by one rename, so no folder under an entry's name ever holds a partial cache.
@@ -68,21 +94,19 @@ final readonly class GatesCaches
         $name = $savedAt->format('Ymd\THis.u\Z').'-'.$origin->key->value;
         $this->filesystem->mirror($cache, $incoming.'/'.self::CACHE);
         $this->links->keepInside($incoming.'/'.self::CACHE, $cache);
-        $this->filesystem->dumpFile($incoming.'/'.self::ENTRY, json_encode(['commit' => $origin->commit, 'saved_at' => $savedAt->format('Y-m-d\TH:i:s.u\Z')], JSON_THROW_ON_ERROR)."\n");
+        $this->filesystem->dumpFile($incoming.'/'.self::ENTRY, json_encode(['commit' => $origin->commit, 'saved_at' => $savedAt->format(self::SAVED_AT)], JSON_THROW_ON_ERROR)."\n");
         $this->move($incoming, $project.'/'.$name);
 
         return $name;
     }
 
-    // The entry just saved always stays, because a clock set back would otherwise make it the oldest.
+    // The entry just saved always stays, because a clock set back would otherwise make it the oldest; a leased one stays past the count, because a running check mounts it.
     private function trimAllBut(string $saved, string $project): void
     {
         $older = array_values(array_diff($this->entriesNewestFirst($project), [$saved]));
 
         foreach (array_slice($older, self::KEPT - 1) as $name) {
-            // Moved from under its name first, so a removal stopped half-way leaves no partial entry.
-            $this->move($project.'/'.$name, $this->directory.'/'.self::OUTGOING);
-            $this->filesystem->remove($this->directory.'/'.self::OUTGOING);
+            $this->removeUnlessLeased($project, $name);
         }
     }
 
@@ -106,10 +130,83 @@ final readonly class GatesCaches
         return $names;
     }
 
+    // Only with the pin taken exclusively, which fails while any check holds its shared pin.
+    private function removeUnlessLeased(string $project, string $name): void
+    {
+        $pin = $this->pins->of($project, $name);
+
+        if (!$pin->acquire(false)) {
+            return;
+        }
+
+        try {
+            // Moved from under its name first, so a removal stopped half-way leaves no partial entry.
+            $this->move($project.'/'.$name, $this->directory.'/'.self::OUTGOING);
+            $this->filesystem->remove($this->directory.'/'.self::OUTGOING);
+            $this->pins->removeTheFolderOf($project, $name);
+        } finally {
+            $pin->release();
+        }
+    }
+
     private function move(string $from, string $to): void
     {
         if (!@rename($from, $to)) {
             throw new IOException(sprintf('%s could not be moved to %s in the gates cache store', basename($from), basename($to)), path: $from);
         }
+    }
+
+    /**
+     * @param Closure(string): bool $matching
+     */
+    private function leaseOfTheNewest(string $repository, Closure $matching): ?GatesCacheLease
+    {
+        $project = $this->projectFolderOf($repository);
+
+        if (!is_dir($project)) {
+            return null;
+        }
+
+        // The lock a save trims under, so no entry goes between its choice and its pin.
+        $lock = $this->locks->createLock(self::STORE_LOCK, ttl: null);
+        $lock->acquire(true);
+
+        try {
+            $name = array_find($this->entriesNewestFirst($project), $matching);
+
+            return null === $name ? null : $this->pinned($project, $name);
+        } finally {
+            $lock->release();
+        }
+    }
+
+    // Read before it is pinned, so a damaged entry leaves no pin behind.
+    private function pinned(string $project, string $name): ?GatesCacheLease
+    {
+        [$commit, $savedAt] = $this->recordOf($project.'/'.$name);
+        // Never below zero, because the clock can have been set back since the save.
+        $minutes = max(0, intdiv($this->clock->now()->getTimestamp() - $savedAt->getTimestamp(), 60));
+        $pin = $this->pins->of($project, $name);
+
+        // Tried without waiting, because only a removal holds a pin exclusively, and that entry is on its way out.
+        return $pin->acquireRead(false) ? new GatesCacheLease($project.'/'.$name.'/'.self::CACHE, $commit, $minutes, $pin) : null;
+    }
+
+    /**
+     * @return array{string, DateTimeImmutable}
+     */
+    private function recordOf(string $entry): array
+    {
+        $record = json_decode($this->filesystem->readFile($entry.'/'.self::ENTRY), true);
+        $commit = is_array($record) ? $record['commit'] ?? null : null;
+        $savedAt = is_array($record) ? $record['saved_at'] ?? null : null;
+        $moment = is_string($savedAt) ? DateTimeImmutable::createFromFormat(self::SAVED_AT, $savedAt, new DateTimeZone('UTC')) : false;
+
+        // The folder too, because the engine refuses the whole check job over a mount whose source is missing.
+        if (!is_string($commit) || !$moment instanceof DateTimeImmutable || !is_dir($entry.'/'.self::CACHE)) {
+            throw new IOException(sprintf('the gates cache entry %s is damaged', basename($entry)), path: $entry);
+        }
+
+        return [$commit, $moment];
     }
 }
