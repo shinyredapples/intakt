@@ -164,7 +164,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         $this->errors = [self::SPENT_PLAN];
         $message = $this->startedReviewer();
         $vendor = $this->vendor([]);
-        (void) $this->waitOf($message, $vendor);
+        $this->waitOf($message, $vendor);
 
         $this->errors = [];
         $this->windows->clear();
@@ -224,7 +224,12 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         // Its own ledger on the same database, because the fixture that holds the round's ledger takes the job reviewer, which cools accounts down.
         $ledger = new DoctrineLedger(self::getContainer()->get('doctrine'), new NativeClock());
         $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), $this->windows, new LockFactory(new InMemoryStore()), new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), [Provider::Codex->value => [Account::DEFAULT], Provider::OpenAi->value => [Account::DEFAULT]]);
-        $this->fixture = new RoundFixture(self::getContainer(), checkoutRoot: $this->folder.'/checkout', engine: new ContainerEngine('docker'), jobReviewer: $this->reviewerInJob());
+        $this->fixture = new RoundFixture(
+            self::getContainer(),
+            checkoutRoot: $this->folder.'/checkout',
+            engine: new ContainerEngine('docker'),
+            jobReviewer: $this->reviewerInJob(),
+        );
         $this->fixture->startAtHead(RoundFixture::CHANGE, $head);
 
         return $this->fixture->bus->messages[0];
@@ -272,7 +277,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     }
 
     /**
-     * @param list<array{provider: string, model: string}> $substitutes
+     * @param list<array{provider: string, model: non-empty-string}> $substitutes
      */
     private function vendor(array $substitutes): Vendor
     {
