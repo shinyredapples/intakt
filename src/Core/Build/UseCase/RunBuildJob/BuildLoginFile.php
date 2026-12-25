@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 use Closure;
 use DateTimeInterface;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Build\Contract\BuildLoginFiles;
 use Intakt\Core\Job\Contract\JobInput;
 use SplFileInfo;
 use SplFileObject;
@@ -20,8 +21,6 @@ use Symfony\Component\Finder\Finder;
 // The login a build job holds, as a read-only input file, because a command line shows in process lists and a job takes no environment from the orchestrator.
 final readonly class BuildLoginFile
 {
-    private const string PREFIX = 'build-login-';
-
     private const int LEFT_BEHIND_AFTER_SECONDS = RunBuildJob::SECONDS + 60;
 
     public function __construct(
@@ -67,7 +66,7 @@ final readonly class BuildLoginFile
         }
 
         try {
-            $leftBehind = new Finder()->files()->in($this->folder)->depth('== 0')->name(self::PREFIX.'*')->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $leftBehind = new Finder()->files()->in($this->folder)->depth('== 0')->name(BuildLoginFiles::PREFIX.'*')->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
             $this->filesystem->remove($leftBehind);
         } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing it, and a file that stays is tried again.
@@ -93,7 +92,7 @@ final readonly class BuildLoginFile
     private function written(AccountLogin $login): SplFileObject
     {
         $this->filesystem->mkdir($this->folder, 0o700);
-        $file = $this->filesystem->tempnam($this->folder, self::PREFIX);
+        $file = $this->filesystem->tempnam($this->folder, BuildLoginFiles::PREFIX);
         $held = new SplFileObject($file);
 
         if (!$held->flock(LOCK_EX)) {

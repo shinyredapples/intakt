@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Build\Contract\BuildLoginFiles;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\JobCause;
@@ -117,7 +118,7 @@ final readonly class ReviewJob
             $reader = $this->readerFor($request);
             $probes = $this->probeFolderFor($request);
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress, heldLogin: $request->heldLogin());
 
             return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
         } finally {
@@ -154,7 +155,7 @@ final readonly class ReviewJob
         return $absolute;
     }
 
-    // Because a killed worker never reaches the finally that removes its login; past the job's time limit and only once its lock is free, so no job that runs, or that its engine is still starting, reads the file.
+    // Because a killed worker never reaches the finally that removes its login; past a review's time limit and only once its lock is free, so no job that runs, a longer build included, or that its engine is still starting, reads the file. A build's login too, because the next build with a login may be long in coming.
     private function removeInputsLeftBehind(): void
     {
         // A folder that cannot be listed is left as it is, because Finder would fail the review for a cleanup that only has to happen some time.
@@ -162,7 +163,7 @@ final readonly class ReviewJob
             return;
         }
         try {
-            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*', ProbeFolder::PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
+            $leftBehind = new Finder()->files()->in($this->promptFolder)->depth('== 0')->name([self::LOGIN_PREFIX.'*', self::PROMPT_PREFIX.'*', self::READER_PREFIX.'*', ProbeFolder::PREFIX.'*', BuildLoginFiles::PREFIX.'*'])->filter($this->isFree(...))->date('before '.$this->clock->now()->modify(sprintf('-%d seconds', self::LEFT_BEHIND_AFTER_SECONDS))->format(DateTimeInterface::ATOM));
             $this->filesystem->remove(ProbeFolder::withFoldersOf(array_keys(iterator_to_array($leftBehind))));
         } catch (IOException|AccessDeniedException) {
             // Ignored, because another worker may be removing the same file, and a file that stays is tried again before the next review.

@@ -22,6 +22,8 @@ final readonly class JobSpec
         public JobLimits $limits,
         public JobEgress $egress,
         public ?JobKeptFolder $kept = null,
+        // Never handed to the job, which gets its login as an input; the runner needs the value to keep it out of the ledger.
+        public ?HeldLogin $heldLogin = null,
     ) {
     }
 }

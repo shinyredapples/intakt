@@ -1405,6 +1405,20 @@ final class BuildTaskTest extends TestCase
         self::assertSame(BuildVerdict::NoCommits->reason(), $ledger->payloads()[3]['failure']);
     }
 
+    public function testABuildJobThatCannotReadItsLoginFailsTheBuildJobStepNamingTheLogin(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, RunBuildJob::LOGIN_NOT_READ), OutputFiles::of([RunBuildJob::LOG => "the login cannot be read\n"])));
+        $this->runner = $runner;
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::BuildJob, 'the build job could not read its login'], [$outcome->last, $outcome->failure]);
+        self::assertSame(['build_job', 'failed', 'the build job could not read its login'], [$ledger->payloads()[3]['step'], $ledger->payloads()[3]['outcome'], $ledger->payloads()[3]['failure']]);
+        self::assertNull($this->remoteTip());
+    }
+
     public function testAQuestionThatBreaksTheQuestionRuleEndsAtTheBuildJobStepWithItsVerdictAndParksNothing(): void
     {
         new Filesystem()->dumpFile($this->output.'/'.RunBuildJob::QUESTION, '{"question":"PLANT-question","choices":[],"recommendation":"x"}');
@@ -2541,8 +2555,9 @@ final class BuildTaskTest extends TestCase
         $git = new RepositoryGit(new HardenedGit());
         $checks = new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan($this->scanner));
         $files = new HandBackFile($checkout, $this->handBackFiles, $this->mirrors.'-hand-backs');
-        $dependencies = new CheckJobsFor($this->mirrors.'-checks')->dependencies($this->checkRunner, new PhpGate());
-        $heads = new CheckHeadInJob($dependencies, $this->checkRunner, new PhpGate(), new Filesystem(), $this->checkClock, new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
+        $jobs = new CheckJobsFor($this->mirrors.'-checks');
+        $dependencies = $jobs->dependencies($this->checkRunner, new PhpGate());
+        $heads = new CheckHeadInJob($dependencies, $jobs->mainGatesCache($this->checkRunner, new PhpGate()), $this->checkRunner, new PhpGate(), new Filesystem(), $this->checkClock, new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
         $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $heads);
 
         // The parked-task table alone, because a parking that works is proven on the install's own database in BuildTaskParksOnSqliteTest.

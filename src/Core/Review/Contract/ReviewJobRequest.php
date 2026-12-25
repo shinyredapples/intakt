@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\Contract;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Platform\Contract\HeldCredentialSpans;
 use Intakt\Core\Platform\Contract\RedactedSpans;
 use Intakt\Core\Platform\Contract\Redaction;
@@ -80,6 +81,12 @@ final readonly class ReviewJobRequest implements Redactor
     public function loginRedaction(): Redactor
     {
         return new self($this->project, $this->checkout, $this->head, $this->reviewer, $this->model, '', $this->login);
+    }
+
+    // For the job's runner, because an address the job was refused is recorded for good and may hold the login.
+    public function heldLogin(): ?HeldLogin
+    {
+        return $this->login instanceof AccountLogin ? new HeldLogin(...$this->secretsOf($this->login)) : null;
     }
 
     // A Codex login is a whole auth.json, and a CLI that leaks it quotes one token of it, never the file; every value under its tokens is held, so a new token kind Codex adds is held too.
