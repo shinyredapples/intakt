@@ -32,9 +32,7 @@ final readonly class HeldLogin
         $decoded = strtolower(rawurldecode($address));
         $spans = new RedactedSpans();
 
-        /** @var list<string> $values */
-        $values = $this->values->getValue();
-        foreach ($values as $value) {
+        foreach ($this->values->getValue() as $value) {
             $at = -1;
             while (false !== $at = strpos($decoded, $value, $at + 1)) {
                 $spans->add($places[$at], $places[$at + strlen($value)]);

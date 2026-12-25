@@ -83,7 +83,7 @@ final readonly class ReviewJobRequest implements Redactor
         return new self($this->project, $this->checkout, $this->head, $this->reviewer, $this->model, '', $this->login);
     }
 
-    // For the job's runner, which redacts it from the addresses the job was refused before they are recorded.
+    // For the job's runner, because an address the job was refused is recorded for good and may hold the login.
     public function heldLogin(): ?HeldLogin
     {
         return $this->login instanceof AccountLogin ? new HeldLogin(...$this->secretsOf($this->login)) : null;

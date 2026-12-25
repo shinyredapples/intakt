@@ -163,7 +163,7 @@ final class EgressProxyTest extends TestCase
         self::assertEquals([new EgressRefusal('GET', 'http://outside.example/[redacted]/upload')], $refusals);
     }
 
-    // The proxy logs a host in lower case, whatever the job asked for.
+    // In lower case, because the proxy logs a host so whatever the job asked for.
     public function testALoginInTheHostOfARefusedTunnelIsRedactedInTheLowerCaseOfTheLog(): void
     {
         $refusals = new EgressLog()->refusalsIn(str_replace('outside', 'plant-login', self::REFUSED_TUNNEL).PHP_EOL, new HeldLogin('PLANT-Login'));
@@ -171,7 +171,7 @@ final class EgressProxyTest extends TestCase
         self::assertEquals([new EgressRefusal('CONNECT', '[redacted].example:443')], $refusals);
     }
 
-    // The cut falls after the first, a middle and the last but one byte of the login, and right before and after it.
+    // Right after the login, after its last but one, a middle and its first byte, and right before it, because a cut inside it would leave its start.
     #[TestWith([244])]
     #[TestWith([245])]
     #[TestWith([250])]

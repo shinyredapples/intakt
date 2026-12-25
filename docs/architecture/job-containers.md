@@ -113,7 +113,9 @@ Only refused requests are logged (`access_log none` for the allowed tunnels and 
 
 Each distinct refusal (method and target, a target of printable ASCII, cut to 255 bytes) becomes one `job_egress_refused` event (`job`, `method`, `target`) before `job_ended`, at most 20 per job (`EgressLog::MAX_REFUSALS`).
 
-A job can put its login in an address it asks for, and the ledger is append-only. So `HeldLogin::redactedIn()` replaces the login in the whole target with `[redacted]` first; only then are equal refusals dropped and the target cut, so a cut inside the login leaves no part of it. The login is found in any letter case, because Squid logs a host in lower case, and percent-encoded. A login the job split or encoded in another way is not found.
+A job can put its login in an address it asks for, and the ledger is append-only. So `HeldLogin::redactedIn()` replaces the login in the whole target with `[redacted]` first; only then are equal refusals dropped and the target cut, so a cut inside the login leaves no part of it.
+
+The login is found in any letter case, because Squid logs a host in lower case, and percent-encoded. A login the job split or encoded in another way is not found.
 
 The same list (`Job/Contract/EgressRefusal`) reaches the caller as `JobResult::$egressRefusals` (empty for a job without egress), so a caller can read its job's failure from a refusal without querying the ledger; the review job does so for a refused Codex refresh ([Review job](review-job.md)).
 
