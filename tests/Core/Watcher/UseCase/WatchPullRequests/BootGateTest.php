@@ -108,7 +108,7 @@ final class BootGateTest extends KernelTestCase
     private const string REBUILT_IMAGE_ID = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
     private const string EMPTY_LOG_TIMEOUT = 'no answer within 30 seconds: the server log is empty';
     private const string REFUSED = 'composer install failed: The "https://codeload.github.com/acme/widgets/legacy.zip/1" file could not be downloaded (HTTP/2 429)';
-    private const string BOOT_IMAGE_ID ='sha256:3333333333333333333333333333333333333333333333333333333333333333';
+    private const string BOOT_IMAGE_ID = 'sha256:3333333333333333333333333333333333333333333333333333333333333333';
 
     private EntityManagerInterface $entities;
     /** @var list<object> */
