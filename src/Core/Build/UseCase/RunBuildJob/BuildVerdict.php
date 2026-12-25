@@ -29,7 +29,7 @@ enum BuildVerdict: string
             self::RemainderRefused => 'the build handed back a remainder that breaks the remainder rule',
             self::RemainderNotCollected => 'the build job could not collect the work the build left out for size',
             self::LoginNotRead => 'the build job could not read its login',
-            self::MemoryKilled =>'the build job ran out of memory',
+            self::MemoryKilled => 'the build job ran out of memory',
             self::TimedOut => 'the build job ran out of time',
             self::NoResult => 'the build job left an output the runner refuses to read or could not clear its output',
         };
