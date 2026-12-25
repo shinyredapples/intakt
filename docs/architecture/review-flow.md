@@ -94,7 +94,7 @@ The votes are counted once, when the verdict step is done: `DecidedRounds::recor
 
 `RoundLedger::judgeDone()` records the counted decision of each reviewer that gave a verdict under `votes` in `judge_done` (reviewer id to `approve`, `changes` or `blocked`).
 
-`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result.
+`ReviewChange` (the console and JSON output), `VerdictForTheLoop` (the verdict the loop reads) and the dashboard's review page (`LedgerRounds`) all count those votes for the quorum through `ChangeDecision`, so the three get one quorum result. It also holds the vote of a reviewer without a verdict, and `publishedFromRows()` gives the [task report](task-report.md#the-other-loops-tasks) a round's published verdict from its rows.
 
 The Review callers (those two and the round budget in `DecidedRounds`) decide a round through `UseCase\ReviewChange\RoundDecision`: `votesOf()` turns each reviewer into a vote (blocked without a verdict, the counted vote else, the given verdict for a round judged before votes were counted) and `of()` gives `blocked` for a replay or a round without a quorum, else `ChangeDecision` over the quorum.
 
@@ -501,7 +501,7 @@ A P1 or P2 repeat of such an open claim starts again under a new id at the revie
 
 `SizePushedHead` compares the size of every pushed head, in characters, with the project's `review_size_limit` ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)). It asks `Contract\ReviewSizeLimits::for(<project>)`, which returns the default for a project without a limit of its own.
 
-A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. A head that a rework pushed is measured again like any other.
+A head at the limit proceeds. A head past it is handed to the Maintainer for a split: no round starts for it, it is not sent back and it is not held. Where Intakt publishes its reviews, the head gets the [published size hand-over](lanes.md#the-published-size-hand-over). A head that a rework pushed is measured again like any other.
 
 The setting is split off in `config/packages/ai.php` like `review_job` and validated by `Infrastructure\ReviewSizeLimitConfiguration`: a whole number of at least 1, by default `Contract\ReviewSizeLimit::DEFAULT_CHARACTERS` (200000). Anything else stops boot with a message naming the key.
 
@@ -1003,7 +1003,7 @@ The success path is unchanged: the `judge` transition queues `PublishVerdict` (`
 
 **Retrying an unpublished verdict** (issue #5351, part 1 of #5193). The same listener also calls `ReviewRound::armPublicationRetry()` in the judging transaction, so the round stores `publication_retry_at` (the clock plus 5 minutes) and `publication_retries` (0) with its judgement; migration `Version20261220110000` adds both columns, and a round judged before it has no deadline and reads as due.
 
-Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the hand-over recovery, so one failure stops none of the others).
+Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the two hand-over recoveries, so one failure stops none of the others).
 
 `RecoverVerdictPublication` acts only in `reviewer-for-loop` mode. It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and a round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
 
@@ -1029,7 +1029,7 @@ Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and 
 
 A round opening holds the change's lock until it commits, so a round of the same head opened after the first read is seen there and the older round is left alone.
 
-A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
+A collecting round completes when every reviewer is in (`ReviewRounds::completeLocked()`, which queues the judging), unless one ended with its replaced head ([Review rounds](review-rounds.md)). Otherwise each queued reviewer, and each running one whose hold ended or ran out, gets a `ReviewWithReviewer`, but only when the async queue holds no message for it (`ReviewerMessagesInQueue::holdsOneFor()`).
 
 The read is `Platform\Contract\QueuedMessages` (`AsyncQueuedMessages`), which the [check for stranded build claims](lanes.md#stranded-claims) uses too.
 
@@ -1199,7 +1199,7 @@ An `Error` status is still published but carries no verdict, so it is never reco
 
 That holds when the blocked `Error` comes with the comment that names each reviewer's reason (every vote `blocked`, issue #5192): the comment has no verdict block, so the round stays unpublished and its retry applies.
 
-The `Error` of a head the review lane handed over at its cycle limit belongs to no round, so it records nothing either ([The published hand-over](lanes.md#the-published-hand-over)).
+The `Error` of a head handed over at its [cycle limit](lanes.md#the-published-hand-over) or for its [size](lanes.md#the-published-size-hand-over) belongs to no round, so it records nothing either.
 
 The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment (one microsecond later when the clock reads a whole second, see below), and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 

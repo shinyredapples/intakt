@@ -6,7 +6,7 @@
 
 Your team already has a loop that builds issues. You want Intakt to take a few of them, without both building the same one. A label decides: Intakt builds only issues that carry its eligibility label. Everything else stays with your loop.
 
-**Not on a real provider yet.** A build job holds no login for the model provider, so a real build stops at its build step. The task is then marked `failed` and is not picked again. You can set the share up and check the list today. Wait with filling slots until build logins are built.
+**Not on a real provider yet.** A build's commands could read your Claude login, so Intakt stops every build at its build step until [#5877](https://github.com/shinyredapples/intakt/issues/5877) is done. The task is then marked `failed` and is not picked again. You can set the share up and check the list today.
 
 ## Decide what is Intakt's
 
@@ -75,7 +75,17 @@ php bin/console intakt:reviewer-for-loop:task-report alpha
 
 It prints one line per task for the last seven days: how often Intakt built it, how often a rework of its pull request was accepted, and how often it was handed over to a person, by cause. Totals follow. A head that was sent back and not reworked is not counted. A build that failed is not a hand-over by itself.
 
-The report shows no limits and no reset times. It covers Intakt's tasks only, not those of your other loop. [The reference](../reference/user-manual.md#the-task-report-intakts-builds-send-backs-and-hand-overs) says exactly what is counted.
+For a task merged in the week it also prints the cycles to merge (1 when the first pull request was merged without a rework) and the tokens the task used. The last total gives both per merged task. Intakt asks GitHub when its pull requests were merged, so the report needs the GitHub App from the setup.
+
+To see your other loop beside Intakt, name the account that opens its pull requests:
+
+```
+php bin/console intakt:reviewer-for-loop:task-report alpha --loop='my-loop[bot]'
+```
+
+This adds that loop's builds, send-backs and cycles to merge, and a table with both sides. `at least` marks a minimum, and `not recorded` a figure nobody wrote down.
+
+The report shows no limits and no reset times. [The reference](../reference/user-manual.md#the-task-report) says exactly what is counted.
 
 ## What it does not do yet
 

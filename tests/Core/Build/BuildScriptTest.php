@@ -64,7 +64,7 @@ final class BuildScriptTest extends TestCase
     private ?string $systemHead = null;
     private string $systemPath = self::SYSTEM_PATH;
     private ?string $source = null;
-    // Null by default, because the automated build passes no login file.
+    // Null by default, because a job started by hand with intakt:build:run passes no login file.
     private ?string $login = null;
     /** @var array<string, string> */
     private array $image = [];

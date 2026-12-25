@@ -42,9 +42,11 @@ final class AdvanceMainTest extends TestCase
     public function testMainMovesToExactlyTheSignedHeadAndGitVerifiesItsSignature(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
+        $updates = $this->scenario->updatesOf('main');
 
         self::assertSame(MainStanding::Landed, $this->advance($landing));
         self::assertSame($landing->head, $this->scenario->tipOf('main'));
+        self::assertSame($updates + 1, $this->scenario->updatesOf('main'));
         self::assertStringContainsString('Good "git" signature for orchestrator', $this->scenario->verifiedSignatureOf('main'));
     }
 
@@ -87,6 +89,18 @@ final class AdvanceMainTest extends TestCase
 
         self::assertSame(MainStanding::Moved, $this->advance($landing));
         self::assertSame($later, $this->scenario->tipOf('main'));
+    }
+
+    // Moved again after the read-back's fetch, because the mirror then lacks main's newest commit although main was read.
+    public function testARejectedPushToAMainThatMovesAgainAfterTheReadBacksFetchIsMovedAndNotRefused(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $first = $this->scenario->branch('other', 'd.txt', "four\n");
+        $second = $this->scenario->commitOn('other', 'e.txt', "five\n");
+        $this->scenario->moveDuringThePushAndAfterTheNextFetch('main', $first, $second);
+
+        self::assertSame(MainStanding::Moved, $this->advance($landing));
+        self::assertSame($second, $this->scenario->tipOf('main'));
     }
 
     public function testATaskBranchThatAdvancedAfterTheApprovalIsRefusedAndMainStays(): void
@@ -178,6 +192,27 @@ final class AdvanceMainTest extends TestCase
         self::assertSame($landing->main, $this->scenario->tipOf('main'));
     }
 
+    // Not refused, because main may have moved and nobody could look.
+    public function testARejectedPushWhoseReadBackFailsIsUnsettled(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->rejectPushes();
+        $this->scenario->failReadsAfterThePush();
+
+        self::assertSame(MainStanding::Unsettled, $this->advance($landing));
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    // Up to date on purpose, because git's answer tells where main was before the read and not where it is now.
+    public function testAnUpToDatePushWhoseReadBackFailsIsUnsettled(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->moveDuringThePushAndFailTheReadsAfterIt('main', $landing->head);
+
+        self::assertSame(MainStanding::Unsettled, $this->advance($landing));
+        self::assertSame($landing->head, $this->scenario->tipOf('main'));
+    }
+
     public function testAPushWhoseResponseWasLostCountsOnceMainIsReadBackAtTheHead(): void
     {
         $landing = $this->aSignedHeadThatHoldsMain();
@@ -204,6 +239,10 @@ final class AdvanceMainTest extends TestCase
 
         self::assertSame(MainStanding::Unsettled, $this->advance($landing));
         self::assertSame($landing->head, $this->scenario->tipOf('main'));
+
+        $this->scenario->letReadsWorkAgain();
+
+        self::assertSame(MainStanding::Landed, $this->standing($landing));
     }
 
     public function testMainThatMovedOnAfterTheLandingStillHoldsIt(): void
@@ -229,6 +268,41 @@ final class AdvanceMainTest extends TestCase
         self::assertSame(MainStanding::Moved, $this->standing($landing));
     }
 
+    public function testMainThatMovesOnAfterTheFetchStillHoldsTheHeadBelowTheCommitThatWasRead(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->move('main', $this->aCommitOnTopOfTheTaskBranch());
+        $latest = $this->scenario->commitOn('later', 'e.txt', "five\n");
+        $this->scenario->moveAfterTheFetch('main', $latest);
+
+        self::assertSame(MainStanding::Landed, $this->standing($landing));
+        self::assertSame($latest, $this->scenario->tipOf('main'));
+    }
+
+    public function testMainThatMovesOnAfterTheFetchWithoutTheHeadCanNoLongerTakeIt(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->fetchIntoTheMirror('task');
+        $this->scenario->move('main', $this->scenario->branch('other', 'd.txt', "four\n"));
+        $latest = $this->scenario->commitOn('other', 'e.txt', "five\n");
+        $this->scenario->moveAfterTheFetch('main', $latest);
+
+        self::assertSame(MainStanding::Moved, $this->standing($landing));
+        self::assertSame($latest, $this->scenario->tipOf('main'));
+    }
+
+    // Rewritten before the fetch and with a head the mirror lacks too, because a missing head alone would read as a main that moved.
+    public function testMainWhoseReadCommitTheFetchNoLongerBringsCannotBeRead(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->move('main', $this->scenario->branch('other', 'd.txt', "four\n"));
+        $this->scenario->moveDuringTheFetch('main', $landing->main);
+
+        $this->expectException(BranchNotPushed::class);
+
+        $this->standing($landing);
+    }
+
     // An unknown commit on purpose, because a mirror cloned again holds no head that never reached the remote.
     public function testAHeadTheMirrorDoesNotHoldIsNotOnMain(): void
     {
@@ -245,6 +319,31 @@ final class AdvanceMainTest extends TestCase
         $this->expectException(BranchNotPushed::class);
 
         $this->advance(new BranchMerge($landing->project, $landing->branch, $landing->head, 'main..x', $landing->main));
+    }
+
+    public function testAMirrorThatRewritesTheRemotesAddressIsNeverPushedFrom(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->rewriteTheRemoteInTheMirror();
+
+        try {
+            self::fail('A rewritten remote was pushed to: '.$this->advance($landing)->value);
+        } catch (BranchNotPushed $refused) {
+            self::assertStringContainsString('rewrites the remote\'s address', $refused->getMessage());
+        }
+
+        self::assertSame($landing->main, $this->scenario->tipOf('main'));
+    }
+
+    public function testAMirrorThatRewritesTheRemotesAddressTellsNothingAboutMain(): void
+    {
+        $landing = $this->aSignedHeadThatHoldsMain();
+        $this->scenario->rewriteTheRemoteInTheMirror();
+
+        $this->expectException(BranchNotPushed::class);
+        $this->expectExceptionMessageIsOrContains('rewrites the remote\'s address');
+
+        $this->standing($landing);
     }
 
     protected function setUp(): void

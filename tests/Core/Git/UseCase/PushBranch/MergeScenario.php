@@ -137,17 +137,55 @@ final readonly class MergeScenario
         $this->moveRightBefore('push', $branch, $commit);
     }
 
-    // Every ls-remote after a git push that succeeded fails, because only that order shows how the merge treats a push it cannot read back.
-    public function failReadsAfterThePush(): void
+    // Main read once and fetched, then moved, because only that order shows a commit the mirror lacks to a second read.
+    public function moveAfterTheFetch(string $branch, string $commit): void
+    {
+        $this->interceptGit(sprintf(
+            "if [ \"\$step\" = fetch ]; then %s \"\$@\" || exit \$?; %s; exit; fi\nexec %s \"\$@\"\n",
+            escapeshellarg($this->realGit),
+            $this->moveCommand($branch, $commit),
+            escapeshellarg($this->realGit),
+        ));
+    }
+
+    // The first move makes the lease stale and the second follows the read-back's fetch, because the landing's own fetch comes before the push and must stay untouched.
+    public function moveDuringThePushAndAfterTheNextFetch(string $branch, string $first, string $second): void
     {
         $marker = escapeshellarg($this->folder.'/pushed');
         $this->interceptGit(sprintf(
-            "if [ \"\$step\" = ls-remote ] && [ -e %s ]; then exit 128; fi\nif [ \"\$step\" = push ]; then %s \"\$@\" || exit \$?; touch %s; exit 0; fi\nexec %s \"\$@\"\n",
+            "if [ \"\$step\" = push ]; then %s; touch %s; fi\nif [ \"\$step\" = fetch ] && [ -e %s ]; then %s \"\$@\" || exit \$?; %s; exit; fi\nexec %s \"\$@\"\n",
+            $this->moveCommand($branch, $first),
+            $marker,
             $marker,
             escapeshellarg($this->realGit),
-            $marker,
+            $this->moveCommand($branch, $second),
             escapeshellarg($this->realGit),
         ));
+    }
+
+    // Every ls-remote after a git push fails, also after a rejected one, because only that order shows how a push is treated that cannot be read back.
+    public function failReadsAfterThePush(): void
+    {
+        $this->failReadsAfterThePushThatFollows(':');
+    }
+
+    // Moved first, because only a main that is already there makes git answer up to date to a push nobody can read back.
+    public function moveDuringThePushAndFailTheReadsAfterIt(string $branch, string $commit): void
+    {
+        $this->failReadsAfterThePushThatFollows($this->moveCommand($branch, $commit));
+    }
+
+    public function letReadsWorkAgain(): void
+    {
+        new Filesystem()->remove($this->folder.'/pushed');
+    }
+
+    // To a full copy of the remote, because a missing address would fail the landing even without the check of the config.
+    public function rewriteTheRemoteInTheMirror(): void
+    {
+        $elsewhere = $this->folder.'/elsewhere.git';
+        $this->run(['clone', '--quiet', '--mirror', '--', $this->remote, $elsewhere], $this->folder);
+        $this->run(['config', 'url.'.$elsewhere.'.insteadOf', $this->remote], $this->mirrors()->pathOf(self::PROJECT));
     }
 
     // The real push runs first, because a dropped connection loses only the report and not what the remote stored.
@@ -169,6 +207,12 @@ final readonly class MergeScenario
     public function answerAgain(): void
     {
         $this->usePath($this->path);
+    }
+
+    // Fetched as a landing before this one did, because a mirror that lacks the commit answers without comparing it to main.
+    public function fetchIntoTheMirror(string $branch): void
+    {
+        $this->run(['fetch', '--quiet', '--no-write-fetch-head', $this->remote, 'refs/heads/'.$branch], $this->mirrors()->pathOf(self::PROJECT));
     }
 
     // By the remote's own hook, because a forge's branch protection answers a push the same way.
@@ -244,17 +288,38 @@ final readonly class MergeScenario
         return trim($this->run(['rev-parse', 'refs/heads/'.$branch], $this->work->path));
     }
 
+    private function failReadsAfterThePushThatFollows(string $before): void
+    {
+        $marker = escapeshellarg($this->folder.'/pushed');
+        $this->interceptGit(sprintf(
+            "if [ \"\$step\" = ls-remote ] && [ -e %s ]; then exit 128; fi\nif [ \"\$step\" = push ]; then %s; %s \"\$@\"; status=\$?; touch %s; exit \$status; fi\nexec %s \"\$@\"\n",
+            $marker,
+            $before,
+            escapeshellarg($this->realGit),
+            $marker,
+            escapeshellarg($this->realGit),
+        ));
+    }
+
     private function moveRightBefore(string $step, string $branch, string $commit): void
     {
         $this->interceptGit(sprintf(
-            "if [ \"\$step\" = %s ]; then %s --git-dir=%s update-ref refs/heads/%s %s || exit 1; fi\nexec %s \"\$@\"\n",
+            "if [ \"\$step\" = %s ]; then %s; fi\nexec %s \"\$@\"\n",
             $step,
+            $this->moveCommand($branch, $commit),
+            escapeshellarg($this->realGit),
+        ));
+    }
+
+    private function moveCommand(string $branch, string $commit): string
+    {
+        return sprintf(
+            '%s --git-dir=%s update-ref refs/heads/%s %s || exit 1',
             escapeshellarg($this->realGit),
             escapeshellarg($this->remote),
             escapeshellarg($branch),
             escapeshellarg($commit),
-            escapeshellarg($this->realGit),
-        ));
+        );
     }
 
     // The first of git's own steps among the arguments, because the options before it (-c name=value) never equal one.

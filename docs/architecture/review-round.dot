@@ -13,7 +13,7 @@ digraph review_round {
         complete;
         judged [shape=doublecircle];
         round_start -> collecting;
-        collecting -> complete [label="complete\n(guard: every reviewer is in verdict, failed or blocked;\nqueues the judge)"];
+        collecting -> complete [label="complete\n(guard: every reviewer is in verdict, failed or blocked,\nand none was blocked because its head was replaced;\nqueues the judge)"];
         complete -> judged [label="judge\n(the judge's result is recorded once)"];
     }
 
