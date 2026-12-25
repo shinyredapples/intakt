@@ -138,7 +138,7 @@ final readonly class ChangedPaths
                 continue;
             }
 
-            // An older merge of main no longer equals main once others change the same path again, but still equals the main it merged; a revert to an even older main differs from both and stays listed.
+            // Its own merge base too, because an older merge of main no longer equals main once others change the same path again; a revert to an even older main differs from both and stays listed.
             $changed = [...$changed, ...$this->onlyPathsOf($this->sinceMergeBase($repository, $main, $commit[0]), $added)];
         }
 

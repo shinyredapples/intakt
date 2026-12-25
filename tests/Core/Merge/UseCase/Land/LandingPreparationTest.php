@@ -109,7 +109,7 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame([['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], 1], [$this->rig->lines(), $this->rig->world->publications]);
     }
 
-    // An earlier landing leaves its merge of main on the branch when CI of the merged head fails, and others change the protected file again before the next one.
+    // Main changes the protected file twice, because an earlier landing whose merged head failed CI leaves its merge of main on the branch.
     public function testAnOrdinaryHeadThatMergedAnEarlierMainHasItsMergePublished(): void
     {
         $this->checkProtectedPathsWithGit();
