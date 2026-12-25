@@ -77,7 +77,7 @@ final class MainPushTest extends KernelTestCase
     public function testGreenCiOnTheMergedHeadMovesMainToThatSignedCommit(): void
     {
         $job = $this->aMergedHeadWithGreenCi();
-        $merged = $this->scenario->tipOf('task');
+        $merged = $this->scenario->tipOf('intakt/task');
 
         self::assertNull($this->rig->deliver($job));
 
@@ -89,7 +89,7 @@ final class MainPushTest extends KernelTestCase
     public function testTheAttemptNamesTheHeadTheMainItLeavesAndTheIdentityBeforeThePush(): void
     {
         $job = $this->aMergedHeadWithGreenCi();
-        $merged = $this->scenario->tipOf('task');
+        $merged = $this->scenario->tipOf('intakt/task');
         $duringThePush = null;
         $moving = $this->rig->world->movingMain;
         $this->rig->world->movingMain = function (BranchMerge $landing) use ($moving, $merged, &$duringThePush): MainStanding {
@@ -101,7 +101,7 @@ final class MainPushTest extends KernelTestCase
         $this->rig->deliver($job);
 
         self::assertEquals([
-            new LandingAttempt('alpha', '7', $merged, $this->before, 'task', 'main', LandingIdentity::App, 1, $this->rig->clock->now()),
+            new LandingAttempt('alpha', '7', $merged, $this->before, 'intakt/task', 'main', LandingIdentity::App, 1, $this->rig->clock->now()),
             [new FinishLanding('alpha', '7', $merged, $this->before)],
         ], $duringThePush);
         self::assertSame(MainStanding::Landed, $this->attemptOn($merged)?->outcome);
@@ -116,7 +116,7 @@ final class MainPushTest extends KernelTestCase
         self::assertNull($this->rig->deliver($job, $container->get(StartGuard::class)));
 
         self::assertContains(SharedHold::BudgetBackOff, $container->get(Holds::class)->sharedInEffect());
-        self::assertSame($this->scenario->tipOf('task'), $this->scenario->tipOf('main'));
+        self::assertSame($this->scenario->tipOf('intakt/task'), $this->scenario->tipOf('main'));
     }
 
     /**
@@ -160,8 +160,8 @@ final class MainPushTest extends KernelTestCase
     public function testAHeadWithAnUnsignedCommitLeavesMainWhereItWas(): void
     {
         $this->before = $this->scenario->tipOf('main');
-        $this->scenario->branch('task', 'b.txt', "two\n");
-        $head = $this->scenario->unsignedCommitOn('task', 'c.txt', "three\n");
+        $this->scenario->branch('intakt/task', 'b.txt', "two\n");
+        $head = $this->scenario->unsignedCommitOn('intakt/task', 'c.txt', "three\n");
         $this->rig->hand('alpha', '7', $head);
 
         self::assertNull($this->rig->deliver(new Land('alpha', '7', $head, 1)));
@@ -177,7 +177,7 @@ final class MainPushTest extends KernelTestCase
 
         self::assertNull($this->rig->deliver($job));
 
-        self::assertSame($this->scenario->tipOf('task'), $this->scenario->tipOf('main'));
+        self::assertSame($this->scenario->tipOf('intakt/task'), $this->scenario->tipOf('main'));
         self::assertSame(self::LANDED, $this->rig->lines());
     }
 
@@ -207,7 +207,7 @@ final class MainPushTest extends KernelTestCase
 
         self::assertNull($this->rig->deliver($job));
 
-        self::assertSame($this->scenario->tipOf('task'), $this->scenario->tipOf('main'));
+        self::assertSame($this->scenario->tipOf('intakt/task'), $this->scenario->tipOf('main'));
         self::assertSame([self::LANDED, 1], [$this->rig->lines(), count($this->rig->finishing)]);
     }
 
@@ -215,7 +215,7 @@ final class MainPushTest extends KernelTestCase
     public function testAnEarlierPushThatArrivesDuringTheSecondOneIsStillThisLanding(): void
     {
         $job = $this->aMergedHeadWithGreenCi();
-        $merged = $this->scenario->tipOf('task');
+        $merged = $this->scenario->tipOf('intakt/task');
         $this->scenario->failThePushWithoutAnAnswer();
         self::assertNotNull($this->rig->deliver($job));
         $this->scenario->answerAgain();
@@ -307,7 +307,7 @@ final class MainPushTest extends KernelTestCase
     public function testAPushThatNeverRanSettlesItsAttemptAndAPersonsLaterMergeIsNotRecordedAsIntakts(Closure $failure): void
     {
         $job = $this->aMergedHeadWithGreenCi();
-        $merged = $this->scenario->tipOf('task');
+        $merged = $this->scenario->tipOf('intakt/task');
         $this->rig->world->movingMain = $failure;
         self::assertNotNull($this->rig->deliver($job));
         self::assertSame(['7', null, MainStanding::NotPushed], [$this->rig->holderOf('alpha'), $this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->attemptOn($merged)?->outcome]);
@@ -335,14 +335,14 @@ final class MainPushTest extends KernelTestCase
         self::assertNull($this->rig->deliver($job));
 
         self::assertSame([...self::ATTEMPTED, 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
-        self::assertSame($this->scenario->tipOf('task'), $this->scenario->tipOf('main'));
+        self::assertSame($this->scenario->tipOf('intakt/task'), $this->scenario->tipOf('main'));
     }
 
     // The other order: the first push may still arrive, so a second one that never ran proves nothing about it.
     public function testAPushThatNeverRanAfterAnUnresolvedOneLeavesTheAttemptOpenForTheFirst(): void
     {
         $job = $this->aMergedHeadWithGreenCi();
-        $merged = $this->scenario->tipOf('task');
+        $merged = $this->scenario->tipOf('intakt/task');
         $this->scenario->failThePushWithoutAnAnswer();
         self::assertNotNull($this->rig->deliver($job));
         $this->scenario->answerAgain();
@@ -361,7 +361,7 @@ final class MainPushTest extends KernelTestCase
         $job = $this->aMergedHeadWithGreenCi();
         $this->dieAfterThePush($job);
 
-        $attempt = $this->attemptOn($this->scenario->tipOf('task'));
+        $attempt = $this->attemptOn($this->scenario->tipOf('intakt/task'));
 
         self::assertSame([true, null], [$attempt instanceof LandingAttempt, $attempt?->outcome]);
     }
@@ -389,7 +389,7 @@ final class MainPushTest extends KernelTestCase
     public function testAnAttemptOfALaterTurnNamesTheBranchesAsRenamedBetweenTheTurns(Closure $end): void
     {
         $this->before = $this->scenario->tipOf('main');
-        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $head = $this->scenario->branch('intakt/task', 'b.txt', "two\n");
         $moving = $this->rig->world->movingMain;
         $end($this);
         $this->rig->hand('alpha', '7', $head);
@@ -414,7 +414,7 @@ final class MainPushTest extends KernelTestCase
     // A second turn of the same head on the same main, because its first attempt ended in a refusal that no late push can undo.
     public function testAHeadRefusedOnceIsPushedAgainWhenItIsHandedOverAgain(): void
     {
-        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $head = $this->scenario->branch('intakt/task', 'b.txt', "two\n");
         $moving = $this->rig->world->movingMain;
         $this->rig->world->movingMain = static fn (): MainStanding => MainStanding::PushRefused;
         $this->rig->hand('alpha', '7', $head);
@@ -432,6 +432,7 @@ final class MainPushTest extends KernelTestCase
     {
         $this->rig = new LandingRig(self::getContainer());
         $this->scenario = new MergeScenario();
+        $this->rig->world->pullBranch = 'intakt/task';
         $this->rig->world->mainTip = fn (): string => $this->scenario->tipOf('main');
         $this->rig->world->preparing = fn (BranchMerge $merge): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($merge, $this->scenario->remote);
         $this->rig->world->publishing = fn (PreparedMerge $merge) => $this->scenario->merges()->publish($merge, $this->scenario->remote);
@@ -448,7 +449,7 @@ final class MainPushTest extends KernelTestCase
     // Behind main, so its landing carries a merge of main that waited for its own CI.
     private function aMergedHeadWithGreenCi(): Land
     {
-        $this->approved = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->approved = $this->scenario->branch('intakt/task', 'b.txt', "two\n");
         $this->before = $this->scenario->commitOn('main', 'c.txt', "three\n");
         $this->rig->hand('alpha', '7', $this->approved);
         $job = new Land('alpha', '7', $this->approved, 1);
