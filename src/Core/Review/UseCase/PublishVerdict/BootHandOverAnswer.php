@@ -20,7 +20,7 @@ final readonly class BootHandOverAnswer
     private const string WHY = 'No review starts on this head. Why its boot failed:';
     private const string WHY_NOT_SHOWN = 'No review starts on this head. The reason is left out here; `intakt:lanes:handed-over` lists it.';
     private const string NEXT = 'Push a new commit to try again.';
-    // Room for the two reasons of a head that was retried (about 4000 bytes each), and far below the 65536 characters a comment may hold.
+    // Cut at this length because GitHub refuses a comment past 65536 characters; the two reasons of a retried head (about 4000 bytes each) still fit whole.
     private const int LONGEST_REASON = 10_000;
 
     public function of(PublishBootHandOver $command, string $reason): PublishedVerdict
