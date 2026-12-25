@@ -237,7 +237,7 @@ It also checks what is handed over (4 and 6 for 3 and 2 slots on 12 processors w
 
 `RunBuildJobTest` covers:
 
-- The build clone, the prompt and the builder's own check as the only inputs of a job without a login; with one, the login file as one more input and the command's last argument, its value nowhere in the command.
+- The build clone, the prompt and the builder's own check as the only inputs of a job without a login; with one, the same inputs, the login on the job's egress, and the gateway and the pass as the command's last arguments.
 - A check script that is missing or a folder refused with no prompt file and without the runner being called.
 - Each stop cause carried, no stop carrying none, a cause read once, a failed job's cause forgotten; a job-end failure (`JobEventNotRecorded` or `DockerEngineFailed`) rethrown as `BuildJobEndFailed` with the cause, also when removing the prompt fails.
 - A gate's `DockerEngineFailed` before the runner passing on unwrapped with the cause left, the original message and the original as previous, or with no cause without a stop, and the branch's next build after it carrying none.
