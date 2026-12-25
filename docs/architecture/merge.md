@@ -113,6 +113,38 @@ When the head already holds main, its merged commit is the head and nothing is p
 
 The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBranches` with the App's token sent as an `x-access-token` login to the project's push address, and reports a refused merge or a project without a GitHub repository as `ForgeWriteFailed` naming the branch. `LandingPullRequest::$branch` names the pull request's branch, or is null for a head in another repository.
 
+## Moving main to a head
+
+`Git\Contract\MainAdvance`, implemented by `AdvanceMain`, moves main to a landing's head by a signed, non-force push. The landing step does not call it yet, so main still stays where it is. That call is the open rest of [#5316](https://github.com/shinyredapples/intakt/issues/5316), which stays open until it is built.
+
+`advance()` takes a `BranchMerge`: its `head` is the commit to land and its `main` the commit main must still hold. It refuses a main that moved and a branch that is no longer at the head, and fetches both into the mirror without writing a ref. Then it looks at the branch again, because one that advanced during the fetch still brings the head along.
+
+It checks that the head builds on the recorded main commit and that every new commit carries the push key's signature, not only the tip.
+
+Then it pushes the head to main once, leased on that commit. So a push to main in between fails the landing, also one that moved main forward to an ancestor of the head. The lease never forces an update, because the ancestry was checked first.
+
+A push to the branch after that second look is not seen: the recorded head still lands, and the newer commits stay on the branch.
+
+Main is read back after the push, whatever git answered, and the result is a `MainStanding`:
+
+| Standing | Meaning |
+|---|---|
+| `landed` | main is at the head, or holds it below later commits; after a lost answer this does not tell who moved main |
+| `unsettled` | main still holds the recorded commit and the push was not rejected, so it may still arrive; or main cannot be read after the push, whatever git answered |
+| `moved` | main was read and moved without this push, so the push can no longer succeed; also when git answered that somebody else had already moved main onto the head |
+| `branch_moved` | the remote branch is gone or not at the head; nothing is pushed |
+| `push_refused` | the push was rejected, by the remote or by git's own lease check before it sent anything, and main was read at the recorded commit |
+| `not_fast_forward` | the head does not build on the recorded commit; nothing is pushed |
+| `unsigned` | a commit new to main lacks the push key's signature; nothing is pushed |
+
+Main is judged by one read. For a commit that is neither the recorded one nor the head, `AdvanceMain` fetches main and looks for the head below that commit, even if main has moved on since. When the mirror lacks the commit after the fetch, because main was rewritten, main counts as not readable.
+
+`standingOf()` pushes nothing and only reads main back, for a push whose answer was lost. It cannot tell who moved main: a head that reached main by another account's merge also reads as `landed`. The same holds for `advance()` when the push's answer was lost.
+
+`LandingBranches::moveMain()` and `standingOnMain()` are the forge's side of both. `GitHubLandingBranches` sends them to the project's push address with the App's token and reports a call that could not run as `ForgeWriteFailed`.
+
+`AdvanceMainTest` runs each standing against a temporary bare remote, moves main between the last check and the push, moves the branch before the landing, during the fetch and during the push, moves main again after the read-back's fetch, loses the push's answer, fails the read after a push that was accepted, rejected or up to date, rewrites the remote's address in the mirror's config, and has `git verify-commit` check main's signature.
+
 ## The timed check
 
 `UseCase\CheckLandingSlots\LandingSchedule` sends `CheckLandingSlots` every minute. The image consumes `scheduler_landing` alongside `scheduler_watcher` and `scheduler_retention`.

@@ -21,6 +21,7 @@ final readonly class BlockReviewerOfFailedMessage
     public function __construct(
         private ReviewerLeases $leases,
         private ReviewRounds $rounds,
+        private EndedRoundCheckouts $checkouts,
         private LoggerInterface $logger,
     ) {
     }
@@ -50,6 +51,7 @@ final readonly class BlockReviewerOfFailedMessage
         }
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
+        $this->checkouts->discardOnceDone($message->reviewerId);
     }
 
     // A lock that outlasted its retries names its own reason, because it tells a reviewer that finished from one whose model was never asked; any other failure keeps the general one.

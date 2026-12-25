@@ -6,8 +6,10 @@ namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\MainAdvance;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\MainMerge;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\Contract\RemoteCredential;
@@ -130,9 +132,57 @@ final class GitHubLandingBranchesTest extends TestCase
         $this->branches($merges)->publishMerge($this->prepared('local'));
     }
 
-    private function handedOver(?PreparedMerge $answer): callable
+    public function testMainIsMovedInTheProjectsRepositoryWithTheAppsToken(): void
     {
-        return function (BranchMerge|PreparedMerge $merge, string $remote, ?RemoteCredential $credential) use ($answer): ?PreparedMerge {
+        $main = self::createStub(MainAdvance::class);
+        $main->method('advance')->willReturnCallback($this->handedOver(MainStanding::Moved));
+
+        self::assertSame(MainStanding::Moved, $this->branches(main: $main)->moveMain($this->merge('alpha')));
+        $this->assertHandedTheProjectsAddressAndToken();
+    }
+
+    public function testWhereMainStandsIsReadInTheProjectsRepositoryWithTheAppsToken(): void
+    {
+        $main = self::createStub(MainAdvance::class);
+        $main->method('standingOf')->willReturnCallback($this->handedOver(MainStanding::Landed));
+
+        self::assertSame(MainStanding::Landed, $this->branches(main: $main)->standingOnMain($this->merge('alpha')));
+        $this->assertHandedTheProjectsAddressAndToken();
+    }
+
+    public function testAMoveOfMainThatCouldNotStartFailsAsAWriteThatNamesTheBranch(): void
+    {
+        $main = self::createStub(MainAdvance::class);
+        $main->method('advance')->willThrowException(BranchNotPushed::because('git ls-remote failed with exit code 128'));
+
+        $this->expectExceptionObject(new ForgeWriteFailed('Main was not moved to the head of "intakt/7-task": The branch was not pushed: git ls-remote failed with exit code 128'));
+
+        $_ = $this->branches(main: $main)->moveMain($this->merge('alpha'));
+    }
+
+    public function testMainThatCannotBeReadBackFailsAsAWriteThatNamesTheBranch(): void
+    {
+        $main = self::createStub(MainAdvance::class);
+        $main->method('standingOf')->willThrowException(BranchNotPushed::because('git ls-remote failed with exit code 128'));
+
+        $this->expectExceptionObject(new ForgeWriteFailed('Whether main holds the head of "intakt/7-task" could not be read: The branch was not pushed: git ls-remote failed with exit code 128'));
+
+        $_ = $this->branches(main: $main)->standingOnMain($this->merge('alpha'));
+    }
+
+    public function testAMoveOfMainForAProjectWithoutAGitHubRepositoryFailsAsAWriteAndRunsNoGit(): void
+    {
+        $main = $this->createMock(MainAdvance::class);
+        $main->expects($this->never())->method('advance');
+
+        $this->expectExceptionObject(new ForgeWriteFailed('Main was not moved to the head of "intakt/7-task": Project "local" has no GitHub repository in its watch section.'));
+
+        $_ = $this->branches(main: $main)->moveMain($this->merge('local'));
+    }
+
+    private function handedOver(PreparedMerge|MainStanding|null $answer): callable
+    {
+        return function (BranchMerge|PreparedMerge $merge, string $remote, ?RemoteCredential $credential) use ($answer): PreparedMerge|MainStanding|null {
             $this->handed[] = [$remote, $credential];
 
             return $answer;
@@ -140,7 +190,7 @@ final class GitHubLandingBranchesTest extends TestCase
     }
 
     // No call of the REST API is answered, because the merge reaches GitHub through git alone; only the installation's token is minted and read back.
-    private function branches(MainMerge $merges): GitHubLandingBranches
+    private function branches(?MainMerge $merges = null, ?MainAdvance $main = null): GitHubLandingBranches
     {
         $clock = new MockClock('2026-11-25 10:00:00 UTC');
         $identity = new RecordedInstallation($clock, self::TOKEN)->client();
@@ -151,7 +201,7 @@ final class GitHubLandingBranchesTest extends TestCase
         $readBack = new InstallationReadBack(new InstallationReader($jwt, $tokens, new GitHubCalls($identity, $readings, $tokens)), $expected, new NullLogger());
         $calls = new GitHubBranchCalls(new GitHubCalls(new MockHttpClient([], 'https://api.github.com'), $readings, $tokens), new CheckedInstallationTokens($readBack, $tokens), new NextLinks());
 
-        return new GitHubLandingBranches(new WatchedRepositories(['alpha' => ['github' => 'acme/widgets'], 'local' => []]), $calls, $merges);
+        return new GitHubLandingBranches(new WatchedRepositories(['alpha' => ['github' => 'acme/widgets'], 'local' => []]), $calls, $merges ?? self::createStub(MainMerge::class), $main ?? self::createStub(MainAdvance::class));
     }
 
     private function merge(string $project): BranchMerge
