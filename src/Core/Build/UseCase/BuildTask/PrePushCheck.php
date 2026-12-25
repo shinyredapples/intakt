@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\TaskKind;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\HandBack\Contract\CheckJob;
@@ -41,10 +42,10 @@ final readonly class PrePushCheck
     }
 
     // Fixed text for each way the check fails, never its log, because the log holds what model-written code printed; a bundle that cannot be removed after the check keeps the job's seconds, because that job still ran in full.
-    public function resultOf(BuildTaskRequest $request, string $bundle, TaskKind $kind): PrePushResult
+    public function resultOf(BuildTaskRequest $request, BuildJobOutcome $built, TaskKind $kind): PrePushResult
     {
         $checked = null;
-        $result = $this->files->check($request, $bundle, function (HandBack $handBack) use ($request, $kind, &$checked): PrePushResult {
+        $result = $this->files->check($request, $built, function (HandBack $handBack) use ($request, $kind, &$checked): PrePushResult {
             return $checked = $this->resultIn($request, $handBack, $kind);
         });
 

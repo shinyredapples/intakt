@@ -127,7 +127,7 @@ final class ReworkedHeadPastTheSplitTierTest extends KernelTestCase
         $queries = $container->get('query.bus');
         self::assertInstanceOf(MessageBusInterface::class, $queries);
         $limits = new ReviewSizeLimits([new ProjectSizeLimit(self::PROJECT, new ReviewSizeLimit(self::LIMIT))]);
-        $container->set(PushedHeadSizing::class, new SizePushedHead($queries, $watched, $limits, new ReviewLaneHeads($this->service(EntityManagerInterface::class)), $this->service(Ledger::class), self::createStub(IssueOfChange::class), new MockClock(), new NullLogger()));
+        $container->set(PushedHeadSizing::class, new SizePushedHead($queries, $watched, $limits, new ReviewLaneHeads($this->service(EntityManagerInterface::class)), $this->service(Ledger::class), self::createStub(IssueOfChange::class), $this->service(MessageBusInterface::class), new MockClock(), new NullLogger()));
     }
 
     private function tickOnTheSentBackHead(): void
