@@ -125,7 +125,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     #[TestWith(['{"question":"Is %s the login?","choices":["yes","no"],"recommendation":"no"}'], 'in the question')]
     #[TestWith(['{"question":"Which login?","choices":["none","use %1$s"],"recommendation":"none"}'], 'in a choice')]
     #[TestWith(['{"question":"Which login?","choices":["none","use %1$s"],"recommendation":"use %1$s"}'], 'in the recommendation')]
-    #[TestWith(['{"question":"Is dummy build login for a scripted cli the login?","choices":["yes","no"],"recommendation":"no"}'], 'escaped in the JSON')]
+    #[TestWith(['{"question":"Is \\u0064ummy build login for a scripted cli the login?","choices":["yes","no"],"recommendation":"no"}'], 'escaped in the JSON')]
     public function testALoginInAHandedBackQuestionFailsTheBuildJobStepAndParksNothing(string $question): void
     {
         $this->scriptTheCli("cat > QUESTION.json <<'JSON'\n".sprintf($question, self::LOGIN)."\nJSON");
