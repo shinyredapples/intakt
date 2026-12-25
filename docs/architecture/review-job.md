@@ -117,6 +117,8 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 
 **Refused Codex refresh.** A CLI whose token expired tries to refresh it itself, and the job's egress refuses that `CONNECT`. Before it reads any message, `ReviewJob` asks `JobResult::refusedATunnelTo()` for `CodexAccountErrors::refreshTarget()` (`auth.openai.com:443`, derived by `CodexTokenRefresh::connectTarget()` from its endpoint; the host compared without case).
 
+The job's spec carries the login's secret values (`ReviewJobRequest::heldLogin()`, for Codex each token of its `auth.json` too), so a refused request that holds one is recorded without it ([Egress](job-containers.md#egress)).
+
 It then throws `CodexTokenExpired::afterARefusedRefresh()` with the same three parts, because the CLI's message after that refusal can read as a lost login. Claude Code jobs and jobs without a login ignore refusals.
 
 An `UnreadableJobAnswer` (the CLI exited with 0) becomes `ReviewJobFailure::tokenExpired()` with its usage, so neither end below lets the vendor try again in a new job.

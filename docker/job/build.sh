@@ -2,7 +2,7 @@
 # The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
 # Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login gateway> <pass>]
 # Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
-# With a login gateway (the address in the job's proxy that signs the CLI's requests in, docker/egress-proxy/login-gateway.mjs), the CLI sends its requests there with the pass as CLAUDE_CODE_OAUTH_TOKEN and gets no login of the image; a gateway without a pass ends the job with 1 before the session, logging 'the login gateway has no pass'.
+# With a login gateway (the address in the job's proxy that signs the CLI's requests in, docker/egress-proxy/login-gateway.mjs), the CLI sends its requests there with the pass as CLAUDE_CODE_OAUTH_TOKEN and gets no login of the image; a gateway without a pass ends the job with 5 before the session, logging 'the login gateway has no pass'.
 # The account's login itself is nowhere in this job, because the commands of the session can read whatever the CLI can.
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads, and main's commit as INTAKT_BUILD_MAIN, which its size measure reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
@@ -656,7 +656,8 @@ fi
 if [ -n "$gateway" ]; then
     if [ -z "$pass" ]; then
         echo 'the login gateway has no pass' >> "$log"
-        exit 1
+        # A code of its own, because the orchestrator would read an empty output as a build that made no commit.
+        exit 5
     fi
     # An API key, another login or another address of the image would win over the gateway.
     unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN
