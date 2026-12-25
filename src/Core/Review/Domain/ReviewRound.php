@@ -302,6 +302,11 @@ final class ReviewRound implements HasPlace
         return array_all($this->reviewers(), static fn (RoundReviewer $reviewer): bool => $reviewer->isFinished());
     }
 
+    public function endedWithReplacedHead(): bool
+    {
+        return array_any($this->reviewers(), static fn (RoundReviewer $reviewer): bool => $reviewer->endedWithReplacedHead());
+    }
+
     // A stopped reviewer ends with a verdict, so only the ledger knows it was stopped, and the caller names it.
     /**
      * @param list<string> $stopped

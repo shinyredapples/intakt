@@ -13,6 +13,7 @@ use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
@@ -32,6 +33,7 @@ use Intakt\Plugin\Forge\Contract\LandingBranches;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
 use Intakt\Plugin\Forge\Contract\LandingTask;
+use LogicException;
 
 // Answers as the forge did for an approved head that already holds main by default; a test changes one answer, so each case shows the single re-read or merge step it fails.
 final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, StartGuard, LandingBranches
@@ -205,6 +207,17 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         }
 
         $this->showOnThePullRequest($merge);
+    }
+
+    // No ForgeWriteFailed, because the landing step catches that one and would hide that it started to move main.
+    public function moveMain(BranchMerge $landing): MainStanding
+    {
+        throw new LogicException('The landing step moved main.');
+    }
+
+    public function standingOnMain(BranchMerge $landing): MainStanding
+    {
+        throw new LogicException('The landing step asked where main stands.');
     }
 
     // Public, because a push whose answer was lost still shows on the pull request.
