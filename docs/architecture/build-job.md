@@ -71,7 +71,8 @@ Both the bundle and the text are untrusted: the [hand-back check](hand-back.md) 
 
    The script takes an optional ninth argument, `<login file>`, the place of a subscription account's token file. `RunBuildJob` passes `/input/login` (`RunBuildJob::LOGIN`) when `BuildJob::$login` is set. `BuildTask` sets it to the login `AccountLogins::claudeCode()` gives, for a first build and a rework. When no account can be used, the build job step fails with that failure's message. A job started with `intakt:build:run` holds no login.
 
-   `BuildLoginFile` writes the token to a file of its own in `var/prompts`, mounts it as a fourth read-only input and removes it when the job ends. The value is never in the command. 
+   `BuildLoginFile` writes the token to a file of its own in `var/prompts`, mounts it as a fourth read-only input and removes it when the job ends. The value is never in the command.
+
    A file a killed worker left behind is removed once no process holds its lock: before a later build job with a login, when it is older than the build job's time limit, and before any [review job](review-job.md#the-job), when it is older than a review's. Both find it by `Build/Contract/BuildLoginFiles::PREFIX`. A build may run longer than a review, so only the lock keeps the login of a running one.
 
    With a login file, the script turns off `xtrace` and `allexport`, reads the file into an unexported variable, and unsets `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`, `ANTHROPIC_BASE_URL` and `CLAUDE_CODE_OAUTH_TOKEN`. An unreadable or empty file logs `the login cannot be read` and exits with 1 before the CLI runs. Step 3 sets `CLAUDE_CODE_OAUTH_TOKEN` for the CLI's session alone.
