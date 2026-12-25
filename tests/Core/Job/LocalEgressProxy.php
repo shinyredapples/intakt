@@ -22,20 +22,24 @@ final readonly class LocalEgressProxy
     }
 
     /**
-     * @param array<string, string> $environment the proxy container's own, as EgressProxyDefinition writes it
+     * @param array<string, string> $proxyEnvironment
      */
-    public static function start(string $folder, array $environment): self
+    public static function start(string $folder, array $proxyEnvironment): self
     {
         $files = new Filesystem();
         $files->mkdir($folder.'/run');
-        // Says that it runs and then waits in the entrypoint's place, as the real one does.
+        // Leaves a file, because the entrypoint's shell held the login in its environment until this took its place.
         $files->dumpFile($folder.'/bin/squid', "#!/bin/sh\n: > '{$folder}/squid-runs'\nexec sleep 300\n");
         $files->chmod($folder.'/bin/squid', 0o755);
 
-        $vendor = new Process([self::node(), __DIR__.'/Fixtures/local-vendor.mjs', $folder.'/requests'], env: self::only([]), timeout: 300);
+        $vendor = new Process(
+            [self::node(), __DIR__.'/Fixtures/local-vendor.mjs', $folder.'/requests'],
+            env: self::only([]),
+            timeout: 300,
+        );
         $vendor->start();
         $vendor->waitUntil(static fn (): bool => str_contains($vendor->getOutput(), "\n"));
-        $environment = [...$environment, 'PATH' => $folder.'/bin:'.dirname(self::node()).':'.getenv('PATH')];
+        $environment = [...$proxyEnvironment, 'PATH' => $folder.'/bin:'.dirname(self::node()).':'.getenv('PATH')];
 
         // The test's upstream and a free port, because the real ones are the vendor and a port only a container has to itself.
         if (isset($environment['INTAKT_EGRESS_LOGIN_UPSTREAM'])) {
@@ -43,7 +47,11 @@ final readonly class LocalEgressProxy
         }
 
         // In a session of its own, so stop() ends the gateway the entrypoint left running beside Squid too.
-        $proxy = new Process(['setsid', '/bin/sh', '-c', self::entrypoint($folder)], env: self::only($environment), timeout: 300);
+        $proxy = new Process(
+            ['setsid', '/bin/sh', '-c', self::entrypoint($folder)],
+            env: self::only($environment),
+            timeout: 300,
+        );
         $proxy->start();
         $started = new self($folder, $vendor, $proxy);
         $started->awaitStarted(isset($environment['INTAKT_EGRESS_LOGIN_UPSTREAM']));
@@ -61,13 +69,12 @@ final readonly class LocalEgressProxy
         return 1 === preg_match('/listens on port (\d+)$/m', $this->output(), $port) ? 'http://127.0.0.1:'.$port[1] : throw new LogicException('The proxy has no login gateway.');
     }
 
-    // Everything the container's log would hold.
     public function output(): string
     {
         return $this->proxy->getOutput().$this->proxy->getErrorOutput();
     }
 
-    // The requests that reached the vendor, one line of JSON each.
+    // Kept as the lines the vendor wrote, because each test reads other fields of a request.
     /**
      * @return list<string>
      */
@@ -93,6 +100,17 @@ final readonly class LocalEgressProxy
         return new ExecutableFinder()->find('node') ?? throw new LogicException('The login gateway needs node.');
     }
 
+    // Without the variables Symfony's Process would pass on, because the test holds the login in one of them.
+    /**
+     * @param array<string, string> $environment
+     *
+     * @return array<string, string|false>
+     */
+    private static function only(array $environment): array
+    {
+        return [...array_fill_keys(array_filter(array_keys([...getenv(), ...$_ENV, ...$_SERVER]), is_string(...)), false), ...$environment];
+    }
+
     private static function entrypoint(string $folder): string
     {
         $files = new Filesystem();
@@ -116,16 +134,5 @@ final readonly class LocalEgressProxy
 
             usleep(10_000);
         }
-    }
-
-    // Without the variables Symfony's Process would pass on, because the test holds the login in one of them.
-    /**
-     * @param array<string, string> $environment
-     *
-     * @return array<string, string|false>
-     */
-    private static function only(array $environment): array
-    {
-        return [...array_fill_keys(array_filter(array_keys([...getenv(), ...$_ENV, ...$_SERVER]), is_string(...)), false), ...$environment];
     }
 }

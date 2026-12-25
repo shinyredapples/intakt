@@ -2646,7 +2646,7 @@ final class BuildScriptTest extends TestCase
     {
         $this->givenTheCli('printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "${ANTHROPIC_API_KEY-unset}" "${ANTHROPIC_AUTH_TOKEN-unset}" "$ANTHROPIC_BASE_URL" "$NO_PROXY" "$no_proxy" > "$RECORD/environment"');
         $this->gateway = ['http://egress-proxy:3129', 'the-pass'];
-        $this->image = ['ANTHROPIC_API_KEY' => 'PLANT-image-key', 'ANTHROPIC_AUTH_TOKEN' => 'PLANT-image-auth', 'ANTHROPIC_BASE_URL' => 'http://localhost:9', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token', 'NO_PROXY' => 'localhost', 'no_proxy' => false];
+        $this->image = ['ANTHROPIC_API_KEY' => 'PLANT-image-key', 'ANTHROPIC_AUTH_TOKEN' => 'PLANT-image-auth', 'ANTHROPIC_BASE_URL' => 'http://localhost:9', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token', 'NO_PROXY' => 'localhost', 'no_proxy' => ''];
 
         $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 

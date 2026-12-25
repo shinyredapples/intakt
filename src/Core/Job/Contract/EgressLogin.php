@@ -7,7 +7,7 @@ namespace Intakt\Core\Job\Contract;
 use SensitiveParameter;
 use SensitiveParameterValue;
 
-// The login a job's CLI signs in to one host with, held by the job's proxy and never by the job: the job gets the gateway's address and a pass that is worth nothing anywhere else and ends with the job.
+// Held by the job's proxy and never by the job, because a job's commands can read whatever its CLI can: the job gets the gateway's address and a pass that is worth nothing elsewhere and ends with it.
 final readonly class EgressLogin
 {
     public const string PROXY = 'egress-proxy';

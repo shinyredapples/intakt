@@ -65,7 +65,29 @@ final readonly class EgressProxyDefinition
         ];
     }
 
-    // The one place that reads the login: this container runs nothing of the job, and only TLS to the one host carries it on.
+    // Everything but a TLS tunnel to an allowlisted host falls through to deny all, so the proxy denies by default; only denials are logged, so allowed traffic and the health check's connections from localhost cannot push them out of the log.
+    public function squidConfigOf(JobEgress $egress): string
+    {
+        return implode(PHP_EOL, [
+            'http_port '.self::PORT,
+            'acl intakt_allowed dstdomain -n '.implode(' ', [...$egress->hosts]),
+            'acl intakt_tls port 443',
+            'acl intakt_connect method CONNECT',
+            'http_access allow intakt_connect intakt_tls intakt_allowed',
+            'http_access deny all',
+            'access_log none intakt_connect intakt_tls intakt_allowed',
+            'access_log none localhost',
+            'access_log stdio:/dev/stdout logformat=squid',
+            'cache_log /dev/stderr',
+            'cache deny all',
+            'pid_filename none',
+            'netdb_filename none',
+            'coredump_dir '.self::CONFIG_DIRECTORY,
+            'visible_hostname '.self::ALIAS,
+        ]).PHP_EOL;
+    }
+
+    // In this container's environment and in no other's, because it runs nothing of the job.
     /**
      * @return list<string>
      */
@@ -88,27 +110,5 @@ final readonly class EgressProxyDefinition
         $ports = $login instanceof EgressLogin ? [self::PORT, EgressLogin::PORT] : [self::PORT];
 
         return implode(' && ', array_map(static fn (int $port): string => sprintf('exec 3<>/dev/tcp/127.0.0.1/%d', $port), $ports));
-    }
-
-    // Everything but a TLS tunnel to an allowlisted host falls through to deny all, so the proxy denies by default; only denials are logged, so allowed traffic and the health check's connections from localhost cannot push them out of the log.
-    public function squidConfigOf(JobEgress $egress): string
-    {
-        return implode(PHP_EOL, [
-            'http_port '.self::PORT,
-            'acl intakt_allowed dstdomain -n '.implode(' ', [...$egress->hosts]),
-            'acl intakt_tls port 443',
-            'acl intakt_connect method CONNECT',
-            'http_access allow intakt_connect intakt_tls intakt_allowed',
-            'http_access deny all',
-            'access_log none intakt_connect intakt_tls intakt_allowed',
-            'access_log none localhost',
-            'access_log stdio:/dev/stdout logformat=squid',
-            'cache_log /dev/stderr',
-            'cache deny all',
-            'pid_filename none',
-            'netdb_filename none',
-            'coredump_dir '.self::CONFIG_DIRECTORY,
-            'visible_hostname '.self::ALIAS,
-        ]).PHP_EOL;
     }
 }

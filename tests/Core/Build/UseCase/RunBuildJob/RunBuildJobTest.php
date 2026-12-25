@@ -49,6 +49,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -338,8 +339,10 @@ final class RunBuildJobTest extends TestCase
 
         self::assertInstanceOf(JobSpec::class, $this->ran);
         self::assertSame([RunBuildJob::CLONE, RunBuildJob::PROMPT, DeveloperPrompt::PRECHECK], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
-        self::assertSame(['api.anthropic.com', 'PLANT-login'], [$this->ran->egress->login?->host, $this->ran->egress->login?->token()]);
-        self::assertSame(['1500', 'http://egress-proxy:3129', $this->ran->egress->login->pass], array_slice([...$this->ran->command], 11));
+        $login = $this->ran->egress->login;
+        self::assertInstanceOf(EgressLogin::class, $login);
+        self::assertSame(['api.anthropic.com', 'PLANT-login'], [$login->host, $login->token()]);
+        self::assertSame(['1500', 'http://egress-proxy:3129', $login->pass], array_slice([...$this->ran->command], 11));
         self::assertStringNotContainsString('PLANT-login', implode("\n", [...$this->ran->command]));
     }
 

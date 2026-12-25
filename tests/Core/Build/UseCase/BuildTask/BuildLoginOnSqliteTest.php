@@ -250,22 +250,6 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'build-login');
     }
 
-    // Keeps what the CLI was started with, because the job's work folder is gone after the build.
-    private function scriptTheCli(string ...$session): void
-    {
-        $cli = $this->folder.'/cli';
-        $script = <<<SH
-            #!/bin/sh
-            env > '{$cli}/session-environment'
-            printf '%s\n' "\$*" > '{$cli}/session-arguments'
-            commit() { printf 'two' > b.txt; git add -A && git commit --quiet -m "\$1"; }
-            text() { printf 'feat(widgets): add the thing\n\n%s\n' "\$1" > PR.md; }
-
-            SH;
-        new Filesystem()->dumpFile($cli.'/claude', $script.implode("\n", $session)."\n");
-        new Filesystem()->chmod($cli.'/claude', 0o755);
-    }
-
     /**
      * @param array<string, string> $variables
      */
@@ -275,20 +259,6 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
             $this->saved[$name] ??= [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
             $_SERVER[$name] = $_ENV[$name] = $value;
         }
-    }
-
-    private function build(): CommandTester
-    {
-        $kernel = self::$kernel ?? self::bootKernel();
-        $tester = new CommandTester(new Application($kernel)->find('intakt:build:task'));
-        $tester->execute(['project' => 'acme', 'issue' => '42', '--remote' => $this->remote->path, '--branch' => self::BRANCH, '--directory' => $this->folder.'/clone', '--image' => 'intakt-job-acme:1']);
-
-        return $tester;
-    }
-
-    private function given(string $file): string
-    {
-        return new Filesystem()->readFile($this->folder.'/cli/'.$file);
     }
 
     // Names only the kinds of places that hold the value and never what else is there, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
@@ -315,6 +285,36 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return escapeshellarg(PHP_BINARY).' -r '.escapeshellarg('$call = curl_init(getenv("ANTHROPIC_BASE_URL")."/v1/messages"); curl_setopt_array($call, [CURLOPT_POSTFIELDS => "{}", CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer ".getenv("CLAUDE_CODE_OAUTH_TOKEN")]]); curl_exec($call);');
     }
 
+    // Keeps what the CLI was started with, because the job's work folder is gone after the build.
+    private function scriptTheCli(string ...$session): void
+    {
+        $cli = $this->folder.'/cli';
+        $script = <<<SH
+            #!/bin/sh
+            env > '{$cli}/session-environment'
+            printf '%s\n' "\$*" > '{$cli}/session-arguments'
+            commit() { printf 'two' > b.txt; git add -A && git commit --quiet -m "\$1"; }
+            text() { printf 'feat(widgets): add the thing\n\n%s\n' "\$1" > PR.md; }
+
+            SH;
+        new Filesystem()->dumpFile($cli.'/claude', $script.implode("\n", $session)."\n");
+        new Filesystem()->chmod($cli.'/claude', 0o755);
+    }
+
+    private function build(): CommandTester
+    {
+        $kernel = self::$kernel ?? self::bootKernel();
+        $tester = new CommandTester(new Application($kernel)->find('intakt:build:task'));
+        $tester->execute(['project' => 'acme', 'issue' => '42', '--remote' => $this->remote->path, '--branch' => self::BRANCH, '--directory' => $this->folder.'/clone', '--image' => 'intakt-job-acme:1']);
+
+        return $tester;
+    }
+
+    private function given(string $file): string
+    {
+        return new Filesystem()->readFile($this->folder.'/cli/'.$file);
+    }
+
     /**
      * @return list<array{method: mixed, path: mixed, authorization: mixed}>
      */
@@ -322,7 +322,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     {
         $requests = [];
 
-        foreach (array_filter(explode("\n", $this->given('vendor-requests'))) as $line) {
+        foreach (array_filter(explode("\n", $this->given('vendor-requests')), static fn (string $line): bool => '' !== $line) as $line) {
             $request = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
             self::assertIsArray($request);
             self::assertIsArray($request['headers'] ?? null);
@@ -340,18 +340,18 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return array_map(basename(...), array_keys(iterator_to_array(new Finder()->in($this->folder.'/cli/received')->depth(0)->sortByName())));
     }
 
+    // Unpacked, because git keeps its objects compressed and a search of the files would miss a login in one.
+    private function objectsOfTheReceivedClone(): string
+    {
+        return new Process(['git', 'cat-file', '--batch-all-objects', '--batch'], $this->folder.'/cli/received/clone')->mustRun()->getOutput();
+    }
+
     /**
      * @return array<string, string>
      */
     private function receivedFiles(): array
     {
         return array_map(static fn (SplFileInfo $file): string => $file->getContents(), iterator_to_array(new Finder()->files()->ignoreDotFiles(false)->ignoreVCS(false)->in($this->folder.'/cli/received')));
-    }
-
-    // Unpacked, because git keeps its objects compressed and a search of the files would miss a login in one.
-    private function objectsOfTheReceivedClone(): string
-    {
-        return new Process(['git', 'cat-file', '--batch-all-objects', '--batch'], $this->folder.'/cli/received/clone')->mustRun()->getOutput();
     }
 
     private function onTheRemote(string ...$arguments): string
