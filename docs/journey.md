@@ -80,7 +80,8 @@ the answer is proof enough ([#5813](https://github.com/shinyredapples/intakt/iss
 This is the chapter being written now, milestone **M7 Builder half**: the Tech lead, the Developer and the Maintainer join
 [the team](https://shinyredapples.github.io/intakt/team.html). As of December 23 one command takes an issue to a pushed
 pull request ([running one task](https://github.com/shinyredapples/intakt/blob/main/docs/guide/running-one-task.md)). But
-build slots are still handed out by hand and Intakt does not move main yet, so the older loop still builds and merges.
+build slots are still handed out by hand, and Intakt lands only the heads somebody hands to it, so the older loop still
+builds and merges.
 
 M7 closes when Intakt takes tasks from the issue to the merge on one project in a test repository
 ([the plan](https://github.com/shinyredapples/intakt/blob/main/docs/plan.md#m7-builder-half)). After it comes M8 Switch,
