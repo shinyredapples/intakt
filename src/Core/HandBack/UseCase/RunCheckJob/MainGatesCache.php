@@ -96,7 +96,13 @@ final readonly class MainGatesCache
 
     private function keyOf(CheckedHead $head, GatesCacheStep $step, ?CheckSnapshot $dependencies): ?GatesCacheKey
     {
-        $listing = $this->git->answer($head->repository, ['ls-tree', '-r', '-z', '--full-tree', $head->commit, '--', $step->lockFile, $step->gatesFolder]) ?? '';
+        $listing = $this->git->answer($head->repository, ['ls-tree', '-r', '-z', '--full-tree', $head->commit, '--', $step->lockFile, $step->gatesFolder]);
+
+        if (null === $listing) {
+            $this->warnNotSaving($head, 'git could not list the lock file and the files of the gates');
+
+            return null;
+        }
 
         // No cache without a lock file, because the analysers' results then depend on packages no key can name.
         if (1 !== preg_match('/(?:\A|\0)100(?:644|755) blob [0-9a-f]{40,64}\t'.preg_quote($step->lockFile, '/').'(?:\0|\z)/D', $listing)) {
@@ -118,12 +124,18 @@ final readonly class MainGatesCache
         }
 
         try {
-            return $this->jobs->platformIn($head->image, $step, $head->commit);
+            $platform = $this->jobs->platformIn($head->image, $step, $head->commit);
         } catch (DockerEngineFailed|JobEventNotRecorded $failure) {
             $this->warn(self::NOT_SAVING, $head->commit, $failure);
 
             return null;
         }
+
+        if (null === $platform) {
+            $this->warnNotSaving($head, 'the probe job named no usable platform');
+        }
+
+        return $platform;
     }
 
     // Locked from the folder's first touch to its removal, because a second check of the same commit would otherwise empty the folder the running one fills.
@@ -158,6 +170,11 @@ final readonly class MainGatesCache
     private function warn(string $message, string $commit, Throwable $failure): void
     {
         $this->logger->warning($message, ['head' => $commit, 'exception' => $failure]);
+    }
+
+    private function warnNotSaving(CheckedHead $head, string $reason): void
+    {
+        $this->logger->warning(self::NOT_SAVING, ['head' => $head->commit, 'reason' => $reason]);
     }
 
     private function release(GatesCacheRun $run): void

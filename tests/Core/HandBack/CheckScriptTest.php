@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\HandBack;
 
 use Intakt\Core\HandBack\Domain\CheckResultLine;
+use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -1005,6 +1006,52 @@ final class CheckScriptTest extends TestCase
         self::assertSame("passed\n", $this->outputFile('check-result'));
         self::assertFileDoesNotExist($this->output.'/static-gates');
         self::assertStringNotContainsString('partial', $this->outputFile('check.log'));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function listsOfStaticGatesBySize(): iterable
+    {
+        yield 'at the limit' => ['head -c 65536 /dev/zero', true];
+        yield 'one byte over the limit' => ['head -c 65537 /dev/zero', false];
+        yield 'larger than the whole output may be' => ['head -c 20000000 /dev/zero; true', false];
+        yield 'without an end' => ['yes', false];
+    }
+
+    #[DataProvider('listsOfStaticGatesBySize')]
+    public function testAListOfStaticGatesOverItsLimitLeavesNoFileAndDoesNotChangeTheResult(string $list, bool $kept): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates', $list], 'echo gates');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+        self::assertSame($kept, is_file($this->output.'/static-gates'));
+        self::assertStringEndsWith("\ngates\n", $this->outputFile('check.log'));
+    }
+
+    /**
+     * @return iterable<string, array{string, int, string}>
+     */
+    public static function endsOfACheckWithALongLog(): iterable
+    {
+        yield 'passed' => ['true', 0, "passed\n"];
+        yield 'failed' => ['exit 3', 3, "failed 3\n"];
+    }
+
+    #[DataProvider('endsOfACheckWithALongLog')]
+    public function testALogThatFillsTheOutputTakesTheRoomOfTheListOfStaticGates(string $end, int $exitCode, string $result): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $gateStep = 'head -c '.(JobOutputDirectories::MAX_BYTES - 2048).' /dev/zero; '.$end;
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', $gateStep, 'head -c 4096 /dev/zero'], $gateStep);
+
+        self::assertSame($exitCode, $run->getExitCode());
+        self::assertSame($result, new JobOutputDirectories(dirname($this->output))->read($this->output)->contents('check-result'));
+        self::assertFileDoesNotExist($this->output.'/static-gates');
     }
 
     public function testAGatesCacheAndASnapshotAreBothReadAndOnlyTheGateStepGetsTheCache(): void

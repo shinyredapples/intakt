@@ -50,6 +50,9 @@ fi
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/check.log"
+# Must stay the limits of JobOutputDirectories (all files of a job's output) and FinishedGates (the list of static gates), in bytes.
+output_limit=16777216
+static_gates_limit=65536
 main=''
 merged=''
 
@@ -116,6 +119,7 @@ merge_main() {
 }
 
 result() {
+    drop_static_gates_without_room
     printf '%s\n' "$1" > "$output/check-result"
 }
 
@@ -134,9 +138,23 @@ forget_step_start() {
 }
 
 # The gates the checked tree calls static, written before they run, so a check stopped during or after them still names what had to finish.
-# A list that fails leaves no file and changes nothing else, because it only decides whether the cache is kept.
+# A list that fails or is too long leaves no file and changes nothing else, because it only decides whether the cache is kept.
+# Made outside the output and cut one byte past its limit, because the runner refuses the whole result of a job whose output is too large.
 list_static_gates() {
-    { sh -c "$static_gates" > "$output/static-gates" < /dev/null; } 2> /dev/null || rm -f -- "$output/static-gates" 2> /dev/null
+    listing="${TMPDIR:-/work}/static-gates"
+    {
+        { sh -c "$static_gates" < /dev/null || : > "$listing.failed"; } | head -c "$((static_gates_limit + 1))" > "$listing"
+        if [ ! -e "$listing.failed" ] && [ "$(wc -c < "$listing")" -le "$static_gates_limit" ]; then
+            cp -- "$listing" "$output/static-gates" || rm -f -- "$output/static-gates"
+        fi
+    } 2> /dev/null
+}
+
+# The log goes first, because a log that fits the runner's limit only without the list would otherwise lose the check its result; 1024 bytes are left for the small files beside it.
+drop_static_gates_without_room() {
+    if [ -n "$cache_variable" ] && [ "$(wc -c < "$log")" -gt "$((output_limit - static_gates_limit - 1024))" ]; then
+        rm -f -- "$output/static-gates"
+    fi
 }
 
 # The cache variable for the gate step only, because no other step keeps results there.

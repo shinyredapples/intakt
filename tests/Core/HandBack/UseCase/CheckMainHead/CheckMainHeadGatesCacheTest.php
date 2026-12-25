@@ -186,6 +186,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertNull($this->ranCheck()->kept);
         self::assertSame([], $this->entries());
+        self::assertSame([], $this->warnings());
     }
 
     public function testAPlatformTheProbeCannotTellLeavesTheCheckWithoutAGatesCache(): void
@@ -200,6 +201,22 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($runner));
         self::assertNull($this->ranCheck()->kept);
+        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
+    }
+
+    public function testAMainWhoseGatesGitCannotListLeavesTheCheckWithoutAGatesCacheAndIsLogged(): void
+    {
+        $this->givenMainLocks();
+        $this->history->commitFile('config/gates/rules.php', "<?php\n", 'Add a gate');
+        $this->history->push('main');
+        $gates = trim(new Process(['git', 'rev-parse', 'HEAD:config/gates'], $this->history->work)->mustRun()->getOutput());
+        $lost = $this->history->mirror.'/objects/'.substr($gates, 0, 2).'/'.substr($gates, 2);
+        self::assertFileExists($lost);
+        new Filesystem()->remove($lost);
+
+        self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
+        self::assertNull($this->ranCheck()->kept);
+        self::assertSame(['A check of main runs without saving its gates cache.'], $this->warnings());
     }
 
     /**
