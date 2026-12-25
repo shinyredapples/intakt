@@ -152,6 +152,28 @@ final class ReviewJobTest extends TestCase
         (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $events, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
     }
 
+    public function testAMessageTheCliWroteTwiceIsHandedOverOnceThoughItsCooldownWasNotStored(): void
+    {
+        $this->accountErrors = $this->createMock(CodexAccountErrors::class);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->willReturn(null);
+        $events = [['type' => 'error', 'message' => 'You\'ve hit your usage limit.'], ['type' => 'turn.failed', 'error' => ['message' => 'You\'ve hit your usage limit.']]];
+        $answer = implode("\n", array_map(static fn (array $event): string => json_encode($event, JSON_THROW_ON_ERROR), $events))."\n";
+
+        $this->expectException(ReviewJobFailure::class);
+
+        (void) $this->reviews(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer, ReviewJob::LOG => "codex started\ncodex exited with 1\n"])))->run($this->requestWithCodexLogin());
+    }
+
+    public function testARefusedRefreshWhoseRejectionCannotBeReadGivesTheJobsOwnFailure(): void
+    {
+        $this->accountErrors = self::createStub(CodexAccountErrors::class);
+        $this->accountErrors->method('rejectionOfTakenOut')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+        $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
+        $expired = CodexTokenExpired::afterARefusedRefresh([], $failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN));
+
+        self::assertSame($failure, $this->reviews($this->expiredCodexJob())->failureAfterARefusedRefresh($expired));
+    }
+
     public function testACodexJobsFailureSurvivesACooldownThatCannotBeWritten(): void
     {
         $this->accountErrors = self::createStub(CodexAccountErrors::class);

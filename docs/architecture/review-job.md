@@ -113,7 +113,7 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 
 ### Account errors of a Codex job
 
-**Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJob` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). It hands each to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
+**Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJob` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). It hands each distinct message to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
 
 **A spent plan is no failed reviewer** (#5982). `coolDownAfter()` returns the error typed as the platform's own, and `ReviewJobFailure::onAccountError()` adds it to the job's failure (`ReviewJobFailed::accountError()`) beside the job's usage and stage. An `UnreadableJobAnswer` becomes a failure here too, so the vendor tries no new job on the same account.
 
@@ -137,7 +137,7 @@ An `UnreadableJobAnswer` (the CLI exited with 0) becomes `ReviewJobFailure::toke
 
 `ReviewerInJob` then asks `AccountLogins::codexRefreshed()` for the same account's login. `CodexLogins::handedOverAfterExpiry()` refreshes the kept login under the account's lock whatever its age, unless its access token already differs from the expired copy's, because another caller refreshed it first; then it hands that one over unrefreshed. The reviewer runs the same request once more with the new copy (`ReviewJobRequest::withLogin()`), on the same clone and with the same time limit, and redacts the answer by the new login.
 
-A refresh refused with HTTP 401 takes the account out as at the pick. The first job's failure then carries that `AuthenticationException` as its account error, and no other job runs on the login: the reviewer goes to a substitute, or fails without one.
+A refresh refused with HTTP 401 takes the account out as at the pick, and no other job runs on the login. `ReviewJob::failureAfterARefusedRefresh()` asks `CodexAccountErrors::rejectionOfTakenOut()` for the account error, typed as for a lost login above. So the first job's failure moves the reviewer or lets it wait by the same rules, and carries none when the cooldown was not stored.
 
 A second `CodexTokenExpired` goes through `ReviewJob::failureAfterARepeatedExpiry()`, which cools the account down as for any account error and returns that job's failure with the error. The job's egress stays `chatgpt.com`; only the orchestrator refreshes.
 
@@ -407,7 +407,7 @@ For an expired token, `ReviewJobTest` shows that a `token_expired` 401 throws `C
 
 For a refused refresh, `ReviewJobTest` shows that a refused `CONNECT` to the refresh target throws `CodexTokenExpired` and cools nothing, whatever the case of its host. Another host, another port or a plain request still cools the account, and a Codex job without a login or a Claude Code job fails as before. `JobResultTest` pins which refusals match.
 
-`ReviewerInJobTest` runs the real script with a scripted `codex` and a mocked token endpoint: one refresh and a second job with the new copy that approves (`testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin`), a second expiry that ends the job as failed and cools the account once, and a refused refresh that starts no second job and whose failure carries the rejection.
+`ReviewerInJobTest` runs the real script with a scripted `codex` and a mocked token endpoint: one refresh and a second job with the new copy that approves (`testACodexReviewerWhoseAccessTokenExpiredRunsOnceMoreWithTheRefreshedLogin`), a second expiry that ends the job as failed and cools the account once, and a refused refresh that starts no second job. After a refused refresh the failure names the rejection by the other accounts (one free, one cooling down), and names none when the cooldown is not stored.
 
 With a stubbed runner that adds the egress refusal to the job's result, the same holds for a refresh the job's egress refused: one refresh and an approving second job, and a second refusal that ends the job as failed and cools the account once (`testACodexReviewerWhoseRefreshTheJobEgressRefused...`).
 

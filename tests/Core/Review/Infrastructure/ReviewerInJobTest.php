@@ -7,15 +7,22 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Closure;
 use FilesystemIterator;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
+use Intakt\Core\Ai\Infrastructure\CodexCliAccountErrors;
 use Intakt\Core\Ai\Infrastructure\CodexLogin;
 use Intakt\Core\Ai\Infrastructure\CodexLogins;
 use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
+use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
+use Intakt\Core\Ai\Infrastructure\LoginPick;
 use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -75,12 +82,16 @@ use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Tests\Core\Ai\Infrastructure\AccountWindowsOnAClock;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
@@ -145,6 +156,11 @@ use Throwable;
 #[UsesClass(CodexLogin::class)]
 #[UsesClass(CodexTokenRefresh::class)]
 #[UsesClass(CodexAccountFailure::class)]
+#[UsesClass(CodexCliAccountErrors::class)]
+#[UsesClass(EnvironmentAccountLogins::class)]
+#[UsesClass(LoginPick::class)]
+#[UsesClass(KeyRejected::class)]
+#[UsesClass(EveryAccountCoolingDown::class)]
 final class ReviewerInJobTest extends TestCase
 {
     // The diff file's random name is unknown to a scripted stream, so this stands for it until the job's checkout holds the file.
@@ -612,7 +628,45 @@ final class ReviewerInJobTest extends TestCase
             self::fail('A job whose login could not be refreshed was taken as a verdict.');
         } catch (ReviewJobFailure $failure) {
             self::assertSame('The reviewer\'s CLI codex exited with 1.', $failure->getMessage());
-            self::assertInstanceOf(AuthenticationException::class, $failure->accountError());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{AccountCooldowns, class-string<Throwable>|null}>
+     */
+    public static function refusedRefreshes(): iterable
+    {
+        $accounts = [Provider::Codex->value => ['team', 'spare']];
+        yield 'beside a free account' => [new AccountWindowsOnAClock(new MockClock('2026-12-03 02:00:00'), $accounts), KeyRejected::class];
+
+        $cooling = new AccountWindowsOnAClock(new MockClock('2026-12-03 02:00:00'), $accounts);
+        $cooling->coolDownLimited(new Account(Provider::Codex, 'spare'), 30);
+        yield 'beside a cooling account' => [$cooling, EveryAccountCoolingDown::class];
+
+        yield 'with a cooldown that is not stored' => [new NoCooldowns(), null];
+    }
+
+    // The real logins and account errors, because the refresh takes the account out in one and the failure names it by what the other reads back.
+    /**
+     * @param class-string<Throwable>|null $named
+     */
+    #[DataProvider('refusedRefreshes')]
+    public function testACodexReviewerWhoseRefreshIsRefusedCarriesTheRejectionALostLoginWouldCarry(AccountCooldowns $cooldowns, ?string $named): void
+    {
+        $this->accountErrors = new CodexCliAccountErrors($cooldowns, new NullLogger());
+        $endpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
+        $enabled = self::createStub(EnabledAccounts::class);
+        $enabled->method('of')->willReturn([new Account(Provider::Codex, 'team')]);
+        $logins = new EnvironmentAccountLogins([], $cooldowns, new OwnersOrderRanking(), new MockClock('2026-12-03 02:00:00'), $enabled, $this->keptCodexLogins($endpoint));
+
+        $answer = $this->reviewer($this->answeringInTurn($this->expiredAsCodex()), logins: $logins)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+
+        try {
+            $answer->verdict();
+            self::fail('A job whose login could not be refreshed was taken as a verdict.');
+        } catch (ReviewJobFailure $failure) {
+            $error = $failure->accountError();
+            self::assertSame($named, $error instanceof Throwable ? $error::class : null);
         }
     }
 
@@ -1254,14 +1308,21 @@ final class ReviewerInJobTest extends TestCase
     // The kept login is fifty hours old, so the seven-day rule would not refresh it, and only the expiry asks the mocked endpoint for new tokens.
     private function keptCodexLogin(MockHttpClient $endpoint): AccountLogins
     {
-        $kept = new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($endpoint, new MockClock('2026-12-03 02:00:00', 'UTC')), new LockFactory(new InMemoryStore()));
-        new Filesystem()->dumpFile($kept->loginFile('team'), self::CODEX_LOGIN);
+        $kept = $this->keptCodexLogins($endpoint);
         $account = new Account(Provider::Codex, 'team');
         $logins = self::createStub(AccountLogins::class);
         $logins->method('codex')->willReturnCallback(static fn (): AccountLogin => new AccountLogin($account, $kept->handedOver('team')));
         $logins->method('codexRefreshed')->willReturnCallback(static fn (AccountLogin $expired): AccountLogin => new AccountLogin($account, $kept->handedOverAfterExpiry('team', $expired->token())));
 
         return $logins;
+    }
+
+    private function keptCodexLogins(MockHttpClient $endpoint): CodexLogins
+    {
+        $kept = new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($endpoint, new MockClock('2026-12-03 02:00:00', 'UTC')), new LockFactory(new InMemoryStore()));
+        new Filesystem()->dumpFile($kept->loginFile('team'), self::CODEX_LOGIN);
+
+        return $kept;
     }
 
     /**

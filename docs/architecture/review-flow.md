@@ -382,7 +382,7 @@ It decides through `JobVerdict::counted()`, by the answering provider: for a `co
 
 **An empty answer is an unreadable verdict.** `ReviewJob` throws `UnreadableJobAnswer` when a CLI that exited cleanly left no answer it can read. `ReviewerInJob` keeps it as a key-safe `VerdictUnreadable` (`UnreadableJobAnswer::asUnreadableVerdict()`: Intakt's words and the provider's name, never the answer). The vendor's retry of an unreadable verdict then runs a new job while one still fits the reviewer's time, and a second one fails the reviewer with those words (`ReviewerInJobTest`, `FailedReviewJobTest`).
 
-When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the job ends in `ReviewJobFailure::tokenExpired()` with the rejected login as its account error, and no new job is tried on that login.
+When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the job ends in `ReviewJobFailure::tokenExpired()` and no new job is tried on that login. It carries the rejected login as its account error when the account's cooldown was stored.
 
 **A job that ended on an account error does not fail its reviewer at once** (#5982). When a `codex` job's failure carries an account error (`ReviewJobFailed::accountError()`), the vendor throws that error typed, after the usage is settled. A spent plan moves the reviewer to another account or the tier's substitute in the same round, or lets it wait; a rejected login takes the path of a rejected key ([Account errors of a Codex job](review-job.md#account-errors-of-a-codex-job)).
 

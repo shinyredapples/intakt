@@ -96,6 +96,19 @@ final class CodexCliAccountErrorsTest extends TestCase
         self::assertNull(new CodexCliAccountErrors(new NoCooldowns(), new NullLogger())->coolDownAfter($this->codex(), $error));
     }
 
+    public function testAnAccountTakenOutBesideAFreeOneIsNamedAsRejected(): void
+    {
+        $cooldowns = $this->windows('team', 'spare');
+        $cooldowns->coolDownRejected($this->codex());
+
+        self::assertInstanceOf(KeyRejected::class, new CodexCliAccountErrors($cooldowns, new NullLogger())->rejectionOfTakenOut($this->codex()));
+    }
+
+    public function testAnAccountWhoseTakingOutWasNotStoredIsNotNamed(): void
+    {
+        self::assertNull(new CodexCliAccountErrors(new NoCooldowns(), new NullLogger())->rejectionOfTakenOut($this->codex()));
+    }
+
     public function testAnErrorThatIsNoAccountErrorLeavesTheAccountAsItIs(): void
     {
         self::assertNull($this->withoutAnyCooldown()->coolDownAfter($this->codex(), 'stream disconnected before completion: '.self::USAGE_LIMIT));

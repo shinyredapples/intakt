@@ -153,7 +153,7 @@ final readonly class ReviewerInJob implements JobReviewer
         }
     }
 
-    // A refused refresh has taken the account out already, so what the expired job reported is thrown with the rejection, which the vendor handles as one met at the pick.
+    // A refused refresh has taken the account out already, so what the expired job reported is thrown with that rejection.
     /**
      * @throws ReviewJobFailure
      */
@@ -161,8 +161,8 @@ final readonly class ReviewerInJob implements JobReviewer
     {
         try {
             return $this->logins->codexRefreshed($expired->login);
-        } catch (AuthenticationException $refused) {
-            throw ReviewJobFailure::onAccountError($expired->failure, $refused);
+        } catch (AuthenticationException) {
+            throw $this->jobs->failureAfterARefusedRefresh($expired);
         }
     }
 

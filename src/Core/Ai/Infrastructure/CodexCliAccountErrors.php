@@ -40,15 +40,17 @@ final readonly class CodexCliAccountErrors implements CodexAccountErrors
             CodexAccountFailure::ModelNotInPlan, CodexAccountFailure::LoginLost => $this->cooldowns->coolDownRejected($account),
         };
 
-        // Read back, because the store logs a window it could not save instead of throwing.
-        if (!$this->cooldowns->isCoolingDown($account)) {
-            return null;
-        }
-
         return match ($failure) {
-            CodexAccountFailure::UsageLimitReached => $failure->exception(),
-            CodexAccountFailure::ModelNotInPlan, CodexAccountFailure::LoginLost => $this->rejectionOf($account),
+            CodexAccountFailure::UsageLimitReached => $this->cooldowns->isCoolingDown($account) ? $failure->exception() : null,
+            CodexAccountFailure::ModelNotInPlan, CodexAccountFailure::LoginLost => $this->rejectionOfTakenOut($account),
         };
+    }
+
+    // Read back, because the store logs a window it could not save instead of throwing.
+    #[Override]
+    public function rejectionOfTakenOut(Account $account): AuthenticationException|EveryAccountCoolingDown|null
+    {
+        return $this->cooldowns->isCoolingDown($account) ? $this->rejectionOf($account) : null;
     }
 
     #[Override]
