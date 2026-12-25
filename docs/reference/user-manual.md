@@ -835,6 +835,7 @@ So every folder below must sit at the same path on the host as in the container,
 - `var/hand-backs`: the bundle a check or regression job reads
 - `var/dependency-snapshots`: the installed dependencies a check job reuses
 - `var/dependency-installs`: the lock file and the result folder of a dependency install
+- `var/gates-cache-runs`: the folder a check of main's head fills with its analysers' results
 
 Create the folders on the host, owned by user id 10001, and mount each one at the same path, beside the data volume:
 
@@ -865,6 +866,7 @@ services:
             - /app/var/hand-backs:/app/var/hand-backs
             - /app/var/dependency-snapshots:/app/var/dependency-snapshots
             - /app/var/dependency-installs:/app/var/dependency-installs
+            - /app/var/gates-cache-runs:/app/var/gates-cache-runs
 volumes:
     intakt-data:
 ```
@@ -904,7 +906,7 @@ unhealthy: the hub reports unhealthy
 
 It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers`, `forge`, then one `job mount <folder>` per job folder: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
-The job mounts check shows a [job folder](#running-intakt-in-docker-with-job-containers) the container engine cannot see at the same path, before a job fails on it. For each of the eight folders it writes a marker file, then starts one short container from the egress proxy image with only that folder mounted at its own path, a read-only root, no network and all capabilities dropped, which looks for the marker.
+The job mounts check shows a [job folder](#running-intakt-in-docker-with-job-containers) the container engine cannot see at the same path, before a job fails on it. For each of the folders it writes a marker file, then starts one short container from the egress proxy image with only that folder mounted at its own path, a read-only root, no network and all capabilities dropped, which looks for the marker.
 
 A folder it sees prints `pass: job mount <folder>`. Any other fails with the engine's error (such as `bind source path does not exist`), `marker not found` or `the folder does not exist`, and its fix says the engine must see the folder at the same path. Each folder is checked even when one before it failed.
 
@@ -2683,6 +2685,8 @@ php bin/console intakt:check:main var/mirrors/my-project.git intakt-job/my-proje
 The arguments are the project's mirror and its job image ([Job images](#job-images)). The command checks the commit the mirror's `HEAD` points to and uses the mirror as it is, so the first line fetches the latest main. That commit stays the one checked, also when main moves while the job starts.
 
 The job runs the same steps as [the check before a push](#the-check-before-a-push), with the same limits, network and saved dependency installs, and takes `--check-command` too. It needs no branch and no bundle, and it merges nothing.
+
+Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project. No check starts from them yet. When Intakt itself runs in a container, a new container starts without them, unless you mount a volume at `/app/var/gates-caches`.
 
 It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
 

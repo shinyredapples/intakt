@@ -61,6 +61,7 @@ final readonly class CheckHeadInJob
 
     public function __construct(
         private CheckDependencies $dependencies,
+        private MainGatesCache $gatesCache,
         private JobRunner $jobs,
         private Gate $gate,
         private Filesystem $filesystem,
@@ -87,35 +88,61 @@ final readonly class CheckHeadInJob
 
         // Held until the job is gone, because a released pin lets an eviction remove the mounted snapshot.
         try {
+            return $this->checked($head, $dependencies);
+        } finally {
+            $dependencies?->release();
+        }
+    }
+
+    /**
+     * @throws JobRefused
+     * @throws DockerEngineFailed
+     * @throws JobEventNotRecorded
+     * @throws CheckJobNotRecorded
+     */
+    private function checked(CheckedHead $head, ?CheckSnapshot $dependencies): CheckJobOutcome
+    {
+        $cache = $this->gatesCache->runFor($head, $dependencies);
+
+        try {
             $spec = new JobSpec(
                 new JobId('check-'.substr($head->commit, 0, 40)),
                 $head->image,
-                $this->commandOf($head, $dependencies),
+                $this->commandOf($head, $dependencies, $cache),
                 $this->inputsOf($head, $dependencies),
                 new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
                 $this->egress(),
+                $cache?->folder,
             );
 
             $started = $this->clock->now();
             $result = $this->ranJob($spec, $started);
             $microseconds = $this->microsecondsSince($started);
             $outcome = $this->outcomeOf($result, intdiv($microseconds, 1_000_000));
-            $this->results->record($head->commit, $this->resultOf($outcome, $this->lastStepOf($result, $outcome->log), intdiv($microseconds, 1_000)));
+            $lastStep = $this->lastStepOf($result, $outcome->log);
+            $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
+
+            if ($cache instanceof GatesCacheRun) {
+                $this->gatesCache->save($cache, $result, $lastStep);
+            }
 
             return $outcome;
         } finally {
-            $dependencies?->release();
+            if ($cache instanceof GatesCacheRun) {
+                $this->gatesCache->discard($cache);
+            }
         }
     }
 
-    private function commandOf(CheckedHead $head, ?CheckSnapshot $dependencies): JobCommand
+    private function commandOf(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): JobCommand
     {
         $script = $this->filesystem->readFile($this->checkScript);
-        $options = [];
+        $options = $cache?->scriptArguments() ?? [];
 
         if ($dependencies instanceof CheckSnapshot) {
             // The script probes the platform again and swaps the install for the generate step only once it copied the snapshot, so a check that cannot use it still installs.
             $options = [
+                ...$options,
                 '--dependencies',
                 self::DEPENDENCIES,
                 $dependencies->platform,

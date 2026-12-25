@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\HandBack;
 
 use Intakt\Core\HandBack\Domain\CheckResultLine;
+use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -991,6 +992,91 @@ final class CheckScriptTest extends TestCase
         self::assertSame("passed\n", $this->outputFile('check-result'));
     }
 
+    public function testAListOfStaticGatesThatFailsLeavesNoFileAndDoesNotChangeTheResult(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked(
+            $main,
+            ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates', 'echo partial; exit 4'],
+            'echo gates',
+        );
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+        self::assertFileDoesNotExist($this->output.'/static-gates');
+        self::assertStringNotContainsString('partial', $this->outputFile('check.log'));
+    }
+
+    /**
+     * @return iterable<string, array{string, bool}>
+     */
+    public static function listsOfStaticGatesBySize(): iterable
+    {
+        yield 'at the limit' => ['head -c 65536 /dev/zero', true];
+        yield 'one byte over the limit' => ['head -c 65537 /dev/zero', false];
+        yield 'larger than the whole output may be' => ['head -c 20000000 /dev/zero; true', false];
+        yield 'without an end' => ['yes', false];
+    }
+
+    #[DataProvider('listsOfStaticGatesBySize')]
+    public function testAListOfStaticGatesOverItsLimitLeavesNoFileAndDoesNotChangeTheResult(string $list, bool $kept): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates', $list], 'echo gates');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("passed\n", $this->outputFile('check-result'));
+        self::assertSame($kept, is_file($this->output.'/static-gates'));
+        self::assertStringEndsWith("\ngates\n", $this->outputFile('check.log'));
+    }
+
+    /**
+     * @return iterable<string, array{string, int, string}>
+     */
+    public static function endsOfACheckWithALongLog(): iterable
+    {
+        yield 'passed' => ['true', 0, "passed\n"];
+        yield 'failed' => ['exit 3', 3, "failed 3\n"];
+    }
+
+    #[DataProvider('endsOfACheckWithALongLog')]
+    public function testALogThatFillsTheOutputTakesTheRoomOfTheListOfStaticGates(string $end, int $exitCode, string $result): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $gateStep = 'head -c '.(JobOutputDirectories::MAX_BYTES - 2048).' /dev/zero; '.$end;
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', $gateStep, 'head -c 4096 /dev/zero'], $gateStep);
+
+        self::assertSame($exitCode, $run->getExitCode());
+        self::assertSame($result, new JobOutputDirectories(dirname($this->output))->read($this->output)->contents('check-result'));
+        self::assertFileDoesNotExist($this->output.'/static-gates');
+    }
+
+    public function testAGatesCacheAndASnapshotAreBothReadAndOnlyTheGateStepGetsTheCache(): void
+    {
+        $main = $this->mainMovesWith('composer.lock', self::LOCK);
+        $snapshot = $this->readOnlySnapshotHolding(['vendor/installed.json' => "{}\n"]);
+        $this->jobVariables = ['INTAKT_JOB_KEPT' => $this->history->folder.'/kept'];
+
+        $run = $this->whenMainIsChecked(
+            $main,
+            [
+                '--gates-cache', 'INTAKT_GATES_CACHE', 'echo "gates in $INTAKT_GATES_CACHE"', 'echo listed',
+                '--dependencies', $snapshot, self::PLATFORM, self::PROBE, 'exit 9', 'echo "generated in ${INTAKT_GATES_CACHE-no cache}"', 'composer.lock', $this->blobOf(self::LOCK),
+            ],
+            'exit 9',
+            'echo "gates in $INTAKT_GATES_CACHE"',
+        );
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame("listed\n", $this->outputFile('static-gates'));
+        self::assertStringContainsString("\ngenerated in no cache\n", $this->outputFile('check.log'));
+        self::assertStringEndsWith("\ngates in ".$this->history->folder."/kept\n", $this->outputFile('check.log'));
+        self::assertFileExists($this->work.'/clone/vendor/installed.json');
+    }
+
     protected function setUp(): void
     {
         $this->history = new BuildHistory();
@@ -1143,8 +1229,8 @@ final class CheckScriptTest extends TestCase
      */
     private function environment(): array
     {
-        // As the container sets them, and without the host's git variables, which would point git at another repository.
-        $environment = ['HOME' => $this->work, 'XDG_CONFIG_HOME' => false, 'TMPDIR' => $this->work, 'INTAKT_JOB_OUTPUT' => $this->output];
+        // As the container sets them: without the gates cache of the bin/check that runs this test, and without the host's git variables, which would point git at another repository.
+        $environment = ['HOME' => $this->work, 'XDG_CONFIG_HOME' => false, 'TMPDIR' => $this->work, 'INTAKT_JOB_OUTPUT' => $this->output, 'INTAKT_GATES_CACHE' => false];
         foreach (array_keys([...getenv(), ...$_ENV]) as $name) {
             if (is_string($name) && str_starts_with($name, 'GIT_')) {
                 $environment[$name] = false;

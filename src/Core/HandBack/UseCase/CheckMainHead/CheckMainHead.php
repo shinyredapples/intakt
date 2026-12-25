@@ -18,9 +18,6 @@ use NoDiscard;
 
 final readonly class CheckMainHead
 {
-    // In the place of a bundle's path, which is always absolute, so docker/job/check.sh never takes one for the other.
-    private const string MAIN = '--main';
-
     public function __construct(
         private RepositoryGit $git,
         private CheckHeadInJob $heads,
@@ -42,7 +39,7 @@ final readonly class CheckMainHead
         $main = $this->headOf($folder);
 
         try {
-            return $this->heads->run(new CheckedHead($folder, $main, $image, $configuredCommand, [self::MAIN, $main]));
+            return $this->heads->run(new CheckedHead($folder, $main, $image, $configuredCommand, [CheckedHead::MAIN, $main]));
         } catch (HandBackNotChecked $failure) {
             // Named anew, because the lock file reader shared with the pre-push check speaks of a hand-back, which main has none of.
             throw MainNotChecked::in($folder, 'git could not read the lock files of its head', $failure);

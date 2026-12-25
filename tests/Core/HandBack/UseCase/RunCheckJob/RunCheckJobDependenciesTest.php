@@ -170,6 +170,9 @@ final class RunCheckJobDependenciesTest extends TestCase
         $this->whenTheCheckRuns();
 
         $check = $this->checkSpec();
+        // No folder to keep anything in, so a pull request head never saves the gates cache.
+        self::assertNull($check->kept);
+        self::assertDirectoryDoesNotExist($this->history->folder.'/gates-caches');
         self::assertEquals(new JobInput($this->checks->snapshotsFolder().'/'.$this->key(self::LOCK)->value, '/input/dependencies'), array_last($check->inputs));
         self::assertSame(
             ['task', '--dependencies', '/input/dependencies', self::PLATFORM, PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::INSTALL, PhpGateSteps::GENERATE, 'composer.json', $this->blobOf(self::MANIFEST), 'composer.lock', $this->blobOf(self::LOCK), '--', PhpGateSteps::INSTALL, PhpGateSteps::CHECK],
