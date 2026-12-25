@@ -2135,7 +2135,9 @@ Since #4609, the open P2 section, when there is one, is scanned with the comment
 
 A round can be marked stale after it started, when its head is refused later because it no longer boots or its CI turns red. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that pushed the head to the repository itself, such as Intakt's own or the maintainer's) and the head is a branch of the project's own repository.
 
-A new green head that waits for a free review slot is not booted while it waits: its boot result arrives when the review lane admits it, and a head that already had a round is still booted on every tick, so an approved head that stops booting loses its approval at once.
+A new green head that waits for a free review slot is not booted while it waits: its boot result arrives when the review lane admits it. A head you asked to [retry](#retrying-a-review) waits the same way.
+
+Any other head that already had a round is still booted on every tick that looks at it, so an approved head that stops booting loses its approval at once.
 
 It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image or Intakt's boot image, away from your install's files, keys and database (see above).
 
@@ -2187,7 +2189,9 @@ The command then runs one watcher tick of the project. The fresh round passes ev
 
 When the tick finds the pull request closed or on another head, the command fails with exit code 1 and the same message as before the tick.
 
-When a check holds the head back, it prints `Asked for a fresh round on head ...` and exits 0; a later tick starts it once the checks pass. A verdict on the head published after the command's own read keeps its round: the start reads the verdict again while the change's publications are held, starts nothing, and the command fails with `A verdict on head <head> of <change> was published before the fresh round could start, so none started.`
+When a check holds the head back, it prints `Asked for a fresh round on head ...` and exits 0; a later tick starts it once the checks pass. While the review lane does not admit the head, for example because it conflicts with main, the request is kept and the head is not booted.
+
+A verdict on the head published after the command's own read keeps its round: the start reads the verdict again while the change's publications are held, starts nothing, and the command fails with `A verdict on head <head> of <change> was published before the fresh round could start, so none started.`
 
 ### The status label of a pull request
 
