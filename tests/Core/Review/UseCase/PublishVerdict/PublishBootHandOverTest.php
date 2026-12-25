@@ -292,11 +292,6 @@ final class PublishBootHandOverTest extends KernelTestCase
         $this->rounds = new RoundFixture(self::getContainer());
     }
 
-    private function deliver(string $mode = 'reviewer-for-loop', string $change = self::PULL): void
-    {
-        new BootHandOverDelivery($this->github, $this->ledger, $this->rounds->transactions(), $this->locks, $this->log)->deliver(new PublishBootHandOver('alpha', $change, self::HEAD), $mode);
-    }
-
     private function handedBack(string $reason, string $change = self::PULL): void
     {
         $this->record(LedgerEventKind::HeadRed, ['change' => $change, 'read_again_at' => null, 'cause' => 'boot_failed', 'reason' => $reason]);
@@ -309,6 +304,11 @@ final class PublishBootHandOverTest extends KernelTestCase
     {
         $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, ...$fields];
         self::assertTrue($this->rows->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), WatcherLineSubject::of('alpha', (string) $payload['change'])))->succeeded());
+    }
+
+    private function deliver(string $mode = 'reviewer-for-loop', string $change = self::PULL): void
+    {
+        new BootHandOverDelivery($this->github, $this->ledger, $this->rounds->transactions(), $this->locks, $this->log)->deliver(new PublishBootHandOver('alpha', $change, self::HEAD), $mode);
     }
 
     private function postedComment(): string

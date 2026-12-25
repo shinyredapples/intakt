@@ -36,6 +36,29 @@ final readonly class BootHandOverAnswer
         return $this->saying($command, self::WHY_NOT_SHOWN);
     }
 
+    // Redacted again although the line was redacted when it was written, because an older release may have written it with fewer rules; after the invisible characters are gone, because one inside a token would hide it.
+    private function shown(string $reason): string
+    {
+        $lines = $this->replaced('/\R/u', "\n", $reason);
+        $readable = $this->replaced('/[^\P{C}\n\t]/u', '', $lines);
+
+        return trim($this->shortened(new Redaction()->redact($readable)));
+    }
+
+    private function replaced(string $pattern, string $by, string $text): string
+    {
+        return preg_replace($pattern, $by, $text) ?? throw new UnexpectedValueException('The reason of a failed boot is not valid UTF-8.');
+    }
+
+    // From the middle, because the start names the step that failed and the end what it said last.
+    private function shortened(string $reason): string
+    {
+        $cut = mb_strlen($reason) - self::LONGEST_REASON;
+        $half = intdiv(self::LONGEST_REASON, 2);
+
+        return $cut <= 0 ? $reason : mb_substr($reason, 0, $half).sprintf("\n[%d characters left out]\n", $cut).mb_substr($reason, -$half);
+    }
+
     // Without repeating its status, so a redelivery writes only what the head does not show yet; only while the change stands at the head, so a push between the hand-back and the post publishes nothing.
     private function saying(PublishBootHandOver $command, string $why): PublishedVerdict
     {
@@ -51,34 +74,11 @@ final readonly class BootHandOverAnswer
         return new ReviewToken('boot-hand-over-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));
     }
 
-    // Redacted again although the line was redacted when it was written, because an older release may have written it with fewer rules; after the invisible characters are gone, because one inside a token would hide it.
-    private function shown(string $reason): string
-    {
-        $lines = $this->replaced('/\R/u', "\n", $reason);
-        $readable = $this->replaced('/[^\P{C}\n\t]/u', '', $lines);
-
-        return trim($this->shortened(new Redaction()->redact($readable)));
-    }
-
-    // From the middle, because the start names the step that failed and the end what it said last.
-    private function shortened(string $reason): string
-    {
-        $cut = mb_strlen($reason) - self::LONGEST_REASON;
-        $half = intdiv(self::LONGEST_REASON, 2);
-
-        return $cut <= 0 ? $reason : mb_substr($reason, 0, $half).sprintf("\n[%d characters left out]\n", $cut).mb_substr($reason, -$half);
-    }
-
     // A code block, so no mention, link or issue reference in it works. Each line behind a bar and without a backtick or a comment opener, because the calling loop reads this App's comments as text and must find no verdict block, finding line or marker the head wrote.
     private function quoted(string $reason): string
     {
         $inert = str_replace(['`', '<!--'], ["'", '< !--'], $reason);
 
         return "```text\n| ".str_replace("\n", "\n| ", $inert)."\n```";
-    }
-
-    private function replaced(string $pattern, string $by, string $text): string
-    {
-        return preg_replace($pattern, $by, $text) ?? throw new UnexpectedValueException('The reason of a failed boot is not valid UTF-8.');
     }
 }

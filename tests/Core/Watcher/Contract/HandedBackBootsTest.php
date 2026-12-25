@@ -126,11 +126,6 @@ final class HandedBackBootsTest extends TestCase
         $this->ledger = new InMemoryLedger();
     }
 
-    private function reason(): ?string
-    {
-        return new HandedBackBoots($this->ledger)->of('alpha', self::PULL, self::HEAD)?->reason;
-    }
-
     private function red(string $reason, ?string $readAgainAt = null): void
     {
         $this->line(LedgerEventKind::HeadRed, ['read_again_at' => $readAgainAt, 'cause' => 'boot_failed', 'reason' => $reason]);
@@ -150,5 +145,10 @@ final class HandedBackBootsTest extends TestCase
     private function append(LedgerEventKind $kind, array $payload): void
     {
         self::assertTrue($this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), WatcherLineSubject::of((string) $payload['project'], (string) $payload['change'])))->succeeded());
+    }
+
+    private function reason(): ?string
+    {
+        return new HandedBackBoots($this->ledger)->of('alpha', self::PULL, self::HEAD)?->reason;
     }
 }

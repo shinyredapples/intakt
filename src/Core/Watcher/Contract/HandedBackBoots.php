@@ -30,12 +30,7 @@ final readonly class HandedBackBoots
             return null;
         }
 
-        $handedBack = null;
-        foreach ($this->ledger->readOfKindsMentioning(new Mentions($head), LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued) as $line) {
-            if ($asked === $this->headNamedBy($line)) {
-                $handedBack = $this->isHandBack($line) ? $handedBack ?? $line : null;
-            }
-        }
+        $handedBack = $this->firstStandingHandBackOf($asked, new Mentions($head));
 
         return $handedBack instanceof RecordedEvent ? new HandedBackBoot(PayloadFields::of($handedBack)->text('reason') ?? '', $handedBack->recordedAt) : null;
     }
@@ -56,5 +51,20 @@ final readonly class HandedBackBoots
         $fields = PayloadFields::of($line);
 
         return LedgerEventKind::HeadRed === $line->event->kind && FailedBoot::CAUSE === $fields->text('cause') && $fields->lacks('read_again_at');
+    }
+
+    /**
+     * @param array{string, string, string} $asked
+     */
+    private function firstStandingHandBackOf(array $asked, Mentions $head): ?RecordedEvent
+    {
+        $handedBack = null;
+        foreach ($this->ledger->readOfKindsMentioning($head, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued) as $line) {
+            if ($asked === $this->headNamedBy($line)) {
+                $handedBack = $this->isHandBack($line) ? $handedBack ?? $line : null;
+            }
+        }
+
+        return $handedBack;
     }
 }
