@@ -1871,7 +1871,7 @@ codex: { model: gpt-6.3-astra, effort: high }
 
 The effort is one of `minimal`, `low`, `medium`, `high` and `xhigh`; anything else stops Intakt from starting. Before each call Intakt refreshes the login when it was last refreshed seven days ago or more (the `codex` tool would do so itself after eight), writes the new login back to the same file, and then gives the call a read-only copy in the account's own folder `var/codex/homes/<account>/`, which is also the tool's home and working folder. Whatever the call writes there never reaches the kept login, and the next call gets a fresh copy. Like the Claude tool, it gets your `PATH`, its home folder (as `HOME` and `CODEX_HOME`) and, in a review with a round, the review server's credential (`INTAKT_REVIEW_SERVER_BEARER`); every other variable of Intakt's environment reaches it empty. A login that cannot be read or refreshed stops the call with a message saying so.
 
-The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`), or whose own refresh the job's network refused (`job_egress_refused` for `CONNECT` to the refresh host on port 443), gets the login refreshed at once, whatever its age, and runs once more; a second expiry fails it as usual. The job's network still never reaches the refresh host: only Intakt refreshes.
+The service can expire a login well before those seven days. In a review job, a `codex` reviewer whose access token the service calls expired (`token_expired`), or whose own refresh the job's network refused (`job_egress_refused` for `CONNECT` to the refresh host on port 443), gets the login refreshed at once, whatever its age, and runs once more; a second expiry counts as a lost login. The job's network still never reaches the refresh host: only Intakt refreshes.
 
 Every call runs the tool with its shell, web search, browsers, computer use, apps, plugins, other agents, image tools and hooks switched off, in its read-only sandbox, without a saved session and without reading a settings or rules file from its folder. These limits are fixed: neither a project nor a reviewer can lift them. The tool refuses a feature name it does not know, so a `codex` release that renames one makes every call fail with that message instead of leaving the feature on.
 
@@ -1888,6 +1888,12 @@ Like the reviewer on a Claude subscription, it reads the change through the revi
 The same holds for a `changes` whose findings are each a P3 or a claim that a name, file or test is missing, since a refuted claim can let it count as approval too.
 
 A run cut before the turn completed is not `blocked` when no outside host answers right after: the reviewer then waits for the network instead (see [Background work](#background-work)).
+
+**In a review job**, a spent Codex plan does not fail the reviewer either. The account is paused the same way, and the review starts again in the same round on another free Codex account or the tier's substitute, which owes a catch-up review. With neither, the reviewer waits until an account is free, and the head gets no `error` status for it.
+
+A lost login or a model outside the plan is handled there like a rejected key: the review goes to a substitute or another free account, waits when another account is only paused, and otherwise ends `failed`. When Intakt cannot store the account's pause, the reviewer ends `failed` with `the reviewer's CLI in the review job failed`.
+
+A Claude Code reviewer in a review job is not covered yet: when its plan is spent there, it still ends `failed`.
 
 ### Capability tiers per project
 

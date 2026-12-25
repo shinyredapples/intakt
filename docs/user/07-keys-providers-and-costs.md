@@ -81,6 +81,8 @@ Before the answer's first chunk, the call moves at once to the next ranked accou
 
 With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
 
+A Codex plan used up in a review job follows the same rules, except that the review starts again in the same round instead of moving its call. A Claude Code plan used up there still fails the reviewer.
+
 The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 
 ## Reading the cost
