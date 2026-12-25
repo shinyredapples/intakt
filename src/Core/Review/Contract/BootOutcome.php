@@ -38,6 +38,12 @@ final readonly class BootOutcome
         return new self(BootState::Crashed, $reason);
     }
 
+    // True when the same commit may answer otherwise a little later, because a crash is the boot step's fault and a refused download the registry's, and neither says anything lasting about the commit.
+    public function isTemporary(): bool
+    {
+        return BootState::Crashed === $this->state || $this->downloadRefused;
+    }
+
     public function withReason(string $reason): self
     {
         return clone ($this, ['reason' => $reason]);

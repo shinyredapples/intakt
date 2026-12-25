@@ -39,6 +39,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\Log\LogRecords;
 use Intakt\Tests\Support\Log\RecordingLogger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\RequiresPhpExtension;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -68,6 +69,7 @@ use Symfony\Component\Uid\UuidV7;
 final class BootResultsTest extends KernelTestCase
 {
     private const string IMAGE = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
+    private const string REFUSED = 'composer install failed: The "https://codeload.github.com/acme/widgets/legacy.zip/1" file could not be downloaded (HTTP/2 429)';
 
     private EntityManagerInterface $entities;
     private MockClock $clock;
@@ -205,9 +207,20 @@ final class BootResultsTest extends KernelTestCase
         self::assertCount(2, $bus->booted);
     }
 
-    public function testAFailedResultIsKeptLongAfterTheBackOffWindow(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function definiteFailures(): iterable
     {
-        $bus = new BootingBus(BootOutcome::failed('The server did not start.'));
+        yield 'a lock file that does not match' => ['composer install failed: Required package "foo/bar" is not present in the lock file.'];
+        yield 'a server that exits' => ['the server exited: the server log is empty'];
+        yield 'a failure whose text quotes a refused download' => [self::REFUSED];
+    }
+
+    #[DataProvider('definiteFailures')]
+    public function testADefiniteFailureIsKeptLongAfterTheBackOffWindowWithItsAlert(string $reason): void
+    {
+        $bus = new BootingBus(BootOutcome::failed($reason));
         $results = $this->results($bus);
         $results->ofMain($this->at('a'), 'tools-1');
 
@@ -216,6 +229,108 @@ final class BootResultsTest extends KernelTestCase
 
         self::assertSame(BootState::Failed, $later->state);
         self::assertCount(1, $bus->booted);
+        self::assertSame([$reason], $this->bannerReasons());
+    }
+
+    public function testMainIsNotBootedAgainInsideTheBackOffOfARefusedDownload(): void
+    {
+        $bus = new BootingBus(BootOutcome::failedDownload(self::REFUSED));
+        $results = $this->results($bus);
+        $results->ofMain($this->at('a'), 'tools-1');
+        $this->entities->clear();
+
+        $this->clock->modify('+4 minutes 59 seconds');
+        $second = $results->ofMain($this->at('a'), 'tools-1');
+
+        self::assertEquals(BootOutcome::failedDownload(self::REFUSED), $second);
+        self::assertCount(1, $bus->booted);
+    }
+
+    public function testAMainWhoseDownloadWasRefusedIsBootedAgainAfterTheBackOffAndThenKeptForGood(): void
+    {
+        $bus = new BootingBus(BootOutcome::failedDownload(self::REFUSED));
+        $results = $this->results($bus);
+        $results->ofMain($this->at('a'), 'tools-1');
+        $this->clock->modify('+5 minutes');
+        $bus->outcome = BootOutcome::booted();
+        $results->ofMain($this->at('a'), 'tools-1');
+
+        $this->clock->modify('+1 day');
+        $this->entities->clear();
+        $later = $results->ofMain($this->at('a'), 'tools-1');
+
+        self::assertSame(BootState::Booted, $later->state);
+        self::assertCount(2, $bus->booted);
+    }
+
+    public function testADefiniteFailureAfterARefusedDownloadIsKeptAndRecordsOneAlert(): void
+    {
+        $bus = new BootingBus(BootOutcome::failedDownload(self::REFUSED));
+        $results = $this->results($bus);
+        $results->ofMain($this->at('a'), 'tools-1');
+        $this->clock->modify('+5 minutes');
+        $bus->outcome = BootOutcome::failed('No status.');
+        $results->ofMain($this->at('a'), 'tools-1');
+
+        $this->clock->modify('+1 day');
+        $results->ofMain($this->at('a'), 'tools-1');
+
+        self::assertCount(2, $bus->booted);
+        self::assertCount(1, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
+        self::assertSame(['No status.'], $this->bannerReasons());
+    }
+
+    // The board shows a booted main before, because only then would a stored failure add a line for it.
+    public function testARefusedDownloadOfMainRaisesNoAlertAndIsMarkedInItsOneLedgerLine(): void
+    {
+        $bus = new BootingBus(BootOutcome::booted());
+        $results = $this->results($bus);
+        $results->ofMain($this->at('b'), 'tools-1');
+        $bus->outcome = BootOutcome::failedDownload(self::REFUSED);
+
+        $results->ofMain($this->at('a'), 'tools-1');
+        $results->ofMain($this->at('a'), 'tools-1');
+
+        $lines = iterator_to_array($this->ledger->readOfKind(LedgerEventKind::BootResultComputed));
+        self::assertSame([], $this->bannerReasons());
+        self::assertCount(0, iterator_to_array($this->ledger->readOfKind(LedgerEventKind::MainBootFailed)));
+        self::assertCount(2, $lines);
+        self::assertSame(
+            ['project' => 'alpha', 'main' => str_repeat('a', 40), 'tool_fingerprint' => 'tools-1', 'state' => 'failed', 'reason' => self::REFUSED, 'download_refused' => true],
+            json_decode($lines[1]->event->payload, true),
+        );
+    }
+
+    public function testAFreshRefusalThatAnotherWorkerStoredOverAnExpiredOneIsAnsweredWithoutBootingAgain(): void
+    {
+        $bus = new BootingBus(BootOutcome::failedDownload(self::REFUSED));
+        $results = $this->results($bus);
+        $otherWorker = new BootResults($bus, new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration()), $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks);
+        $results->ofMain($this->at('a'), 'tools-1');
+        $results->ofMain($this->at('a'), 'tools-1');
+        $this->clock->modify('+5 minutes');
+        $otherWorker->ofMain($this->at('a'), 'tools-1');
+
+        $this->clock->modify('+1 second');
+        $results->ofMain($this->at('a'), 'tools-1');
+
+        self::assertCount(2, $bus->booted);
+    }
+
+    // Forced order: the other worker's boot passes and is stored while this one's download is refused again.
+    public function testARefusedDownloadDoesNotReplaceThePassAnotherWorkerStoredMeanwhile(): void
+    {
+        $bus = new BootingBus(BootOutcome::failedDownload(self::REFUSED));
+        $results = $this->results($bus);
+        $results->ofMain($this->at('a'), 'tools-1');
+        $this->clock->modify('+5 minutes');
+        $otherWorker = new BootResults(new BootingBus(BootOutcome::booted()), new EntityManager($this->entities->getConnection(), $this->entities->getConfiguration()), $this->clock, new WatcherLedger($this->ledger), $this->redactor(), $this->logger(), self::createStub(ManagerRegistry::class), $this->locks);
+        $bus->meanwhile = fn (): BootOutcome => $otherWorker->ofMain($this->at('a'), 'tools-1');
+        $results->ofMain($this->at('a'), 'tools-1');
+        $bus->meanwhile = null;
+
+        self::assertSame(BootState::Booted, $results->ofMain($this->at('a'), 'tools-1')->state);
+        self::assertCount(2, $bus->booted);
     }
 
     public function testACrashInsideTheBackOffAppendsNoSecondLedgerEventAndOneAfterItAppendsOne(): void

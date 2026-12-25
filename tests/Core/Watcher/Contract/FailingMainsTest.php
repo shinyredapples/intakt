@@ -127,6 +127,26 @@ final class FailingMainsTest extends TestCase
         self::assertSame([], $this->failing());
     }
 
+    public function testARefusedDownloadOfMainNeitherRaisesNorClearsAnItem(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a');
+
+        $this->ledger->refuseMainsDownload('alpha', 'b');
+        $this->ledger->refuseMainsDownload('beta', 'b');
+
+        self::assertSame(['A fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failing()));
+    }
+
+    public function testABootAfterARefusedDownloadOfTheSameMainClearsTheItemOfAnOlderMain(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a');
+        $this->ledger->refuseMainsDownload('alpha', 'b');
+
+        $this->ledger->bootMain('alpha', 'b');
+
+        self::assertSame([], $this->failing());
+    }
+
     public function testACrashReadFromTheStoreNeitherRaisesNorClearsTheItem(): void
     {
         $this->ledger->failMainBoot('alpha', 'A fails.', 'a');
