@@ -23,6 +23,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -115,7 +116,15 @@ final class LandingRig implements MessageBusInterface
 
     public function land(?StartGuard $guard = null): LandHandler
     {
-        return new LandHandler($this->slots(), $this->turns(), new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, $this->readiness(), $this->world, $this->mergedHead($this->slots()));
+        return $this->landOn($this->connection, $this->turns(), $guard);
+    }
+
+    // On a connection of the test's choice, because two workers of one database only meet on connections of their own.
+    public function landOn(Connection $connection, LandingTurns $turns, ?StartGuard $guard = null): LandHandler
+    {
+        $slots = new LandingSlots($connection);
+
+        return new LandHandler($slots, $turns, new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns), $this->mergedHead($slots));
     }
 
     public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead

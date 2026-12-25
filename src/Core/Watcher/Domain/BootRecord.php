@@ -18,8 +18,10 @@ final readonly class BootRecord
 {
     public const string TABLE = 'watcher_boot_result';
 
-    // Short, because a crash is the boot step's fault and not main's: it holds off a repeated `composer install` for a few minutes and then main boots again.
-    public const string CRASH_BACK_OFF = 'PT5M';
+    // Short, because a crash and a refused download are not main's fault: it holds off a repeated `composer install` for a few minutes and then main boots again.
+    public const string BACK_OFF = 'PT5M';
+
+    public const string DOWNLOAD_REFUSED = 'download_refused';
 
     public const string CANARY_CLAIMED_AT = 'canary_claimed_at';
 
@@ -47,6 +49,10 @@ final readonly class BootRecord
     #[ORM\Column(name: 'alert_pending', options: ['default' => false])]
     private bool $alertPending;
 
+    // Beside the state and not a state of its own, because a release before this column must still read the row after a rollback.
+    #[ORM\Column(name: self::DOWNLOAD_REFUSED, options: ['default' => false])]
+    private bool $downloadRefused;
+
     // Set on a booted row's insert, because only one worker wins that insert, so main's canary runs once (MainCanaryClaims).
     #[ORM\Column(name: self::CANARY_CLAIMED_AT, type: self::DATE_TYPE, nullable: true)]
     private ?DateTimeImmutable $canaryClaimedAt;
@@ -62,24 +68,25 @@ final readonly class BootRecord
         $this->toolFingerprint = $key->toolFingerprint;
         $this->state = $outcome->state;
         $this->reason = $outcome->reason;
-        $this->alertPending = BootState::Failed === $outcome->state;
+        $this->alertPending = BootState::Failed === $outcome->state && !$outcome->isTemporary();
+        $this->downloadRefused = $outcome->downloadRefused;
         $this->canaryClaimedAt = BootState::Booted === $outcome->state ? $recordedAt : null;
     }
 
     /**
-     * @return array{project: string, main_commit: string, tool_fingerprint: string, state: string, reason: string, alert_pending: bool, recorded_at: DateTimeImmutable, canary_claimed_at: ?DateTimeImmutable}
+     * @return array{project: string, main_commit: string, tool_fingerprint: string, state: string, reason: string, alert_pending: bool, download_refused: bool, recorded_at: DateTimeImmutable, canary_claimed_at: ?DateTimeImmutable}
      */
     public function row(): array
     {
-        return ['project' => $this->project, 'main_commit' => $this->main, 'tool_fingerprint' => $this->toolFingerprint, 'state' => $this->state->value, 'reason' => $this->reason, 'alert_pending' => $this->alertPending, 'recorded_at' => $this->recordedAt, self::CANARY_CLAIMED_AT => $this->canaryClaimedAt];
+        return ['project' => $this->project, 'main_commit' => $this->main, 'tool_fingerprint' => $this->toolFingerprint, 'state' => $this->state->value, 'reason' => $this->reason, 'alert_pending' => $this->alertPending, self::DOWNLOAD_REFUSED => $this->downloadRefused, 'recorded_at' => $this->recordedAt, self::CANARY_CLAIMED_AT => $this->canaryClaimedAt];
     }
 
     /**
-     * @return array{alert_pending: string, recorded_at: string, canary_claimed_at: string}
+     * @return array{alert_pending: string, download_refused: string, recorded_at: string, canary_claimed_at: string}
      */
     public static function rowTypes(): array
     {
-        return ['alert_pending' => 'boolean', 'recorded_at' => self::DATE_TYPE, self::CANARY_CLAIMED_AT => self::DATE_TYPE];
+        return ['alert_pending' => 'boolean', self::DOWNLOAD_REFUSED => 'boolean', 'recorded_at' => self::DATE_TYPE, self::CANARY_CLAIMED_AT => self::DATE_TYPE];
     }
 
     /**
@@ -104,14 +111,14 @@ final readonly class BootRecord
     {
         return match ($this->state) {
             BootState::Booted => BootOutcome::booted(),
-            BootState::Failed => BootOutcome::failed($this->reason),
+            BootState::Failed => $this->downloadRefused ? BootOutcome::failedDownload($this->reason) : BootOutcome::failed($this->reason),
             BootState::Crashed => BootOutcome::crashed($this->reason),
         };
     }
 
     public function answersAt(DateTimeImmutable $now): bool
     {
-        return BootState::Crashed !== $this->state || $this->recordedAt->add(new DateInterval(self::CRASH_BACK_OFF)) > $now;
+        return !$this->outcome()->isTemporary() || $this->recordedAt->add(new DateInterval(self::BACK_OFF)) > $now;
     }
 
     public function recordedAt(): DateTimeImmutable

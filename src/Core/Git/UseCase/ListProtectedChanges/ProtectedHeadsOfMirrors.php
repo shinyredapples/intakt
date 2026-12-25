@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Git\UseCase\ListProtectedChanges;
 
+use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
@@ -37,6 +38,16 @@ final readonly class ProtectedHeadsOfMirrors implements ProtectedHeads
         }
     }
 
+    #[NoDiscard]
+    public function ofLanding(BranchMerge $landing): ProtectedChanges
+    {
+        try {
+            return $this->changes->ofLanding($this->mirrors->pathOf($landing->project), $landing, $this->pathsOf($landing->project));
+        } catch (ProjectNameRefused|CommitNameRefused|ProtectedPathRefused $refused) {
+            return ProtectedChanges::unreadable($refused->getMessage());
+        }
+    }
+
     // Refusals thrown, because the command tells a mistyped argument apart from a checked head.
     /**
      * @throws ProjectNameRefused
@@ -46,6 +57,14 @@ final readonly class ProtectedHeadsOfMirrors implements ProtectedHeads
     #[NoDiscard]
     public function checked(string $project, string $head): ProtectedChanges
     {
-        return $this->changes->of($this->mirrors->pathOf($project), $head, new ProtectedPaths($this->protectedPaths[$project] ?? []));
+        return $this->changes->of($this->mirrors->pathOf($project), $head, $this->pathsOf($project));
+    }
+
+    /**
+     * @throws ProtectedPathRefused
+     */
+    private function pathsOf(string $project): ProtectedPaths
+    {
+        return new ProtectedPaths($this->protectedPaths[$project] ?? []);
     }
 }

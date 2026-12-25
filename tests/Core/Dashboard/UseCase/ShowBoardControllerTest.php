@@ -1402,6 +1402,17 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('Main of alpha does not boot. Reviews go ahead without the boot gate until it boots again: No status.', $banner->filter('p')->text());
     }
 
+    public function testAMainWhoseDownloadWasRefusedShowsNoBootBannerBesideAMainThatFailsForGood(): void
+    {
+        $this->ledger->refuseMainsDownload('alpha', 'a');
+        $this->ledger->failMainBoot('beta', 'No status.');
+
+        $banners = $this->browser->request('GET', '/')->filter('.banner');
+
+        self::assertSame(['beta'], $banners->each(static fn (Crawler $banner): ?string => $banner->attr('data-project')));
+        self::assertStringStartsWith('Main of beta does not boot.', $banners->filter('p')->text());
+    }
+
     public function testAHeadTheCloneHasNotFetchedIsAQuietBannerWithTheTimeItStartedWaiting(): void
     {
         $this->ledger->failHead('alpha', '7', 1);
