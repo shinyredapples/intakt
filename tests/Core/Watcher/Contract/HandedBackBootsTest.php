@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Watcher\Contract;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Watcher\Contract\HandedBackBoot;
 use Intakt\Core\Watcher\Contract\HandedBackBoots;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
@@ -18,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 
 #[CoversClass(HandedBackBoots::class)]
 #[CoversClass(HandedBackBoot::class)]
+#[UsesClass(ChangeAddress::class)]
 #[UsesClass(WatcherLineSubject::class)]
 #[UsesClass(PayloadFields::class)]
 final class HandedBackBootsTest extends TestCase
@@ -68,13 +70,26 @@ final class HandedBackBootsTest extends TestCase
         self::assertNull($this->reason());
     }
 
+    // Spelled otherwise, because the lane records the pull request as the caller that queued the head named it.
+    #[TestWith([LedgerEventKind::ReviewCyclesHandedOver])]
+    #[TestWith([LedgerEventKind::CiStartHandedOver])]
+    #[TestWith([LedgerEventKind::HeadSplitRequested])]
+    public function testAHeadTheLaneHandedOverAfterItsHandBackNoLongerWaitsForItsBoot(LedgerEventKind $handOver): void
+    {
+        $this->red('composer install failed');
+        $this->append($handOver, ['project' => 'alpha', 'change' => 'https://github.com/Acme/widgets/pull/7/', 'head' => self::HEAD]);
+
+        self::assertNull($this->reason());
+    }
+
     /**
      * @param array<string, string> $between
      */
+    #[TestWith([LedgerEventKind::ReviewCyclesHandedOver, []])]
     #[TestWith([LedgerEventKind::RoundQueued, []])]
     #[TestWith([LedgerEventKind::HeadRed, ['read_again_at' => self::RETRY_AT]])]
     #[TestWith([LedgerEventKind::HeadRed, ['cause' => 'boot_failed', 'reason' => 'refused', 'read_again_at' => self::RETRY_AT]])]
-    public function testAHandBackAfterARoundRedCiOrARetryHasItsOwnReason(LedgerEventKind $kind, array $between): void
+    public function testAHandBackAfterAnotherHandOverARoundRedCiOrARetryHasItsOwnReason(LedgerEventKind $kind, array $between): void
     {
         $this->red('first wording');
         $this->line($kind, $between);

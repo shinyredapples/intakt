@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Contract\Subjects;
+use Intakt\Core\Watcher\Contract\HandedBackBoot;
 use Intakt\Core\Watcher\Contract\WatcherLineSubject;
 use Intakt\Core\Watcher\Domain\BootRetry;
 use Intakt\Core\Watcher\Domain\FailedBoot;
@@ -51,7 +52,7 @@ final readonly class BootRetries
         $newest = array_last($promises);
         $since = $this->ledger->readOfKindsFrom($newest->id, new Subjects(WatcherLineSubject::of($project, $head->id->value)), LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued);
         $rounds = fn (RecordedEvent $line): bool => LedgerEventKind::RoundQueued === $line->event->kind && $this->names($line, $project, $head);
-        $handBacks = fn (RecordedEvent $line): bool => $this->isFailedBootOf($line, $project, $head) && PayloadFields::of($line)->lacks('read_again_at');
+        $handBacks = fn (RecordedEvent $line): bool => HandedBackBoot::isRecordedBy($line) && $this->names($line, $project, $head);
         $settling = array_filter([...$since], static fn (RecordedEvent $line): bool => $rounds($line) || $handBacks($line));
         $first = array_first($settling);
 
