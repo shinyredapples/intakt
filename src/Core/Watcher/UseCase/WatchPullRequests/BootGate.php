@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use DateTimeImmutable;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Review\Contract\BootAt;
 use Intakt\Core\Review\Contract\BootOutcome;
@@ -27,7 +28,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// A head goes back only when it fails while main boots, because a head that boots, a boot step that crashed and a main that does not boot all say nothing against the head; once it failed with an empty log and waits for its one retry, only a boot that passes clears it. Nothing here throws but a head the clone cannot fetch yet and a ledger that cannot say whether a retry is owed, because the gate must never stop the review.
+// A head goes back only when it fails while main boots, because a head that boots, a boot step that crashed and a main that does not boot all say nothing against the head; once it failed and waits for a promised retry, only a boot that passes clears it. Nothing here throws but a head the clone cannot fetch yet and a ledger that cannot say whether a retry is owed, because the gate must never stop the review.
 #[AsAlias(HeadGate::class)]
 final readonly class BootGate implements HeadGate
 {
@@ -37,6 +38,8 @@ final readonly class BootGate implements HeadGate
     public const string UNTRUSTED_AUTHOR = 'boot_skipped_untrusted_author';
     // Short, because the head waits without an owner until then, and long enough that the retry is not the same moment again.
     private const int RETRY_AFTER_SECONDS = 60;
+    // One wait per retry the head was promised before, growing because a rate limit lifts only after a while, and under an hour in all because the waiting head still counts against the review cap.
+    private const array DOWNLOAD_RETRY_AFTER_SECONDS = [120, 600, 1800];
 
     /**
      * @param array<string, string> $images
@@ -73,55 +76,79 @@ final readonly class BootGate implements HeadGate
         };
     }
 
-    // Everything but a fresh boot that passes on the same head with green CI hands the head back with both reasons, a crash and a failure of the gate included, because its first failure is confirmed and only such a boot disproves it.
+    // Only a fresh boot that passes on the same head with green CI admits it, because its earlier failure is confirmed and only such a boot disproves it; anything else, a crash and a failure of the gate included, waits for a retry that is left or hands the head back. A refused download of main does neither, because the head was not tried, so its retry stays owed and main's result is asked for again.
     private function retried(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
     {
         if (!$green->hasGreenCi()) {
-            return $green->sentBackFor($retry->failure()->notRecoveredBecause('the review lane admitted it by age before its CI finished, so the head was not booted again'));
+            return $this->notRecovered($green, new FailedBoot('the review lane admitted it by age before its CI finished, so the head was not booted again'), $retry);
         }
 
         if ($retry->isStillAheadAt($this->clock->now())) {
             return $green->bootsAgainAt($retry->failure(), $retry->dueAt());
         }
 
-        $why = $this->whyNotRecovered($project, $green);
+        $failed = $this->failedAgain($project, $green);
 
-        return null === $why ? $green : $green->sentBackFor($retry->failure()->notRecoveredBecause($why));
+        return match (true) {
+            !$failed instanceof FailedBoot => $green,
+            $failed->mainWaitsForADownload => $green->keepsItsRetry($retry->failure(), $retry->dueAt(), $this->secondsFromNow(self::RETRY_AFTER_SECONDS)),
+            default => $this->notRecovered($green, $failed, $retry),
+        };
     }
 
-    private function whyNotRecovered(WatchedProject $project, HeadDecision $green): ?string
+    // With both reasons once no retry is left, so its owner sees what the retries were for and what the last one said.
+    private function notRecovered(HeadDecision $green, FailedBoot $boot, BootRetry $retry): HeadDecision
+    {
+        $retryAt = $this->nextRetryAt($boot, $retry);
+
+        return $retryAt instanceof DateTimeImmutable ? $green->bootsAgainAt($boot, $retryAt) : $green->sentBackFor($retry->failure()->notRecoveredBecause($boot->reason, $retry->promised));
+    }
+
+    // An empty log gets a retry only as the head's first, while refused downloads share all of them, because the first says nothing of the head's code only once and the second is no fault of the head however often it comes; every other failure has an owner at once.
+    private function nextRetryAt(FailedBoot $boot, BootRetry $retry): ?DateTimeImmutable
+    {
+        $wait = match (true) {
+            $boot->downloadRefused => self::DOWNLOAD_RETRY_AFTER_SECONDS[$retry->promised] ?? null,
+            $boot->isEmptyLogTimeout() && 0 === $retry->promised => self::RETRY_AFTER_SECONDS,
+            default => null,
+        };
+
+        return null === $wait ? null : $this->secondsFromNow($wait);
+    }
+
+    // Null when the head booted, because only then is there nothing to hand back.
+    private function failedAgain(WatchedProject $project, HeadDecision $green): ?FailedBoot
     {
         try {
-            return $this->whyNotBooted($project, $green);
-            // Boundary: logs any failure of the gate and names it as the reason the head goes back, because a gate that fails must not admit a head whose first boot failed; a head the clone cannot fetch yet goes up as the wait for it, so the retry is still owed.
+            return $this->failureOfAFreshBoot($project, $green);
+            // Boundary: logs any failure of the gate and names it as the reason the head goes back, because a gate that fails must not admit a head whose earlier boot failed; a head the clone cannot fetch yet goes up as the wait for it, so the retry is still owed.
         } catch (Throwable $failure) {
             if (HeadNotFetched::isCauseOf($failure)) {
                 throw $failure;
             }
 
-            $this->logger->error('The boot gate failed on the one retry of a head, so the head goes back.', ['exception' => $failure]);
+            $this->logger->error('The boot gate failed on a promised retry of a head, so the head goes back.', ['exception' => $failure]);
 
-            return 'the boot gate failed ('.$failure::class.')';
+            return new FailedBoot('the boot gate failed ('.$failure::class.')');
         }
     }
 
-    // Null when the head booted, because only then is there nothing to hand back.
-    private function whyNotBooted(WatchedProject $project, HeadDecision $green): ?string
+    private function failureOfAFreshBoot(WatchedProject $project, HeadDecision $green): ?FailedBoot
     {
         if (!$this->authorTrusted($green)) {
-            return 'its author is not trusted, or the trust check failed, so the head was not booted again';
+            return new FailedBoot('its author is not trusted, or the trust check failed, so the head was not booted again');
         }
 
         $head = $this->headBootedLikeMain($project, $green);
 
-        if (!$head instanceof BootOutcome) {
-            return 'main does not boot now, so the head was not booted again';
+        if ($head instanceof FailedBoot) {
+            return $head;
         }
 
         return match ($head->state) {
             BootState::Booted => null,
-            BootState::Failed => $head->reason,
-            BootState::Crashed => 'the boot step crashed: '.$head->reason,
+            BootState::Failed => FailedBoot::of($head),
+            BootState::Crashed => new FailedBoot('the boot step crashed: '.$head->reason),
         };
     }
 
@@ -137,8 +164,8 @@ final readonly class BootGate implements HeadGate
         }
     }
 
-    // Null when main does not boot, because the head is then not booted at all.
-    private function headBootedLikeMain(WatchedProject $project, HeadDecision $green): ?BootOutcome
+    // A failed boot when main does not boot, because the head is then not booted at all and only an owed retry asks why.
+    private function headBootedLikeMain(WatchedProject $project, HeadDecision $green): BootOutcome|FailedBoot
     {
         $main = $this->mainCommit($project);
         $image = $this->imageOf($project);
@@ -146,8 +173,10 @@ final readonly class BootGate implements HeadGate
         $mainAt = new BootAt($project->name, $project->source, $main, $image);
         $fingerprint = $this->toolFingerprintOf($image);
 
-        if (!$this->mainBoots($mainAt, $fingerprint)) {
-            return null;
+        $mainFailed = FailedBoot::becauseOfMain($this->results->ofMain($mainAt, $fingerprint, fn (BootKey $key) => $this->canaries->afterMainBoot($key, $mainAt)));
+
+        if ($mainFailed instanceof FailedBoot) {
+            return $mainFailed;
         }
 
         $headAt = new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id);
@@ -182,9 +211,9 @@ final readonly class BootGate implements HeadGate
         return self::BOOT_TOOLS.' '.hash('sha256', $image);
     }
 
-    private function mainBoots(BootAt $main, string $toolFingerprint): bool
+    private function secondsFromNow(int $seconds): DateTimeImmutable
     {
-        return BootState::Booted === $this->results->ofMain($main, $toolFingerprint, fn (BootKey $key) => $this->canaries->afterMainBoot($key, $main))->state;
+        return $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
     }
 
     private function judgedOrGreen(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
@@ -214,16 +243,14 @@ final readonly class BootGate implements HeadGate
 
         $head = $this->headBootedLikeMain($project, $green);
 
-        return BootState::Failed === $head?->state ? $this->refused($green, new FailedBoot($head->reason), $retry) : $green;
+        return $head instanceof BootOutcome && BootState::Failed === $head->state ? $this->refused($green, FailedBoot::of($head), $retry) : $green;
     }
 
-    // Retried only for an empty-log timeout on a head whose CI passed and that no boot failed before, because only that failure says nothing of the head's code; every other one has an owner at once.
+    // Without a retry on a head already sent back, because its lane entry is parked with its owner, so a promise would wait for an admission that never comes.
     private function refused(HeadDecision $green, FailedBoot $boot, BootRetry $retry): HeadDecision
     {
-        if (BootRetryState::Available === $retry->state && $green->hasGreenCi() && $boot->isEmptyLogTimeout()) {
-            return $green->bootsAgainAt($boot, $this->clock->now()->modify(sprintf('+%d seconds', self::RETRY_AFTER_SECONDS)));
-        }
+        $retryAt = BootRetryState::Available === $retry->state && $green->hasGreenCi() ? $this->nextRetryAt($boot, $retry) : null;
 
-        return $green->sentBackFor($boot);
+        return $retryAt instanceof DateTimeImmutable ? $green->bootsAgainAt($boot, $retryAt) : $green->sentBackFor($boot);
     }
 }

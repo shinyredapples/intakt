@@ -52,6 +52,7 @@ use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
 use SensitiveParameter;
+use SplFileObject;
 use Symfony\AI\Platform\TokenUsage\TokenUsageInterface;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
@@ -781,14 +782,31 @@ final class ReviewJobTest extends TestCase
     public function testInputFilesAKilledWorkerLeftBehindAreRemovedAndFreshOnesStay(): void
     {
         $files = new Filesystem();
-        foreach (['login-old' => 1870, 'review-old.md' => 1870, 'reader-old.mjs' => 1870, 'login-fresh' => 1700, 'review-fresh.md' => 1700, 'reader-fresh.mjs' => 1700, 'other-old' => 1870] as $name => $age) {
+        foreach (['login-old' => 1870, 'review-old.md' => 1870, 'reader-old.mjs' => 1870, 'build-login-old' => 1870, 'login-fresh' => 1700, 'review-fresh.md' => 1700, 'reader-fresh.mjs' => 1700, 'build-login-fresh' => 1700, 'other-old' => 1870] as $name => $age) {
             $files->dumpFile($this->folder.'/prompts/'.$name, 'PLANT');
             $files->touch($this->folder.'/prompts/'.$name, new MockClock(self::NOW)->now()->getTimestamp() - $age);
         }
 
         (void) $this->reviewsAnswering('fine')->run($this->requestWithLogin());
 
-        self::assertSame(['login-fresh', 'other-old', 'reader-fresh.mjs', 'review-fresh.md'], array_values(array_diff((array) scandir($this->folder.'/prompts'), ['.', '..'])));
+        self::assertSame(['build-login-fresh', 'login-fresh', 'other-old', 'reader-fresh.mjs', 'review-fresh.md'], array_values(array_diff((array) scandir($this->folder.'/prompts'), ['.', '..'])));
+    }
+
+    // A build job may run longer than the age a review removes files at, so only the lock keeps the login of a running build.
+    public function testAnOldBuildLoginWhoseLockIsHeldStaysUntilTheLockIsFree(): void
+    {
+        $login = $this->folder.'/prompts/build-login-running';
+        new Filesystem()->dumpFile($login, 'PLANT');
+        new Filesystem()->touch($login, new MockClock(self::NOW)->now()->getTimestamp() - 1870);
+        $build = new SplFileObject($login);
+        self::assertTrue($build->flock(LOCK_EX));
+
+        (void) $this->reviewsAnswering('fine')->run($this->request());
+        self::assertFileExists($login);
+
+        self::assertTrue($build->flock(LOCK_UN));
+        (void) $this->reviewsAnswering('fine')->run($this->request());
+        self::assertFileDoesNotExist($login);
     }
 
     // The engine can take longer to start a job than the age a killed worker's file is removed at, so only the lock tells the two apart.

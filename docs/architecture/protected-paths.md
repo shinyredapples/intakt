@@ -24,7 +24,9 @@ flowchart LR
     C --> PA["diff against each parent (the empty tree for a root commit)"]
     PA --> M["keep the paths where the commit differs from the current main"]
     W --> U[union of paths]
-    M --> U
+    M -->|every other question| U
+    M -->|a landing| B["keep the paths where the commit also differs from a merge base of its own with main"]
+    B --> U
     U --> L["ProtectedPaths::touchedBy: sorted, each path once"]
 ```
 
@@ -36,6 +38,12 @@ flowchart LR
 - that the history is complete (`rev-parse --is-shallow-repository` prints `false`), because a shallow history lacks the commits that would show a protected change undone later;
 - the whole change: `merge-base --all <main> <head>`, and for each base `diff-tree -r -z --raw --no-renames --ignore-submodules=none <base> <head>`. Every base of a criss-cross history counts, so no choice of one hides a change. Without a common ancestor (`merge-base` exits with 1 and prints nothing), the base is the empty tree (`hash-object -t tree --stdin`, which names it in the repository's object format), so every path of the head counts;
 - each commit: `rev-list --parents <head> --not <main>`, the commits the head reaches and main does not, a merge's second parents included, and for each one the same `diff-tree` against each of its parents, a root commit against the empty tree. Of those paths, a commit keeps only the ones where `diff-tree <main> <commit>` shows it differs from the current main: a path it holds exactly as main does adds nothing to main, so a merge of main does not list what main added, while a crafted merge that reverts a file to an old main still differs and is listed, even when a later merge puts the file back.
+
+A landing asks one thing more of each commit (`ofEachCommitSinceItsMergeBase()`): a path stays only where the commit also differs from at least one of its own merge bases with the landing's main.
+
+Without this, a branch that merged main earlier is refused once others change the same protected file on main again. The older merge stays in the branch's history and no longer equals main, and merging the newer main does not take it out. It still equals the main it merged, which is its merge base. A crafted merge that reverts a file to an older main than the branch holds differs from that base and stays listed.
+
+`of()` leaves this step out, so the owner ask and `intakt:protected:list` still list such a file.
 
 The whole change catches a crafted merge (first parent the branch, second an old main commit) that reverts or deletes a protected file, which a list of the branch's own commits never shows; the per-commit lists catch a protected change that a later commit undoes, which leaves no trace in the whole change. `--no-renames` lists both sides of a move, so a file moved out of a protected folder is listed under its old path; `--ignore-submodules=none` beats a `diff.ignoreSubmodules` or `submodule.<name>.ignore` of the repository; `-z` hands every path over as it is, newlines included.
 

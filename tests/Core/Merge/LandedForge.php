@@ -42,9 +42,9 @@ final class LandedForge implements TaskCloses, TaskComments, BranchArchive, Proj
     /** @var array<string, Closure(): void> */
     public array $before = [];
 
-    // Run once the comment stands on the pull request, because a job killed there leaves a promise the next delivery must keep.
-    /** @var (Closure(): void)|null */
-    public ?Closure $afterTheComment = null;
+    // Run once the forge has made the write named by its first word, because a job killed there has not recorded that step yet.
+    /** @var array<string, Closure(): void> */
+    public array $after = [];
 
     /**
      * @param array<string, string> $heads
@@ -60,6 +60,7 @@ final class LandedForge implements TaskCloses, TaskComments, BranchArchive, Proj
         $this->write('close '.$number);
         $this->comments[$number.' '.$comment->key] = $comment->body;
         $this->world->taskOpen = CloseOutcome::Closed !== $this->closing;
+        $this->made('close');
 
         return $this->closing;
     }
@@ -74,7 +75,7 @@ final class LandedForge implements TaskCloses, TaskComments, BranchArchive, Proj
     {
         $this->write('comment '.$number);
         $this->comments[$number.' '.$comment->key] = $comment->body;
-        $this->afterTheComment?->__invoke();
+        $this->made('comment');
     }
 
     public function archive(MirroredHead $head): ArchivedBranch
@@ -119,6 +120,7 @@ final class LandedForge implements TaskCloses, TaskComments, BranchArchive, Proj
     {
         $this->write('delete '.$branch->name);
         unset($this->heads[$branch->name]);
+        $this->made('delete');
     }
 
     public function restore(BranchRestore $restore): void
@@ -130,5 +132,10 @@ final class LandedForge implements TaskCloses, TaskComments, BranchArchive, Proj
     {
         ($this->before[explode(' ', $write)[0]] ?? null)?->__invoke();
         $this->writes[] = $write;
+    }
+
+    private function made(string $write): void
+    {
+        ($this->after[$write] ?? null)?->__invoke();
     }
 }

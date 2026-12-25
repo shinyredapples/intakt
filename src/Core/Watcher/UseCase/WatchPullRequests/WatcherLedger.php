@@ -56,7 +56,7 @@ final readonly class WatcherLedger
     ) {
     }
 
-    // Skipped for a green head because the round it starts is recorded instead.
+    // Skipped for a green head because the round it starts is recorded instead. Names the promised time and not the next look, because the retries of a head are counted by their promised times (BootRetries).
     public function headDecided(string $project, HeadDecision $decision): void
     {
         $kind = match ($decision->admission) {
@@ -66,7 +66,7 @@ final readonly class WatcherLedger
         };
 
         if (null !== $kind && !$this->stillRed($project, $decision)) {
-            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->readAgainAt?->format(DATE_ATOM)] + $this->bootFailureOf($decision) + $this->cancellationOf($decision), $this->subjectOf($project, $decision->change->id->value));
+            $this->append($kind, $this->headOf($project, $decision) + ['read_again_at' => $decision->promisedAt()?->format(DATE_ATOM)] + $this->bootFailureOf($decision) + $this->cancellationOf($decision), $this->subjectOf($project, $decision->change->id->value));
         }
     }
 
@@ -307,7 +307,7 @@ final readonly class WatcherLedger
         $fields = PayloadFields::of($line);
         $sameCause = match ($decision->admission) {
             HeadAdmission::CiCancelled => HeadAdmission::CiCancelled->value === $fields->text('cause'),
-            HeadAdmission::FailedBoot => FailedBoot::CAUSE === $fields->text('cause') && $decision->readAgainAt?->format(DATE_ATOM) === $fields->text('read_again_at'),
+            HeadAdmission::FailedBoot => FailedBoot::CAUSE === $fields->text('cause') && $decision->promisedAt()?->format(DATE_ATOM) === $fields->text('read_again_at'),
             default => $fields->lacks('cause'),
         };
 
@@ -339,11 +339,13 @@ final readonly class WatcherLedger
     }
 
     /**
-     * @return array{project: string, main: string, tool_fingerprint: string, state: string, reason: string}
+     * @return array{project: string, main: string, tool_fingerprint: string, state: string, reason: string, download_refused?: true}
      */
     private function bootResultOf(BootKey $key, BootOutcome $outcome): array
     {
-        return ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'state' => $outcome->state->value, 'reason' => $outcome->reason];
+        $result = ['project' => $key->project, 'main' => $key->main->hash, 'tool_fingerprint' => $key->toolFingerprint, 'state' => $outcome->state->value, 'reason' => $outcome->reason];
+
+        return $outcome->downloadRefused ? $result + [FailingMains::DOWNLOAD_REFUSED => true] : $result;
     }
 
     /**

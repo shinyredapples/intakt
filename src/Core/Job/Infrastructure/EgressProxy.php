@@ -114,7 +114,7 @@ final readonly class EgressProxy
      */
     private function recordedRefusals(JobSpec $spec, string $proxy): array
     {
-        $refusals = $this->log->refusalsIn($this->engine->logs($proxy, EgressLog::LINES));
+        $refusals = $this->log->refusalsIn($this->engine->logs($proxy, EgressLog::LINES), $spec->heldLogin);
 
         foreach ($refusals as $refusal) {
             $this->ledger->egressRefused($spec->id, $refusal);

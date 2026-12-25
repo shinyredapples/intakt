@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Merge\UseCase\FinishLanding;
 
 use DateTimeImmutable;
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Git\Contract\BranchNotArchived;
 use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Merge\Domain\ChangeHead;
@@ -12,6 +13,7 @@ use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Infrastructure\AttemptRecords;
 use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingNotRecorded;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -55,19 +57,20 @@ final readonly class FinishLandingHandler
         }
     }
 
+    // Read before the try, because a job that never read its attempt cannot tell how old it is, so the transport's own few retries decide.
     private function finish(FinishLanding $finish): void
     {
         $attempt = $this->attemptOf($finish);
 
         try {
-            $settled = $attempt?->outcome instanceof MainStanding ? $attempt : $this->settled($finish, $attempt);
-            if (MainStanding::Landed === $settled?->outcome && !$settled->finishedAt instanceof DateTimeImmutable) {
-                $this->finishTheLanded($settled);
+            $attempt = $attempt?->outcome instanceof MainStanding ? $attempt : $this->settled($finish, $attempt);
+            if (MainStanding::Landed === $attempt?->outcome && !$attempt->finishedAt instanceof DateTimeImmutable) {
+                $this->finishTheLanded($attempt);
             }
         } catch (ForgeRateLimited $limit) {
             throw LandingUnfinished::untilReset($limit, $finish->project, $this->clock->now());
-        } catch (BranchNotArchived|ChangeNotFound|ForgeReadFailed|ForgeWriteFailed $failed) {
-            throw $this->isWorthARetry($finish) ? LandingUnfinished::because($failed, $finish->project) : $failed;
+        } catch (Exception|LandingNotRecorded|BranchNotArchived|ChangeNotFound|ForgeReadFailed|ForgeWriteFailed $failed) {
+            throw $this->isWorthARetry($finish, $attempt) ? LandingUnfinished::because($failed, $finish->project) : $failed;
         }
     }
 
@@ -112,11 +115,21 @@ final readonly class FinishLandingHandler
     }
 
     // Counted from the push while the attempt is open, because a main nobody can read needs a person too; a main that is read and has not moved is no failure and is asked again without a limit.
-    private function isWorthARetry(FinishLanding $finish): bool
+    private function isWorthARetry(FinishLanding $finish, ?LandingAttempt $lastRead): bool
     {
-        $attempt = $this->attemptOf($finish);
+        $attempt = $this->readAgain($finish) ?? $lastRead;
         $since = $attempt->settledAt ?? $attempt?->recordedAt;
 
         return $since instanceof DateTimeImmutable && $this->clock->now() < $since->modify('+'.self::RETRIED_FOR);
+    }
+
+    // Null when the database fails here too, because a second failure must not hide the one being judged.
+    private function readAgain(FinishLanding $finish): ?LandingAttempt
+    {
+        try {
+            return $this->attemptOf($finish);
+        } catch (Exception) {
+            return null;
+        }
     }
 }

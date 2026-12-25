@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Merge\UseCase\FinishLanding;
 
+use Intakt\Core\BranchCleanup\Contract\CleanupBounds;
 use Intakt\Core\Git\Contract\BranchArchive;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\BranchNotArchived;
@@ -41,11 +42,13 @@ final readonly class LandedBranch
         private BranchArchive $archive,
         #[AutowireIterator(ProjectForgeBranches::class)]
         private iterable $forges,
+        private CleanupBounds $bounds,
         private LandingAttempts $attempts,
         private ClockInterface $clock,
     ) {
     }
 
+    // The project's own rule before the forge is asked, because a person's branch stays whether or not the merge is reported, and a comment would only tell them about a cleanup they never asked for.
     /**
      * @throws BranchNotArchived
      * @throws ChangeNotFound
@@ -56,6 +59,10 @@ final readonly class LandedBranch
      */
     public function deleteOrKeep(LandingAttempt $landed): void
     {
+        if (!$this->bounds->mayTouch($landed->project, $landed->branch)) {
+            return;
+        }
+
         match ($landed->branchDecision ?? $this->decided($landed)) {
             LandedBranchDecision::Delete => $this->delete($landed),
             LandedBranchDecision::Keep => $this->sayWhatLanded($landed),

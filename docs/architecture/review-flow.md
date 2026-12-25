@@ -1113,7 +1113,7 @@ Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` a
 
 The refusal itself happens in the watcher, before a round of the head opens, or when a head with a round is listed again: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
 
-A withdrawal only takes the approval away, so it tells nobody to fix the head. Every head refused that way is therefore handed back to the Maintainer, with or without a round (issue #5418), unless it waits for its [one retry](boot-step.md#the-one-retry): `SettleHead::withdrawAndHandBack()` sends the owed withdrawal and, in a `finally`, calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason, before the pending head is forgotten.
+A withdrawal only takes the approval away, so it tells nobody to fix the head. Every head refused that way is therefore handed back to the Maintainer, with or without a round (issue #5418), unless it waits for its [retry](boot-step.md#the-boot-retries): `SettleHead::withdrawAndHandBack()` sends the owed withdrawal and, in a `finally`, calls `ReviewLaneQueue::handBackFailedBoot()` with the redacted reason, before the pending head is forgotten.
 
 A withdrawal Review refuses stays owed and is sent again on the next try, and the hand-back still happens.
 
@@ -1121,7 +1121,9 @@ One transaction stores the reason on the lane entry, clears its finished mark an
 
 It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head.
 
-One failure is retried first (issue #5401): a green head whose boot got no answer within 30 seconds and left an empty server log is withdrawn at once, but boots once more after about 60 seconds, once a review slot is free. Only a boot that passes lets a fresh round start. Anything else hands the head back with both reasons.
+Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a refused package download up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
+
+Only a boot that passes lets a fresh round start. When no retry is left, or a retry ends in anything else, the head is handed back with the reason before the last retry and what that retry said ([The boot retries](boot-step.md#the-boot-retries)).
 
 The old round's own completion publishes its stale `failure`, not its approval, and changes no lane entry. Red CI, cancelled CI and a rewritten text withdraw a round without a hand-back ([Boot step](boot-step.md#in-the-watcher)).
 

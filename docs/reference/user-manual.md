@@ -835,6 +835,7 @@ So every folder below must sit at the same path on the host as in the container,
 - `var/hand-backs`: the bundle a check or regression job reads
 - `var/dependency-snapshots`: the installed dependencies a check job reuses
 - `var/dependency-installs`: the lock file and the result folder of a dependency install
+- `var/gates-cache-runs`: the folder a check of main's head fills with its analysers' results
 
 Create the folders on the host, owned by user id 10001, and mount each one at the same path, beside the data volume:
 
@@ -865,6 +866,7 @@ services:
             - /app/var/hand-backs:/app/var/hand-backs
             - /app/var/dependency-snapshots:/app/var/dependency-snapshots
             - /app/var/dependency-installs:/app/var/dependency-installs
+            - /app/var/gates-cache-runs:/app/var/gates-cache-runs
 volumes:
     intakt-data:
 ```
@@ -904,7 +906,7 @@ unhealthy: the hub reports unhealthy
 
 It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers`, `forge`, then one `job mount <folder>` per job folder: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
-The job mounts check shows a [job folder](#running-intakt-in-docker-with-job-containers) the container engine cannot see at the same path, before a job fails on it. For each of the eight folders it writes a marker file, then starts one short container from the egress proxy image with only that folder mounted at its own path, a read-only root, no network and all capabilities dropped, which looks for the marker.
+The job mounts check shows a [job folder](#running-intakt-in-docker-with-job-containers) the container engine cannot see at the same path, before a job fails on it. For each of the folders it writes a marker file, then starts one short container from the egress proxy image with only that folder mounted at its own path, a read-only root, no network and all capabilities dropped, which looks for the marker.
 
 A folder it sees prints `pass: job mount <folder>`. Any other fails with the engine's error (such as `bind source path does not exist`), `marker not found` or `the folder does not exist`, and its fix says the engine must see the folder at the same path. Each folder is checked even when one before it failed.
 
@@ -1021,7 +1023,9 @@ Every project boots in the Docker Engine at `/var/run/docker.sock` whatever `INT
 
 The result is booted, failed or crashed. Failed carries the reason `bin/instance` or Composer gave, or Intakt's own reason naming the step and the limit when `composer install` passes its limit of 600 seconds or `bin/instance` its limit of 180 seconds, or the job itself runs past its limit or out of memory, because a head that hangs counts as a head that does not boot.
 
-Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on the second try below. Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change. A crashed boot is kept only for 5 minutes: within them main's crash is answered without booting again, and after them main is booted again.
+Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on a retry (below). Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change.
+
+Two results of main are kept for 5 minutes only: a crash, and an install that failed because a package registry or GitHub refused a download or could not be reached. Within them main is not booted again; the next time its result is needed after them, it is. A refused download that a release before this rule stored stays until main gets a new commit.
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
@@ -1033,7 +1037,14 @@ A head from a fork is never booted, also when a trusted author opened it and als
 
 For a trusted author's head, a head goes back, like red CI, only when it fails while main boots: no review starts, the ledger records `head_red` with the cause `boot_failed` and the reason, and a review already made on that same head is withdrawn (its status on the forge becomes `failure`, see below), so an approved head that does not boot keeps no approval.
 
-One failure gets a second try first: when the CI is green and the boot's reason is exactly `no answer within 30 seconds: the server log is empty`, the head boots once more, after about 60 seconds and once a review slot is free. If that boot passes, the review starts without a push. If it fails, crashes or cannot run, the head goes to the Maintainer with both reasons.
+Two failures of a head with green CI are tried again first, without a push and once a review slot is free:
+
+- The reason is exactly `no answer within 30 seconds: the server log is empty`: the head boots once more, after about 60 seconds.
+- `composer install` failed because a package registry or GitHub refused a download (HTTP 429 or 5xx) or could not be reached: the head boots up to three more times, after about 2, 10 and 30 minutes. A head gets at most three such retries in all, and one after an empty log counts too.
+
+If a retry boots, the review starts. If it crashes, cannot run or fails for another reason, or no retry is left, the head goes to the Maintainer with the reason before the last retry and what that retry said. A download that keeps being refused is named there.
+
+When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer.
 
 Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
@@ -1041,13 +1052,13 @@ A withdrawal the forge refuses is retried on later ticks, and the head is listed
 
 A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
 
-The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, because the same commit would fail again.
+The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, also after a refused download: push a new commit instead.
 
-When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on the second try above. When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
+When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, and not for a refused download, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
 When the ledger cannot write the alert, or Intakt stops before it is written, it tries again the next time main's result is asked for, before a green head is reviewed. A main whose failure was already kept before the alert existed gets it the next time main's result is asked for after `doctrine:migrations:migrate`.
 
-The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash raises no alert, because it is the boot step's fault and main is booted again after it.
+The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash or a refused download raises no alert and no banner, because it is not main's fault and main is booted again after it.
 
 The banner follows the current main: when main or the tools go back to a commit and tool pair whose result is already kept, the banner shows again if that pair failed and clears if it booted, while the alert stays one per pair (a pair whose alert was recorded raises none again).
 
@@ -2438,6 +2449,8 @@ A container that keeps running even after it was stopped fails the job: no end i
 
 A probe job has no network at all. A job that needs to download (the check before a push names the package registries; a build names the AI company's address and the package registries; a review job names the AI company's address alone) gets a short list of host names it may reach, and nothing else: it sits on a network of its own whose only way out is a proxy of its own, and the proxy lets through only `CONNECT` tunnels to port 443 of the hosts on the list; it does not check that what runs inside a tunnel is encrypted. Everything else is refused: another host, an address, plain HTTP or another port. The job cannot reach other services on the Docker machine either, except one published on port 443 at an address a listed host name resolves to; for the dashboard this is an accepted risk of the [threat model](../design/05-architecture/14-threat-model.md). The job starts only once its proxy is ready; a proxy that stops, reports itself unhealthy or is not ready within 30 seconds fails the run before the job starts. Each refused request is written to the ledger as `job_egress_refused` with the method and what was asked for (for example `CONNECT outside.example:443`), each one once and at most 20 per job. Host names on the list are exact and lowercase, without wildcards; a list with an address, a wildcard or a port is refused before the job starts.
 
+When what a build or review job asked for holds the login it signed in with, the ledger shows `[redacted]` in its place.
+
 Before its own command, every job checks that what it was told it can do works: it writes a small file into its output folder and its scratch area and reads it back, checks that each input it was given can be read, and, for a job with a host list, that each host on the list answers through its proxy (this needs `curl` in the job's image). Each check is written to the job's log with a mark that is new for every run, for example `intakt-start-check 3f9c…: input: /input/memory is not readable`. When a check fails, the job still runs, but in a reduced mode: its log says `reduced mode:` with the failed checks, the job itself finds them in `INTAKT_REDUCED_MODE`, and the ledger gets one `job_start_check_failed` event per failure with the check (`output`, `work`, `input`, `egress`, or `log` when the check's lines in the job's log are missing or damaged) and the reason, at most 20 per job. Intakt reads the result from the job's log before the job's container is removed, and only the lines with that run's mark up to the `full mode` or `reduced mode` line count. The job's command never sees the mark, so nothing the job writes or prints can turn a failed check into a passed one; if the check's own lines are lost (say Docker's log settings rotate them away while the job floods its log), the check counts as failed. A job whose output folder cannot be written is recorded as an `output` failure. The job image needs `/bin/sh`; its own entrypoint is not used.
 
 The proxy comes from its own image, which you build once on the machine that runs Docker:
@@ -2682,6 +2695,8 @@ php bin/console intakt:check:main var/mirrors/my-project.git intakt-job/my-proje
 The arguments are the project's mirror and its job image ([Job images](#job-images)). The command checks the commit the mirror's `HEAD` points to and uses the mirror as it is, so the first line fetches the latest main. That commit stays the one checked, also when main moves while the job starts.
 
 The job runs the same steps as [the check before a push](#the-check-before-a-push), with the same limits, network and saved dependency installs, and takes `--check-command` too. It needs no branch and no bundle, and it merges nothing.
+
+Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project. No check starts from them yet. When Intakt itself runs in a container, a new container starts without them, unless you mount a volume at `/app/var/gates-caches`.
 
 It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
 
@@ -3657,11 +3672,13 @@ The build job signs in with your Claude subscription. It gets a read-only copy o
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
-A valid question parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
+A valid question without the job's login parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
 
-If the database does not store the question, the step fails with `Issue <n> of project "<project>" was not parked: the database did not store its question`. A later run of the same issue whose build job passes removes the stored question; if the database does not remove it, the step fails with `Issue <n> of project "<project>" is still parked: the database did not remove its question`. A question that breaks the question rule fails the step.
+If the database does not store the question, the step fails with `Issue <n> of project "<project>" was not parked: the database did not store its question`. A later run of the same issue whose build job passes removes the stored question; if the database does not remove it, the step fails with `Issue <n> of project "<project>" is still parked: the database did not remove its question`.
 
-Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`). A project without a `build:` section also fails this step.
+A question that breaks the question rule fails the step. So does one that holds the login the job signed in with, in its text or a choice: the step fails with `the question holds the value of a credential mounted into the build job`, and Intakt neither stores nor prints the question.
+
+Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job could not read its login` when the job was given a login it cannot read. A project without a `build:` section also fails this step.
 
 Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
 
@@ -4026,7 +4043,7 @@ When the answer of the push is lost, Intakt keeps the slot and asks main again e
 
 When Intakt cannot read main for an hour after the push, the job ends in the failed messages with the reason. Fix the cause, then run `php bin/console messenger:failed:retry`.
 
-**After the landing.** Intakt closes the task with one comment that names the landed commit; a task you reopen after that stays open, also when GitHub closed it. Once GitHub reports the pull request merged, Intakt archives the branch's head and deletes the branch. You can bring it back with [`intakt:branches:restore`](../architecture/branch-cleanup.md#restore).
+**After the landing.** Intakt closes the task with one comment that names the landed commit; a task you reopen after that stays open, also when GitHub closed it. Once GitHub reports the pull request merged, Intakt archives the branch's head and deletes the branch. You can bring it back with [`intakt:branches:restore`](../architecture/branch-cleanup.md#restore). A branch without the `intakt/` prefix stays, unless the project sets `clean_other_branches: true`.
 
 If Intakt does not see GitHub report the merge within 5 minutes, the branch stays, also when the report comes later, and the pull request gets one comment naming the head that landed.
 

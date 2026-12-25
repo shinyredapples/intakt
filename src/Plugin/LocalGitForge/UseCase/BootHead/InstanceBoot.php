@@ -147,7 +147,7 @@ final readonly class InstanceBoot
         return match ($step = BootStep::tryFrom($result->end->exitCode)) {
             BootStep::InstallTimedOut => BootOutcome::failed(sprintf('composer install passed its time limit of %d seconds.', $this->installSeconds)),
             BootStep::InstallCouldNotRun => BootOutcome::crashed('composer could not run: '.$log),
-            BootStep::InstallFailed => BootOutcome::failed('composer install failed: '.$log),
+            BootStep::InstallFailed => $this->failedInstall($log),
             BootStep::BinNotPlain => BootOutcome::failed('The commit has a bin that is not a plain folder, so the harness cannot be placed in it.'),
             BootStep::BootTimedOut => BootOutcome::failed(sprintf('%s passed its time limit of %d seconds.', self::HARNESS, $this->bootSeconds)),
             BootStep::HarnessExitedZero, BootStep::HarnessExitedNonZero => $this->statusOf($result, $step),
@@ -156,6 +156,14 @@ final readonly class InstanceBoot
             BootStep::StartCheckFailed => BootOutcome::crashed('The boot job\'s start check failed, so the commit was not installed.'),
             null => BootOutcome::crashed(sprintf('The boot job exited with %d, which is no step of its script.', $result->end->exitCode)),
         };
+    }
+
+    // Failed either way, because the commit's code can write the log, so its text may mark the failure for a retry but never make it a crash, which lets the review start.
+    private function failedInstall(string $log): BootOutcome
+    {
+        $reason = 'composer install failed: '.$log;
+
+        return RefusedDownload::endedInstall($log, self::REGISTRY_HOSTS) ? BootOutcome::failedDownload($reason) : BootOutcome::failed($reason);
     }
 
     private function statusOf(JobResult $result, BootStep $step): BootOutcome

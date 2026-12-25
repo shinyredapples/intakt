@@ -404,11 +404,11 @@ final class MainPushTest extends KernelTestCase
 
         $attempt = $this->attemptOn($head);
         self::assertSame([$head, $this->before], [$this->scenario->tipOf('trunk'), $this->scenario->tipOf('main')]);
-        self::assertSame(['renamed', 'trunk', MainStanding::Landed], [$attempt?->branch, $attempt?->mainBranch, $attempt?->outcome]);
-        $forge = new LandedForge(['renamed' => $head], $this->rig->world);
+        self::assertSame(['intakt/renamed', 'trunk', MainStanding::Landed], [$attempt?->branch, $attempt?->mainBranch, $attempt?->outcome]);
+        $forge = new LandedForge(['intakt/renamed' => $head], $this->rig->world);
         $this->rig->world->pullState = BranchChangeState::Merged;
         self::assertNull($this->rig->deliverFinish(array_last($this->rig->finishing) ?? self::fail('The attempt queues its finishing job.'), $forge));
-        self::assertSame(['close 12', 'archive renamed', 'delete renamed'], $forge->writes);
+        self::assertSame(['close 12', 'archive intakt/renamed', 'delete intakt/renamed'], $forge->writes);
     }
 
     // A second turn of the same head on the same main, because its first attempt ended in a refusal that no late push can undo.
@@ -461,9 +461,9 @@ final class MainPushTest extends KernelTestCase
     // The old main stays on the remote, because a landing that still named it would then move the wrong branch instead of failing.
     private function renameTheBranches(string $head): void
     {
-        $this->scenario->move('renamed', $head);
+        $this->scenario->move('intakt/renamed', $head);
         $this->scenario->move('trunk', $this->before);
-        $this->rig->world->pullBranch = 'renamed';
+        $this->rig->world->pullBranch = 'intakt/renamed';
         $this->rig->world->mainName = 'trunk';
         $this->rig->world->base = 'trunk';
     }

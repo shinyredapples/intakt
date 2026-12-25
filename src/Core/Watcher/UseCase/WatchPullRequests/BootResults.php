@@ -30,7 +30,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Main boots once per commit and tool fingerprint, because every head of the project is judged against the same main result (a crash only for its short back-off); nothing here throws but a head the clone cannot fetch yet, because a boot only gates the review and must never stop it.
+// Main boots once per commit and tool fingerprint, because every head of the project is judged against the same main result (a crash or a refused download only for its short back-off); nothing here throws but a head the clone cannot fetch yet, because a boot only gates the review and must never stop it.
 final readonly class BootResults
 {
     public function __construct(
@@ -75,7 +75,7 @@ final readonly class BootResults
         $kept = $this->remember($key, $outcome, $stored);
         $this->record($key, $outcome);
 
-        if ($kept && BootState::Failed === $outcome->state) {
+        if ($kept && BootState::Failed === $outcome->state && !$outcome->isTemporary()) {
             $this->alert($key, $outcome);
         }
 
@@ -100,7 +100,7 @@ final readonly class BootResults
             return $stored;
         }
 
-        // Read again, because the entity manager keeps the expired crash although another worker may have stored a fresh result over it meanwhile.
+        // Read again, because the entity manager keeps the expired result although another worker may have stored a fresh result over it meanwhile.
         $this->entities->detach($stored);
 
         return $this->storedFor($key);
@@ -118,7 +118,7 @@ final readonly class BootResults
         }
     }
 
-    // Claimed and recorded in one transaction, because the ledger writes through the same connection: a refused alert, or a worker that stops before the commit, leaves the row pending, so a later ask records it. A crash is no alert, because it is the boot step's fault and not main's, and would repeat after every back-off.
+    // Claimed and recorded in one transaction, because the ledger writes through the same connection: a refused alert, or a worker that stops before the commit, leaves the row pending, so a later ask records it. A crash or a refused download is no alert, because it is not main's fault, and would repeat after every back-off.
     private function alert(BootKey $key, BootOutcome $outcome): void
     {
         try {
@@ -141,10 +141,10 @@ final readonly class BootResults
         return 1 === $claiming->update(BootRecord::TABLE, ['alert_pending' => false], BootRecord::keyRow($key) + ['alert_pending' => true], ['alert_pending' => 'boolean']);
     }
 
-    // Recorded only when the board shows otherwise, because the board reads it from the ledger, which a stored result never reaches when main or the tools go back to a pair already seen; a repeated hit of the same state, or a crash, changes nothing the board shows.
+    // Recorded only when the board shows otherwise, because the board reads it from the ledger, which a stored result never reaches when main or the tools go back to a pair already seen; a repeated hit of the same state, a crash or a refused download changes nothing the board shows.
     private function recordChangeBackTo(BootKey $key, BootOutcome $outcome): void
     {
-        if (BootState::Crashed === $outcome->state) {
+        if ($outcome->isTemporary()) {
             return;
         }
 
@@ -179,28 +179,22 @@ final readonly class BootResults
     // Scrubbed first, because a reason may carry bytes of a tool's output that are not UTF-8, and the row and the ledger line must still be written; redacted as a log line is, because the reason is stored and shown.
     private function safe(BootOutcome $outcome): BootOutcome
     {
-        $reason = $this->redactor->redact(mb_scrub($outcome->reason, 'UTF-8'));
-
-        return match ($outcome->state) {
-            BootState::Booted => $outcome,
-            BootState::Failed => BootOutcome::failed($reason),
-            BootState::Crashed => BootOutcome::crashed($reason),
-        };
+        return $outcome->withReason($this->redactor->redact(mb_scrub($outcome->reason, 'UTF-8')));
     }
 
-    // A crash is kept only for its back-off, because it is the boot step's fault and not main's: an expired one is replaced by the new result, so a broken tool is never trusted for good.
+    // A crash or a refused download is kept only for its back-off, because it is not main's fault: an expired one is replaced by the new result, so neither a broken tool nor a busy registry is trusted for good.
     private function remember(BootKey $key, BootOutcome $outcome, ?BootRecord $expired): bool
     {
         $record = new BootRecord($key, $outcome, $this->clock->now());
 
         if ($expired instanceof BootRecord) {
-            // Detached, because the entity manager would answer every later read with the expired crash.
+            // Detached, because the entity manager would answer every later read with the expired result.
             $this->entities->detach($expired);
         }
 
         try {
             // In a savepoint, because PostgreSQL refuses every further statement of a caller's transaction in which one failed.
-            $this->entities->getConnection()->transactional(fn (Connection $inner): int|string => $this->replaceExpiredCrashAndInsert($inner, $record));
+            $this->entities->getConnection()->transactional(fn (Connection $inner): int|string => $this->replaceTemporaryAndInsert($inner, $record));
         } catch (UniqueConstraintViolationException) {
             // Ignored, because then another worker booted the same main meanwhile, and its row answers the next ask as well as this one would.
             return false;
@@ -214,13 +208,14 @@ final readonly class BootResults
         return true;
     }
 
-    // Only a crashed row is deleted, because a worker that already replaced it with a booted or failed result must keep that result for good.
-    private function replaceExpiredCrashAndInsert(Connection $inner, BootRecord $record): int|string
+    // Only a crashed row and one of a refused download are deleted, because a worker that already replaced it with a booted or definitely failed result must keep that result for good.
+    private function replaceTemporaryAndInsert(Connection $inner, BootRecord $record): int|string
     {
-        $row = $record->row();
-        $inner->delete(BootRecord::TABLE, ['project' => $row['project'], 'main_commit' => $row['main_commit'], 'tool_fingerprint' => $row['tool_fingerprint'], 'state' => BootState::Crashed->value]);
+        $key = BootRecord::keyRow($record->key());
+        $inner->delete(BootRecord::TABLE, $key + ['state' => BootState::Crashed->value]);
+        $inner->delete(BootRecord::TABLE, $key + [BootRecord::DOWNLOAD_REFUSED => true], [BootRecord::DOWNLOAD_REFUSED => 'boolean']);
 
-        return $inner->insert(BootRecord::TABLE, $row, BootRecord::rowTypes());
+        return $inner->insert(BootRecord::TABLE, $record->row(), BootRecord::rowTypes());
     }
 
     private function record(BootKey $key, BootOutcome $outcome): void

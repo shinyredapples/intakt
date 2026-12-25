@@ -70,11 +70,13 @@ use Intakt\Plugin\Forge\Contract\StatusLabels;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
+use Intakt\Plugin\LocalGitForge\UseCase\BootHead\RefusedDownload;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\Infrastructure\ScriptedReviewRun;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
+use Intakt\Tests\Plugin\LocalGitForge\ComposerLog;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\Log\AssertsLoggedErrors;
@@ -109,6 +111,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[UsesClass(BootOutcome::class)]
 #[UsesClass(BootHarnessHandler::class)]
 #[UsesClass(BootHarnessAtMainHandler::class)]
+#[UsesClass(RefusedDownload::class)]
 #[UsesClass(WatchedTaskText::class)]
 #[UsesClass(ReviewerPrompt::class)]
 #[UsesClass(ReviewerAgent::class)]
@@ -151,6 +154,12 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     private bool $bootStepCrashes = false;
 
     private string $headFailure = self::HEAD_FAILURE;
+
+    // Null unless the install must fail, because a head that fails otherwise fails in its harness.
+    private ?string $installLog = null;
+
+    // Null while main boots, because a head goes back only for a failure main does not share.
+    private ?string $mainInstallLog = null;
 
     // Run once, inside the next boot job, as another worker would act while the head boots.
     private ?Closure $whileTheHeadBoots = null;
@@ -460,6 +469,139 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame(1, $this->headBoots());
     }
 
+    public function testAHeadWhoseDownloadWasRefusedGetsItsRoundOnTheSameHeadOnceARetryBoots(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->tickAfter(119);
+        $early = $this->headBoots();
+        $this->tickAfter(1);
+        $whileRefused = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head)];
+
+        $this->headBoots = true;
+        $this->tickAfter(600);
+
+        $this->exportRetry('download-recovered.txt');
+        self::assertSame([1, [2, [], false]], [$early, $whileRefused]);
+        self::assertSame([3, [$this->head]], [$this->headBoots(), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')]);
+        self::assertSame([], $this->publishedOnTheForge(), 'The retry itself publishes no approval.');
+    }
+
+    public function testAHeadWhoseDownloadStaysRefusedIsHandedBackOnceNamingTheDownloadAndStartsNoRound(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->tickAfter(120);
+        $this->tickAfter(600);
+        $beforeTheLast = [$this->headBoots(), str_contains($this->handedOverHeads(), $this->head)];
+        $this->tickAfter(1800);
+
+        $received = $this->handedOverHeads();
+        $this->exportRetry('download-exhausted.txt');
+        self::assertSame([3, false], $beforeTheLast);
+        self::assertSame(1, substr_count($received, $this->head));
+        self::assertStringContainsString('codeload.github.com/phpstan/phpstan', $received);
+        self::assertStringContainsString('the last of its 3 retries did not recover it', (string) preg_replace('/\s+/', ' ', $received));
+        self::assertSame([4, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+    }
+
+    // The head keeps failing whatever its log claims, also when it is listed again after the retries ran out.
+    public function testALogThatClaimsA429WhileTheHeadKeepsFailingNeverStartsARound(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        foreach ([120, 600, 1800, 1800] as $wait) {
+            $this->tickAfter($wait);
+        }
+
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(1800);
+        $this->tickAfter(86_400);
+
+        self::assertSame([4, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+        self::assertSame(1, substr_count($this->handedOverHeads(), $this->head));
+    }
+
+    public function testADefiniteInstallFailureIsHandedBackAtOnceAndNotBootedAgain(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $received = $this->handedOverHeads();
+        $this->tickAfter(120);
+        $this->tickAfter(600);
+
+        $this->exportRetry('install-definite.txt');
+        self::assertSame(1, $this->receiptsOf($received, 'composer install failed: Required package "foo/bar" is not present in the lock file.'));
+        self::assertSame([1, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+    }
+
+    // The boot jobs count the queued rounds as they run, because only that shows the next head booted before its round.
+    public function testMainBootsAgainAfterARefusedDownloadAndTheNextHeadBootsBeforeItsRound(): void
+    {
+        self::mockTime();
+        $this->mainInstallLog = ComposerLog::answered('HTTP/2 429 ');
+        $this->headBoots = true;
+        $this->tick();
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $this->tickAfter(299);
+        $refused = [$this->carriedBreakage, $this->storedMain(), $this->payloadsOf(LedgerEventKind::MainBootFailed), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')];
+        $this->exportMain('main-refused.txt');
+
+        // Ended first, because the install has one review slot and the next head boots only once it is admitted to it.
+        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
+        $this->mainInstallLog = null;
+        $replacement = $this->pushAReplacement();
+        $this->runs[] = [...$this->ciRun('ci', '2026-11-04T00:00:00+00:00', 'success'), 'head_sha' => $replacement];
+        $this->dumpRecording();
+        $roundsAtTheHeadsBoot = null;
+        $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
+            $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
+                $roundsAtTheHeadsBoot = count($this->payloadsOf(LedgerEventKind::RoundQueued));
+            };
+        };
+        $this->tickAfter(1);
+
+        $this->exportMain('main-recovered.txt');
+        self::assertSame([[false], ['failed', 1], [], [$this->head]], $refused);
+        self::assertSame([[false, false, true], ['booted', 0], 1], [$this->carriedBreakage, $this->storedMain(), $roundsAtTheHeadsBoot]);
+        self::assertSame([$this->head, $replacement], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+    }
+
+    public function testADefiniteInstallFailureOfMainIsNotBootedAgainADayLater(): void
+    {
+        self::mockTime();
+        $this->mainInstallLog = 'Required package "foo/bar" is not present in the lock file.';
+        $this->headBoots = true;
+        $this->tick();
+
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $this->tickAfter(86_400);
+
+        $this->exportMain('main-definite.txt');
+        self::assertSame([[false], ['failed', 0]], [$this->carriedBreakage, $this->storedMain()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::MainBootFailed));
+    }
+
+    // Main moves while the head waits, because a retry is owed only after main booted once; a relisting comes too, because it makes the head due at once.
+    public function testAHeadWithAnOwedRetryKeepsItWhileMainsDownloadIsRefusedAndGetsItsRoundOnceBothBoot(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->repository->commitFile('README.md', 'Main moved.');
+        $this->mainInstallLog = $this->installLog;
+        $this->tickAfter(120);
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(1);
+        $this->tickAfter(60);
+        $whileMainWaits = [$this->carriedBreakage, count($this->payloadsOf(LedgerEventKind::HeadRed)), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head)];
+        $this->exportMain('owed-retry-kept.txt');
+
+        $this->mainInstallLog = null;
+        $this->headBoots = true;
+        $this->tickAfter(300);
+
+        $this->exportMain('owed-retry-recovered.txt');
+        self::assertSame([[false, true, false], 1, [], false], $whileMainWaits);
+        self::assertSame([false, true, false, false, true], $this->carriedBreakage);
+        self::assertSame([$this->head], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+        self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+    }
+
     public function testAReviewedHeadIsWithdrawnAtItsFirstEmptyLogTimeoutAndGetsAFreshRoundOnceItsRetryBoots(): void
     {
         $this->headFailure = self::EMPTY_LOG_TIMEOUT;
@@ -751,13 +893,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
                 $meanwhile();
             }
 
-            if (end($this->carriedBreakage) && $this->bootStepCrashes) {
-                return RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value);
-            }
-
-            return end($this->carriedBreakage) && !$this->headBoots
-            ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
-            : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
+            return end($this->carriedBreakage) ? $this->bootOfTheHead() : $this->bootOfMain();
         });
         $this->labels = new RecordedStatusLabels();
         $this->forge = new RecordingForgeWrites();
@@ -772,6 +908,31 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         new Filesystem()->remove($this->recording);
         $this->repository->remove();
         parent::tearDown();
+    }
+
+    private function bootOfTheHead(): JobResult
+    {
+        return match (true) {
+            $this->bootStepCrashes => RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value),
+            $this->headBoots => $this->passedBoot(),
+            null !== $this->installLog => $this->failedInstall($this->installLog),
+            default => RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value),
+        };
+    }
+
+    private function passedBoot(): JobResult
+    {
+        return RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
+    }
+
+    private function failedInstall(string $log): JobResult
+    {
+        return RecordingBootJobs::resultOf(['install.log' => $log], exitCode: BootStep::InstallFailed->value);
+    }
+
+    private function bootOfMain(): JobResult
+    {
+        return null === $this->mainInstallLog ? $this->passedBoot() : $this->failedInstall($this->mainInstallLog);
     }
 
     // Before anything reads the container, because a service it already made cannot be replaced.
@@ -983,6 +1144,14 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->tick();
     }
 
+    // The clock stands still from here too, and the job script's own exit code says that the install failed, because the log alone decides no step.
+    private function failItsInstallWith(string $log): void
+    {
+        self::mockTime();
+        $this->installLog = $log;
+        $this->tick();
+    }
+
     private function headBoots(): int
     {
         return count(array_filter($this->carriedBreakage));
@@ -1005,6 +1174,33 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         $lines = array_map(static fn (LedgerEventKind $kind, array $payloads): string => sprintf("%s lines: %d\n%s", $kind->value, count($payloads), implode('', array_map(static fn (array $payload): string => '  '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $payloads))), $kinds = [LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued, LedgerEventKind::ProbesUnavailable], array_map($this->payloadsOf(...), $kinds));
         new Filesystem()->dumpFile($folder.'/'.$file, sprintf("boot jobs of heads: %d\ncanary probes at heads: %d\n%s\n$ bin/console intakt:lanes:handed-over\n%s", $this->headBoots(), count($this->probesOfTheHead()), implode('', $lines), $this->handedOverHeads()));
+    }
+
+    // The newest main's row by plain SQL, because the state and the mark on disk are what a restart or an older release reads.
+    /**
+     * @return array{mixed, int}
+     */
+    private function storedMain(): array
+    {
+        $row = $this->connection()->fetchAssociative('SELECT state, download_refused FROM watcher_boot_result ORDER BY recorded_at DESC');
+        self::assertIsArray($row);
+
+        return [$row['state'], self::staleFlag($row['download_refused'])];
+    }
+
+    // Opt-in like exportEvidence(), so the pull request's evidence shows main's stored row and its lines beside the round of the head.
+    private function exportMain(string $file): void
+    {
+        $folder = getenv(self::EVIDENCE_VARIABLE);
+
+        if (!is_string($folder) || '' === $folder) {
+            return;
+        }
+
+        $row = json_encode($this->storedMain(), JSON_THROW_ON_ERROR);
+        $jobs = implode(', ', array_map(static fn (bool $head): string => $head ? 'head' : 'main', $this->carriedBreakage));
+        $lines = array_map(fn (LedgerEventKind $kind): string => implode('', array_map(static fn (array $payload): string => $kind->value.' '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $this->payloadsOf($kind))), [LedgerEventKind::BootResultComputed, LedgerEventKind::MainBootFailed, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued]);
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("clock: %s\nboot jobs run: %s\nmain's newest row [state, download_refused]: %s\n%s", $this->now()->format(DATE_ATOM), $jobs, $row, implode('', $lines)));
     }
 
     // The canary cannot run here, because the recorded repository has no bin/probe, so each one that was tried left one line.

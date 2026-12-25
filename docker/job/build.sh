@@ -2,7 +2,7 @@
 # The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
 # Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login file>]
 # Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
-# With a login file (the account's subscription token, mounted read-only), the CLI gets its content as CLAUDE_CODE_OAUTH_TOKEN and no login of the image; a login that cannot be read, or is empty, ends the job with 1 before the session, logging 'the login cannot be read'.
+# With a login file (the account's subscription token, mounted read-only), the CLI gets its content as CLAUDE_CODE_OAUTH_TOKEN and no login of the image; a login that cannot be read, or is empty, ends the job with 5 before the session, logging 'the login cannot be read'.
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads, and main's commit as INTAKT_BUILD_MAIN, which its size measure reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
@@ -658,7 +658,8 @@ if [ -n "$login" ]; then
     unset login_token
     if ! login_token="$(cat -- "$login" 2>> "$log")" || [ -z "$login_token" ]; then
         echo 'the login cannot be read' >> "$log"
-        exit 1
+        # A code of its own, because the orchestrator would read an empty output as a build that made no commit.
+        exit 5
     fi
     # An API key, another login or another address of the image would win over the login.
     unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN

@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Merge;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
+use Intakt\Core\BranchCleanup\Infrastructure\CleanupPolicies;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -66,6 +68,12 @@ final class LandingRig implements MessageBusInterface
 
     // A project whose jobs the queue refuses, so a test can fail the enqueue after the ledger appended the promotion.
     public ?string $refusingJobsOf = null;
+
+    // Off by default, because a project that sets no clean_other_branches lets Intakt touch only its own branches.
+    public bool $cleansOtherBranches = false;
+
+    // Set by a test that fails the finishing job's own statements, because every other test runs them on the real connection.
+    public ?FailingAttemptConnection $failing = null;
 
     public readonly MockClock $clock;
 
@@ -159,25 +167,37 @@ final class LandingRig implements MessageBusInterface
         return new LandingAttempts($this->connection);
     }
 
-    public function finish(LandedForge $forge): FinishLandingHandler
+    public function records(?Ledger $ledger = null): AttemptRecords
     {
+        return new AttemptRecords($this->attempts(), $this->turns($ledger), $this, $this->clock);
+    }
+
+    public function failingAttempts(): FailingAttemptConnection
+    {
+        return $this->failing = DriverManager::getConnection(['wrapperClass' => FailingAttemptConnection::class] + $this->connection->getParams(), $this->connection->getConfiguration());
+    }
+
+    public function finish(LandedForge $forge, ?Ledger $ledger = null): FinishLandingHandler
+    {
+        $attempts = new LandingAttempts($this->failing ?? $this->connection);
+
         return new FinishLandingHandler(
             new LandingJobLocks($this->lockFactory),
-            $this->attempts(),
-            new AttemptRecords($this->attempts(), $this->turns(), $this, $this->clock),
+            $attempts,
+            $this->records($ledger),
             $this->slots(),
             $this->world,
             new LandedTask($this->world, $this->world, $forge),
-            new LandedBranch($this->world, $forge, $forge, [$forge], $this->attempts(), $this->clock),
+            new LandedBranch($this->world, $forge, $forge, [$forge], new CleanupPolicies(['alpha' => ['clean_other_branches' => $this->cleansOtherBranches, 'keep_branches' => []]]), $attempts, $this->clock),
             $this->clock,
         );
     }
 
     // What the job came back with, so a test decides when the next delivery runs.
-    public function deliverFinish(FinishLanding $job, LandedForge $forge): ?LandingUnfinished
+    public function deliverFinish(FinishLanding $job, LandedForge $forge, ?Ledger $ledger = null): ?LandingUnfinished
     {
         try {
-            $this->finish($forge)($job);
+            $this->finish($forge, $ledger)($job);
         } catch (LandingUnfinished $unfinished) {
             return $unfinished;
         }

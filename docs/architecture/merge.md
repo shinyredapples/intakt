@@ -25,9 +25,15 @@ Migration `Version20261221110000` adds `landing_slot.merged`, the clean merge of
 
 Migration `Version20261222180000` adds `landing_slot.content_before_push`, a digest of the pull request's content read before that merge is pushed, and `merge_shown_at`, its update time when it first showed the merge. Recording a merge clears both, so neither counts for a later turn.
 
-Migration `Version20261223120000` adds `landing_slot.merged_main`, the main commit that merge holds, and the table `landing_attempt` (`Domain\LandingAttempt`), one row per push to main.
+Migration `Version20261225180000` adds `landing_slot.merged_main`, the main commit that merge holds. A merge recorded without it, by the release before, counts as one of a main that moved.
+
+Migration `Version20261223120000` adds the table `landing_attempt` (`Domain\LandingAttempt`), one row per push to main. `Infrastructure\AttemptRecords::open()` stores the row, records `landing_attempted` and queues the job that [finishes the landing](#after-main-moved), all in the caller's transaction.
 
 An attempt's key is the project, the change, the commit main moves to (`head`) and the commit it leaves (`main_commit`). The row also names both branches, the identity that pushes (`app`), the turn, the `outcome` (a `MainStanding`, null while the push may still arrive) and when it was recorded, settled and finished. `task_done_at` and `branch_decision` (`delete` or `keep`) hold the steps [after the landing](#after-main-moved) that must not be decided twice.
+
+A later push of the same head onto the same main reuses the row. After a refusal, a push that never ran (`not_pushed`) or a main that moved elsewhere (`moved`), it starts again. While an earlier push may still arrive, it stays open. Either way it takes over both branch names, because either branch can be renamed between two turns.
+
+A new turn on an open attempt also renews `recorded_at` and queues one more finishing job, because the first job may have given up already. It records no second `landing_attempted`. Another call from the same turn does neither.
 
 `Infrastructure\LandingSlots::take()` updates only a free row. Only the winner receives a turn. `free()` checks the change and any supplied head. `freeTurn()` matches a single turn, protecting later takes of the same head from stale jobs and checks.
 
@@ -149,8 +155,6 @@ If main still did not move, it pushes again under the same attempt. Main has the
 
 A push that never ran (`moveMain()` threw, for example because the remote cannot be reached) settles the attempt as `not_pushed`, so a person's own merge of that head is not recorded as Intakt's. The turn goes on: the job comes back and opens the attempt again, with a second `landing_attempted`. After an earlier push without an answer the attempt stays open instead, because that push may still arrive.
 
-A later turn of the same head on the same main reuses the row. It takes over both branch names, because either branch can be renamed between two turns.
-
 `Git\Contract\MainAdvance`, implemented by `AdvanceMain`, is the git half.
 
 `advance()` takes a `BranchMerge`: its `head` is the commit to land and its `main` the commit main must still hold. It refuses a main that moved and a branch that is no longer at the head, and fetches both into the mirror without writing a ref. Then it looks at the branch again, because one that advanced during the fetch still brings the head along.
@@ -192,13 +196,17 @@ Main is judged by one read. For a commit that is neither the recorded one nor th
 
 A branch that is gone, moved past the landed commit, is protected or carries another pull request that is not merged is left alone.
 
-Only a report the job sees within 5 minutes of the landing deletes the branch. The first look after that keeps it, whatever the forge says by then, and the pull request gets one comment naming the head that landed. So a job that was held up that long keeps the branch too.
+A branch without Intakt's prefix (`intakt/`) stays too, without a comment, unless the project sets `clean_other_branches: true`. The [cleanup rules](branch-cleanup.md#cleanup-rules) answer that through `Core/BranchCleanup/Contract/CleanupBounds`.
+
+Only a report the job sees within 5 minutes after Intakt recorded the landing (`settled_at`) deletes the branch. The first look after that keeps it, whatever the forge says by then, and the pull request gets one comment naming the head that landed. So a job held up that long after it recorded the landing keeps the branch too.
 
 `branch_decision` is stored before it is carried out. A late report, or a crash after the comment, therefore never deletes a branch the comment called kept, and a delete that failed is retried after the 5 minutes as well.
 
 `finished_at` ends the job, so another delivery repeats nothing. Each step can also run again after a crash: the comments are posted once per commit, and a close or a delete already done is skipped.
 
-A forge rate limit brings the job back at the reset. Any other failure is retried every minute for an hour after the landing, and then reaches the failure transport. The same hour, counted from when the attempt was recorded, holds for a failed read of main while the attempt is open. A main that can be read and has not moved is asked again without a limit.
+A forge rate limit brings the job back at the reset. A failed call to the forge or the archive, a database error and a refused ledger line are retried every minute for an hour, and then reach the failure transport. The hour counts from `settled_at`, and from `recorded_at` while the attempt is open. A main that can be read and has not moved is asked again without a limit.
+
+When the attempt cannot be read again after a failure, the hour counts from the attempt as last read. A job that could not read its attempt at all does not know its age, so the transport's few retries decide.
 
 ## The timed check
 
@@ -225,13 +233,13 @@ Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main moves main and gets no push of its own. A conflict, a refused branch name, a main moved after the reads or during the fetch, and a turn lost during the merge each leave the landing without a push.
 
-It also runs the protected-path check with real git on a mirror behind main, and on an edit that main's rename carries into a protected path.
+It also runs the protected-path check with real git on a mirror behind main, on a branch that merged an earlier main, and on an edit that main's rename carries into a protected path.
 
 `LandingPublicationTest` pushes for real. Two heads ready at once take their turns after green CI and after failed CI on the first merged head, with one merge of main each. The second runs the job its promotion queued. A job delivered again while CI is pending, after the landing or after failed CI changes no branch.
 
-`MainPushTest` lands on the same real remote. It moves main between the checks and the push, also to an ancestor of the head, loses the push's answer, lets an earlier push arrive during the second one, and kills the job right after the push. It lets a push never run, with and without an unresolved one before it, and renames both branches between two turns. It verifies main's signature with `git verify-commit`.
+`MainPushTest` lands on the same real remote. It moves main between the checks and the push, also to an ancestor of the head, loses the push's answer, lets an earlier push arrive during the second one, and kills the job right after the push. It lets a push never run, with and without an unresolved one before it, and renames both branches between two turns. It verifies main's signature with `git verify-commit`. `LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build.
 
-`FinishLandingHandlerTest` kills the job at each write and around the comment, reports the merge before and after the bound, and covers the branches and tasks that stay. `LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build.
+`FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
 `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it.
 

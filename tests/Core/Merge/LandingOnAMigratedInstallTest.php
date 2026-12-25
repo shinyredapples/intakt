@@ -38,27 +38,27 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
 
     public function testAnApprovedHeadBehindMainLandsSignedAndItsAttemptTaskAndBranchAreFinished(): void
     {
-        $approved = $this->scenario->branch('task', 'b.txt', "two\n");
+        $approved = $this->scenario->branch('intakt/task', 'b.txt', "two\n");
         $before = $this->scenario->commitOn('main', 'c.txt', "three\n");
         $this->rig->hand('alpha', self::PULL, $approved);
         $job = new Land('alpha', self::PULL, $approved, 1);
         self::assertNotNull($this->rig->deliver($job));
-        $merged = $this->scenario->tipOf('task');
+        $merged = $this->scenario->tipOf('intakt/task');
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
         self::assertNull($this->rig->deliver($job));
         $this->rig->world->pullState = BranchChangeState::Merged;
-        $forge = new LandedForge(['task' => $merged], $this->rig->world);
+        $forge = new LandedForge(['intakt/task' => $merged], $this->rig->world);
 
         self::assertNull($this->rig->deliverFinish($this->rig->finishing[0], $forge));
 
         self::assertSame([$merged, [$approved, $before]], [$this->scenario->tipOf('main'), $this->scenario->parentsOf('main')]);
         self::assertStringContainsString('Good "git" signature for orchestrator', $this->scenario->verifiedSignatureOf('main'));
         self::assertSame(
-            [['head' => $merged, 'main_commit' => $before, 'branch' => 'task', 'main_branch' => 'main', 'identity' => 'app', 'outcome' => MainStanding::Landed->value, 'branch_decision' => LandedBranchDecision::Delete->value]],
+            [['head' => $merged, 'main_commit' => $before, 'branch' => 'intakt/task', 'main_branch' => 'main', 'identity' => 'app', 'outcome' => MainStanding::Landed->value, 'branch_decision' => LandedBranchDecision::Delete->value]],
             $this->rig->connection()->fetchAllAssociative('SELECT head, main_commit, branch, main_branch, identity, outcome, branch_decision FROM landing_attempt WHERE finished_at IS NOT NULL AND task_done_at IS NOT NULL'),
         );
         self::assertSame(array_map(static fn (string $line): string => sprintf($line, self::PULL), ['landing_slot_taken alpha %s', 'landing_merge_prepared alpha %s', 'landing_attempted alpha %s', 'head_landed alpha %s', 'landing_slot_released alpha %s merged']), $this->rig->lines());
-        self::assertSame(['close 12', 'archive task', 'delete task'], $forge->writes);
+        self::assertSame(['close 12', 'archive intakt/task', 'delete intakt/task'], $forge->writes);
     }
 
     protected function setUp(): void
@@ -66,6 +66,7 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
         $this->rig = new LandingRig(self::getContainer());
         $this->migrateAnEmptyDatabase();
         $this->scenario = new MergeScenario();
+        $this->rig->world->pullBranch = 'intakt/task';
         $this->rig->world->mainTip = fn (): string => $this->scenario->tipOf('main');
         $this->rig->world->preparing = fn (BranchMerge $merge): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($merge, $this->scenario->remote);
         $this->rig->world->publishing = fn (PreparedMerge $merge) => $this->scenario->merges()->publish($merge, $this->scenario->remote);

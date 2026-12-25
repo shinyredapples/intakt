@@ -16,7 +16,7 @@ use Intakt\Core\Watcher\Domain\BootRetry;
 use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 
-// Read from the head's own ledger lines and not from its pending row, because a restart, a relisting or a hand-back changes or removes that row while the head must still get at most one retry (issue #5401).
+// Read from the head's own ledger lines and not from its pending row, because a restart, a relisting or a hand-back changes or removes that row while the retries of the head must stay bounded (issues #5401 and #5968).
 final readonly class BootRetries
 {
     public function __construct(
@@ -28,13 +28,13 @@ final readonly class BootRetries
     public function of(string $project, OpenChange $head): BootRetry
     {
         $failures = array_filter([...$this->ledger->readOfKindAbout(LedgerEventKind::HeadRed, WatcherLineSubject::of($project, $head->id->value))], fn (RecordedEvent $line): bool => $this->isFailedBootOf($line, $project, $head));
-        $promise = array_find($failures, static fn (RecordedEvent $line): bool => !PayloadFields::of($line)->lacks('read_again_at'));
+        $promises = array_values(array_filter($failures, static fn (RecordedEvent $line): bool => !PayloadFields::of($line)->lacks('read_again_at')));
 
-        if (!$promise instanceof RecordedEvent) {
+        if ([] === $promises) {
             return [] === $failures ? BootRetry::available() : BootRetry::spent();
         }
 
-        return $this->outcomeOf($promise, $project, $head);
+        return $this->outcomeOf($promises, $project, $head);
     }
 
     private function isFailedBootOf(RecordedEvent $line, string $project, OpenChange $head): bool
@@ -42,22 +42,25 @@ final readonly class BootRetries
         return LedgerEventKind::HeadRed === $line->event->kind && FailedBoot::CAUSE === PayloadFields::of($line)->text('cause') && $this->names($line, $project, $head);
     }
 
-    // The first line after the promise that settles it decides, in append order, because the ledger keeps a line's time only to the second.
-    private function outcomeOf(RecordedEvent $promise, string $project, OpenChange $head): BootRetry
+    // Only what follows the newest promise settles it, in append order, because the time of an earlier one has passed and the ledger keeps a line's time only to the second.
+    /**
+     * @param non-empty-list<RecordedEvent> $promises
+     */
+    private function outcomeOf(array $promises, string $project, OpenChange $head): BootRetry
     {
-        $since = $this->ledger->readOfKindsFrom($promise->id, new Subjects(WatcherLineSubject::of($project, $head->id->value)), LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued);
+        $newest = array_last($promises);
+        $since = $this->ledger->readOfKindsFrom($newest->id, new Subjects(WatcherLineSubject::of($project, $head->id->value)), LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued);
+        $rounds = fn (RecordedEvent $line): bool => LedgerEventKind::RoundQueued === $line->event->kind && $this->names($line, $project, $head);
+        $handBacks = fn (RecordedEvent $line): bool => $this->isFailedBootOf($line, $project, $head) && PayloadFields::of($line)->lacks('read_again_at');
+        $settling = array_filter([...$since], static fn (RecordedEvent $line): bool => $rounds($line) || $handBacks($line));
+        $first = array_first($settling);
 
-        foreach ($since as $line) {
-            if (LedgerEventKind::RoundQueued === $line->event->kind && $this->names($line, $project, $head)) {
-                return BootRetry::spent();
-            }
-
-            if ($this->isFailedBootOf($line, $project, $head) && PayloadFields::of($line)->lacks('read_again_at')) {
-                return BootRetry::exhausted($this->failureOf($line));
-            }
-        }
-
-        return BootRetry::owed($this->failureOf($promise), $this->dueAtOf($promise));
+        return match (true) {
+            null === $first => BootRetry::owed($this->failureOf($newest), $this->dueAtOf($newest), $this->countOf($promises)),
+            $handBacks($first) => BootRetry::exhausted($this->failureOf($first)),
+            array_any($settling, $handBacks) => BootRetry::spent(),
+            default => BootRetry::available($this->countOf($promises)),
+        };
     }
 
     private function names(RecordedEvent $line, string $project, OpenChange $head): bool
@@ -78,5 +81,14 @@ final readonly class BootRetries
         $dueAt = DateTimeImmutable::createFromFormat(DATE_ATOM, PayloadFields::of($promise)->text('read_again_at') ?? '', new DateTimeZone('UTC'));
 
         return false === $dueAt ? $promise->recordedAt : $dueAt;
+    }
+
+    // By their times and not by their lines, because red CI in between makes the watcher write the same promise a second time.
+    /**
+     * @param non-empty-list<RecordedEvent> $promises
+     */
+    private function countOf(array $promises): int
+    {
+        return count(array_unique(array_map(static fn (RecordedEvent $promise): string => PayloadFields::of($promise)->text('read_again_at') ?? '', $promises)));
     }
 }

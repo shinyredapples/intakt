@@ -300,6 +300,21 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         self::assertStringNotContainsString('PLANT', $payload);
     }
 
+    public function testAQuestionHoldingTheLoginKeepsTheJobsUsageInTheFailedBuildJobLedgerRow(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::QUESTION, str_replace('PLANT-question', OneLogin::TOKEN, self::QUESTION));
+        new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::USAGE, '{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}}'."\n");
+
+        $outcome = $this->buildTask()->run(new BuildTaskRequest('alpha', 7, 'remote', 'feat/task', $this->folder.'/clone', 'intakt-job-alpha:1'));
+
+        self::assertSame([BuildStep::BuildJob, AskedQuestion::HOLDS_LOGIN, false], [$outcome->last, $outcome->failure, $outcome->parked()]);
+        self::assertSame([], $this->connection()->fetchAllAssociative('SELECT task FROM build_parked_task'));
+        $payload = $this->connection()->fetchOne('SELECT payload FROM ledger_event ORDER BY position DESC LIMIT 1');
+        self::assertIsString($payload);
+        self::assertStringEndsWith('"step":"build_job","outcome":"failed","failure":"'.AskedQuestion::HOLDS_LOGIN.'","stop_cause":null,"usage":{"reading":"read","input_tokens":1200,"output_tokens":340,"cache_read_input_tokens":56000,"cache_creation_input_tokens":7800}}', $payload);
+        self::assertStringNotContainsString('PLANT', $payload);
+    }
+
     public function testTheContextFiguresAJobThatAsksHandsBackAreStoredInTheAskedBuildJobLedgerRow(): void
     {
         new Filesystem()->dumpFile($this->folder.'/output/'.RunBuildJob::CONTEXT, "first_turn 32104\nresults 2 900\nlargest 600 Bash bin/check\nlargest 300 Read -\n");
