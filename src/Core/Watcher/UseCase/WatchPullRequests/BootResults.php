@@ -179,13 +179,7 @@ final readonly class BootResults
     // Scrubbed first, because a reason may carry bytes of a tool's output that are not UTF-8, and the row and the ledger line must still be written; redacted as a log line is, because the reason is stored and shown.
     private function safe(BootOutcome $outcome): BootOutcome
     {
-        $reason = $this->redactor->redact(mb_scrub($outcome->reason, 'UTF-8'));
-
-        return match ($outcome->state) {
-            BootState::Booted => $outcome,
-            BootState::Failed => BootOutcome::failed($reason),
-            BootState::Crashed => BootOutcome::crashed($reason),
-        };
+        return $outcome->withReason($this->redactor->redact(mb_scrub($outcome->reason, 'UTF-8')));
     }
 
     // A crash is kept only for its back-off, because it is the boot step's fault and not main's: an expired one is replaced by the new result, so a broken tool is never trusted for good.

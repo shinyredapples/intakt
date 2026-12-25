@@ -11,25 +11,27 @@ final readonly class BootRetry
 {
     private function __construct(
         public BootRetryState $state,
+        // All retries this head was ever promised, because a head whose retry led to a round must not start over with a full budget.
+        public int $promised = 0,
         // Only an owed or exhausted retry has one, because only those answer with an earlier failure.
         private ?FailedBoot $failure = null,
         private ?DateTimeImmutable $dueAt = null,
     ) {
     }
 
-    public static function available(): self
+    public static function available(int $promised = 0): self
     {
-        return new self(BootRetryState::Available);
+        return new self(BootRetryState::Available, $promised);
     }
 
-    public static function owed(FailedBoot $first, DateTimeImmutable $dueAt): self
+    public static function owed(FailedBoot $last, DateTimeImmutable $dueAt, int $promised): self
     {
-        return new self(BootRetryState::Owed, $first, $dueAt);
+        return new self(BootRetryState::Owed, $promised, $last, $dueAt);
     }
 
     public static function exhausted(FailedBoot $final): self
     {
-        return new self(BootRetryState::Exhausted, $final);
+        return new self(BootRetryState::Exhausted, failure: $final);
     }
 
     public static function spent(): self
