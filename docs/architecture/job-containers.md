@@ -111,19 +111,29 @@ A job whose `JobEgress` holds an `EgressLogin` (a build with a login; `JobEgress
 
 The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names.
 
-It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
+With the pass, it forwards two operations and answers every other request with 403, before it opens a connection to the vendor:
+
+- `POST /v1/messages`: a turn of the model, also for the CLI's sub-agents and its web search;
+- `POST /v1/messages/count_tokens`: the size of a text, which the CLI asks for before it takes a large file into the session.
+
+The list is `OPERATIONS` in the gateway, and no setting changes it. The method and the path must match exactly as sent: another letter case, an encoded letter, a slash more or a `..` is refused. A query such as the CLI's `?beta=true` is forwarded and not judged. Neither is the body.
+
+The two come from Claude Code 2.1.354, the version of the job image, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login.
+
+The gateway answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 
 #### The owner's check
 
-No real login has been tried through the gateway, and no engine has run the image with it. Only the owner can check both, before #5877 lets builds start:
+No real login has been tried through the gateway, no engine has run the image with it, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these, before #5877 lets builds start:
 
 1. Build the image: `docker build -t intakt-egress-proxy docker/egress-proxy`.
 2. Write a file with two lines: any pass, then the real login. Start the gateway with it: `docker run --rm -i --entrypoint node -p 127.0.0.1:3129:3129 intakt-egress-proxy /usr/local/lib/intakt/login-gateway.mjs 3129 https://api.anthropic.com < <file>`.
-3. In another shell, set `ANTHROPIC_BASE_URL` to `http://127.0.0.1:3129` and `CLAUDE_CODE_OAUTH_TOKEN` to the pass, then run `claude -p "say ok"`.
-4. Expect an answer, and `login gateway: listens on port 3129` as the gateway's only output. An answer 502 means that the gateway got no trusted connection to the vendor. Then stop the container and delete the file.
-5. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
+3. In another shell, set `ANTHROPIC_BASE_URL` to `http://127.0.0.1:3129`, `CLAUDE_CODE_OAUTH_TOKEN` to the pass and, as the job does, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to `1`, then run `claude -p "Run the command date and tell me its output" --allowedTools Bash`.
+4. Expect an answer with the date, and `login gateway: listens on port 3129` as the gateway's only output. A 502 means that the gateway got no trusted connection to the vendor, a 403 with `the gateway does not forward this operation` that the CLI needs an operation the list lacks.
+5. Run `curl -i -H "Authorization: Bearer <pass>" http://127.0.0.1:3129/v1/models` and expect that 403. Then stop the container and delete the file.
+6. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
 
 ### Refused requests
 
@@ -244,6 +254,6 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid` and installs `ca-certificates`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
-`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the refusals, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
+`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.

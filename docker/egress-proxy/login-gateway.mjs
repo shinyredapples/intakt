@@ -9,6 +9,8 @@ import * as https from 'node:https';
 const PER_CONNECTION = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'];
 // The gateway sets the login and the host itself, a key of the job's would compete with the login, and Node has already answered an expect.
 const NEVER_FROM_THE_JOB = [...PER_CONNECTION, 'authorization', 'x-api-key', 'host', 'expect'];
+// All a session of the CLI asks for, because the commands the model runs can send requests here too, and the login would open the rest of the account to them.
+const OPERATIONS = ['POST /v1/messages', 'POST /v1/messages/count_tokens'];
 
 const [port, origin] = process.argv.slice(2);
 const vendor = new URL(origin);
@@ -49,18 +51,22 @@ function answer(request, response) {
         refuse(response, 401, 'the request does not carry the pass of this job');
         return;
     }
-    // TRACE would echo the login back to the job, and a target that is no path would name another host.
-    if (request.method === 'TRACE' || !request.url.startsWith('/')) {
-        refuse(response, 400, 'the gateway does not forward this request');
+    if (!OPERATIONS.includes(operationOf(request))) {
+        refuse(response, 403, 'the gateway does not forward this operation');
         return;
     }
     forward(request, response);
 }
 
+// The path as it was sent, never decoded or resolved, because the vendor could read another spelling differently than the gateway does.
+function operationOf(request) {
+    return `${request.method} ${request.url.split('?', 1)[0]}`;
+}
+
 function forward(request, response) {
     let call;
     try {
-        // Host and path apart, never one address resolved from both, because a path such as //other.example would then choose the host.
+        // Host and path apart, never one address resolved from both, because the target the job wrote could then choose the host.
         call = client.request({ protocol: vendor.protocol, hostname: vendor.hostname, port: vendor.port, method: request.method, path: request.url, headers: headersFor(request) });
     } catch {
         refuse(response, 400, 'the gateway does not forward this request');
@@ -82,7 +88,7 @@ function forward(request, response) {
 function headersFor(request) {
     const headers = { ...without(request.headers, NEVER_FROM_THE_JOB), host: vendor.host, authorization: `Bearer ${login}` };
 
-    // Named again for a body without a length, because Node would send the body of a GET unframed otherwise.
+    // Named again for a body without a length, because Node frames such a body by itself only for some methods.
     return 'transfer-encoding' in request.headers ? { ...headers, 'transfer-encoding': 'chunked' } : headers;
 }
 

@@ -6,12 +6,12 @@ const file = process.argv[2];
 
 createServer((request, response) => {
     // Never ended here, so a test sees the first part arrive alone and what becomes of a request its sender gave up.
-    if (request.url === '/held') {
+    if (request.url.endsWith('?held')) {
         response.on('close', () => record({ gone: request.url }));
         response.write('first part');
         return;
     }
-    if (request.url === '/broken') {
+    if (request.url.endsWith('?broken')) {
         response.write('first part', () => response.destroy());
         return;
     }
