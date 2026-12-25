@@ -155,7 +155,12 @@ final class LoginGatewayTest extends TestCase
      */
     private function sent(string $request, string ...$lines)
     {
-        $connection = stream_socket_client(str_replace('http://', 'tcp://', $this->proxy->address()), timeout: 20) ?: throw new RuntimeException('The gateway takes no connection.');
+        $connection = stream_socket_client(str_replace('http://', 'tcp://', $this->proxy->address()), timeout: 20);
+
+        if (false === $connection) {
+            throw new RuntimeException('The gateway takes no connection.');
+        }
+
         stream_set_timeout($connection, 20);
         fwrite($connection, implode("\r\n", [$request.' HTTP/1.1', 'Host: other.example', ...$lines, '', '']));
 

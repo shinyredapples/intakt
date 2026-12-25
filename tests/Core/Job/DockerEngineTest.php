@@ -276,15 +276,12 @@ final class DockerEngineTest extends TestCase
     // The failures a frame holds as an argument count too, and the test runner's own frames do not, because they hold every other test.
     private function argumentsShownBy(Throwable $failure): string
     {
-        $shown = $failure->getPrevious() instanceof Throwable ? $this->argumentsShownBy($failure->getPrevious()) : '';
+        $frames = array_filter($failure->getTrace(), static fn (array $frame): bool => !str_starts_with($frame['class'] ?? '', 'PHPUnit'));
+        $arguments = array_merge(...array_column($frames, 'args'));
+        $failures = array_filter([$failure->getPrevious(), ...$arguments], static fn (mixed $argument): bool => $argument instanceof Throwable);
+        $others = array_filter($arguments, static fn (mixed $argument): bool => !$argument instanceof Throwable);
 
-        foreach ($failure->getTrace() as $frame) {
-            foreach (str_starts_with($frame['class'] ?? '', 'PHPUnit') ? [] : $frame['args'] ?? [] as $argument) {
-                $shown .= $argument instanceof Throwable ? $this->argumentsShownBy($argument) : print_r($argument, true);
-            }
-        }
-
-        return $shown;
+        return print_r($others, true).implode('', array_map($this->argumentsShownBy(...), $failures));
     }
 
     private function engineAnswering(string $body, int $status = 200): DockerEngine
