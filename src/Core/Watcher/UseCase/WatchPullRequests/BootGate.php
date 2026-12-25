@@ -76,7 +76,7 @@ final readonly class BootGate implements HeadGate
         };
     }
 
-    // Only a fresh boot that passes on the same head with green CI admits it, because its earlier failure is confirmed and only such a boot disproves it; anything else, a crash and a failure of the gate included, waits for a retry that is left or hands the head back.
+    // Only a fresh boot that passes on the same head with green CI admits it, because its earlier failure is confirmed and only such a boot disproves it; anything else, a crash and a failure of the gate included, waits for a retry that is left or hands the head back. A refused download of main does neither, because the head was not tried, so its retry stays owed and main's result is asked for again.
     private function retried(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
     {
         if (!$green->hasGreenCi()) {
@@ -89,7 +89,11 @@ final readonly class BootGate implements HeadGate
 
         $failed = $this->failedAgain($project, $green);
 
-        return $failed instanceof FailedBoot ? $this->notRecovered($green, $failed, $retry) : $green;
+        return match (true) {
+            !$failed instanceof FailedBoot => $green,
+            $failed->mainWaitsForADownload => $green->keepsItsRetry($retry->failure(), $retry->dueAt(), $this->secondsFromNow(self::RETRY_AFTER_SECONDS)),
+            default => $this->notRecovered($green, $failed, $retry),
+        };
     }
 
     // With both reasons once no retry is left, so its owner sees what the retries were for and what the last one said.
@@ -109,7 +113,7 @@ final readonly class BootGate implements HeadGate
             default => null,
         };
 
-        return null === $wait ? null : $this->clock->now()->modify(sprintf('+%d seconds', $wait));
+        return null === $wait ? null : $this->secondsFromNow($wait);
     }
 
     // Null when the head booted, because only then is there nothing to hand back.
@@ -137,8 +141,8 @@ final readonly class BootGate implements HeadGate
 
         $head = $this->headBootedLikeMain($project, $green);
 
-        if (!$head instanceof BootOutcome) {
-            return new FailedBoot('main does not boot now, so the head was not booted again');
+        if ($head instanceof FailedBoot) {
+            return $head;
         }
 
         return match ($head->state) {
@@ -160,8 +164,8 @@ final readonly class BootGate implements HeadGate
         }
     }
 
-    // Null when main does not boot, because the head is then not booted at all.
-    private function headBootedLikeMain(WatchedProject $project, HeadDecision $green): ?BootOutcome
+    // A failed boot when main does not boot, because the head is then not booted at all and only an owed retry asks why.
+    private function headBootedLikeMain(WatchedProject $project, HeadDecision $green): BootOutcome|FailedBoot
     {
         $main = $this->mainCommit($project);
         $image = $this->imageOf($project);
@@ -169,8 +173,10 @@ final readonly class BootGate implements HeadGate
         $mainAt = new BootAt($project->name, $project->source, $main, $image);
         $fingerprint = $this->toolFingerprintOf($image);
 
-        if (!$this->mainBoots($mainAt, $fingerprint)) {
-            return null;
+        $mainFailed = FailedBoot::becauseOfMain($this->results->ofMain($mainAt, $fingerprint, fn (BootKey $key) => $this->canaries->afterMainBoot($key, $mainAt)));
+
+        if ($mainFailed instanceof FailedBoot) {
+            return $mainFailed;
         }
 
         $headAt = new BootAt($project->name, $project->source, $green->change->head, $image, $green->change->id);
@@ -205,9 +211,9 @@ final readonly class BootGate implements HeadGate
         return self::BOOT_TOOLS.' '.hash('sha256', $image);
     }
 
-    private function mainBoots(BootAt $main, string $toolFingerprint): bool
+    private function secondsFromNow(int $seconds): DateTimeImmutable
     {
-        return BootState::Booted === $this->results->ofMain($main, $toolFingerprint, fn (BootKey $key) => $this->canaries->afterMainBoot($key, $main))->state;
+        return $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
     }
 
     private function judgedOrGreen(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
@@ -237,7 +243,7 @@ final readonly class BootGate implements HeadGate
 
         $head = $this->headBootedLikeMain($project, $green);
 
-        return BootState::Failed === $head?->state ? $this->refused($green, FailedBoot::of($head), $retry) : $green;
+        return $head instanceof BootOutcome && BootState::Failed === $head->state ? $this->refused($green, FailedBoot::of($head), $retry) : $green;
     }
 
     // Without a retry on a head already sent back, because its lane entry is parked with its owner, so a promise would wait for an admission that never comes.

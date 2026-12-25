@@ -50,6 +50,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -122,6 +123,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(PhpGate::class)]
 #[UsesClass(JobSpec::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(JobId::class)]
 #[UsesClass(JobInput::class)]
 #[UsesClass(JobLimits::class)]
@@ -519,6 +521,32 @@ final class RunBuildJobTest extends TestCase
         self::assertSame([BuildVerdict::RemainderNotCollected, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
         self::assertSame('the build job could not collect the work the build left out for size', $outcome->failure());
         self::assertSame("REMAINDER.json is not handed back: it could not be copied\n", $outcome->log);
+    }
+
+    public function testAJobThatCouldNotReadItsLoginEndsWithAVerdictThatNamesTheLoginWhateverItsOutputHolds(): void
+    {
+        $output = OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "the login cannot be read\n"]);
+
+        $outcome = $this->runBuilds($output, end: new JobEnd(JobCause::Exited, RunBuildJob::LOGIN_NOT_READ))->run($this->jobHolding($this->login()));
+
+        self::assertSame([BuildVerdict::LoginNotRead, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
+        self::assertSame('the build job could not read its login', $outcome->failure());
+        self::assertSame("the login cannot be read\n", $outcome->log);
+    }
+
+    public function testTheRunnerIsGivenTheLoginToRedactFromWhatItRecords(): void
+    {
+        (void) $this->runBuilds(OutputFiles::of([]))->run($this->jobHolding($this->login()));
+
+        self::assertSame('http://outside.example/[redacted]', $this->ran?->heldLogin?->redactedIn('http://outside.example/PLANT-login'));
+    }
+
+    public function testAJobWithoutALoginGivesTheRunnerNoneToRedact(): void
+    {
+        (void) $this->runBuilds(OutputFiles::of([]))->run($this->job());
+
+        self::assertNotNull($this->ran);
+        self::assertNull($this->ran->heldLogin);
     }
 
     public function testAJobWithoutThePullRequestTextIsNotBuilt(): void

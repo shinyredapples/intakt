@@ -12,6 +12,7 @@ final readonly class LandingJobLocks
 {
     private const string PREFIX = 'merge-landing-job-';
     private const string PUSH_PREFIX = 'merge-landing-push-';
+    private const string FINISH_PREFIX = 'merge-landing-finish-';
 
     public function __construct(
         private LockFactory $locks,
@@ -39,6 +40,12 @@ final readonly class LandingJobLocks
     public function pushLockOf(string $project): LockInterface
     {
         return $this->locks->createLock(self::PUSH_PREFIX.hash('sha256', $project), autoRelease: false);
+    }
+
+    // Apart from both, because the next head lands while the last landing's task and branch are still being finished.
+    public function finishLockOf(string $project): LockInterface
+    {
+        return $this->locks->createLock(self::FINISH_PREFIX.hash('sha256', $project), autoRelease: false);
     }
 
     // Asked inside LandingSlots::inTurnOf and not kept, because a job that takes the lock later checks its turn under that same row lock before it pushes.

@@ -118,7 +118,7 @@ final readonly class ReviewJob
             $reader = $this->readerFor($request);
             $probes = $this->probeFolderFor($request);
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
-            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress);
+            $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress, heldLogin: $request->heldLogin());
 
             return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
         } finally {

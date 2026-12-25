@@ -835,7 +835,12 @@ So every folder below must sit at the same path on the host as in the container,
 - `var/hand-backs`: the bundle a check or regression job reads
 - `var/dependency-snapshots`: the installed dependencies a check job reuses
 - `var/dependency-installs`: the lock file and the result folder of a dependency install
-- `var/gates-cache-runs`: the folder a check of main's head fills with its analysers' results
+- `var/gates-cache-runs`: the folder a check job's analysers keep their results in while it runs
+- `var/gates-caches`: the saved results of main's checks that a check job starts from
+
+A check job still runs without the last two. When the engine refuses to start it, one of them may be the cause, so Intakt logs a warning and runs it again without both. Its analysers then start from nothing, and a check of main saves no results.
+
+When you upgrade an install that kept `var/gates-caches` on a volume of its own, replace that volume with the mount below, at the same path on the host. Until then every check starts its analysers from nothing.
 
 Create the folders on the host, owned by user id 10001, and mount each one at the same path, beside the data volume:
 
@@ -867,6 +872,7 @@ services:
             - /app/var/dependency-snapshots:/app/var/dependency-snapshots
             - /app/var/dependency-installs:/app/var/dependency-installs
             - /app/var/gates-cache-runs:/app/var/gates-cache-runs
+            - /app/var/gates-caches:/app/var/gates-caches
 volumes:
     intakt-data:
 ```
@@ -1023,7 +1029,9 @@ Every project boots in the Docker Engine at `/var/run/docker.sock` whatever `INT
 
 The result is booted, failed or crashed. Failed carries the reason `bin/instance` or Composer gave, or Intakt's own reason naming the step and the limit when `composer install` passes its limit of 600 seconds or `bin/instance` its limit of 180 seconds, or the job itself runs past its limit or out of memory, because a head that hangs counts as a head that does not boot.
 
-Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on a retry (below). Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change. A crashed boot is kept only for 5 minutes: within them main's crash is answered without booting again, and after them main is booted again.
+Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on a retry (below). Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change.
+
+Two results of main are kept for 5 minutes only: a crash, and an install that failed because a package registry or GitHub refused a download or could not be reached. Within them main is not booted again; the next time its result is needed after them, it is. A refused download that a release before this rule stored stays until main gets a new commit.
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
@@ -1042,6 +1050,8 @@ Two failures of a head with green CI are tried again first, without a push and o
 
 If a retry boots, the review starts. If it crashes, cannot run or fails for another reason, or no retry is left, the head goes to the Maintainer with the reason before the last retry and what that retry said. A download that keeps being refused is named there.
 
+When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer.
+
 Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
@@ -1050,11 +1060,11 @@ A later passing `instance/boot` status, or the old review finishing, brings back
 
 The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, also after a refused download: push a new commit instead.
 
-When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
+When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, and not for a refused download, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
 When the ledger cannot write the alert, or Intakt stops before it is written, it tries again the next time main's result is asked for, before a green head is reviewed. A main whose failure was already kept before the alert existed gets it the next time main's result is asked for after `doctrine:migrations:migrate`.
 
-The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash raises no alert, because it is the boot step's fault and main is booted again after it.
+The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash or a refused download raises no alert and no banner, because it is not main's fault and main is booted again after it.
 
 The banner follows the current main: when main or the tools go back to a commit and tool pair whose result is already kept, the banner shows again if that pair failed and clears if it booted, while the alert stays one per pair (a pair whose alert was recorded raises none again).
 
@@ -2441,6 +2451,8 @@ A container that keeps running even after it was stopped fails the job: no end i
 
 A probe job has no network at all. A job that needs to download (the check before a push names the package registries; a build names the AI company's address and the package registries; a review job names the AI company's address alone) gets a short list of host names it may reach, and nothing else: it sits on a network of its own whose only way out is a proxy of its own, and the proxy lets through only `CONNECT` tunnels to port 443 of the hosts on the list; it does not check that what runs inside a tunnel is encrypted. Everything else is refused: another host, an address, plain HTTP or another port. The job cannot reach other services on the Docker machine either, except one published on port 443 at an address a listed host name resolves to; for the dashboard this is an accepted risk of the [threat model](../design/05-architecture/14-threat-model.md). The job starts only once its proxy is ready; a proxy that stops, reports itself unhealthy or is not ready within 30 seconds fails the run before the job starts. Each refused request is written to the ledger as `job_egress_refused` with the method and what was asked for (for example `CONNECT outside.example:443`), each one once and at most 20 per job. Host names on the list are exact and lowercase, without wildcards; a list with an address, a wildcard or a port is refused before the job starts.
 
+When what a build or review job asked for holds the login it signed in with, the ledger shows `[redacted]` in its place.
+
 Before its own command, every job checks that what it was told it can do works: it writes a small file into its output folder and its scratch area and reads it back, checks that each input it was given can be read, and, for a job with a host list, that each host on the list answers through its proxy (this needs `curl` in the job's image). Each check is written to the job's log with a mark that is new for every run, for example `intakt-start-check 3f9c…: input: /input/memory is not readable`. When a check fails, the job still runs, but in a reduced mode: its log says `reduced mode:` with the failed checks, the job itself finds them in `INTAKT_REDUCED_MODE`, and the ledger gets one `job_start_check_failed` event per failure with the check (`output`, `work`, `input`, `egress`, or `log` when the check's lines in the job's log are missing or damaged) and the reason, at most 20 per job. Intakt reads the result from the job's log before the job's container is removed, and only the lines with that run's mark up to the `full mode` or `reduced mode` line count. The job's command never sees the mark, so nothing the job writes or prints can turn a failed check into a passed one; if the check's own lines are lost (say Docker's log settings rotate them away while the job floods its log), the check counts as failed. A job whose output folder cannot be written is recorded as an `output` failure. The job image needs `/bin/sh`; its own entrypoint is not used.
 
 The proxy comes from its own image, which you build once on the machine that runs Docker:
@@ -2647,7 +2659,24 @@ Intakt never trusts a Developer's own run of the checks. Before anything is push
 php bin/console intakt:check:run var/mirrors/my-project.git my-task-branch build.bundle intakt-job/my-project:main
 ```
 
-The arguments are the project's mirror, the task's branch, the bundle and the project's job image ([Job images](#job-images)). The job clones the mirror afresh and applies the bundle on the task's branch. The mirror need not belong to the job's user: the job trusts that one repository for its clone only, and passes that exception on git's command line only, never in a configuration file. When main (the commit the mirror's `HEAD` points to) has commits the branch lacks, the job then merges the branch into main inside its clone, as GitHub's CI merges a pull request, and checks that merge; the bundle stays as it is. That merge reads no git settings of the job image or the job's environment (merge options, signing, hooks, attributes outside the repository), as GitHub's merge reads none of yours; the repository's own `.gitattributes` still counts. The command uses the mirror as it is, so run `intakt:mirror:update` first to check against the latest main. A branch that conflicts with main (git reports a conflict) fails with `the branch conflicts with current main, so the check ran no step`, and a merge that fails without a reported conflict (git refuses it, for example for a branch with no history in common with main, its commit fails, or it leaves no merge commit) with `git refused to merge the branch with current main without a conflict, so the check ran no step`; neither runs a check. Then the job runs `composer install` and then `bin/check --fast` in that clone, with empty caches, so nothing from the build's own folder or downloads is reused. The job may start with a saved copy of the libraries installed for the same lock files, checked against its PHP version first; otherwise it installs them itself as before. It may reach Packagist and GitHub's archives only. `--check-command="make check"` runs your own command instead (it then has to install what it needs itself). The result comes back only through the job's output folder; a job that leaves no clear result there, runs out of memory or runs out of time fails the check.
+The arguments are the project's mirror, the task's branch, the bundle and the project's job image ([Job images](#job-images)). The command uses the mirror as it is, so run `intakt:mirror:update` first to check against the latest main.
+
+The job clones the mirror afresh and applies the bundle on the task's branch. The mirror need not belong to the job's user: the job trusts that one repository for its clone only, and passes that exception on git's command line only, never in a configuration file.
+
+When main (the commit the mirror's `HEAD` points to) has commits the branch lacks, the job then merges the branch into main inside its clone, as GitHub's CI merges a pull request, and checks that merge; the bundle stays as it is. That merge reads no git settings of the job image or the job's environment (merge options, signing, hooks, attributes outside the repository), as GitHub's merge reads none of yours; the repository's own `.gitattributes` still counts.
+
+Two kinds of failed merge end the check before any step runs:
+
+- A branch that conflicts with main (git reports a conflict) fails with `the branch conflicts with current main, so the check ran no step`.
+- A merge that fails without a reported conflict fails with `git refused to merge the branch with current main without a conflict, so the check ran no step`. Git can refuse it (for example for a branch with no history in common with main), its commit can fail, or it can leave no merge commit.
+
+Then the job runs `composer install` and then `bin/check --fast` in that clone; nothing from the build's own folder or downloads is reused. It may reach Packagist and GitHub's archives only. The job may start with a saved copy of the libraries installed for the same lock files, checked against its PHP version first; otherwise it installs them itself.
+
+The analysers start from a copy of what an earlier check of main found out ([The check of main's head](#the-check-of-mains-head)). The check's output names main's commit and the copy's age in minutes, or says that none was found.
+
+`--check-command="make check"` runs your own command instead. It has to install what it needs itself, and it gets no such copy.
+
+The result comes back only through the job's output folder; a job that leaves no clear result there, runs out of memory or runs out of time fails the check.
 
 Checks of heads with the same `composer.json`, `composer.lock` and PHP version share one saved dependency install. A branch that lacks commits of main shares one only when main has the same two files; otherwise its check installs itself. Intakt keeps them in `var/dependency-snapshots`, which only Intakt itself writes (no build gets it, and each check mounts only its own saved install, read-only, and copies it into its own checkout as writable files). It keeps the 10 installs used most recently (`intakt.hand_back.dependency_snapshot_count` in `config/services.yaml`, at least 1) and never removes one a check is using, so it can hold more while checks run and until the next time it saves or hands out an install after they end. If Intakt is stopped while it removes an install, no check ever gets the half-removed copy, and Intakt clears it, with any other leftover of that removal, the next time it saves an install or looks for one (even when it finds none). The rule for which projects may share one is in place too: a project may share an install only when its lock file pins every package's contents. A project is not allowed to share (it then installs for each check, and the check does not fail for this) when its lock holds a package from a local folder (a `path` package, in any letter case), an archive without a checksum (unless its `https` address ends in its own locked commit id), a source locked to anything but a full commit id, a malformed checksum, mirrors, a local or unknown address, a Composer plugin or installer other than `symfony/runtime`, or when your `composer.json` defines a `pre-package-install`, `post-package-install`, `pre-package-update` or `post-package-update` script or is not valid JSON, or when, after Composer ran, a package that was cloned from source is not at the commit the lock names or cannot be checked (a different commit, a `.git` that is missing, a link or a file, a `.git/commondir` file, a source that is not git, or a folder Composer recorded outside the vendor folder). Intakt looks for each clone where Composer recorded installing it, so a package name with capitals or a `target-dir` is checked too. The reason is one line naming the package, file or script; it never shows the refused address, since an address can hold a password.
 
@@ -2686,7 +2715,7 @@ The arguments are the project's mirror and its job image ([Job images](#job-imag
 
 The job runs the same steps as [the check before a push](#the-check-before-a-push), with the same limits, network and saved dependency installs, and takes `--check-command` too. It needs no branch and no bundle, and it merges nothing.
 
-Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project. No check starts from them yet. When Intakt itself runs in a container, a new container starts without them, unless you mount a volume at `/app/var/gates-caches`.
+Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project, and longer any that a running check uses. Later checks start from a copy of them, and only a check of main ever saves one. When Intakt itself runs in a container, mount `/app/var/gates-caches` at the same path ([the folders](#running-intakt-in-docker-with-job-containers)).
 
 It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
 
@@ -3664,7 +3693,7 @@ If the database does not store the question, the step fails with `Issue <n> of p
 
 A question that breaks the question rule fails the step. So does one that holds the login the job signed in with, in its text or a choice: the step fails with `the question holds the value of a credential mounted into the build job`, and Intakt neither stores nor prints the question.
 
-Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`). A project without a `build:` section also fails this step.
+Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job could not read its login` when the job was given a login it cannot read. A project without a `build:` section also fails this step.
 
 Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
 
@@ -4004,13 +4033,20 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). 
 
-Before the landing step hands a head off, it reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not `hands-off`, not edited since the hand-off and still targets main at that head, and main did not move.
+Before the landing step hands a head off, it reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not edited since you handed it over and still targets main at that head, and main did not move.
 
-When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
+When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped.
 
-A head that passes has main merged into its branch. A head that already holds main is handed off. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
+A head that passes has main merged into its branch; one that already holds main is handed off as it is. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
-A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. So is a pull request of another bot, such as Dependabot, whose branch is behind main (`branch_left_to_its_bot`): the bot brings its own branch up to date. Intakt's own App and the maintainer's App (`GITHUB_MAINTAINER_APP_SLUG`) do not count as another bot.
+These heads are refused, and nothing is pushed:
+
+- `main_conflicts`: the branch conflicts with main.
+- `merge_not_prepared`: the branch or main moved since the reads, or the merge fails its checks.
+- `branch_unavailable`: the pull request comes from another repository.
+- `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself.
+- `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
+- `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it.
 
 After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
 
