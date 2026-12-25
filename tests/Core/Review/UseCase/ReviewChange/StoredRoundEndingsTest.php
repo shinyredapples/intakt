@@ -251,9 +251,40 @@ final class StoredRoundEndingsTest extends TestCase
         return $this->lookupReading($this->failedJudgingsOn($transport, $ledger), $this->panelsHolding([]), $now);
     }
 
-    private function lookupReading(FailedVerdictSteps $failedJudgings, ReviewerPanels $panels, string $now): RoundEndingLookup
+    /**
+     * @return array{id: Uuid, state: ReviewerState, failure: ?string}
+     */
+    private function reviewerOf(ReviewerState $state, ?string $failure): array
     {
-        return new StoredRoundEndings($failedJudgings, $panels, new MockClock($now), new UpperWait())->lookup();
+        return ['id' => Uuid::fromString(self::STORED_ROUND), 'state' => $state, 'failure' => $failure];
+    }
+
+    /**
+     * @param list<array{id: Uuid, state: ReviewerState, failure: ?string}> $reviewers
+     */
+    private function endingsOver(array $reviewers, string $now): RoundEndingLookup
+    {
+        return $this->lookupReading($this->noFailedJudgings(), $this->panelsHolding($reviewers), $now);
+    }
+
+    /**
+     * @param list<array{id: Uuid, state: ReviewerState, failure: ?string}> $reviewers
+     */
+    private function queryAnswering(array $reviewers): Query
+    {
+        $query = self::createStub(Query::class);
+        $query->method('setParameter')->willReturnSelf();
+        $query->method('getArrayResult')->willReturn($reviewers);
+
+        return $query;
+    }
+
+    private function noFailedJudgings(): FailedVerdictSteps
+    {
+        $ledger = self::createStub(Ledger::class);
+        $ledger->method('readOfKind')->willReturn($this->judgingFailuresOf([]));
+
+        return $this->failedJudgingsOn(self::createStub(ListableReceiverInterface::class), $ledger);
     }
 
     private function failedJudgingsOn(ListableReceiverInterface $transport, Ledger $ledger): FailedVerdictSteps
@@ -272,39 +303,8 @@ final class StoredRoundEndingsTest extends TestCase
         return new ReviewerPanels($entities);
     }
 
-    /**
-     * @param list<array{id: Uuid, state: ReviewerState, failure: ?string}> $reviewers
-     */
-    private function queryAnswering(array $reviewers): Query
+    private function lookupReading(FailedVerdictSteps $failedJudgings, ReviewerPanels $panels, string $now): RoundEndingLookup
     {
-        $query = self::createStub(Query::class);
-        $query->method('setParameter')->willReturnSelf();
-        $query->method('getArrayResult')->willReturn($reviewers);
-
-        return $query;
-    }
-
-    /**
-     * @param list<array{id: Uuid, state: ReviewerState, failure: ?string}> $reviewers
-     */
-    private function endingsOver(array $reviewers, string $now): RoundEndingLookup
-    {
-        return $this->lookupReading($this->noFailedJudgings(), $this->panelsHolding($reviewers), $now);
-    }
-
-    private function noFailedJudgings(): FailedVerdictSteps
-    {
-        $ledger = self::createStub(Ledger::class);
-        $ledger->method('readOfKind')->willReturn($this->judgingFailuresOf([]));
-
-        return $this->failedJudgingsOn(self::createStub(ListableReceiverInterface::class), $ledger);
-    }
-
-    /**
-     * @return array{id: Uuid, state: ReviewerState, failure: ?string}
-     */
-    private function reviewerOf(ReviewerState $state, ?string $failure): array
-    {
-        return ['id' => Uuid::fromString(self::STORED_ROUND), 'state' => $state, 'failure' => $failure];
+        return new StoredRoundEndings($failedJudgings, $panels, new MockClock($now), new UpperWait())->lookup();
     }
 }

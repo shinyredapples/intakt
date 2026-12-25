@@ -39,7 +39,7 @@ final readonly class ReviewerPanels
 
     // Collecting rounds only, because an ended reviewer keeps its round there, so the read stays small on an install with a long history.
     /**
-     * @return array<string, true> the ids of the rounds a reviewer ended with their replaced head
+     * @return array<string, true>
      *
      * @throws Exception
      */

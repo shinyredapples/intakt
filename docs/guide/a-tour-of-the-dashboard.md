@@ -123,9 +123,7 @@ With the live connection down, a list still shows everything written down. A run
 
   Point at a label and it says where the numbers come from; the labels are not stops when you move through the page with the keyboard.
 
-  A round the judge never decided ends with the same reason your assistant is told: as **Failed**, with "Failed: the judging failed" under its heading, when the judge could not finish, or as **Blocked**, with "Blocked: no outcome in time", when the round did not end within its time limit (often because no review worker was running; start it and review again).
-
-  A round also ends as **Blocked** when someone pushed new changes before all its reviewers had run: "Blocked: a newer push replaced the head under review". Nothing is wrong then; the new changes get a round of their own.
+  A round the judge never decided gives its reason under its heading. "Failed: the judging failed" means the judge could not finish. "Blocked: no outcome in time" means the time limit ran out, often because no review worker was running: start it and review again. "Blocked: a newer push replaced the head under review" means new changes arrived first.
 
   Such a round stops counting as running: the "Now" box, the live log, the Stop button and each reviewer's "Stop this reviewer" button go away. Once the judge is done, the round's heading says its outcome (Approved, Changes requested, Blocked, or Failed when every reviewer failed), worked out by the same rule as the command line.
 

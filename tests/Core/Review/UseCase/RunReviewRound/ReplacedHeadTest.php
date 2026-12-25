@@ -267,16 +267,17 @@ final class ReplacedHeadTest extends KernelTestCase
         $old = $this->startAt(SampleIdentity::HEAD);
         $this->moveTheHead(HeadMoveKind::Commits);
         $new = $this->startAt(SampleIdentity::NEW_HEAD);
-        self::assertSame([], $scripted->usagePhasesByCall(), 'No call was made before the waiting messages are handled.');
+        $usageBefore = $scripted->usagePhasesByCall();
 
         $this->finish($old, $vendor);
-        self::assertSame([], $scripted->usagePhasesByCall());
-        self::assertSame([], $this->forge->published);
+        $usageAfter = $scripted->usagePhasesByCall();
+        $publishedForOld = $this->publishedHeads();
         $this->finish($new, $vendor);
 
+        self::assertSame([[], [], []], [$usageBefore, $usageAfter, $publishedForOld]);
         self::assertSame([['started', 'settled'], ['started', 'settled']], array_values($scripted->usagePhasesByCall()));
-        // Only the row of a call's start names its round.
-        self::assertSame([$new, $new], array_values(array_filter($scripted->payloadValues(LedgerEventKind::UsageRecorded, 'round'))));
+        // Without the null rows, because only the row of a call's start names its round.
+        self::assertSame([$new, $new], array_values(array_filter($scripted->payloadValues(LedgerEventKind::UsageRecorded, 'round'), static fn (mixed $round): bool => null !== $round)));
         self::assertSame([RoundState::Collecting, RoundState::Judged], array_map(fn (string $round): RoundState => $this->fixture->round($round)->state(), [$old, $new]));
         self::assertSame(RoundEnds::HeadReplaced, $this->service(RoundEndings::class)->lookup()->ofUnjudged($old, 2, $this->fixture->clock->now())?->end);
         self::assertSame([SampleIdentity::NEW_HEAD], $this->publishedHeads());
