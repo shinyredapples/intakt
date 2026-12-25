@@ -368,7 +368,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   `Board::mascot()` is `MascotPose::Waiting` on the first day, `MascotPose::Asleep` while no task is in flight and every card is in Done (idle as `docs/design/05-architecture/08-merge.md`, Adaptive intervals, defines it: no build or review job running, so a running build keeps the octopus awake), and null otherwise; `Board::idleProjects()` lists the projects of the cards and tasks that have no card outside Done and no task in flight (#2732). Tests: `BoardTest`, `BoardColumnTest`, `LedgerReviewPagesTest`.
 - **Reviewer lanes (#1705, part 1 of #1698, decisions D1 and D4 in part):** `Board::whoIsWorking()` returns the `Domain/WhoIsWorking` the board builds once from its cards, newest review first, and the time it was read. `LedgerReviewPages` passes its `ClockInterface`'s `now()` into `Board`. Neither object keeps the time, so the live board's serialized signature only changes when the lanes do.
 
-  Its `lanes()` are one `Domain/Lane` (reviewer id, role, tier, project, change, round number, since, round id) for each reviewer whose `ReviewerProgress` is `Running` in the latest round of a review. That holds only while the round is neither judged nor ended (`Review::activeRound()`). So a round blocked with no outcome in time, or whose verdict step failed, has no lane, even for a reviewer still marked running.
+  Its `lanes()` are one `Domain/Lane` (reviewer id, role, tier, project, change, round number, since, round id) for each reviewer whose `ReviewerProgress` is `Running` in the latest round of a review. That holds only while the round is neither judged nor ended (`Review::activeRound()`). So a round blocked with no outcome in time or by a replaced head, or whose verdict step failed, has no lane, even for a reviewer still marked running.
 
   A lane also needs the review ceiling not to have passed since its `since` (#1715). From `since` plus `Review\Contract\ReviewCeiling::SECONDS` (3600, the same hold `RoundReviewer::heldUntil()` gives the worker) on, the reviewer is no lane.
 
@@ -1469,13 +1469,15 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
   `DiscardQueuedRoundHandler` does the same for a round the watcher's transaction rolled back (see the watcher in [Open pull request listing](forge-contract.md#open-pull-request-listing)), and for a round that ended with its replaced head ([Review rounds](review-rounds.md)).
 - **End states on the review page (#2002, part 2 of #1979, decision D4):** the Review module's `Contract/RoundEndings::lookup()` (implemented by `UseCase/ReviewChange/StoredRoundEndings`) takes one `Contract/RoundEndingLookup` per ledger read. It reads the ledger's `judging_failed` records once, and lists the failure transport at most once, on the first round with no failure record. A read whose failures the ledger records never lists it.
 
-  `LedgerRounds` takes the lookup on its first unjudged round and never keeps it between reads. `RoundEndingLookup::ofUnjudged(round, reviewers, startedAt)` returns a `Contract/RoundEnding` (a `RoundEnds` case and the reason words of `RoundEndReasons`, the ones `start_review` and `intakt:review` print) or null.
+  `LedgerRounds` takes the lookup on its first unjudged round and never keeps it between reads. `RoundEndingLookup::ofUnjudged(round, reviewers, startedAt)` returns a `Contract/RoundEnding` (a `RoundEnds` case and the reason words of `RoundEndReasons`, for a failed judging and no outcome in time the ones `start_review` and `intakt:review` print) or null.
 
   `JudgingFailed` applies when `FailedVerdictSteps::recordedTimes()` holds the round's verdict step as failed (`judging_failed`). Without a record it applies when `FailedVerdictSteps::parked()` holds it in the failure transport. That covers a step parked before the `DispatchOnFailureStamp`, which has no record.
 
   `parked()` lists at most `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) messages, and the listing is kept for the lookup's other rounds. Beyond that a parked step it does not list leaves the round to `NoOutcomeInTime`. That case applies once the clock passes `startedAt` plus `UpperWait::secondsForReviewers($reviewers)`.
 
-  The ending's `endedAt` is the ledger record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`, `null` for a parked step without a record) or the end of the upper wait (#2701).
+  `HeadReplaced` (#5958) comes before that wait: a reviewer of the still `collecting` round ended with its replaced head ([Review rounds](review-rounds.md)). The lookup reads all such rounds in one query, on the first round without a failed verdict step, and keeps them for its other rounds.
+
+  The ending's `endedAt` is the ledger record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`, `null` for a parked step without a record), `null` for a replaced head, or the end of the upper wait (#2701).
 
   `LedgerRounds` asks for every round without a `judge_done` and sets the answer with `ReviewedRound::endedAs()`; a judged round is never asked.
 
@@ -1483,7 +1485,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `review.html.twig` renders its heading with `_round_state.html.twig` given the round's `ReviewOutcome` (the outcome chip: Blocked, or Failed when the judging failed) and `<p id="round-<id>-ending"><outcome>: <reason></p>` (`Failed: the judging failed`, or `Blocked:` with the reason).
 
-  `ReviewState` stays two-state; the board column and the list label of an ended round are unchanged. Tests: `ShowReviewControllerTest`, `ReviewTest`, `StoredRoundEndingsTest` (the page tests set a `MockClock` in `DashboardPageTestCase`).
+  `ReviewState` stays two-state; the board column and the list label of an ended round are unchanged. Tests: `ShowReviewControllerTest`, `ReviewTest`, `ReplacedHeadRoundPageTest`, `StoredRoundEndingsTest` (the page tests set a `MockClock` in `DashboardPageTestCase`).
 - **Review page main view and Full record (#3360, part 2 of #3328, owner decision of 2026-11-22):** one template, `review.html.twig`, renders two views. `ShowReviewController::__invoke()` (`dashboard_show_review`, `GET /reviews/{round}`) and `UseCase/ShowReviewRecord/ShowReviewRecordController::__invoke()` (`DashboardRoutes::SHOW_REVIEW_RECORD`, `dashboard_show_review_record`, `GET /reviews/{round}/record`) both call the public `ShowReviewController::show(Request, string $round, ReviewView $view)` (`UseCase/ShowReview/ReviewView`: `Main` or `FullRecord`), which builds the template context with the boolean `record`.
 
   Both answer `404` when `reviewOf()` is `null`, and both take the same live updates (the same `topics`). The main view (`record` false) shows the `h1` "Review of ...", the task sentence, the owl verdict card, the path (`_review_path.html.twig`), the start or stop action with its `p.next-step` line, the state block while `Review::activeRound()` is set, else the finding groups, and one `a.full-record` to the record route.

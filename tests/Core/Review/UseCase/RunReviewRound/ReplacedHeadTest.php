@@ -13,6 +13,8 @@ use Intakt\Core\Platform\Contract\AbandonedDeliveryHolds;
 use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
 use Intakt\Core\Review\Contract\QueuedRound;
+use Intakt\Core\Review\Contract\RoundEndings;
+use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -254,6 +256,29 @@ final class ReplacedHeadTest extends KernelTestCase
 
         self::assertSame([$new, $new], $vendor->rounds);
         self::assertSame(RoundState::Judged, $this->fixture->round($new)->state());
+        self::assertSame([SampleIdentity::NEW_HEAD], $this->publishedHeads());
+    }
+
+    // On the real vendor stack over a scripted platform, because only it writes the usage rows that would show a paid call.
+    public function testAHeadReplacedWhileItsReviewerMessagesWaitLeavesNoUsageOrPublicationAndItsReplacementCompletes(): void
+    {
+        $scripted = new ScriptedRound($this->fixture, self::getContainer());
+        $vendor = $scripted->vendor($scripted->answering('approve'), $scripted->answering('approve'));
+        $old = $this->startAt(SampleIdentity::HEAD);
+        $this->moveTheHead(HeadMoveKind::Commits);
+        $new = $this->startAt(SampleIdentity::NEW_HEAD);
+        self::assertSame([], $scripted->usagePhasesByCall(), 'No call was made before the waiting messages are handled.');
+
+        $this->finish($old, $vendor);
+        self::assertSame([], $scripted->usagePhasesByCall());
+        self::assertSame([], $this->forge->published);
+        $this->finish($new, $vendor);
+
+        self::assertSame([['started', 'settled'], ['started', 'settled']], array_values($scripted->usagePhasesByCall()));
+        // Only the row of a call's start names its round.
+        self::assertSame([$new, $new], array_values(array_filter($scripted->payloadValues(LedgerEventKind::UsageRecorded, 'round'))));
+        self::assertSame([RoundState::Collecting, RoundState::Judged], array_map(fn (string $round): RoundState => $this->fixture->round($round)->state(), [$old, $new]));
+        self::assertSame(RoundEnds::HeadReplaced, $this->service(RoundEndings::class)->lookup()->ofUnjudged($old, 2, $this->fixture->clock->now())?->end);
         self::assertSame([SampleIdentity::NEW_HEAD], $this->publishedHeads());
     }
 
