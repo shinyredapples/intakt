@@ -1023,7 +1023,9 @@ Every project boots in the Docker Engine at `/var/run/docker.sock` whatever `INT
 
 The result is booted, failed or crashed. Failed carries the reason `bin/instance` or Composer gave, or Intakt's own reason naming the step and the limit when `composer install` passes its limit of 600 seconds or `bin/instance` its limit of 180 seconds, or the job itself runs past its limit or out of memory, because a head that hangs counts as a head that does not boot.
 
-Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on a retry (below). Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change. A crashed boot is kept only for 5 minutes: within them main's crash is answered without booting again, and after them main is booted again.
+Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on a retry (below). Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change.
+
+Two results of main are kept for 5 minutes only: a crash, and an install that failed because a package registry or GitHub refused a download or could not be reached. Within them main is not booted again; the next time its result is needed after them, it is. A refused download that a release before this rule stored stays until main gets a new commit.
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
@@ -1042,6 +1044,8 @@ Two failures of a head with green CI are tried again first, without a push and o
 
 If a retry boots, the review starts. If it crashes, cannot run or fails for another reason, or no retry is left, the head goes to the Maintainer with the reason before the last retry and what that retry said. A download that keeps being refused is named there.
 
+When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer.
+
 Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
@@ -1050,11 +1054,11 @@ A later passing `instance/boot` status, or the old review finishing, brings back
 
 The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, also after a refused download: push a new commit instead.
 
-When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
+When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, and not for a refused download, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
 When the ledger cannot write the alert, or Intakt stops before it is written, it tries again the next time main's result is asked for, before a green head is reviewed. A main whose failure was already kept before the alert existed gets it the next time main's result is asked for after `doctrine:migrations:migrate`.
 
-The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash raises no alert, because it is the boot step's fault and main is booted again after it.
+The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash or a refused download raises no alert and no banner, because it is not main's fault and main is booted again after it.
 
 The banner follows the current main: when main or the tools go back to a commit and tool pair whose result is already kept, the banner shows again if that pair failed and clears if it booted, while the alert stays one per pair (a pair whose alert was recorded raises none again).
 
