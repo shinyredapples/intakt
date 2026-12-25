@@ -102,7 +102,7 @@ final readonly class CheckGatesCache
     public function warnRefused(GatesCacheRun $run, DockerEngineFailed $refusal): void
     {
         // Worded as a guess, because the engine also refuses a container for reasons the cache has no part in, such as a missing image.
-        $this->warn('The container engine refused a check. Its gates cache may be the cause, so the check runs again without one.',$run->origin->commit, $refusal);
+        $this->warn('The container engine refused a check. Its gates cache may be the cause, so the check runs again without one.', $run->origin->commit, $refusal);
     }
 
     public function discard(GatesCacheRun $run): void
