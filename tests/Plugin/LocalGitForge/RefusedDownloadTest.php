@@ -75,6 +75,6 @@ final class RefusedDownloadTest extends TestCase
 
     private static function clone(string $why): string
     {
-        return "Failed to execute git clone --mirror -- https://github.com/acme/widgets.git /home/job/.cache/composer/vcs/https---github.com-acme-widgets.git/\n\nCloning into bare repository '/home/job/.cache/composer/vcs/https---github.com-acme-widgets.git'...\nfatal: unable to access 'https://github.com/acme/widgets.git/': ".$why;
+        return "Failed to execute git clone --mirror -- https://github.com/acme/widgets.git /tmp/composer/vcs/https---github.com-acme-widgets.git/\n\nCloning into bare repository '/tmp/composer/vcs/https---github.com-acme-widgets.git'...\nfatal: unable to access 'https://github.com/acme/widgets.git/': ".$why;
     }
 }
