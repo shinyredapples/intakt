@@ -2700,7 +2700,7 @@ final class BuildScriptTest extends TestCase
 
         $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
-        self::assertSame(1, $run->getExitCode());
+        self::assertSame(RunBuildJob::LOGIN_NOT_READ, $run->getExitCode());
         self::assertFileDoesNotExist($this->history->folder.'/ran');
         self::assertStringEndsWith("the login cannot be read\n", $this->outputFile('build.log'));
     }
