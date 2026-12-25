@@ -52,6 +52,8 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    Then `BuildLogin` refuses the build with `BuildLoginUnprotected`, before it picks an account, because the model's commands could still use the account through the job's login gateway, though they cannot read the login (#5877). The container parameter `intakt.build.automated_builds` (`BuildServices::AUTOMATED_BUILDS`) is `AutomatedBuilds::Refused` in every install; only the tests' services set it, for a dummy login.
 
+   Otherwise the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)).
+
    A failing engine (`DockerEngineFailed`) or a job event the ledger did not record (`JobEventNotRecorded`) after the runner was called reaches `BuildTask` as `BuildJobEndFailed`, which fails it with the original's unchanged message and the job's stop cause.
 
    What the job hands back (the bundle, the pull request text, the log and `usage.log`) is untrusted: only the verdict reaches the ledger, beside the job's stop cause, which Intakt's own stop record gives and the step's row names whether the step passed, failed or asked, and the session's usage parsed from `usage.log` in a separate process (`BuildJobOutcome::$usage`, recorded for the allowance only; see [The ledger](#the-ledger) and [Build usage](build-usage.md)).
@@ -168,6 +170,18 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 8. **Pull request:** the pull request of the pushed branch, its text built as in step 6, opened or updated under Intakt's GitHub App, described in [The pull request step](#the-pull-request-step).
 
 A failed hand-back check or pre-push check records an [outcome cause](outcome-causes.md) in its row (`PrePushResult::$cause` for the pre-push check). A `RefusedHandBack` at either step, a check job verdict that is not a pass, and a regression refusal of a bug head record `failed_checks`; the verdict `conflicts-with-main` records `conflict`. Every other failure of these two steps (a check that cannot run, a mirror update that fails, a text round miss) records none.
+
+## The account of a build start
+
+Issue #5181. `BuildTask::jobOf()` asks `BuildLogin::pick()` for the login, for a first build and a rework alike. `AccountLogins::claudeCode()` answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
+
+The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stays behind the Ai module's contract; Build never calls it.
+
+- **One row per start:** `LoginPick` calls `AccountRanking::record()` once, before the job, so the ledger gets one `account_picked` row with the picked account and each left-out one with its cause and reset.
+- **Every account left out:** the row names no pick, `EveryAccountCoolingDown` fails the build job step, and no job starts. The run ends there and does not wait for the reset.
+- **No row:** a build refused with `BuildLoginUnprotected`, no account to sign in with (`NoAccountEnabled`) or every key rejected (`EveryKeyRejected`).
+
+`LoginPick` decides again after it wrote the row, so an account that another worker's limit, reading or rejected key closes during the write is not used; the row then still names the earlier pick.
 
 ## The push step
 
@@ -404,6 +418,7 @@ Tests:
 - `BuildTaskTest`, the job and its setup: a job the runner refuses, a project without routing rules, a failed clone that runs no job, the clone, branch, image and fenced brief the job gets, a `model:strong` label choosing the tier.
 - `BuildTaskTest`, a login gateway without a pass: the build job step fails with `the build job had no pass for its login gateway`, also in its row, and nothing is pushed.
 - `BuildLoginOnSqliteTest`, the job's login: in nothing a command of the session can read, while the vendor gets the request signed in; redacted in a commit message, refused in a file, the pull request text and the remainder, with nothing pushed, and refused in a question's text, a choice, the recommendation and a JSON-escaped copy, with nothing parked; a question without it parked.
+- `BuildLoginOnSqliteTest`, the account, on stored weekly readings of two Claude Code accounts: with the first at its ceiling, the job's one request to the vendor is signed with the second's login, and one `account_picked` row names the second as picked and the first as left out; with both at their ceiling, no job starts, nothing is pushed and the one row names no pick.
 - `BuildTaskParksOnSqliteTest`, a question holding the login: the failed row keeps the job's usage and names nothing of the question.
 - `BuildTaskTest`, the hand-back check: an unreadable bundle and a bundle of another branch refused at the hand-back check, a scanner that cannot run, a bundle folder that cannot be made, a bundle that cannot be written leaving no file behind, a bundle file that cannot be removed after a refused and after an accepted bundle, a git call killed in the hand-back check and while the clone takes the head.
 - The size stop (#5410): `HandBackCheckTest` (a head of 120001 characters failing the checks with the clone never taking it, one of exactly 120000 taken, one that cannot be measured stopping before the clone), `BuildTaskTest` (a small rework that takes the whole branch above the target leaving the published head), and `BuildSizeOnSqliteTest` (`persistence`: `intakt:build:task` on SQLite with a scripted builder and `LocalChangeOpening`, one character above the target pushing nothing and opening no pull request, exactly the target opening one).
