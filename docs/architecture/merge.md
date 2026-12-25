@@ -237,7 +237,9 @@ It also runs the protected-path check with real git on a mirror behind main, on 
 
 `LandingPublicationTest` pushes for real. Two heads ready at once take their turns after green CI and after failed CI on the first merged head, with one merge of main each. The second runs the job its promotion queued. A job delivered again while CI is pending, after the landing or after failed CI changes no branch.
 
-`MainPushTest` lands on the same real remote. It moves main between the checks and the push, also to an ancestor of the head, loses the push's answer, lets an earlier push arrive during the second one, and kills the job right after the push. It lets a push never run, with and without an unresolved one before it, and renames both branches between two turns. It verifies main's signature with `git verify-commit`. `LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build.
+`MainPushTest` lands on the same real remote. It moves main between the checks and the push, also to an ancestor of the head, loses the push's answer, lets an earlier push arrive during the second one, and kills the job right after the push. It lets a push never run, with and without an unresolved one before it, and renames both branches between two turns. It verifies main's signature with `git verify-commit`.
+
+`LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
