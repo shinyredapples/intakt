@@ -828,7 +828,7 @@ Each start first removes what jobs of the last run left behind ([Job containers]
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
-- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review or a build job reads, and the copy of the diff reader a Codex review job given a diff file runs
+- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review job reads, and the copy of the diff reader a Codex review job given a diff file runs
 - `var/review-checkouts`: the checkout a review job reads
 - `var/boot-inputs`: the head snapshot and the harness of a boot job
 - `var/mirrors`: the project's mirror a check or regression job reads
@@ -1773,11 +1773,13 @@ accounts:
     anthropic: [default, team]
 ```
 
-Before each model call Intakt ranks the provider's accounts by measured room. An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out.
+Before each model call Intakt ranks the provider's accounts by measured room. A build job ranks your `claude_code` accounts the same way before it starts, once builds are [no longer refused](#building-one-task). An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out.
 
 The others rank by the window that resets soonest. An account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) comes after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie.
 
 When every account is left out, no call is sent and the reviewer waits until the first account can start again (at most one day). For each account that is the reset of its ceiling or the end of its cooldown; when both apply, it is the first moment at or after the cooldown's end at which the ceiling lets the call start, and for an account at both its five-hour and weekly ceilings the later of the two resets.
+
+A build does not wait: with every account left out, no build job starts and the build ends as failed at its build job step.
 
 A five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, the expiry of another account's override of its weekly ceiling (which changes the pool's pace), a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling above its use. The wait is the earliest of these moments across the accounts.
 
@@ -1785,9 +1787,11 @@ A reviewer tier with substitutes moves to its first substitute with room instead
 
 With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes the configured one's place in this ranking, and the expiry of an override that lowered a ceiling is also a moment the account can start again.
 
-**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the call starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`).
+**The recorded pick.** Each model call writes its pick to the ledger as an `account_picked` event about each provider it reaches: the account the work starts on (`picked`, `null` when no account could start) and each account left out (`left_out`), with its cause (`short-window-ceiling`, `weekly-ceiling` or `cooling-down`) and when it ends (`resets_at`).
 
 `resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
+
+A build start writes one such row, also when every account is left out and no job starts; a build Intakt [refuses](#building-one-task) picks no account and writes none.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -2141,7 +2145,9 @@ Since #4609, the open P2 section, when there is one, is scanned with the comment
 
 A round can be marked stale after it started, when its head is refused later because it no longer boots or its CI turns red. The watcher boots a green head only when its pull request author is trusted (a person with write access, or a GitHub App that pushed the head to the repository itself, such as Intakt's own or the maintainer's) and the head is a branch of the project's own repository.
 
-A new green head that waits for a free review slot is not booted while it waits: its boot result arrives when the review lane admits it, and a head that already had a round is still booted on every tick, so an approved head that stops booting loses its approval at once.
+A new green head that waits for a free review slot is not booted while it waits: its boot result arrives when the review lane admits it. A head you asked to [retry](#retrying-a-review) waits the same way.
+
+Any other head that already had a round is still booted on every tick that looks at it, so an approved head that stops booting loses its approval at once.
 
 It boots that head again each time the listing names its pull request, and marks the round of a head that now fails to boot while main boots. The boot runs the head's `composer install` and `bin/instance` in a job container, in the project's review job image or Intakt's boot image, away from your install's files, keys and database (see above).
 
@@ -2193,7 +2199,9 @@ The command then runs one watcher tick of the project. The fresh round passes ev
 
 When the tick finds the pull request closed or on another head, the command fails with exit code 1 and the same message as before the tick.
 
-When a check holds the head back, it prints `Asked for a fresh round on head ...` and exits 0; a later tick starts it once the checks pass. A verdict on the head published after the command's own read keeps its round: the start reads the verdict again while the change's publications are held, starts nothing, and the command fails with `A verdict on head <head> of <change> was published before the fresh round could start, so none started.`
+When a check holds the head back, it prints `Asked for a fresh round on head ...` and exits 0; a later tick starts it once the checks pass. While the review lane does not admit the head, for example because it conflicts with main, the request is kept and the head is not booted.
+
+A verdict on the head published after the command's own read keeps its round: the start reads the verdict again while the change's publications are held, starts nothing, and the command fails with `A verdict on head <head> of <change> was published before the fresh round could start, so none started.`
 
 ### The status label of a pull request
 
@@ -2767,7 +2775,7 @@ budget:
 
 Both default to 90; a window you leave out keeps it. A value outside 1 to 100 (`.NaN` included), a window name other than `five-hour` and `weekly`, or another key under `budget` than `ceilings` and `prices` (such as the former `shadow_ceilings`, see [Project mode](#project-mode)) stops Intakt from starting and names the key.
 
-The ceilings apply to every account, except where an override of yours is in force. Before each model call the account ranking applies them to the account's readings ([More than one account of a provider](#more-than-one-account-of-a-provider)). Only `intakt:budget:replay` records readings so far; reading the windows from Claude and Codex comes in a later change.
+The ceilings apply to every account, except where an override of yours is in force. Before each model call and build job the account ranking applies them to the account's readings ([More than one account of a provider](#more-than-one-account-of-a-provider)). Only `intakt:budget:replay` records readings so far; reading the windows from Claude and Codex comes in a later change.
 
 ### Cooldowns, pauses and outage notices
 
@@ -3685,9 +3693,11 @@ Right before the build job, after the mirror and the clone, Intakt checks the fo
 
 Nothing posts the question to the issue yet. A complete bug task's Developer prompt tells the Developer to write the failing regression test first, commit it on its own and only then fix the bug; a bug that no test can reproduce belongs in an issue without the `bug` label, which keeps the usual Evidence rules, because a labeled head with no new test fails the pre-push check.
 
-The build job signs in with your Claude subscription. It gets a read-only copy of the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and no other key or token. With no such account, or with every one cooling down, the build job step fails and names the reason.
+The build job signs in with your Claude subscription. It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's proxy, and the job itself gets no key or token.
 
-**This command starts no build yet**, and neither do `intakt:build:rework` and the build lane, which run the same steps. The build job step fails and says why, because the commands the model runs in the job could read the login, and the checks below find only an unchanged copy of it. The protection is [#5877](https://github.com/shinyredapples/intakt/issues/5877).
+With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`; `intakt:team` shows why each account was left out and until when.
+
+**This command starts no build yet**, and neither do `intakt:build:rework` and the build lane, which run the same steps. The build job step fails and says why, because the commands the model runs in the job could still use your Claude account while it runs. They cannot read the login: it stays in the job's [proxy](#running-intakt-in-docker-with-job-containers). The rest of the protection is [#5877](https://github.com/shinyredapples/intakt/issues/5877).
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
@@ -3697,11 +3707,11 @@ If the database does not store the question, the step fails with `Issue <n> of p
 
 A question that breaks the question rule fails the step. So does one that holds the login the job signed in with, in its text or a choice: the step fails with `the question holds the value of a credential mounted into the build job`, and Intakt neither stores nor prints the question.
 
-Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job could not read its login` when the job was given a login it cannot read. A project without a `build:` section also fails this step.
+Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
 Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
 
-The login the job held is taken out of commit messages. In a file, a file name, the pull request text or the work the build left out, it fails this step, and nothing is pushed.
+The login the job signed in with is taken out of commit messages. In a file, a file name, the pull request text or the work the build left out, it fails this step, and nothing is pushed.
 
 A refused bundle fails this step with the refusal's reason (for example `the bundle cannot be read as a git bundle`); an accepted one moves the branch of the build clone in `<folder>` to the checked commits, because the build job commits in a copy of its own inside the container (if the clone cannot take them, this step fails too).
 

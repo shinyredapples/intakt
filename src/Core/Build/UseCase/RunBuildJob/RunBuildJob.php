@@ -21,6 +21,7 @@ use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\RemainderRefused;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
@@ -48,8 +49,6 @@ final readonly class RunBuildJob
 
     public const string PROMPT = '/input/prompt.md';
 
-    public const string LOGIN = '/input/login';
-
     public const string BUNDLE = 'handback.bundle';
 
     public const string PULL_REQUEST_TEXT = 'pull-request.md';
@@ -76,7 +75,7 @@ final readonly class RunBuildJob
     public const int REMAINDER_NOT_COLLECTED = 4;
 
     // An exit code of its own, because the CLI never ran then, and an empty output alone would read as a build that made no commit.
-    public const int LOGIN_NOT_READ = 5;
+    public const int NO_GATEWAY_PASS = 5;
 
     // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
     public const int SECONDS = self::ALLOWANCE_SECONDS + 600;
@@ -120,7 +119,6 @@ final readonly class RunBuildJob
         private IsolatedSessionLog $sessionLog,
         private BuildJobObserver $observer,
         private BuildStopRule $stopRule,
-        private BuildLoginFile $loginFile,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -144,7 +142,7 @@ final readonly class RunBuildJob
     #[NoDiscard]
     public function run(BuildJob $job): BuildJobOutcome
     {
-        return $this->loginFile->whileMounted($job->login, fn (JobInput ...$login): BuildJobOutcome => $this->ranWith($job, ...array_values($login)))->ofJobHolding($job->login);
+        return $this->ran($job)->ofJobHolding($job->login);
     }
 
     // For a caller that picks a login, because a tier on another provider starts no job.
@@ -157,12 +155,13 @@ final readonly class RunBuildJob
         $this->modelFor($project, $tier);
     }
 
-    private function ranWith(BuildJob $job, JobInput ...$login): BuildJobOutcome
+    private function ran(BuildJob $job): BuildJobOutcome
     {
         $model = $this->modelFor($job->project, $job->tier);
+        $login = $job->login instanceof AccountLogin ? new EgressLogin(self::VENDOR_HOST, $job->login->token()) : null;
         $clone = new JobInput($this->folder($job->clone), self::CLONE);
         // The command and the builder's check are taken before the prompt file exists, so a script that cannot be read leaves no prompt behind.
-        $command = $this->commandOf($job, $model);
+        $command = $this->commandOf($job, $model, $login);
         $precheck = $this->precheckInput();
         $prompt = $this->emptyPromptFile();
 
@@ -173,7 +172,8 @@ final readonly class RunBuildJob
         try {
             // Written and turned into the spec inside the try, because once the prompt file exists every failure must remove it, a failed write and a refused input included.
             $this->filesystem->appendToFile($prompt, $this->prompts->textFor($job->brief));
-            $spec = $this->specOf($job, $command, $clone, new JobInput($prompt, self::PROMPT), $precheck, ...$login);
+            $heldLogin = $login instanceof EgressLogin ? new HeldLogin($login->token()) : null;
+            $spec = new JobSpec($job->jobId(), $job->image, $command, [$clone, new JobInput($prompt, self::PROMPT), $precheck], new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $this->egressFor($login), heldLogin: $heldLogin);
             // Set only here, so whatever fails before the runner is called, of any exception class, never reads the cause.
             $reachedRunner = true;
             $outcome = $this->outcomeOfRunning($job, $spec, $clone->hostPath);
@@ -233,9 +233,10 @@ final readonly class RunBuildJob
         return $absolute;
     }
 
-    private function commandOf(BuildJob $job, string $model): JobCommand
+    // The gateway and its pass on the command line, which every command of the job may read, because they are worth nothing outside this one job.
+    private function commandOf(BuildJob $job, string $model, ?EgressLogin $login): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds, ...($job->login instanceof AccountLogin ? [self::LOGIN] : []));
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds, ...($login instanceof EgressLogin ? [EgressLogin::GATEWAY, $login->pass] : []));
     }
 
     // Checked before the mount, because an engine may make a missing host path an empty folder, and the builder would then miss its check without being told.
@@ -258,13 +259,11 @@ final readonly class RunBuildJob
         return $this->filesystem->tempnam($this->promptFolder, 'prompt-', '.md');
     }
 
-    private function specOf(BuildJob $job, JobCommand $command, JobInput ...$inputs): JobSpec
+    private function egressFor(?EgressLogin $login): JobEgress
     {
         $egress = JobEgress::to(new EgressHosts(self::VENDOR_HOST, ...$this->gate->registryHosts()));
 
-        $heldLogin = $job->login instanceof AccountLogin ? new HeldLogin($job->login->token()) : null;
-
-        return new JobSpec($job->jobId(), $job->image, $command, array_values($inputs), new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $egress, heldLogin: $heldLogin);
+        return $login instanceof EgressLogin ? $egress->signedInWith($login) : $egress;
     }
 
     private function outcomeOfRunning(BuildJob $job, JobSpec $spec, string $clone): BuildJobOutcome
@@ -302,11 +301,11 @@ final readonly class RunBuildJob
         return match ($result->end->cause) {
             JobCause::MemoryKilled => new BuildJobOutcome(BuildVerdict::MemoryKilled, log: $log),
             JobCause::TimedOut => new BuildJobOutcome(BuildVerdict::TimedOut, log: $log),
-            // The builder cannot set the script's exit code, so the codes that say its files may still be in the output, its remainder was lost or its login could not be read are trusted; what a build hands back is read from the output only.
+            // The builder cannot set the script's exit code, so the codes that say its files may still be in the output, its remainder was lost or its login gateway had no pass are trusted; what a build hands back is read from the output only.
             JobCause::Exited => match ($result->end->exitCode) {
                 self::OUTPUT_NOT_CLEARED => new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n"),
                 self::REMAINDER_NOT_COLLECTED => new BuildJobOutcome(BuildVerdict::RemainderNotCollected, log: $log),
-                self::LOGIN_NOT_READ => new BuildJobOutcome(BuildVerdict::LoginNotRead, log: $log),
+                self::NO_GATEWAY_PASS => new BuildJobOutcome(BuildVerdict::NoGatewayPass, log: $log),
                 default => $this->handedBack($result->output, $log),
             },
         };

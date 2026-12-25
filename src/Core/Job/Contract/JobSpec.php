@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Contract;
 
-// Holds no environment and no mount but its inputs, so no forge credential or signing key can reach a job.
+// Holds no environment and no mount but its inputs, so no forge credential or signing key can reach a job; the login its egress may hold goes to the job's proxy only.
 final readonly class JobSpec
 {
     public const string WORK_AREA = '/work';
@@ -22,7 +22,7 @@ final readonly class JobSpec
         public JobLimits $limits,
         public JobEgress $egress,
         public ?JobKeptFolder $kept = null,
-        // Never handed to the job, which gets its login as an input; the runner needs the value to keep it out of the ledger.
+        // Never handed to the job, which gets its login as an input or, for a build, only the use of it through its proxy; the runner needs the value to keep it out of the ledger.
         public ?HeldLogin $heldLogin = null,
     ) {
     }
