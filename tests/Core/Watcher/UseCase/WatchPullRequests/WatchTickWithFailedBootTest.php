@@ -1234,11 +1234,6 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return array_map(static fn (array $published): array => [$published['verdict']->head->hash, $published['verdict']->status, $published['verdict']->description], $this->forge->published);
     }
 
-    private function commentsOnTheForge(): string
-    {
-        return implode("\n\n", array_map(static fn (array $published): string => (string) $published['verdict']->comment, $this->forge->published));
-    }
-
     // Before the first tick, because a service the tick already made cannot be replaced; the installed project publishes no reviews of its own, so its hand-back would reach no pull request.
     private function publishOnTheRecordingForge(): void
     {
@@ -1281,6 +1276,11 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         $statuses = implode('', array_map(static fn (array $published): string => sprintf("intakt/review on %s: %s, %s\n", $published[0], $published[1]->value, $published[2]), $this->publishedOnTheForge()));
         new Filesystem()->dumpFile($folder.'/'.$file, sprintf("%s\ncomments:\n%s\n\nround_queued lines: %d\n", $statuses, $this->commentsOnTheForge(), count($this->payloadsOf(LedgerEventKind::RoundQueued))));
+    }
+
+    private function commentsOnTheForge(): string
+    {
+        return implode("\n\n", array_map(static fn (array $published): string => (string) $published['verdict']->comment, $this->forge->published));
     }
 
     /**

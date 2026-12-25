@@ -166,28 +166,6 @@ final class NewestHandOverTest extends KernelTestCase
         $this->record($kind, $numbers, 'alpha');
     }
 
-    private function handedBack(): void
-    {
-        $this->red(['read_again_at' => null, 'cause' => 'boot_failed', 'reason' => 'composer install failed']);
-    }
-
-    /**
-     * @param array<string, string|null> $fields
-     */
-    private function red(array $fields): void
-    {
-        $this->record(LedgerEventKind::HeadRed, $fields, WatcherLineSubject::of('alpha', self::PULL));
-    }
-
-    /**
-     * @param array<string, int|string|null> $fields
-     */
-    private function record(LedgerEventKind $kind, array $fields, string $subject): void
-    {
-        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, ...$fields];
-        self::assertTrue($this->rows->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), $subject))->succeeded());
-    }
-
     // Asked in the watcher's order and delivered after each pass, because the overwriting shows only once a later pass reads what the earlier one published.
     private function passes(int $count): void
     {
@@ -215,6 +193,28 @@ final class NewestHandOverTest extends KernelTestCase
                 new BootHandOverDelivery($this->github, $this->rows, $rounds)->deliver($handOver);
             }
         }
+    }
+
+    private function handedBack(): void
+    {
+        $this->red(['read_again_at' => null, 'cause' => 'boot_failed', 'reason' => 'composer install failed']);
+    }
+
+    /**
+     * @param array<string, string|null> $fields
+     */
+    private function red(array $fields): void
+    {
+        $this->record(LedgerEventKind::HeadRed, $fields, WatcherLineSubject::of('alpha', self::PULL));
+    }
+
+    /**
+     * @param array<string, int|string|null> $fields
+     */
+    private function record(LedgerEventKind $kind, array $fields, string $subject): void
+    {
+        $payload = ['project' => 'alpha', 'change' => self::PULL, 'head' => self::HEAD, ...$fields];
+        self::assertTrue($this->rows->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), $subject))->succeeded());
     }
 
     // Every status write in order, because one that comes back is the overwriting these tests look for.
