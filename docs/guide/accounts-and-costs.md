@@ -4,7 +4,7 @@ Intakt's agents run on AI models you pay for. This page explains the kinds of ac
 
 ## Kinds of accounts
 
-You can give Intakt any mix of these, per AI company, and it treats them as one pool. To see the accounts you gave it, each once with its state and the roles it serves (Developer or reviewer), open **Team** in the dashboard's menu, or run `php bin/console intakt:team`. The command also shows, for each company, which account the last model call started on (with the time of that call) and why each other account was left out (at a ceiling, or paused, and until when). When no account had room, it says so and names the earliest time one gets room again. *(Planned.)* It will also show, for each company, the last time a call had to move off an account (at a limit, a refused key or a passing error) and which account took it over.
+You can give Intakt any mix of these, per AI company, and it treats them as one pool. To see the accounts you gave it, each once with its state and the roles it serves (Developer or reviewer), open **Team** in the dashboard's menu, or run `php bin/console intakt:team`. The command also shows, for each company, which account the last model call or build started on (with the time) and why each other account was left out (at a ceiling, or paused, and until when). When no account had room, it says so and names the earliest time one gets room again. *(Planned.)* It will also show, for each company, the last time a call had to move off an account (at a limit, a refused key or a passing error) and which account took it over.
 
 | Kind | How you pay | What Intakt watches |
 |---|---|---|
@@ -56,6 +56,8 @@ flowchart TD
 - **Falling back:** when one account is out, work moves to another with room. A build moves to whichever account the usual order picks next, from any company (planned: room that refills soonest first, and nothing paid while a subscription still has room).
 
   Reviewer calls already do this: each call is ranked among the accounts of the reviewer's own company and goes to the account with room that refills soonest, never to one at its ceiling while another has room, and to a paid one only after every subscription with room. An account read in the last 30 minutes goes before one with an older reading or none, even if that one refills sooner.
+
+  The start of a build picks among your Claude accounts in the same order, and with none left the build does not start. For now Intakt [refuses every build](../reference/user-manual.md#building-one-task) before it picks an account.
 
   Reviews are the exception: a reviewer stays with its company, its paid accounts too, and only when all of them are out does a substitute take its place (the usual one is owed a catch-up review).
 
