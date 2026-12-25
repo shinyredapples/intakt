@@ -6,7 +6,9 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
+use Intakt\Core\Review\Contract\JobVerdict;
 use Intakt\Core\Review\Contract\ReviewJobFailed;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -39,5 +41,15 @@ final class TypedProviderFailure
             $failure instanceof TransportExceptionInterface => new ProviderUnreachable($failure),
             default => $failure,
         };
+    }
+
+    // Asked once the job's usage is settled, because a job that ended on its account's limit may have spent tokens all the same.
+    public static function verdictIn(JobVerdict $answer): Verdict
+    {
+        try {
+            return $answer->verdict();
+        } catch (ReviewJobFailed $failed) {
+            throw self::of($failed);
+        }
     }
 }

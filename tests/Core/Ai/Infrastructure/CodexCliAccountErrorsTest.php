@@ -63,7 +63,7 @@ final class CodexCliAccountErrorsTest extends TestCase
         self::assertTrue($cooldowns->isRejected($this->codex()));
     }
 
-    // As in the app's own process, where the reviewer starts again on the free account.
+    // Not every account is out, because the reviewer can start again on the free one, as in the app's own process.
     public function testARejectionBesideAFreeAccountNamesTheRejectedAccountOnly(): void
     {
         self::assertInstanceOf(KeyRejected::class, new CodexCliAccountErrors($this->windows('team', 'spare'), new NullLogger())->coolDownAfter($this->codex(), self::LOST_LOGIN));

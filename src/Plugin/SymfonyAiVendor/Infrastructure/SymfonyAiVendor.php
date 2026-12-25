@@ -27,7 +27,6 @@ use Intakt\Core\Review\Contract\NoReviewServerAccess;
 use Intakt\Core\Review\Contract\ReviewCeiling;
 use Intakt\Core\Review\Contract\Reviewer;
 use Intakt\Core\Review\Contract\ReviewerConversation;
-use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\StreamCutBy;
@@ -324,17 +323,7 @@ final readonly class SymfonyAiVendor implements Vendor
             $this->usage->settleReported($reservation, $answer->usage, $answer->account);
         }
 
-        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding($this->verdictIn($answer)));
-    }
-
-    // Typed only here, after the usage is settled, because a job that ended on its account's limit may have spent tokens all the same.
-    private function verdictIn(JobVerdict $answer): Verdict
-    {
-        try {
-            return $answer->verdict();
-        } catch (ReviewJobFailed $failed) {
-            throw $this->typed($failed);
-        }
+        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding(TypedProviderFailure::verdictIn($answer)));
     }
 
     // Only a subscription CLI in the app's own process is given the review server, because every other provider reaches it through the reviewer's own toolbox and a review job's CLI reads its checkout directly; the judge reads no repository.
