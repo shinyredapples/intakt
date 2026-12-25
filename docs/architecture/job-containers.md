@@ -109,7 +109,9 @@ The proxy is the job's only way out. `Infrastructure/EgressProxyDefinition::squi
 
 A job whose `JobEgress` holds an `EgressLogin` (a build with a login; `JobEgress::signedInWith()` refuses a host outside the allowlist) gets a second listener in the same proxy container: `docker/egress-proxy/login-gateway.mjs`, run by `node` on port 3129. `EgressProxyDefinition` passes the port, the vendor's `https://` origin, the job's pass and the login in the proxy's environment. The entrypoint pipes the pass and the login to the gateway's standard input and unsets the login.
 
-The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names. It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
+The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names.
+
+It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 
@@ -238,7 +240,7 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 `EgressProxyTest` also reads a refused target that holds the job's login, with the length cut before, inside and after the login. `ContainerJobRunnerTest` shows neither the ledger nor the result holding it, and `Contract/HeldLoginTest` covers the login's spellings.
 
-`tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
+`tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid` and installs `ca-certificates`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
 `tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the refusals, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
 

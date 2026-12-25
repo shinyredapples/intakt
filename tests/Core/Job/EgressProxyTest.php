@@ -108,7 +108,7 @@ final class EgressProxyTest extends TestCase
         self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
     }
 
-    // Without recommended packages and with a base image that has no certificates, the login gateway could trust no vendor.
+    // Named in the image, because the base image has no certificates and Debian's nodejs only recommends them.
     public function testTheProxyImageInstallsTheCertificatesTheLoginGatewayChecksTheVendorWith(): void
     {
         $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
