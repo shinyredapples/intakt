@@ -50,21 +50,17 @@ final readonly class BootRetries
     {
         $newest = array_last($promises);
         $since = $this->ledger->readOfKindsFrom($newest->id, new Subjects(WatcherLineSubject::of($project, $head->id->value)), LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued);
-        $ledToARound = false;
+        $rounds = fn (RecordedEvent $line): bool => LedgerEventKind::RoundQueued === $line->event->kind && $this->names($line, $project, $head);
+        $handBacks = fn (RecordedEvent $line): bool => $this->isFailedBootOf($line, $project, $head) && PayloadFields::of($line)->lacks('read_again_at');
+        $settling = array_filter([...$since], static fn (RecordedEvent $line): bool => $rounds($line) || $handBacks($line));
+        $first = array_first($settling);
 
-        foreach ($since as $line) {
-            if (LedgerEventKind::RoundQueued === $line->event->kind && $this->names($line, $project, $head)) {
-                $ledToARound = true;
-            }
-
-            if ($this->isFailedBootOf($line, $project, $head) && PayloadFields::of($line)->lacks('read_again_at')) {
-                return $ledToARound ? BootRetry::spent() : BootRetry::exhausted($this->failureOf($line));
-            }
-        }
-
-        $promised = $this->countOf($promises);
-
-        return $ledToARound ? BootRetry::available($promised) : BootRetry::owed($this->failureOf($newest), $this->dueAtOf($newest), $promised);
+        return match (true) {
+            null === $first => BootRetry::owed($this->failureOf($newest), $this->dueAtOf($newest), $this->countOf($promises)),
+            $handBacks($first) => BootRetry::exhausted($this->failureOf($first)),
+            array_any($settling, $handBacks) => BootRetry::spent(),
+            default => BootRetry::available($this->countOf($promises)),
+        };
     }
 
     private function names(RecordedEvent $line, string $project, OpenChange $head): bool
@@ -79,6 +75,14 @@ final readonly class BootRetries
         return new FailedBoot(PayloadFields::of($line)->text('reason') ?? 'the ledger line names no reason');
     }
 
+    // The line's own moment for a time that cannot be read, because a promise without a readable time must be kept now and not wait for good.
+    private function dueAtOf(RecordedEvent $promise): DateTimeImmutable
+    {
+        $dueAt = DateTimeImmutable::createFromFormat(DATE_ATOM, PayloadFields::of($promise)->text('read_again_at') ?? '', new DateTimeZone('UTC'));
+
+        return false === $dueAt ? $promise->recordedAt : $dueAt;
+    }
+
     // By their times and not by their lines, because red CI in between makes the watcher write the same promise a second time.
     /**
      * @param non-empty-list<RecordedEvent> $promises
@@ -86,13 +90,5 @@ final readonly class BootRetries
     private function countOf(array $promises): int
     {
         return count(array_unique(array_map(static fn (RecordedEvent $promise): string => PayloadFields::of($promise)->text('read_again_at') ?? '', $promises)));
-    }
-
-    // The line's own moment for a time that cannot be read, because a promise without a readable time must be kept now and not wait for good.
-    private function dueAtOf(RecordedEvent $promise): DateTimeImmutable
-    {
-        $dueAt = DateTimeImmutable::createFromFormat(DATE_ATOM, PayloadFields::of($promise)->text('read_again_at') ?? '', new DateTimeZone('UTC'));
-
-        return false === $dueAt ? $promise->recordedAt : $dueAt;
     }
 }

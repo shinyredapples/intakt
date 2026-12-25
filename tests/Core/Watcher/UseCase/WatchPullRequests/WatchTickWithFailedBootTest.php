@@ -155,7 +155,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     private string $headFailure = self::HEAD_FAILURE;
 
-    // Set, the head's install fails with it instead of its harness.
+    // Null unless the install must fail, because a head that fails otherwise fails in its harness.
     private ?string $installLog = null;
 
     // Run once, inside the next boot job, as another worker would act while the head boots.
@@ -823,12 +823,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
                 return RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value);
             }
 
-            if (end($this->carriedBreakage) && !$this->headBoots && null !== $this->installLog) {
-                return RecordingBootJobs::resultOf(['install.log' => $this->installLog], exitCode: BootStep::InstallFailed->value);
-            }
-
             return end($this->carriedBreakage) && !$this->headBoots
-            ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
+            ? $this->failedBoot()
             : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
         });
         $this->labels = new RecordedStatusLabels();
@@ -844,6 +840,13 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         new Filesystem()->remove($this->recording);
         $this->repository->remove();
         parent::tearDown();
+    }
+
+    private function failedBoot(): JobResult
+    {
+        return null === $this->installLog
+            ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
+            : RecordingBootJobs::resultOf(['install.log' => $this->installLog], exitCode: BootStep::InstallFailed->value);
     }
 
     // Before anything reads the container, because a service it already made cannot be replaced.

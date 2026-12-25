@@ -4,7 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
 // A crash is an outcome like the others, because a boot step that throws would stop the review it only gates.
+#[Exclude]
 final readonly class BootOutcome
 {
     private function __construct(

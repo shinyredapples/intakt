@@ -5,8 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\Domain;
 
 use Intakt\Core\Review\Contract\BootOutcome;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Holds the reason a head did not boot while main booted, because the ledger line and the send-back show it; the reason arrives already redacted from BootResults.
+#[Exclude]
 final readonly class FailedBoot
 {
     // Written as the cause of the head_red line, so a reader tells a head that does not boot from red CI.

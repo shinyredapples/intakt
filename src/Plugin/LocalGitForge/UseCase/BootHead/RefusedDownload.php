@@ -14,7 +14,7 @@ final readonly class RefusedDownload
     // Matched from the first word, so a failure that only quotes a refused download is none.
     private const array PATTERNS = [
         '~^The "(https?://[^"\s]+)" file could not be downloaded \(HTTP/[\d.]+ '.self::REFUSED_STATUS.'~',
-        // curl's codes for a host or proxy that was not found, not reached, too slow or cut the connection; a tunnel the egress proxy refuses with any other status is a host the job may not reach, which no retry changes.
+        // curl's codes for a host or proxy that was not found, not reached, too slow or cut the connection; not a tunnel refused with any other status, because that is a host the job may not reach and no retry changes it.
         '~^curl error (?:5|6|7|16|28|35|52|55|56|92) while downloading (https?://\S+): (?!CONNECT tunnel failed, response (?!'.self::REFUSED_STATUS.'))~',
         // From git, because a package without an archive is cloned.
         '~^Failed to (?:execute git|clone) .*fatal: unable to access \'(https?://[^\'\s]+)\': (?:(?:The requested URL returned error:|CONNECT tunnel failed, response) '.self::REFUSED_STATUS.'|Could not resolve |Failed to connect to |Recv failure|Send failure|Empty reply from server|(?:Operation|Connection|SSL connection) time)~s',

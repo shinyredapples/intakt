@@ -29,7 +29,7 @@ final readonly class ComposerLog
         return self::lineOnly($message)."\n\n".self::box($message);
     }
 
-    // The form of the reasons recorded on 2026-12-24, which end with this line.
+    // Without the box, because the reasons recorded on 2026-12-24 (issue #5968) end with this line.
     public static function lineOnly(string $message): string
     {
         return self::HEAD.'    Failed to download phpstan/phpstan from dist: '.$message;
