@@ -522,15 +522,15 @@ final class RunBuildJobTest extends TestCase
         self::assertSame("REMAINDER.json is not handed back: it could not be copied\n", $outcome->log);
     }
 
-    public function testAJobThatCouldNotReadItsLoginEndsWithAVerdictThatNamesTheLoginWhateverItsOutputHolds(): void
+    public function testAJobWithoutAPassForItsGatewayEndsWithAVerdictThatNamesThePassWhateverItsOutputHolds(): void
     {
-        $output = OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "the login cannot be read\n"]);
+        $output = OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "the login gateway has no pass\n"]);
 
-        $outcome = $this->runBuilds($output, end: new JobEnd(JobCause::Exited, RunBuildJob::LOGIN_NOT_READ))->run($this->jobHolding($this->login()));
+        $outcome = $this->runBuilds($output, end: new JobEnd(JobCause::Exited, RunBuildJob::NO_GATEWAY_PASS))->run($this->jobHolding($this->login()));
 
-        self::assertSame([BuildVerdict::LoginNotRead, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
-        self::assertSame('the build job could not read its login', $outcome->failure());
-        self::assertSame("the login cannot be read\n", $outcome->log);
+        self::assertSame([BuildVerdict::NoGatewayPass, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
+        self::assertSame('the build job had no pass for its login gateway', $outcome->failure());
+        self::assertSame("the login gateway has no pass\n", $outcome->log);
     }
 
     public function testTheRunnerIsGivenTheLoginToRedactFromWhatItRecords(): void

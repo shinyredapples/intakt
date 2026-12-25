@@ -75,7 +75,7 @@ final readonly class RunBuildJob
     public const int REMAINDER_NOT_COLLECTED = 4;
 
     // An exit code of its own, because the CLI never ran then, and an empty output alone would read as a build that made no commit.
-    public const int LOGIN_NOT_READ = 5;
+    public const int NO_GATEWAY_PASS = 5;
 
     // Beyond the allowance for the script's cleanup and bundle, so the runner's kill, which keeps no output, is a backstop that never fires first.
     public const int SECONDS = self::ALLOWANCE_SECONDS + 600;
@@ -301,11 +301,11 @@ final readonly class RunBuildJob
         return match ($result->end->cause) {
             JobCause::MemoryKilled => new BuildJobOutcome(BuildVerdict::MemoryKilled, log: $log),
             JobCause::TimedOut => new BuildJobOutcome(BuildVerdict::TimedOut, log: $log),
-            // The builder cannot set the script's exit code, so the codes that say its files may still be in the output, its remainder was lost or its login could not be read are trusted; what a build hands back is read from the output only.
+            // The builder cannot set the script's exit code, so the codes that say its files may still be in the output, its remainder was lost or its login gateway had no pass are trusted; what a build hands back is read from the output only.
             JobCause::Exited => match ($result->end->exitCode) {
                 self::OUTPUT_NOT_CLEARED => new BuildJobOutcome(BuildVerdict::NoResult, log: $this->withLineEnd($log)."no result: the build script could not clear the job's output\n"),
                 self::REMAINDER_NOT_COLLECTED => new BuildJobOutcome(BuildVerdict::RemainderNotCollected, log: $log),
-                self::LOGIN_NOT_READ => new BuildJobOutcome(BuildVerdict::LoginNotRead, log: $log),
+                self::NO_GATEWAY_PASS => new BuildJobOutcome(BuildVerdict::NoGatewayPass, log: $log),
                 default => $this->handedBack($result->output, $log),
             },
         };

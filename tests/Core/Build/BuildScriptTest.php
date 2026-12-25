@@ -2676,7 +2676,7 @@ final class BuildScriptTest extends TestCase
 
         $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
 
-        self::assertSame(RunBuildJob::LOGIN_NOT_READ, $run->getExitCode());
+        self::assertSame(RunBuildJob::NO_GATEWAY_PASS, $run->getExitCode());
         self::assertFileDoesNotExist($this->history->folder.'/ran');
         self::assertStringEndsWith("the login gateway has no pass\n", $this->outputFile('build.log'));
     }
