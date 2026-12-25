@@ -205,7 +205,7 @@ final readonly class DockerEngine
 
             return new EngineAnswer($path, $response->getStatusCode(), $this->headOf($response, $bytes))->demultiplexedHead(200);
         } catch (TransportExceptionInterface $failure) {
-            throw DockerEngineFailed::unreachable($this->socket, $failure);
+            throw DockerEngineFailed::unreachable($this->socket, $failure->getMessage());
         }
     }
 
@@ -292,14 +292,14 @@ final readonly class DockerEngine
     /**
      * @param array<string, mixed> $options
      */
-    private function send(string $method, string $path, array $options = []): EngineAnswer
+    private function send(string $method, string $path, #[SensitiveParameter] array $options = []): EngineAnswer
     {
         try {
             $response = $this->request($method, $path, $options);
 
             return new EngineAnswer($path, $response->getStatusCode(), $response->getContent(false));
         } catch (TransportExceptionInterface $failure) {
-            throw DockerEngineFailed::unreachable($this->socket, $failure);
+            throw DockerEngineFailed::unreachable($this->socket, $failure->getMessage());
         }
     }
 
@@ -316,7 +316,7 @@ final readonly class DockerEngine
      * @param array<string, mixed> $options
      */
     // Checked first, because without the socket file the curl client reads bindto as a network interface and reports that instead.
-    private function request(string $method, string $path, array $options): ResponseInterface
+    private function request(string $method, string $path, #[SensitiveParameter] array $options): ResponseInterface
     {
         if (!file_exists($this->socket)) {
             throw DockerEngineFailed::noSocket($this->socket);

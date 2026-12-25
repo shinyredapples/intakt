@@ -15,10 +15,13 @@ use Intakt\Core\Job\Infrastructure\JobNetwork;
 use Intakt\Core\Job\Infrastructure\SweepScope;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DoesNotPerformAssertions;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HttpClient\Exception\TransportException;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Throwable;
 
 #[CoversClass(DockerEngine::class)]
 #[CoversClass(DockerEngineFailed::class)]
@@ -245,6 +248,43 @@ final class DockerEngineTest extends TestCase
         $this->expectExceptionObject(DockerEngineFailed::noSocket(FakeDockerEngine::SOCKET.'.missing'));
 
         $engine->waitForExit('abc123', 60);
+    }
+
+    #[TestWith([FakeDockerEngine::SOCKET], 'an engine that breaks the call off')]
+    #[TestWith([FakeDockerEngine::SOCKET.'.missing'], 'no socket')]
+    public function testAFailedCreateKeepsTheLoginOfItsDefinitionOutOfEveryTrace(string $socket): void
+    {
+        $client = new MockHttpClient(static fn (): never => throw new TransportException('Connection refused'));
+        $engine = new DockerEngine($client, $socket, new JobInstall(FakeDockerEngine::INSTALL));
+        $failure = null;
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+
+        try {
+            $engine->create('intakt-egress-build-1', ['Env' => ['INTAKT_EGRESS_LOGIN_TOKEN=PLANT-login']]);
+        } catch (DockerEngineFailed $failure) {
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertInstanceOf(DockerEngineFailed::class, $failure);
+        $shown = $this->argumentsShownBy($failure);
+        // The name of the container is an argument of the same call, so the search below is known to read them.
+        self::assertStringContainsString('intakt-egress-build-1', $shown);
+        self::assertStringNotContainsString('PLANT-login', $shown);
+    }
+
+    // The failures a frame holds as an argument count too, and the test runner's own frames do not, because they hold every other test.
+    private function argumentsShownBy(Throwable $failure): string
+    {
+        $shown = $failure->getPrevious() instanceof Throwable ? $this->argumentsShownBy($failure->getPrevious()) : '';
+
+        foreach ($failure->getTrace() as $frame) {
+            foreach (str_starts_with($frame['class'] ?? '', 'PHPUnit') ? [] : $frame['args'] ?? [] as $argument) {
+                $shown .= $argument instanceof Throwable ? $this->argumentsShownBy($argument) : print_r($argument, true);
+            }
+        }
+
+        return $shown;
     }
 
     private function engineAnswering(string $body, int $status = 200): DockerEngine

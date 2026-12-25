@@ -12,7 +12,7 @@ final readonly class EgressLogin
 {
     public const string PROXY = 'egress-proxy';
     public const int PORT = 3129;
-    public const string GATEWAY = 'http://'.self::PROXY.':3129';
+    public const string GATEWAY = 'http://'.self::PROXY.':'.self::PORT;
 
     // One line of printable text, because the proxy sends it in a header; the message never quotes it.
     private const string USABLE = '/^[\x21-\x7E](?:[\x20-\x7E]*[\x21-\x7E])?$/D';
