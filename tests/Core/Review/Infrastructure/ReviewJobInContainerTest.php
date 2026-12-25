@@ -4,9 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -70,6 +73,8 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(JobSpec::class)]
+#[UsesClass(AccountLogin::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(ContainerJobRunner::class)]
 #[UsesClass(DockerEngine::class)]
 #[UsesClass(JobInstall::class)]
@@ -171,6 +176,13 @@ final class ReviewJobInContainerTest extends TestCase
         self::assertSame(['job' => $this->ran->id->value, 'method' => 'CONNECT', 'target' => 'outside.example:443'], $this->ledger->payloads()[0]);
     }
 
+    public function testARefusedAddressThatHoldsTheReviewsLoginIsRecordedWithoutIt(): void
+    {
+        $this->reviewInContainer(str_replace('outside', 'plant-login', self::REFUSED_TUNNEL), login: new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login'));
+
+        self::assertSame('[redacted].example:443', $this->ledger->payloads()[0]['target']);
+    }
+
     public function testAReviewWithProbesKeepsItsVendorAsTheOnlyHostAndGetsItsProbeFolderReadOnly(): void
     {
         $answer = $this->reviewInContainer(probes: new JobProbes());
@@ -229,7 +241,7 @@ final class ReviewJobInContainerTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    private function reviewInContainer(string $proxyLog = '', ?JobProbes $probes = null): ReviewJobAnswer
+    private function reviewInContainer(string $proxyLog = '', ?JobProbes $probes = null, ?AccountLogin $login = null): ReviewJobAnswer
     {
         $container = $this->containerRunner();
         $runner = self::createStub(JobRunner::class);
@@ -247,7 +259,7 @@ final class ReviewJobInContainerTest extends TestCase
 
         $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), $this->engine->clock, self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes($this->probeBus));
 
-        return $review->run(new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', probes: $probes));
+        return $review->run(new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', $login, probes: $probes));
     }
 
     /**

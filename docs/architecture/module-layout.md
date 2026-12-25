@@ -15,7 +15,14 @@ fixtures/sample-repository/   plain files for the demo, see sample-repository.md
 
 The first implementation of each kind adds the methods it needs (see [Left to the builder](../design/08-left-to-the-builder.md)). The Notifier contract has `Notifier::deliver()` for one transport, implemented by `src/Plugin/HomeAssistantNotifier/`, and `Notices::send()`, which other modules call to push an owner notice at most once per item and state and record its delivery; see [Notifier](notifier.md).
 
-The Gate contract has five methods: `checkSteps()` (the shell steps to run in the check job's clone, or the configured command instead), `registryHosts()` (the hosts those steps may fetch dependencies from), `isTestFile()` (which paths are test files, for a bug's regression runs), `testSteps()` (the steps that run given test files in those runs) and `dependencyStep()` (the lock inputs and the clean install of the locked packages, apart from the generation of files made from the tree).
+The Gate contract has six methods:
+
+- `checkSteps()`: the shell steps to run in the check job's clone, or the configured command instead.
+- `registryHosts()`: the hosts those steps may fetch dependencies from.
+- `isTestFile()`: which paths are test files, for a bug's regression runs.
+- `testSteps()`: the steps that run given test files in those runs.
+- `dependencyStep()`: the lock inputs and the clean install of the locked packages, apart from the generation of files made from the tree.
+- `gatesCacheStep()`: where the gate's analysers keep their results, and how to tell that every static gate has ended.
 
 The check job reads `dependencyStep()` through `CheckDependencies::leaseFor()` before a check of a gate that has one; `src/Plugin/PhpGate/` implements the Gate contract; see [The pre-push check job](check-job.md).
 
@@ -29,4 +36,4 @@ A read that finds it open again stores nothing and keeps the wait held. A stored
 
 The Language contract has the two methods of the dependency policy, `dependencyFiles()` and `decideDependencies()`; `src/Plugin/PhpLanguage/` implements them for Composer; see [Dependency policy](dependency-policy.md). The Forge contract has the methods for reading a change and, apart from them, the one write so far; see [Forge contract and the local git forge](forge-contract.md).
 
-The Job contract's `JobSpec` may name a `JobKeptFolder`: a host folder the caller makes before the job and removes after it, mounted writable at `/kept` so a job can hand back more than its capped output directory holds. The runner neither makes nor removes it, and the dependency install job (`DependencyJobs`) is the job that uses one; see [Job containers](job-containers.md).
+The Job contract's `JobSpec` may name a `JobKeptFolder`: a host folder the caller makes before the job and removes after it, mounted writable at `/kept` so a job can hand back more than its capped output directory holds. The runner neither makes nor removes it, and the dependency install job (`DependencyJobs`) and a check of main's head (`MainGatesCache`) use one; see [Job containers](job-containers.md).

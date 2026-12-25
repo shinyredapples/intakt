@@ -8,14 +8,17 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Plugin\Gate\Contract\CheckSteps;
 use Intakt\Plugin\Gate\Contract\DependencyStep;
+use Intakt\Plugin\Gate\Contract\GatesCacheStep;
 use Intakt\Plugin\Gate\Contract\LockFiles;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(PhpGate::class)]
 #[UsesClass(DependencyStep::class)]
+#[UsesClass(GatesCacheStep::class)]
 #[UsesClass(CheckSteps::class)]
 #[UsesClass(Paths::class)]
 #[UsesClass(LockFiles::class)]
@@ -97,6 +100,19 @@ final class PhpGateTest extends TestCase
     public function testAProjectWithItsOwnCheckCommandReportsNoLockInputsSoItInstallsEveryTime(): void
     {
         self::assertNull(new PhpGate()->dependencyStep('make check'));
+    }
+
+    #[TestWith([null])]
+    #[TestWith([''])]
+    #[TestWith([' '])]
+    public function testAProjectWithoutItsOwnCheckCommandNamesItsGatesCacheTheWayCiDoes(?string $configuredCommand): void
+    {
+        self::assertEquals(new GatesCacheStep('INTAKT_GATES_CACHE', 'composer.lock', 'config/gates', 'bin/check --fast', 'bin/check --static-gates'), new PhpGate()->gatesCacheStep($configuredCommand));
+    }
+
+    public function testAProjectWithItsOwnCheckCommandNamesNoGatesCache(): void
+    {
+        self::assertNull(new PhpGate()->gatesCacheStep('make check'));
     }
 
     private function composerStep(?string $configuredCommand): DependencyStep

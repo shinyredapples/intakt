@@ -1,7 +1,7 @@
 #!/bin/sh
 # The check job's command, so the builder's own run of the checks is never what lets a change through.
-# Usage: check.sh <mirror> <bundle> <branch> [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
-#    or: check.sh <mirror> --main <commit> [--dependencies ...] -- <step> [step ...], for main's head, which no bundle brings
+# Usage: check.sh <mirror> <bundle> <branch> [--gates-cache <variable> <gate step> <static gates command>] [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
+#    or: check.sh <mirror> --main <commit> [--gates-cache ...] [--dependencies ...] -- <step> [step ...], for main's head, which no bundle brings
 # The result goes to files in INTAKT_JOB_OUTPUT, the job's only way to hand its result back.
 set -u
 
@@ -9,6 +9,15 @@ mirror="$1"
 bundle="$2"
 branch="$3"
 shift 3
+cache_variable=''
+gate_step=''
+static_gates=''
+if [ "${1-}" = '--gates-cache' ]; then
+    cache_variable="$2"
+    gate_step="$3"
+    static_gates="$4"
+    shift 4
+fi
 dependencies=''
 platform=''
 platform_probe=''
@@ -41,6 +50,9 @@ fi
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/check.log"
+# Must stay the limits of JobOutputDirectories (all files of a job's output) and FinishedGates (the list of static gates), in bytes.
+output_limit=16777216
+static_gates_limit=65536
 main=''
 merged=''
 
@@ -107,6 +119,7 @@ merge_main() {
 }
 
 result() {
+    drop_static_gates_without_room
     printf '%s\n' "$1" > "$output/check-result"
 }
 
@@ -122,6 +135,35 @@ record_step_start() {
 # Emptied when it cannot be removed, because an empty file is no offset either.
 forget_step_start() {
     rm -f -- "$output/check-step" 2> /dev/null || printf '' 2> /dev/null > "$output/check-step"
+}
+
+# The gates the checked tree calls static, written before they run, so a check stopped during or after them still names what had to finish.
+# A list that fails or is too long leaves no file and changes nothing else, because it only decides whether the cache is kept.
+# Made outside the output and cut one byte past its limit, because the runner refuses the whole result of a job whose output is too large.
+list_static_gates() {
+    listing="${TMPDIR:-/work}/static-gates"
+    {
+        { sh -c "$static_gates" < /dev/null || : > "$listing.failed"; } | head -c "$((static_gates_limit + 1))" > "$listing"
+        if [ ! -e "$listing.failed" ] && [ "$(wc -c < "$listing")" -le "$static_gates_limit" ]; then
+            cp -- "$listing" "$output/static-gates" || rm -f -- "$output/static-gates"
+        fi
+    } 2> /dev/null
+}
+
+# The log goes first, because a log that fits the runner's limit only without the list would otherwise lose the check its result; 1024 bytes are left for the small files beside it.
+drop_static_gates_without_room() {
+    if [ -n "$cache_variable" ] && [ "$(wc -c < "$log")" -gt "$((output_limit - static_gates_limit - 1024))" ]; then
+        rm -f -- "$output/static-gates"
+    fi
+}
+
+# The cache variable for the gate step only, because no other step keeps results there.
+run_step() {
+    if [ -n "$cache_variable" ] && [ "$1" = "$gate_step" ]; then
+        env "$cache_variable=${INTAKT_JOB_KEPT:-/kept}" sh -c "$1"
+    else
+        sh -c "$1"
+    fi
 }
 
 # Runs its command on the name of each top-level entry of the snapshot, hidden ones included, and stops at the first that fails.
@@ -258,6 +300,9 @@ for step in "$@"; do
     if [ "$copied" -eq 1 ] && [ "$step" = "$install_step" ]; then
         step="$generate_step"
     fi
+    if [ -n "$cache_variable" ] && [ "$step" = "$gate_step" ]; then
+        list_static_gates
+    fi
     printf '$ %s\n' "$step" >> "$log"
     # Where the step's output starts in the log, because a header line in it is text any step can print too.
     started=$(wc -c < "$log") || started=''
@@ -266,7 +311,7 @@ for step in "$@"; do
         printf 'the start of the step could not be recorded, so the check stops without a result\n' >> "$log"
         exit 1
     fi
-    sh -c "$step" >> "$log" 2>&1 < /dev/null
+    run_step "$step" >> "$log" 2>&1 < /dev/null
     status=$?
     if [ "$status" -ne 0 ]; then
         result "failed $status"

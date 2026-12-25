@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\Domain;
 
 use Intakt\Core\Build\Contract\ReadinessGap;
 use JsonException;
+use SensitiveParameter;
 use stdClass;
 
 // Checked by plain code before anything trusts it, because the builder wrote the text and people read it later.
@@ -62,6 +63,12 @@ final readonly class BuildQuestion
     public function asComment(): string
     {
         return $this->question."\n\n".implode("\n", array_map(static fn (string $choice): string => '- '.$choice, $this->choices));
+    }
+
+    // In the decoded texts, because JSON can write the same value escaped; the recommendation needs no look of its own, because it is one of the choices.
+    public function holds(#[SensitiveParameter] string $value): bool
+    {
+        return array_any([$this->question, ...$this->choices], static fn (string $text): bool => str_contains($text, $value));
     }
 
     /**

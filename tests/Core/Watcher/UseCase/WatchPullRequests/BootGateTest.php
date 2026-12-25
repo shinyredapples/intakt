@@ -107,6 +107,7 @@ final class BootGateTest extends KernelTestCase
     private const string IMAGE_ID = 'sha256:1111111111111111111111111111111111111111111111111111111111111111';
     private const string REBUILT_IMAGE_ID = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
     private const string EMPTY_LOG_TIMEOUT = 'no answer within 30 seconds: the server log is empty';
+    private const string REFUSED = 'composer install failed: The "https://codeload.github.com/acme/widgets/legacy.zip/1" file could not be downloaded (HTTP/2 429)';
     private const string BOOT_IMAGE_ID = 'sha256:3333333333333333333333333333333333333333333333333333333333333333';
 
     private EntityManagerInterface $entities;
@@ -196,6 +197,8 @@ final class BootGateTest extends KernelTestCase
         yield 'a timeout whose log names no reason' => ['no answer within 30 seconds: the server log names no reason'];
         yield 'a log line that quotes the wording' => ['no answer within 30 seconds: error: the server log is empty'];
         yield 'the harness time limit' => ['bin/instance passed its time limit of 180 seconds.'];
+        yield 'a definite install failure' => ['composer install failed: the lock file does not match'];
+        yield 'an install failure whose text quotes a refused download' => [self::REFUSED];
         yield 'the job time limit' => ['The boot job ended with timeout.'];
         yield 'the wording inside a longer reason' => ['bin/instance exited with an error; its status line: '.self::EMPTY_LOG_TIMEOUT];
     }
@@ -272,7 +275,7 @@ final class BootGateTest extends KernelTestCase
         $this->busDown = true;
 
         $this->assertHandedBackBecause('the boot gate failed (RuntimeException)', $this->gate()->admit($this->project(), $this->green()));
-        self::assertLoggedError('error', 'The boot gate failed on the one retry of a head, so the head goes back.');
+        self::assertLoggedError('error', 'The boot gate failed on a promised retry of a head, so the head goes back.');
     }
 
     public function testARetryWhoseBootQueryThrowsDoesNotAdmitTheHead(): void
@@ -383,6 +386,153 @@ final class BootGateTest extends KernelTestCase
         $this->head = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);
 
         self::assertFalse($this->gate()->admit($this->project(), $this->green())->isReadAgain());
+    }
+
+    public function testEachRefusedDownloadWaitsLongerThanTheOneBeforeUntilTheRetriesRunOut(): void
+    {
+        $this->head = BootOutcome::failedDownload(self::REFUSED);
+
+        self::assertSame(
+            ['2026-11-13T10:02:00+00:00', '2026-11-13T10:12:00+00:00', '2026-11-13T10:42:00+00:00', null],
+            [$this->bootAndRecord(), $this->bootAndRecord(120), $this->bootAndRecord(600), $this->bootAndRecord(1800)],
+        );
+        self::assertSame(4, $this->headBoots);
+    }
+
+    public function testRefusedDownloadsUntilTheRetriesRunOutSendTheHeadBackNamingTheDownloadForGood(): void
+    {
+        $this->refuseTheDownloadTimes(3);
+        $this->clock->modify('+1800 seconds');
+        $final = $this->gate()->admit($this->project(), $this->green());
+        $this->record($final);
+        $this->head = BootOutcome::booted();
+
+        self::assertSame([HeadAdmission::FailedBoot, self::REFUSED.'; the last of its 3 retries did not recover it: '.self::REFUSED, null], [$final->admission, $final->failedBoot?->reason, $final->readAgainAt]);
+        self::assertEquals($final, $this->gate()->admit($this->project(), $this->green()));
+        self::assertSame(4, $this->headBoots);
+    }
+
+    // Through the real BootResults, because its redaction builds the outcome anew and must not lose what earns the retry.
+    public function testARefusedDownloadKeepsItsRetryWhenItsReasonIsScrubbedAndRedacted(): void
+    {
+        $this->head = BootOutcome::failedDownload("HTTP/2 429 \xFF https://user:synthetic-private-token@localhost/alpha.git");
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertTrue($decision->isReadAgain());
+        self::assertStringStartsWith('HTTP/2 429 ? ', $decision->failedBoot->reason ?? '');
+        self::assertStringNotContainsString('synthetic-private-token', $decision->failedBoot->reason ?? '');
+    }
+
+    public function testALaterRetryThatBootsAdmitsTheHead(): void
+    {
+        $this->refuseTheDownloadTimes(2);
+        $this->clock->modify('+600 seconds');
+        $this->head = BootOutcome::booted();
+        $green = $this->green();
+
+        self::assertSame($green, $this->gate()->admit($this->project(), $green));
+    }
+
+    // The first promise's time has passed, so only the newest one may decide.
+    public function testAHeadReadAgainBeforeItsSecondRetryIsDueKeepsThatTimeAndIsNotBooted(): void
+    {
+        $this->refuseTheDownloadTimes(2);
+        $this->clock->modify('+599 seconds');
+
+        self::assertSame('2026-11-13T10:12:00+00:00', $this->bootAndRecord());
+        self::assertSame(2, $this->headBoots);
+        self::assertCount(2, $this->linesOf(LedgerEventKind::HeadRed));
+    }
+
+    // Red CI between makes the watcher write the same promise again, which must not use up a retry.
+    public function testAPromiseWrittenAgainAfterRedCiCountsOnce(): void
+    {
+        $this->refuseTheDownloadTimes(1);
+        $this->record(new HeadDecision($this->green()->change, HeadAdmission::Red, $this->clock->now()->modify('+60 seconds')));
+        $this->bootAndRecord();
+        self::assertCount(3, $this->linesOf(LedgerEventKind::HeadRed));
+
+        self::assertSame('2026-11-13T10:12:00+00:00', $this->bootAndRecord(120));
+    }
+
+    /**
+     * @return iterable<string, array{BootOutcome, string}>
+     */
+    public static function definiteAnswersOfARetry(): iterable
+    {
+        yield 'a definite failure' => [BootOutcome::failed('composer install failed: the lock file does not match'), 'composer install failed: the lock file does not match'];
+        yield 'an empty-log timeout' => [BootOutcome::failed(self::EMPTY_LOG_TIMEOUT), self::EMPTY_LOG_TIMEOUT];
+        yield 'a crash' => [BootOutcome::crashed('composer could not run'), 'the boot step crashed: composer could not run'];
+    }
+
+    #[DataProvider('definiteAnswersOfARetry')]
+    public function testAnyOtherAnswerOfALaterRetrySendsTheHeadBackAtOnce(BootOutcome $answer, string $why): void
+    {
+        $this->refuseTheDownloadTimes(2);
+        $this->clock->modify('+600 seconds');
+        $this->head = $answer;
+
+        $decision = $this->gate()->admit($this->project(), $this->green());
+
+        self::assertSame([HeadAdmission::FailedBoot, self::REFUSED.'; the last of its 2 retries did not recover it: '.$why, null], [$decision->admission, $decision->failedBoot?->reason, $decision->readAgainAt]);
+    }
+
+    public function testARefusedDownloadOnTheRetryOfAnEmptyLogTimeoutUsesTheSameBudget(): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->head = BootOutcome::failedDownload(self::REFUSED);
+
+        self::assertSame(
+            ['2026-11-13T10:11:00+00:00', '2026-11-13T10:41:00+00:00', null],
+            [$this->bootAndRecord(), $this->bootAndRecord(600), $this->bootAndRecord(1800)],
+        );
+    }
+
+    // A listing boots a reviewed head again, so without this its second refused download would park it, and with a fresh budget per round nothing would bound the retries.
+    public function testAHeadWhoseRetryLedToARoundKeepsTheRestOfItsDownloadRetries(): void
+    {
+        $this->refuseTheDownloadTimes(1);
+        $this->clock->modify('+120 seconds');
+        new WatcherLedger($this->ledger)->roundQueued(new StartedRound('alpha', $this->green()->change, '019a7000-0000-7000-8000-000000000001'));
+
+        self::assertSame(
+            ['2026-11-13T10:12:00+00:00', '2026-11-13T10:42:00+00:00', null],
+            [$this->bootAndRecord(), $this->bootAndRecord(600), $this->bootAndRecord(1800)],
+        );
+    }
+
+    /**
+     * @return iterable<string, array{bool}>
+     */
+    public static function waysToHaveBeenSentBack(): iterable
+    {
+        yield 'at its first boot' => [false];
+        yield 'after a retry that led to a round' => [true];
+    }
+
+    // Its lane entry is parked, so a promised retry would never be admitted.
+    #[DataProvider('waysToHaveBeenSentBack')]
+    public function testAHeadAlreadySentBackGetsNoRetryForARefusedDownload(bool $afterARound): void
+    {
+        if ($afterARound) {
+            $this->refuseTheDownloadTimes(1);
+            new WatcherLedger($this->ledger)->roundQueued(new StartedRound('alpha', $this->green()->change, '019a7000-0000-7000-8000-000000000001'));
+        }
+
+        $this->head = BootOutcome::failed('HTTP 500: PHP Fatal error');
+        $this->bootAndRecord();
+        $this->head = BootOutcome::failedDownload(self::REFUSED);
+
+        self::assertNull($this->bootAndRecord());
+    }
+
+    #[DataProvider('admissionsByAge')]
+    public function testAHeadAdmittedByAgeGetsNoRetryForARefusedDownload(HeadAdmission $read): void
+    {
+        $this->head = BootOutcome::failedDownload(self::REFUSED);
+
+        self::assertNull($this->gate()->admit($this->project(), $this->admittedByAge($read))->readAgainAt);
     }
 
     public function testALedgerThatCannotSayWhetherARetryIsOwedLeavesTheHeadUnadmitted(): void
@@ -834,6 +984,24 @@ final class BootGateTest extends KernelTestCase
         $this->head = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);
         $this->record($this->gate()->admit($this->project(), $this->green()));
         $this->clock->modify(sprintf('+%d seconds', $seconds));
+    }
+
+    private function refuseTheDownloadTimes(int $times): void
+    {
+        $this->head = BootOutcome::failedDownload(self::REFUSED);
+
+        foreach (array_slice([0, 120, 600], 0, $times) as $wait) {
+            $this->bootAndRecord($wait);
+        }
+    }
+
+    private function bootAndRecord(int $afterSeconds = 0): ?string
+    {
+        $this->clock->modify(sprintf('+%d seconds', $afterSeconds));
+        $decision = $this->gate()->admit($this->project(), $this->green());
+        $this->record($decision);
+
+        return $decision->readAgainAt?->format(DATE_ATOM);
     }
 
     private function record(HeadDecision $decision): void

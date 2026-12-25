@@ -69,7 +69,7 @@ When it completes a change, it hands back two things, and nothing else leaves th
 - **the change itself**, as commits in a sealed package (a git *bundle*);
 - **a short description** for the pull request: a summary, the evidence (for example test output), and any new packages it needs.
 
-If it cannot go on without a decision from you, it hands back **a question** instead: the question, its choices and its recommendation. A question comes first: no package is sent then, whatever else it did, unless the build ran out of memory or time. Intakt then parks the task: it stores the question and stops, without checking or pushing anything. The task's page on the dashboard shows the question. (Planned: going on once you answer.)
+If it cannot go on without a decision from you, it hands back **a question** instead: the question, its choices and its recommendation. A question comes first: no package is sent then, whatever else it did, unless the build ran out of memory or time. Unless it holds the build's login, Intakt parks the task, stores the question and pushes nothing. The task's page on the dashboard shows the question. (Planned: going on once you answer.)
 
 Before it finishes, it runs a **self-check**, a small tool Intakt puts in its workspace: at least one new commit on the task's branch, no merge commits, nothing rewritten that the branch already held, and a description written. That is far cheaper than a refusal afterwards. (Planned: the self-check also looks for anything that looks like a password or key, and for a description that is too long.)
 
@@ -167,7 +167,7 @@ flowchart TD
 
 ## 6. Merging
 
-Right before merging, Intakt checks once more that nothing changed under its feet:
+Right before merging, Intakt checks that nothing changed:
 
 ```mermaid
 flowchart TD
@@ -186,7 +186,7 @@ flowchart TD
 - **A finished change goes first.** A change that is approved, has green checks and needs nothing else is merged before Intakt starts reviewing anything new, whatever its priority, because waiting only makes more work.
 - **Changes to the rules** follow the approval rules in [What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt).
 - After merging, it **reads the result back** and only then closes the task.
-- **A merged pull request always shows as merged**, never as closed without a merge: Intakt deletes the branch only after the forge confirms the merge.
+- **A merged pull request always shows as merged**: Intakt deletes the branch only after the forge confirms the merge.
 
 ## 7. Afterwards
 
@@ -203,7 +203,7 @@ flowchart TD
 | The checks fail | the Developer gets it and tries again. If main moved on after the version passed Intakt's own check, the Developer merges main in first: GitHub checks the two combined. Failures behind main use no review cycle. A failure outside the code (a lost runner, an unreachable registry or GitHub) reruns once before going back. A flaky-test retry is planned |
 | A reviewer's account is over its limit | the same company's next account takes over; when none can serve the model now (over its limit, or its router provider paused), the same model at another free router provider does, else a substitute on another model (with no pause saved, the usual one waits), and a catch-up review by the usual one is noted as owed (running it is planned) |
 | GitHub misses an update | planned: Intakt notices that CI never started, nudges GitHub once, then hands it to the Maintainer (recorded in the ledger; listed by `intakt:lanes:handed-over`). It will first check for a clash with main (conflicts row below) |
-| A version, even reviewed, will not start | the Maintainer gets it with the reason (`intakt:lanes:handed-over`) |
+| A version, even reviewed, will not start | with green CI, refused downloads or silent starts retry first; then the Maintainer gets it with the reason (`intakt:lanes:handed-over`) |
 | CI was cancelled | Intakt judges the newer checks that replaced it (a push or a restart). Without any (timed out or stopped for good), it counts as failing checks; the ledger says cancelled |
 | The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes over with no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins), Intakt combines them and runs the checks; the change goes back the same way when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's clashing change waits for the bot's next version, never joined or sent to a Developer |
 | A check fails on main itself | when the audit fails, Intakt files a `blocker` issue and reviews its fix first; changes failing only the audit wait, then merge main. The Security engineer owns the fix until it merges (planned). The Maintainer watches every blocker and tells you what holds one idle 30 minutes after its checks passed |

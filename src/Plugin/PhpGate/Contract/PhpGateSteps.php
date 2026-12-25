@@ -12,6 +12,11 @@ final readonly class PhpGateSteps
 
     public const string CHECK = 'bin/check --fast';
 
+    public const string STATIC_GATES = 'bin/check --static-gates';
+
+    // Where bin/check's analysers keep their results; the same variable CI sets.
+    public const string GATES_CACHE_VARIABLE = 'INTAKT_GATES_CACHE';
+
     public const string PHPUNIT = 'vendor/bin/phpunit';
 
     // One test file of a bug's regression run, judged from PHPUnit's JUnit report and its status together, because PHPUnit exits 0 when every test skipped and an error such as a missing fixture is no failed assertion. Risky tests fail the run, because the JUnit report does not list them, while a test declared with DoesNotPerformAssertions is not risky and so passes without an assertion. Exit 0 only for a run that executed a test and had no error, failure, skip or risky test; 1 only for failed assertions without an error; 3 for anything else, a report PHPUnit did not write included. %s is the escaped path.

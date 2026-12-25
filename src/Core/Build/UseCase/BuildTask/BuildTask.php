@@ -252,7 +252,7 @@ final readonly class BuildTask
         }
 
         if ($outcome->question instanceof BuildQuestion) {
-            return $outcome;
+            return AskedQuestion::checkedForTheLogin($outcome->question, $outcome);
         }
 
         // The outcome itself, because a rework that left the head unchanged is held on its text; endOf() records only its verdict, stop cause and usage.

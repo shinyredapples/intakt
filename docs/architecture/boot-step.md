@@ -6,7 +6,7 @@ The boot step boots one commit and answers `booted`, `failed` or `crashed`, neve
 
 `BootGate` runs before the round of a green head or of a pending head the review lane admitted by age: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
 
-A boot that timed out with an empty log gets [one retry](#the-one-retry), and then only a pass lets the round start.
+A boot that timed out with an empty log gets one [retry](#the-boot-retries), one whose package download was refused up to three; then only a pass lets the round start.
 
 ## Details
 
@@ -21,11 +21,11 @@ In `src/Core/Review/Contract/`:
 - `BootAt`: the project, the repository and base (`ChangeSource`), the exact commit (`CommitId`) to boot and the id of the image it boots in (`sha256:...`): the project's review job image, or the default boot image for a project without one.
 - `BootHarness`: a query that boots `BootAt` with the `bin/instance` that commit carries itself, as main is booted.
 - `BootHarnessAtMain`: a query that boots the head in `BootAt` with the `bin/instance` of main's commit, so a head that changes the harness does not certify itself ([Merge](../design/05-architecture/08-merge.md), "Harness from main").
-- `BootOutcome`: the answer to both, a `BootState` (`booted`, `failed`, `crashed`) and a reason (empty when booted).
+- `BootOutcome`: the answer to both, a `BootState` (`booted`, `failed`, `crashed`) and a reason (empty when booted). `downloadRefused` is true only on a `failed` outcome whose install ended on a [refused download](#a-refused-download).
 
 `failed` is the commit's own result: its harness reported `{"status":"failed","reason":"..."}`, or `composer install` failed in it, or `composer install` (600 seconds) or `bin/instance` (180 seconds) passed its time limit, or the boot job itself passed its limit. The reason names the process and the limit, because otherwise a head that hangs could switch the gate off for itself.
 
-`crashed` is the boot step's: no status could be read, or the step itself failed (the repository or the commit is missing, main has no `bin/instance`, or git, the job runner or a process could not run, or the boot job's start check failed). A crash is an outcome, never an exception, so a crashing boot step does not stop the review it gates, except on a head's [one retry](#the-one-retry).
+`crashed` is the boot step's: no status could be read, or the step itself failed (the repository or the commit is missing, main has no `bin/instance`, or git, the job runner or a process could not run, or the boot job's start check failed). A crash is an outcome, never an exception, so a crashing boot step does not stop the review it gates, except on a head's [retry](#the-boot-retries).
 
 ## Main's cached result
 
@@ -64,20 +64,45 @@ Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootResultsTest.php` (`pers
 
 A project without `bin/instance` has the gate off: main's boot crashes because main has no harness (before any `composer install`), and a crash is stored only for its 5-minute back-off, so main's tree is read for `bin/instance` again once it has passed. Any `Throwable` from the gate (also a `MainCommit` answer that is not a commit) is logged as the error `The boot gate failed, so the review starts without it.` and the green decision is returned, so a crashing gate never stops the review.
 
-### The one retry
+### The boot retries
 
-The table and the rule above judge a head no retry is owed to. A head whose CI is green, that no boot failed before and whose boot ends in exactly `no answer within 30 seconds: the server log is empty` (`FailedBoot::isEmptyLogTimeout()`) is booted once more (issue #5401). `HeadDecision::bootsAgainAt()` sends it back with a time 60 seconds later. A server exit with an empty log, a timeout with log output and a head admitted by age get no retry.
+The table and the rule above judge a head no retry is owed to. Two failures of a head whose CI is green are tried again on the same head. `HeadDecision::bootsAgainAt()` sends it back with the time of the retry:
 
-`BootRetries` reads the state of the retry from the head's own ledger lines, so a restart or a relisting grants no second one:
+| failure | retries | wait |
+| --- | --- | --- |
+| the reason is exactly `no answer within 30 seconds: the server log is empty` (`FailedBoot::isEmptyLogTimeout()`, issue #5401) | one, and only as the head's first | 60 seconds |
+| the install ended on a [refused download](#a-refused-download) (`FailedBoot::$downloadRefused`, issue #5968) | up to three | 2, 10 and 30 minutes |
+
+Both count against one budget per head: a refused download gets the wait after the number of retries the head was promised so far, whatever they were for. Any other failure, for example a server exit with an empty log, a timeout with log output or a lock file that does not match, gets no retry. Neither does a head admitted by age.
+
+`BootRetries` reads the state and the count from the head's own ledger lines, so a restart or a relisting grants no extra retry. A promise is a `head_red` line with cause `boot_failed` and a `read_again_at`. The newest one decides, and one written again with the same time counts once:
 
 | state | ledger lines of the head | what the gate answers |
 | --- | --- | --- |
-| available | no `head_red` with cause `boot_failed` | the head is judged as above |
-| owed | such a line with a `read_again_at`, and none of the two below after it | before that time the same wait again; then the head boots, and only `booted` admits it |
-| exhausted | after the owed line, a `boot_failed` line without a `read_again_at` | sent back with that line's reason, not booted |
-| spent | after the owed line, a `round_queued` line; or only `boot_failed` lines without a `read_again_at` | the head is judged as above, without another retry |
+| available | no `boot_failed` line; or a `round_queued` line after the newest promise | the head is judged as above, with the retries that are left |
+| owed | a promise, and none of the lines named in the other rows after it | before its time the same wait again; then the head boots, and only `booted` admits it |
+| exhausted | after the newest promise, a `boot_failed` line without a `read_again_at` | sent back with that line's reason, not booted |
+| spent | a `boot_failed` line without a `read_again_at`, with no promise before it or with a round in between | the head is judged as above, without another retry |
 
-While a retry is owed, a second failure, a crash, a gate that throws, main not booting, an untrusted author and an admission by age all send the head back. Its reason is then the first one, `; its one retry did not recover it: ` and the second. A head the clone cannot fetch yet keeps its retry. `BootGateTest` covers these answers, and `WatchTickWithFailedBootTest` runs the retry through whole ticks.
+While a retry is owed, a failure earns the next promise only when it is a refused download and a retry is left. Anything else sends the head back: another failure, a crash, a gate that throws, main not booting, an untrusted author and an admission by age. A head the clone cannot fetch yet keeps its retry.
+
+The reason of that hand-back is the failure the last retry was promised for, then `; its one retry did not recover it: ` or `; the last of its <n> retries did not recover it: `, then what the last try said.
+
+`BootGateTest` covers these answers, and `WatchTickWithFailedBootTest` runs the retries through whole ticks.
+
+### A refused download
+
+`RefusedDownload` in `src/Plugin/LocalGitForge/UseCase/BootHead/` reads the end of Composer's log, and only when the job's exit code says that the install failed. It looks at the last exception box, which names the failure that ended the install, joined back from the 80 columns Composer cuts it to. Without a box it takes the last line.
+
+That failure is a refused download when it names a URL on one of the job's registry hosts and says one of these:
+
+- HTTP 429 or 5xx, for a file or a clone;
+- a curl or git failure to resolve or reach the host, a timeout or a lost connection;
+- a proxy tunnel that failed with 429 or 5xx. Any other tunnel status, such as the egress proxy's 403, is a host the job may not reach.
+
+The head's code can write that log too, because its Composer plugins run during the install. So the log can only mark a failure for a retry: the outcome stays `failed`, and only a later boot that is `booted` starts a round.
+
+Main's own refused download gets no retry: it is stored as `failed` for that main commit, like any other failure of main. Tests: `RefusedDownloadTest`, `InstanceBootTest`.
 
 Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootGateTest.php` (`persistence` group; also an untrusted author's head booted neither with main nor alone, also when it would fail to boot, its `head_boot_skipped` line, a trust check that throws booting nothing, a skipped boot the ledger refuses booting nothing, a trusted author's head booted, and the container's `HeadGate` being `BootGate`), `tests/Core/Watcher/Domain/HeadDecisionTest.php` and the main commit case of `tests/Plugin/LocalGitForge/BootHeadHandlersTest.php`.
 
@@ -117,7 +142,7 @@ Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both s
 
 The one exception is a green head with no matching admission this tick (`SettleHead::waitsForAdmission()`) and no stored round at all for its project, change and commit (stale and replaceable rounds count as stored), with no withdrawal owed for the pull request: it is not booted, because it holds no approval to lose, and the gate runs once when the lane admits it, before its round starts.
 
-A green head that is owed its [one retry](#the-one-retry) waits for its admission the same way, also over a withdrawn round. When its boot passes but no round can start (the slots filled meanwhile), the retry stays owed and the head boots again at its next admission.
+A green head that is owed a [retry](#the-boot-retries) waits for its admission the same way, also over a withdrawn round. When its boot passes but no round can start (the slots filled meanwhile), the retry stays owed and the head boots again at its next admission.
 
 The promise of a retry is stored before the withdrawal of the head's round. So every settling of a head that is owed one first owes and sends that withdrawal if an earlier settling stopped between the two (`SettleHead::withdrawBeforeTheRetry()`). The head's own owed `round_queued` line is written before that (`RoundStarts::recordQueuedAt()`), so the line of an older round never counts as the retry's.
 
@@ -135,7 +160,7 @@ After the failed boot, the same test runs the installed `intakt:lanes:handed-ove
 
 The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A pending or red head is not booted. A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals. The boot runs inside the tick, while the head's lock is held.
 
-A `FailedBoot` decision goes back like red CI (`HeadDecision::goesBack()` is true for red CI, cancelled CI and a failed boot), but unlike red or cancelled CI it carries no read-again time (`HeadDecision::isReadAgain()` is false), because a CI rerun can turn red CI green on the same head while it does not change whether the head boots. Only a boot that is retried has one, the time of its [one retry](#the-one-retry):
+A `FailedBoot` decision goes back like red CI (`HeadDecision::goesBack()` is true for red CI, cancelled CI and a failed boot), but unlike red or cancelled CI it carries no read-again time (`HeadDecision::isReadAgain()` is false), because a CI rerun can turn red CI green on the same head while it does not change whether the head boots. Only a boot that is retried has one, the time of its [retry](#the-boot-retries):
 
 1. `HeadsWithoutRound` records it, and `WatcherLedger` writes it as `head_red` with `read_again_at` (`null` without a retry), `cause` `boot_failed` (`FailedBoot::CAUSE`) and the redacted `reason`, so a reader tells it from red CI.
 2. `StaleVerdicts::noteRefusedHead()` takes the round already started on the refused head itself (`StartedRounds::roundAt()`) and only owes its withdrawal; `SettleHead::withdrawAndHandBack()` then sends it and, in a `finally`, hands a failed boot back (below the steps).
@@ -205,7 +230,7 @@ The handlers `BootHarnessHandler` and `BootHarnessAtMainHandler` (query bus) liv
 
    Both steps run under `timeout -k 10`: a step past its limit gets TERM, and KILL 10 seconds later, so a process that ignores TERM cannot hold the script until the job's own limit ends the container; `timeout`'s exit code 124 or 137 (its KILL) is the step's time limit.
 
-   Passing the limit is `failed` with `composer install passed its time limit of 600 seconds.`; a composer that cannot be found or executed (exit code 127 or 126) is `crashed` with `composer could not run: ` and the end of its error output, because that is the image's fault, not the commit's; any other failure is `failed` with `composer install failed: ` and that output.
+   Passing the limit is `failed` with `composer install passed its time limit of 600 seconds.`; a composer that cannot be found or executed (exit code 127 or 126) is `crashed` with `composer could not run: ` and the end of its error output, because that is the image's fault, not the commit's; any other failure is `failed` with `composer install failed: ` and that output, marked when it ended on a [refused download](#a-refused-download).
 6. Then the script places the harness at `bin/instance`, so nothing the install wrote there replaces it. A `bin/instance` the commit holds (also a symbolic link or a folder) is removed first, so writing never follows a link; a `bin` that is a symbolic link or a file is `failed` without writing anything.
 7. It runs `php bin/instance` through `sh -c 'exec "$@" 3>&1 1>&2'` (at most 180 seconds; passing the limit is `failed` with `bin/instance passed its time limit of 180 seconds.`), so the status line of descriptor 3 is kept apart from the log and no log line can pass for it.
 8. The step the script reached is its exit code, the cases of `BootStep` in `src/Plugin/LocalGitForge/UseCase/BootHead/`: 80 not prepared, 81 install timed out, 82 install could not run, 83 install failed, 84 `bin` not plain, 85 boot timed out, 86 and 87 the harness exited with 0 or another code, 88 output not cleared, 89 start check failed.

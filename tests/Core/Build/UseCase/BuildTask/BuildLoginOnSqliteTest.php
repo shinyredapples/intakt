@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Doctrine\DBAL\Connection;
+use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
@@ -44,6 +47,7 @@ use Symfony\Component\Process\Process;
 #[Group('persistence')]
 #[CoversClass(BuildTaskCommand::class)]
 #[CoversClass(BuildTask::class)]
+#[CoversClass(AskedQuestion::class)]
 #[CoversClass(RunBuildJob::class)]
 #[CoversClass(BuildLoginFile::class)]
 #[CoversClass(HandBackCheck::class)]
@@ -116,6 +120,34 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame([[], [], []], [[...$this->ledger()->readOfKind(LedgerEventKind::BranchPushed)], [...$this->ledger()->readOfKind(LedgerEventKind::ChangeOpened)], $this->filedParts()->filed]);
         self::assertSame(['hand_back_check', 'failed_checks'], [array_last($this->recordedSteps('step')), array_last($this->recordedSteps('cause'))]);
         self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().implode("\n", $this->recordedPayloads()));
+    }
+
+    #[TestWith(['{"question":"Is %s the login?","choices":["yes","no"],"recommendation":"no"}'], 'in the question')]
+    #[TestWith(['{"question":"Which login?","choices":["none","use %1$s"],"recommendation":"none"}'], 'in a choice')]
+    #[TestWith(['{"question":"Which login?","choices":["none","use %1$s"],"recommendation":"use %1$s"}'], 'in the recommendation')]
+    #[TestWith(['{"question":"Is \\u0064ummy build login for a scripted cli the login?","choices":["yes","no"],"recommendation":"no"}'], 'escaped in the JSON')]
+    public function testALoginInAHandedBackQuestionFailsTheBuildJobStepAndParksNothing(string $question): void
+    {
+        $this->scriptTheCli("cat > QUESTION.json <<'JSON'\n".sprintf($question, self::LOGIN)."\nJSON");
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('build_job failed: the question holds the value of a credential mounted into the build job', $this->oneLine($tester->getDisplay()));
+        self::assertSame(['build_job', 'failed'], [array_last($this->recordedSteps('step')), array_last($this->recordedSteps('outcome'))]);
+        self::assertSame([[], 0], [[...$this->ledger()->readOfKind(LedgerEventKind::TaskParked)], $this->parkedTasks()]);
+        self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().implode("\n", $this->recordedPayloads()));
+    }
+
+    public function testAQuestionWithoutTheLoginParksTheTaskOfAJobThatHeldOne(): void
+    {
+        $this->scriptTheCli("cat > QUESTION.json <<'JSON'\n".'{"question":"Keep the build login page?","choices":["yes","no"],"recommendation":"no"}'."\nJSON");
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(self::LOGIN, $this->given('received/login'));
+        self::assertSame(['asked', 1], [array_last($this->recordedSteps('outcome')), $this->parkedTasks()]);
     }
 
     #[TestWith(['%s/none'], 'without a CLI')]
@@ -255,6 +287,17 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Ledger::class, $ledger);
 
         return $ledger;
+    }
+
+    private function parkedTasks(): int
+    {
+        $registry = self::getContainer()->get('doctrine');
+        self::assertInstanceOf(ManagerRegistry::class, $registry);
+        $connection = $registry->getConnection();
+        self::assertInstanceOf(Connection::class, $connection);
+        $count = $connection->fetchOne('SELECT COUNT(*) FROM build_parked_task');
+
+        return is_numeric($count) ? (int) $count : self::fail('The parked tasks cannot be counted.');
     }
 
     private function filedParts(): FiledParts
