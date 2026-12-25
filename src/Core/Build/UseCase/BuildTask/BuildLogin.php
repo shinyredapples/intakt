@@ -13,7 +13,7 @@ use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildServices;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// Because a login configured for the reviews would otherwise reach a build, whose commands can read it.
+// Because a login configured for the reviews would otherwise sign a build in, whose commands cannot read it but can still spend it through the job's gateway, and no real login has been tried there (#5877).
 final readonly class BuildLogin
 {
     public function __construct(

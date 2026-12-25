@@ -1,0 +1,216 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Job;
+
+use PHPUnit\Framework\Attributes\CoversNothing;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\TestCase;
+use RuntimeException;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Process\Process;
+
+// Speaks HTTP over a plain socket, because a client library would not send most of what a hostile command can.
+#[CoversNothing]
+final class LoginGatewayTest extends TestCase
+{
+    private const string GATEWAY = __DIR__.'/../../../docker/egress-proxy/login-gateway.mjs';
+    private const string LOGIN = 'dummy login of the account';
+    private const string PASS = 'pass-of-this-job';
+    private const string SIGNED_IN = 'Authorization: Bearer '.self::PASS;
+
+    private string $folder;
+
+    private LocalEgressProxy $proxy;
+
+    #[TestWith(['Accept: */*'], 'no pass')]
+    #[TestWith(['Authorization: Bearer another-pass'], 'another pass')]
+    #[TestWith([self::SIGNED_IN.'x'], 'the pass and more')]
+    #[TestWith(['Authorization: '.self::PASS], 'the pass without its scheme')]
+    #[TestWith(['X-Api-Key: '.self::PASS], 'the pass as a key')]
+    public function testARequestWithoutThePassOfTheJobIsRefusedAndNeverReachesTheVendor(string $header): void
+    {
+        $answer = $this->answerTo('GET /v1/models', $header);
+
+        $this->assertRefused(401, 'the request does not carry the pass of this job', $answer);
+    }
+
+    #[TestWith(['TRACE /v1/messages'], 'an echo of the request')]
+    #[TestWith(['GET http://other.example/v1/models'], 'an address of another host')]
+    #[TestWith(['OPTIONS *'], 'no path')]
+    public function testATraceOrATargetThatIsNoPathIsRefusedAlsoWithThePass(string $request): void
+    {
+        $answer = $this->answerTo($request, self::SIGNED_IN);
+
+        $this->assertRefused(400, 'the gateway does not forward this request', $answer);
+    }
+
+    public function testTheVendorGetsTheLoginInPlaceOfWhatTheJobSentAndOnlyOnItsOwnHost(): void
+    {
+        $answer = $this->answerTo('GET //other.example/v1/models', self::SIGNED_IN, 'X-Api-Key: key-of-the-job', 'Proxy-Authorization: Basic abc', 'Anthropic-Beta: some-beta');
+
+        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $answer);
+        self::assertStringContainsString('{"answered":true}', $answer);
+        [$request] = $this->vendorRequests();
+        self::assertSame(['GET', '//other.example/v1/models'], [$request['method'], $request['path']]);
+        self::assertSame(['Bearer '.self::LOGIN, 'some-beta'], [$request['headers']['authorization'] ?? null, $request['headers']['anthropic-beta'] ?? null]);
+        self::assertStringStartsWith('127.0.0.1:', $request['headers']['host'] ?? '');
+        self::assertSame([], array_intersect(['x-api-key', 'proxy-authorization'], array_keys($request['headers'])));
+    }
+
+    // Unframed, the body would be read as a second request, which the gateway never judged.
+    public function testABodyWithoutALengthReachesTheVendorAsTheBodyOfItsOneRequest(): void
+    {
+        $body = "TRACE /v1/second HTTP/1.1\r\nHost: x\r\n\r\n";
+
+        $this->answerTo('GET /v1/first', self::SIGNED_IN, 'Transfer-Encoding: chunked', '', sprintf("%x\r\n%s\r\n0", strlen($body), $body));
+
+        self::assertSame([['/v1/first', $body]], array_map(static fn (array $request): array => [$request['path'], $request['body']], $this->vendorRequests()));
+    }
+
+    public function testAnAnswerArrivesWhileTheVendorStillWritesItAndARequestGivenUpEndsAtTheVendor(): void
+    {
+        $connection = $this->sent('GET /held', self::SIGNED_IN);
+
+        self::assertStringContainsString('first part', $this->readUntil('first part', $connection));
+        self::assertSame([], $this->proxy->requests());
+
+        fclose($connection);
+
+        self::assertSame(['{"gone":"/held"}'], $this->awaitedRequests());
+    }
+
+    // Without the last chunk, so the CLI sees a broken answer and never takes a part of one for the whole.
+    public function testAnAnswerTheVendorBreaksOffReachesTheJobAsBrokenOff(): void
+    {
+        $answer = $this->answerTo('GET /broken', self::SIGNED_IN);
+
+        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $answer);
+        self::assertStringEndsNotWith("0\r\n\r\n", $answer);
+    }
+
+    public function testAVendorThatCannotBeReachedIsReportedAndTheGatewayKeepsServing(): void
+    {
+        $this->proxy->stopVendor();
+
+        foreach (['first', 'second'] as $request) {
+            $answer = $this->answerTo('GET /v1/'.$request, self::SIGNED_IN);
+
+            self::assertStringStartsWith("HTTP/1.1 502 Bad Gateway\r\n", $answer, $request);
+            self::assertStringContainsString('the vendor cannot be reached', $answer);
+            self::assertStringNotContainsString(self::LOGIN, $answer);
+        }
+    }
+
+    #[TestWith([self::PASS."\n"], 'no login')]
+    #[TestWith(["\n".self::LOGIN."\n"], 'no pass')]
+    #[TestWith([self::PASS."\n".self::LOGIN."\x01\n"], 'a login no header can hold')]
+    public function testAGatewayWithoutAUsablePassAndLoginDoesNotStart(string $input): void
+    {
+        $gateway = new Process(
+            ['node', self::GATEWAY, '0', 'http://127.0.0.1:9'],
+            input: $input,
+            timeout: 20,
+        );
+
+        self::assertSame(1, $gateway->run());
+        self::assertSame("login gateway: no usable pass and login were given\n", $gateway->getOutput().$gateway->getErrorOutput());
+    }
+
+    protected function setUp(): void
+    {
+        if (!LocalEgressProxy::canRun()) {
+            self::markTestSkipped('The login gateway needs node.');
+        }
+
+        $this->folder = sys_get_temp_dir().'/intakt-login-gateway-'.bin2hex(random_bytes(6));
+        $this->proxy = LocalEgressProxy::start($this->folder, [
+            'INTAKT_EGRESS_SQUID_CONF' => 'http_access deny all',
+            'INTAKT_EGRESS_LOGIN_PORT' => '3129',
+            'INTAKT_EGRESS_LOGIN_UPSTREAM' => 'https://api.vendor.example',
+            'INTAKT_EGRESS_LOGIN_PASS' => self::PASS,
+            'INTAKT_EGRESS_LOGIN_TOKEN' => self::LOGIN,
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->proxy->stop();
+        new Filesystem()->remove($this->folder);
+    }
+
+    private function answerTo(string $request, string ...$lines): string
+    {
+        $connection = $this->sent($request, 'Connection: close', ...$lines);
+        $answer = (string) stream_get_contents($connection);
+        self::assertFalse(stream_get_meta_data($connection)['timed_out'], 'the gateway left the connection open');
+        fclose($connection);
+
+        return $answer;
+    }
+
+    /**
+     * @return resource
+     */
+    private function sent(string $request, string ...$lines)
+    {
+        $connection = stream_socket_client(str_replace('http://', 'tcp://', $this->proxy->address()), timeout: 20);
+
+        if (false === $connection) {
+            throw new RuntimeException('The gateway takes no connection.');
+        }
+
+        stream_set_timeout($connection, 20);
+        fwrite($connection, implode("\r\n", [$request.' HTTP/1.1', 'Host: other.example', ...$lines, '', '']));
+
+        return $connection;
+    }
+
+    private function assertRefused(int $status, string $message, string $answer): void
+    {
+        self::assertStringStartsWith(sprintf('HTTP/1.1 %d ', $status), $answer);
+        self::assertStringContainsString($message, $answer);
+        self::assertSame([], $this->proxy->requests());
+        self::assertStringNotContainsString(self::LOGIN, $answer.$this->proxy->output());
+    }
+
+    /**
+     * @return non-empty-list<array{method: string, path: string, headers: array<string, string>, body: string}>
+     */
+    private function vendorRequests(): array
+    {
+        /** @var non-empty-list<array{method: string, path: string, headers: array<string, string>, body: string}> $requests */
+        $requests = array_map(static fn (string $line): mixed => json_decode($line, true, flags: JSON_THROW_ON_ERROR), $this->proxy->requests());
+
+        return $requests;
+    }
+
+    /**
+     * @param resource $connection
+     */
+    private function readUntil(string $part, $connection): string
+    {
+        $read = '';
+
+        while (!str_contains($read, $part) && !feof($connection) && !stream_get_meta_data($connection)['timed_out']) {
+            $read .= fread($connection, 8192);
+        }
+
+        return $read;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function awaitedRequests(): array
+    {
+        $deadline = hrtime(true) + 20_000_000_000;
+
+        while ([] === $this->proxy->requests() && hrtime(true) < $deadline) {
+            usleep(10_000);
+        }
+
+        return $this->proxy->requests();
+    }
+}

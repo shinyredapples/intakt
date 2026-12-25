@@ -828,14 +828,19 @@ Each start first removes what jobs of the last run left behind ([Job containers]
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
-- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review or a build job reads, and the copy of the diff reader a Codex review job given a diff file runs
+- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review job reads, and the copy of the diff reader a Codex review job given a diff file runs
 - `var/review-checkouts`: the checkout a review job reads
 - `var/boot-inputs`: the head snapshot and the harness of a boot job
 - `var/mirrors`: the project's mirror a check or regression job reads
 - `var/hand-backs`: the bundle a check or regression job reads
 - `var/dependency-snapshots`: the installed dependencies a check job reuses
 - `var/dependency-installs`: the lock file and the result folder of a dependency install
-- `var/gates-cache-runs`: the folder a check of main's head fills with its analysers' results
+- `var/gates-cache-runs`: the folder a check job's analysers keep their results in while it runs
+- `var/gates-caches`: the saved results of main's checks that a check job starts from
+
+A check job still runs without the last two. When the engine refuses to start it, one of them may be the cause, so Intakt logs a warning and runs it again without both. Its analysers then start from nothing, and a check of main saves no results.
+
+When you upgrade an install that kept `var/gates-caches` on a volume of its own, replace that volume with the mount below, at the same path on the host. Until then every check starts its analysers from nothing.
 
 Create the folders on the host, owned by user id 10001, and mount each one at the same path, beside the data volume:
 
@@ -867,6 +872,7 @@ services:
             - /app/var/dependency-snapshots:/app/var/dependency-snapshots
             - /app/var/dependency-installs:/app/var/dependency-installs
             - /app/var/gates-cache-runs:/app/var/gates-cache-runs
+            - /app/var/gates-caches:/app/var/gates-caches
 volumes:
     intakt-data:
 ```
@@ -2657,7 +2663,24 @@ Intakt never trusts a Developer's own run of the checks. Before anything is push
 php bin/console intakt:check:run var/mirrors/my-project.git my-task-branch build.bundle intakt-job/my-project:main
 ```
 
-The arguments are the project's mirror, the task's branch, the bundle and the project's job image ([Job images](#job-images)). The job clones the mirror afresh and applies the bundle on the task's branch. The mirror need not belong to the job's user: the job trusts that one repository for its clone only, and passes that exception on git's command line only, never in a configuration file. When main (the commit the mirror's `HEAD` points to) has commits the branch lacks, the job then merges the branch into main inside its clone, as GitHub's CI merges a pull request, and checks that merge; the bundle stays as it is. That merge reads no git settings of the job image or the job's environment (merge options, signing, hooks, attributes outside the repository), as GitHub's merge reads none of yours; the repository's own `.gitattributes` still counts. The command uses the mirror as it is, so run `intakt:mirror:update` first to check against the latest main. A branch that conflicts with main (git reports a conflict) fails with `the branch conflicts with current main, so the check ran no step`, and a merge that fails without a reported conflict (git refuses it, for example for a branch with no history in common with main, its commit fails, or it leaves no merge commit) with `git refused to merge the branch with current main without a conflict, so the check ran no step`; neither runs a check. Then the job runs `composer install` and then `bin/check --fast` in that clone, with empty caches, so nothing from the build's own folder or downloads is reused. The job may start with a saved copy of the libraries installed for the same lock files, checked against its PHP version first; otherwise it installs them itself as before. It may reach Packagist and GitHub's archives only. `--check-command="make check"` runs your own command instead (it then has to install what it needs itself). The result comes back only through the job's output folder; a job that leaves no clear result there, runs out of memory or runs out of time fails the check.
+The arguments are the project's mirror, the task's branch, the bundle and the project's job image ([Job images](#job-images)). The command uses the mirror as it is, so run `intakt:mirror:update` first to check against the latest main.
+
+The job clones the mirror afresh and applies the bundle on the task's branch. The mirror need not belong to the job's user: the job trusts that one repository for its clone only, and passes that exception on git's command line only, never in a configuration file.
+
+When main (the commit the mirror's `HEAD` points to) has commits the branch lacks, the job then merges the branch into main inside its clone, as GitHub's CI merges a pull request, and checks that merge; the bundle stays as it is. That merge reads no git settings of the job image or the job's environment (merge options, signing, hooks, attributes outside the repository), as GitHub's merge reads none of yours; the repository's own `.gitattributes` still counts.
+
+Two kinds of failed merge end the check before any step runs:
+
+- A branch that conflicts with main (git reports a conflict) fails with `the branch conflicts with current main, so the check ran no step`.
+- A merge that fails without a reported conflict fails with `git refused to merge the branch with current main without a conflict, so the check ran no step`. Git can refuse it (for example for a branch with no history in common with main), its commit can fail, or it can leave no merge commit.
+
+Then the job runs `composer install` and then `bin/check --fast` in that clone; nothing from the build's own folder or downloads is reused. It may reach Packagist and GitHub's archives only. The job may start with a saved copy of the libraries installed for the same lock files, checked against its PHP version first; otherwise it installs them itself.
+
+The analysers start from a copy of what an earlier check of main found out ([The check of main's head](#the-check-of-mains-head)). The check's output names main's commit and the copy's age in minutes, or says that none was found.
+
+`--check-command="make check"` runs your own command instead. It has to install what it needs itself, and it gets no such copy.
+
+The result comes back only through the job's output folder; a job that leaves no clear result there, runs out of memory or runs out of time fails the check.
 
 Checks of heads with the same `composer.json`, `composer.lock` and PHP version share one saved dependency install. A branch that lacks commits of main shares one only when main has the same two files; otherwise its check installs itself. Intakt keeps them in `var/dependency-snapshots`, which only Intakt itself writes (no build gets it, and each check mounts only its own saved install, read-only, and copies it into its own checkout as writable files). It keeps the 10 installs used most recently (`intakt.hand_back.dependency_snapshot_count` in `config/services.yaml`, at least 1) and never removes one a check is using, so it can hold more while checks run and until the next time it saves or hands out an install after they end. If Intakt is stopped while it removes an install, no check ever gets the half-removed copy, and Intakt clears it, with any other leftover of that removal, the next time it saves an install or looks for one (even when it finds none). The rule for which projects may share one is in place too: a project may share an install only when its lock file pins every package's contents. A project is not allowed to share (it then installs for each check, and the check does not fail for this) when its lock holds a package from a local folder (a `path` package, in any letter case), an archive without a checksum (unless its `https` address ends in its own locked commit id), a source locked to anything but a full commit id, a malformed checksum, mirrors, a local or unknown address, a Composer plugin or installer other than `symfony/runtime`, or when your `composer.json` defines a `pre-package-install`, `post-package-install`, `pre-package-update` or `post-package-update` script or is not valid JSON, or when, after Composer ran, a package that was cloned from source is not at the commit the lock names or cannot be checked (a different commit, a `.git` that is missing, a link or a file, a `.git/commondir` file, a source that is not git, or a folder Composer recorded outside the vendor folder). Intakt looks for each clone where Composer recorded installing it, so a package name with capitals or a `target-dir` is checked too. The reason is one line naming the package, file or script; it never shows the refused address, since an address can hold a password.
 
@@ -2696,7 +2719,7 @@ The arguments are the project's mirror and its job image ([Job images](#job-imag
 
 The job runs the same steps as [the check before a push](#the-check-before-a-push), with the same limits, network and saved dependency installs, and takes `--check-command` too. It needs no branch and no bundle, and it merges nothing.
 
-Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project. No check starts from them yet. When Intakt itself runs in a container, a new container starts without them, unless you mount a volume at `/app/var/gates-caches`.
+Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project, and longer any that a running check uses. Later checks start from a copy of them, and only a check of main ever saves one. When Intakt itself runs in a container, mount `/app/var/gates-caches` at the same path ([the folders](#running-intakt-in-docker-with-job-containers)).
 
 It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
 
@@ -3666,9 +3689,9 @@ Right before the build job, after the mirror and the clone, Intakt checks the fo
 
 Nothing posts the question to the issue yet. A complete bug task's Developer prompt tells the Developer to write the failing regression test first, commit it on its own and only then fix the bug; a bug that no test can reproduce belongs in an issue without the `bug` label, which keeps the usual Evidence rules, because a labeled head with no new test fails the pre-push check.
 
-The build job signs in with your Claude subscription. It gets a read-only copy of the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable) and no other key or token. With no such account, or with every one cooling down, the build job step fails and names the reason.
+The build job signs in with your Claude subscription. It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable). That login stays in the job's proxy, and the job itself gets no key or token. With no such account, or with every one cooling down, the build job step fails and names the reason.
 
-**This command starts no build yet**, and neither do `intakt:build:rework` and the build lane, which run the same steps. The build job step fails and says why, because the commands the model runs in the job could read the login, and the checks below find only an unchanged copy of it. The protection is [#5877](https://github.com/shinyredapples/intakt/issues/5877).
+**This command starts no build yet**, and neither do `intakt:build:rework` and the build lane, which run the same steps. The build job step fails and says why, because the commands the model runs in the job could still use your Claude account while it runs. They cannot read the login: it stays in the job's [proxy](#running-intakt-in-docker-with-job-containers). The rest of the protection is [#5877](https://github.com/shinyredapples/intakt/issues/5877).
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
@@ -3678,11 +3701,11 @@ If the database does not store the question, the step fails with `Issue <n> of p
 
 A question that breaks the question rule fails the step. So does one that holds the login the job signed in with, in its text or a choice: the step fails with `the question holds the value of a credential mounted into the build job`, and Intakt neither stores nor prints the question.
 
-Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job could not read its login` when the job was given a login it cannot read. A project without a `build:` section also fails this step.
+Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
 Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
 
-The login the job held is taken out of commit messages. In a file, a file name, the pull request text or the work the build left out, it fails this step, and nothing is pushed.
+The login the job signed in with is taken out of commit messages. In a file, a file name, the pull request text or the work the build left out, it fails this step, and nothing is pushed.
 
 A refused bundle fails this step with the refusal's reason (for example `the bundle cannot be read as a git bundle`); an accepted one moves the branch of the build clone in `<folder>` to the checked commits, because the build job commits in a copy of its own inside the container (if the clone cannot take them, this step fails too).
 

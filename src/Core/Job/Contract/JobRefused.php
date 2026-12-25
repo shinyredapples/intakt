@@ -43,6 +43,16 @@ final class JobRefused extends InvalidArgumentException
         return new self(sprintf('An egress host is a lowercase host name with a top-level domain of letters, without wildcard or address; "%s" is not.', $host));
     }
 
+    public static function forLogin(): self
+    {
+        return new self('A login of a job is one line of printable text; the one given is empty or is not.');
+    }
+
+    public static function forLoginHost(string $host): self
+    {
+        return new self(sprintf('A job signs in only to a host of its egress allowlist; "%s" is not on it.', $host));
+    }
+
     public static function alreadyRunning(JobId $id): self
     {
         return new self(sprintf('The job "%s" is already running.', $id->value));

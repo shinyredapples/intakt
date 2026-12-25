@@ -11,6 +11,6 @@ final class BuildLoginUnprotected extends RuntimeException implements Reportable
 {
     public function __construct()
     {
-        parent::__construct('Automated builds are switched off: the commands of a build could read the Claude login it signs in with. They start once issue #5877 of Intakt keeps the login from them.');
+        parent::__construct('Automated builds are switched off: the commands of a build could still use the Claude login it signs in with, though not read it. They start once issue #5877 of Intakt is done.');
     }
 }

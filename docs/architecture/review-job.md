@@ -60,7 +60,7 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 3. **Checkout:** resolved with `realpath`; a path that is no folder is an `InvalidArgumentException`. It must be a clone with a `.git` folder of its own (a worktree's `.git` file is refused by the script), made read-only by the job's mount.
 4. **Prompt:** written to a file of its own, `var/prompts/review-<random>.md`, removed after the job, also when it throws, and at once when writing it fails; a failed removal leaves it. Its mode is 0600, as the login file's, under the usual umask 022; `var/prompts/` is created with mode 0700. A umask that takes the owner's read or write away leaves a file the worker cannot open, so the job fails before it starts.
 
-   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*`, `reader-*`, `probes-*` and `build-login-*` files in `var/prompts/` (a `probes-*` file with its `.d` folder, `build-login-*` from a [build job](build-job.md#in-the-container)) that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`).
+   A worker that is killed removes nothing, so before a job stages its files it removes the `login-*`, `review-*`, `reader-*`, `probes-*` and `build-login-*` files in `var/prompts/` (a `probes-*` file with its `.d` folder, `build-login-*` from a build job of an earlier release) that are older than a job's longest time limit (1800 seconds) plus one minute and whose file lock is free (`removeInputsLeftBehind()`).
 
    The worker holds that lock until its job is over, also while the engine is still starting it, and a lock dies with its process. A file that cannot be opened counts as in use.
 

@@ -11,12 +11,13 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
 use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
+use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -29,6 +30,7 @@ use Intakt\Tests\Core\Build\ScriptedCliJobRunner;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Job\LocalEgressProxy;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use LogicException;
@@ -41,6 +43,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
+use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Process\Process;
 
 // The whole command with SQLite and the real build script, so the login is followed to the CLI and back through the checks.
@@ -49,13 +52,15 @@ use Symfony\Component\Process\Process;
 #[CoversClass(BuildTask::class)]
 #[CoversClass(AskedQuestion::class)]
 #[CoversClass(RunBuildJob::class)]
-#[CoversClass(BuildLoginFile::class)]
+#[CoversClass(EgressLogin::class)]
+#[CoversClass(EgressProxyDefinition::class)]
 #[CoversClass(HandBackCheck::class)]
 #[CoversClass(HandBackFile::class)]
 #[UsesClass(LocalChangeOpening::class)]
 #[UsesClass(RecordedIssues::class)]
 #[UsesClass(ScriptedJobRunner::class)]
 #[UsesClass(ScriptedCliJobRunner::class)]
+#[UsesClass(LocalEgressProxy::class)]
 final class BuildLoginOnSqliteTest extends KernelTestCase
 {
     private const string BRANCH = 'feat/42';
@@ -77,27 +82,48 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
     private TemporaryRepository $remote;
 
-    public function testTheBuildJobGetsTheSubscriptionLoginAsItsOnlyCredentialAndTheCliSignsInWithIt(): void
+    public function testNoCommandOfTheSessionCanReadTheLoginAndTheVendorStillGetsTheRequestSignedIn(): void
+    {
+        // Random, because the search below reads the processes of this machine, where another run of these tests may hold the shared dummy.
+        $login = 'dummy build login '.bin2hex(random_bytes(8));
+        $this->setVariables(['CLAUDE_CODE_OAUTH_TOKEN' => $login]);
+        $this->scriptTheCli($this->searchFor('login', $login), $this->searchFor('branch', self::BRANCH), $this->searchFor('prompt', 'PR.md'), $this->askTheVendor(), 'commit "feat: build task 42"', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame('', $this->given('holders-of-login'), 'a command of the session found the login there');
+        // The same search for two values the session does hold, so an empty answer above means nothing was there to find.
+        self::assertSame(["own environment\nenvironment of a process\ncommand line of a process\n", "command line of a process\nfile the job was given\n"], [$this->given('holders-of-branch'), $this->given('holders-of-prompt')]);
+        $requests = $this->vendorRequests();
+        self::assertSame([['POST', '/v1/messages', 'Bearer '.$login]], array_map(static fn (array $request): array => [$request['method'], $request['path'], $request['authorization']], $requests));
+        self::assertStringNotContainsString($login, $this->given('proxy-output'));
+    }
+
+    public function testTheBuildContainerIsGivenNoLoginInItsEnvironmentCommandOrInputs(): void
     {
         $this->scriptTheCli('commit "feat: build task 42"', 'text "Adds the thing."');
 
         $tester = $this->build();
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        $job = $this->given('job.json');
-        self::assertStringContainsString('"/input/clone",', $job);
-        self::assertSame(['login', 'precheck.sh', 'prompt.md'], $this->receivedFiles());
-        self::assertSame(self::LOGIN, $this->given('received/login'));
-        self::assertStringContainsString("\nCLAUDE_CODE_OAUTH_TOKEN=".self::LOGIN."\n", "\n".$this->given('session-environment'));
-        self::assertStringNotContainsString(self::LOGIN, $job.$this->given('received/prompt.md').$this->given('session-arguments'));
-        foreach ([...array_values(self::OTHER_CREDENTIALS), 'PRIVATE KEY'] as $other) {
-            self::assertStringNotContainsString($other, $job.$this->given('received/prompt.md').$this->given('session-environment').$this->given('session-arguments'));
+        $container = $this->given('container.json');
+        // Named first, so the search below is known to read a definition with an environment, a command and the inputs.
+        foreach (['"HTTPS_PROXY=http://egress-proxy:3128"', '"intakt-build"', '"/input/clone"', '"/input/prompt.md"', '"/input/precheck.sh"'] as $part) {
+            self::assertStringContainsString($part, $container);
+        }
+        self::assertSame(['clone', 'precheck.sh', 'prompt.md'], $this->received());
+        $given = ['the definition' => $container, 'the objects of the clone' => $this->objectsOfTheReceivedClone(), ...$this->receivedFiles(), 'the environment of the session' => $this->given('session-environment'), 'the arguments of the CLI' => $this->given('session-arguments')];
+        foreach ($given as $where => $content) {
+            foreach ([self::LOGIN, ...array_values(self::OTHER_CREDENTIALS), 'PRIVATE KEY-----'] as $credential) {
+                self::assertStringNotContainsString($credential, $content, $where);
+            }
         }
     }
 
     public function testALoginInACommitMessageIsRedactedInTheHeadThatIsPushed(): void
     {
-        $this->scriptTheCli('commit "feat: build with $CLAUDE_CODE_OAUTH_TOKEN"', 'text "Adds the thing."');
+        $this->scriptTheCli(sprintf('commit "feat: build with %s"', self::LOGIN), 'text "Adds the thing."');
 
         $tester = $this->build();
 
@@ -105,12 +131,12 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame('feat: build with '.Redaction::MARKER, $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
     }
 
-    #[TestWith(['printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" > notes.txt; commit "feat: build task 42"; text "Adds the thing."', 'a file or file name the bundle adds holds the value of a credential mounted into the build job'], 'in a file')]
-    #[TestWith(['commit "feat: build task 42"; text "Signed in with $CLAUDE_CODE_OAUTH_TOKEN."', 'the pull request text holds the value of a credential mounted into the build job'], 'in the pull request text')]
-    #[TestWith(['commit "feat: build task 42"; text "Adds the thing."; printf "{\"title\":\"Add the export\",\"body\":\"Use %s\"}" "$CLAUDE_CODE_OAUTH_TOKEN" > REMAINDER.json', 'the title or body of the remainder holds the value of a credential mounted into the build job'], 'in the remainder')]
+    #[TestWith(['printf "%%s\n" "%1$s" > notes.txt; commit "feat: build task 42"; text "Adds the thing."', 'a file or file name the bundle adds holds the value of a credential mounted into the build job'], 'in a file')]
+    #[TestWith(['commit "feat: build task 42"; text "Signed in with %1$s."', 'the pull request text holds the value of a credential mounted into the build job'], 'in the pull request text')]
+    #[TestWith(['commit "feat: build task 42"; text "Adds the thing."; printf "{\"title\":\"Add the export\",\"body\":\"Use %%s\"}" "%1$s" > REMAINDER.json', 'the title or body of the remainder holds the value of a credential mounted into the build job'], 'in the remainder')]
     public function testALoginInReturnedMaterialFailsTheHandBackCheckAndNothingIsPublished(string $session, string $reason): void
     {
-        $this->scriptTheCli($session);
+        $this->scriptTheCli(sprintf($session, self::LOGIN));
 
         $tester = $this->build();
 
@@ -139,14 +165,13 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().implode("\n", $this->recordedPayloads()));
     }
 
-    public function testAQuestionWithoutTheLoginParksTheTaskOfAJobThatHeldOne(): void
+    public function testAQuestionWithoutTheLoginParksTheTaskOfAJobSignedInWithOne(): void
     {
         $this->scriptTheCli("cat > QUESTION.json <<'JSON'\n".'{"question":"Keep the build login page?","choices":["yes","no"],"recommendation":"no"}'."\nJSON");
 
         $tester = $this->build();
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertSame(self::LOGIN, $this->given('received/login'));
         self::assertSame(['asked', 1], [array_last($this->recordedSteps('outcome')), $this->parkedTasks()]);
     }
 
@@ -174,6 +199,10 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
     protected function setUp(): void
     {
+        if (!LocalEgressProxy::canRun()) {
+            self::markTestSkipped('The job\'s login gateway needs node.');
+        }
+
         $this->folder = sys_get_temp_dir().'/intakt-build-login-'.bin2hex(random_bytes(6));
         $files = new Filesystem();
         $files->mkdir([$this->folder.'/output', $this->folder.'/keys', $this->folder.'/cli']);
@@ -221,6 +250,41 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'build-login');
     }
 
+    /**
+     * @param array<string, string> $variables
+     */
+    private function setVariables(array $variables): void
+    {
+        foreach ($variables as $name => $value) {
+            $this->saved[$name] ??= [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
+    }
+
+    // Names only the kinds of places that hold the value and never what else is there, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
+    private function searchFor(string $name, string $value): string
+    {
+        $pattern = substr($value, 0, -1).'['.substr($value, -1).']';
+
+        return <<<SH
+            {
+                env | grep -q -e '{$pattern}' && echo 'own environment'
+                grep -a -l -e '{$pattern}' /proc/[0-9]*/environ 2> /dev/null | grep -q . && echo 'environment of a process'
+                grep -a -l -e '{$pattern}' /proc/[0-9]*/cmdline 2> /dev/null | grep -q . && echo 'command line of a process'
+                tr '\\0' '\\n' < "/proc/\$PPID/cmdline" | while IFS= read -r argument; do
+                    if [ -f "\$argument" ] && grep -a -q -e '{$pattern}' "\$argument"; then echo 'file the job was given'; fi
+                done
+                [ ! -f /input/login ] || ! grep -q -e '{$pattern}' /input/login || echo '/input/login'
+            } > '{$this->folder}/cli/holders-of-{$name}'
+            SH;
+    }
+
+    // With the variables the CLI itself reads and libcurl, which goes through the job's proxy as the CLI does unless NO_PROXY names the host.
+    private function askTheVendor(): string
+    {
+        return escapeshellarg(PHP_BINARY).' -r '.escapeshellarg('$call = curl_init(getenv("ANTHROPIC_BASE_URL")."/v1/messages"); curl_setopt_array($call, [CURLOPT_POSTFIELDS => "{}", CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer ".getenv("CLAUDE_CODE_OAUTH_TOKEN")]]); curl_exec($call);');
+    }
+
     // Keeps what the CLI was started with, because the job's work folder is gone after the build.
     private function scriptTheCli(string ...$session): void
     {
@@ -235,17 +299,6 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
             SH;
         new Filesystem()->dumpFile($cli.'/claude', $script.implode("\n", $session)."\n");
         new Filesystem()->chmod($cli.'/claude', 0o755);
-    }
-
-    /**
-     * @param array<string, string> $variables
-     */
-    private function setVariables(array $variables): void
-    {
-        foreach ($variables as $name => $value) {
-            $this->saved[$name] ??= [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
-            $_SERVER[$name] = $_ENV[$name] = $value;
-        }
     }
 
     private function build(): CommandTester
@@ -263,11 +316,42 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     }
 
     /**
+     * @return list<array{method: mixed, path: mixed, authorization: mixed}>
+     */
+    private function vendorRequests(): array
+    {
+        $requests = [];
+
+        foreach (array_filter(explode("\n", $this->given('vendor-requests')), static fn (string $line): bool => '' !== $line) as $line) {
+            $request = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($request);
+            self::assertIsArray($request['headers'] ?? null);
+            $requests[] = ['method' => $request['method'] ?? null, 'path' => $request['path'] ?? null, 'authorization' => $request['headers']['authorization'] ?? null];
+        }
+
+        return $requests;
+    }
+
+    /**
      * @return list<string>
+     */
+    private function received(): array
+    {
+        return array_map(basename(...), array_keys(iterator_to_array(new Finder()->in($this->folder.'/cli/received')->depth(0)->sortByName())));
+    }
+
+    // Unpacked, because git keeps its objects compressed and a search of the files would miss a login in one.
+    private function objectsOfTheReceivedClone(): string
+    {
+        return new Process(['git', 'cat-file', '--batch-all-objects', '--batch'], $this->folder.'/cli/received/clone')->mustRun()->getOutput();
+    }
+
+    /**
+     * @return array<string, string>
      */
     private function receivedFiles(): array
     {
-        return array_map(basename(...), array_keys(iterator_to_array(new Finder()->files()->in($this->folder.'/cli/received')->sortByName())));
+        return array_map(static fn (SplFileInfo $file): string => $file->getContents(), iterator_to_array(new Finder()->files()->ignoreDotFiles(false)->ignoreVCS(false)->in($this->folder.'/cli/received')));
     }
 
     private function onTheRemote(string ...$arguments): string

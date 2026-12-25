@@ -725,6 +725,20 @@ final class ContainerJobRunnerTest extends TestCase
             self::fail('An unreachable engine must fail the job.');
         } catch (DockerEngineFailed $failure) {
             self::assertStringStartsWith('The Docker Engine is not reachable at '.FakeDockerEngine::SOCKET.': ', $failure->getMessage());
+            self::assertFalse($failure->refusedTheContainer());
+        }
+    }
+
+    public function testAMountTheEngineCannotSeeFailsTheJobAsARefusedContainerThatNeverRan(): void
+    {
+        $this->engine->mountProbes->refuse($this->root.'/unseen');
+
+        try {
+            $this->whenJobRuns($this->spec('build-1', [new JobInput($this->root.'/unseen', '/input/unseen')]));
+            self::fail('A mount the engine cannot see must fail the job.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertTrue($failure->refusedTheContainer());
+            self::assertFalse($this->engine->hasCreated('build-1'));
         }
     }
 
