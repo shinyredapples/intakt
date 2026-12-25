@@ -93,6 +93,25 @@ final class DockerEngineTest extends TestCase
         $engine->create('intakt-job-build-1', []);
     }
 
+    public function testAnEngineThatRefusesToStartAContainerRefusedTheContainer(): void
+    {
+        try {
+            $this->engineAnswering('{"message":"error while mounting the volume"}', 500)->start('abc123');
+            self::fail('A refused start must fail.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertTrue($failure->refusedTheContainer());
+        }
+    }
+
+    public function testARefusalOfAnyOtherCallIsNoRefusedContainer(): void
+    {
+        foreach (['containers/json', 'containers/abc123/json', 'containers/abc123/kill', 'containers/wait', 'containers/abc123/logs', 'networks/create'] as $call) {
+            self::assertFalse(DockerEngineFailed::refused($call, 500, 'containers/create')->refusedTheContainer(), $call);
+        }
+
+        self::assertFalse(DockerEngineFailed::unexpected('containers/create')->refusedTheContainer());
+    }
+
     public function testAListingThatIsNotAListIsRefused(): void
     {
         $engine = $this->engineAnswering('{"containers":[]}');

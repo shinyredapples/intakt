@@ -1,6 +1,6 @@
 #!/bin/sh
 # The check job's command, so the builder's own run of the checks is never what lets a change through.
-# Usage: check.sh <mirror> <bundle> <branch> [--gates-cache <variable> <gate step> <static gates command>] [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
+# Usage: check.sh <mirror> <bundle> <branch> [--no-gates-cache | --gates-cache <variable> <gate step> <static gates command> [--warm-from <saved cache> <commit of main> <age in minutes>]] [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
 #    or: check.sh <mirror> --main <commit> [--gates-cache ...] [--dependencies ...] -- <step> [step ...], for main's head, which no bundle brings
 # The result goes to files in INTAKT_JOB_OUTPUT, the job's only way to hand its result back.
 set -u
@@ -12,11 +12,25 @@ shift 3
 cache_variable=''
 gate_step=''
 static_gates=''
-if [ "${1-}" = '--gates-cache' ]; then
+names_cache=0
+warm_from=''
+warm_commit=''
+warm_age=''
+if [ "${1-}" = '--no-gates-cache' ]; then
+    names_cache=1
+    shift
+elif [ "${1-}" = '--gates-cache' ]; then
+    names_cache=1
     cache_variable="$2"
     gate_step="$3"
     static_gates="$4"
     shift 4
+    if [ "${1-}" = '--warm-from' ]; then
+        warm_from="$2"
+        warm_commit="$3"
+        warm_age="$4"
+        shift 4
+    fi
 fi
 dependencies=''
 platform=''
@@ -50,6 +64,7 @@ fi
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/check.log"
+kept="${INTAKT_JOB_KEPT:-/kept}"
 # Must stay the limits of JobOutputDirectories (all files of a job's output) and FinishedGates (the list of static gates), in bytes.
 output_limit=16777216
 static_gates_limit=65536
@@ -157,10 +172,35 @@ drop_static_gates_without_room() {
     fi
 }
 
+# Copied and never used where it is mounted, because the analysers write into the cache they read.
+# Into the kept folder and not the work area, because that is memory, and because the analysers' settings then hold the path they had in main's check.
+warm_the_cache() {
+    if [ -z "$warm_from" ]; then
+        printf 'no gates cache of main was found, so the analysers start from an empty one\n'
+        return
+    fi
+    if [ -d "$warm_from" ] && cp -R "$warm_from/." "$kept/" && chmod -R u+w "$kept"; then
+        printf "the analysers start from the gates cache of main's head %s, %s min old\n" "$warm_commit" "$warm_age"
+        return
+    fi
+    printf "the gates cache of main's head %s could not be copied, so the analysers start from an empty one\n" "$warm_commit"
+    # Without the variable when a part stays, because half a cache can fail an analyser, and no list of static gates is then left to save it by.
+    if ! empty_the_cache; then
+        printf 'the partial copy of the gates cache could not be removed, so the check runs without its folder\n'
+        cache_variable=''
+    fi
+}
+
+# What the folder holds and not the folder, because it is a mount.
+empty_the_cache() {
+    chmod -R u+w "$kept" 2> /dev/null
+    rm -rf -- "${kept:?}"/* "$kept"/.[!.]* "$kept"/..?*
+}
+
 # The cache variable for the gate step only, because no other step keeps results there.
 run_step() {
     if [ -n "$cache_variable" ] && [ "$1" = "$gate_step" ]; then
-        env "$cache_variable=${INTAKT_JOB_KEPT:-/kept}" sh -c "$1"
+        env "$cache_variable=$kept" sh -c "$1"
     else
         sh -c "$1"
     fi
@@ -280,6 +320,10 @@ if ! merge_main >> "$log" 2>&1; then
     exit 1
 fi
 
+if [ "$names_cache" -eq 1 ]; then
+    warm_the_cache >> "$log" 2>&1
+fi
+
 if [ "$with_dependencies" -eq 1 ]; then
     use_dependencies "$@" >> "$log" 2>&1
     case "$?" in
@@ -300,7 +344,8 @@ for step in "$@"; do
     if [ "$copied" -eq 1 ] && [ "$step" = "$install_step" ]; then
         step="$generate_step"
     fi
-    if [ -n "$cache_variable" ] && [ "$step" = "$gate_step" ]; then
+    # Main's check only, because no other check's cache is ever saved, so nothing reads its list.
+    if [ "$bundle" = '--main' ] && [ -n "$cache_variable" ] && [ "$step" = "$gate_step" ]; then
         list_static_gates
     fi
     printf '$ %s\n' "$step" >> "$log"
