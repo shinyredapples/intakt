@@ -15,6 +15,9 @@ use Intakt\Core\Ledger\Contract\RecordedEvents;
  */
 final readonly class FailingMains
 {
+    // Public, because the watcher writes it on main's line and this reading must know the same name.
+    public const string DOWNLOAD_REFUSED = 'download_refused';
+
     // Public, because the board reads only these lines for its boot banner and must not name them a second time.
     public const array KINDS = [LedgerEventKind::MainBootFailed, LedgerEventKind::BootResultComputed];
 
@@ -62,6 +65,12 @@ final readonly class FailingMains
         }
 
         $payload = PayloadFields::of($recorded);
+
+        // No result of the pair, as a crash is none below, because main is booted again after its back-off.
+        if (!$payload->lacks(self::DOWNLOAD_REFUSED)) {
+            return null;
+        }
+
         $pair = $this->pairOf($payload);
         $reason = $this->failureReasonOf($recorded, $payload);
         $state = $this->computedStateOf($recorded, $payload);

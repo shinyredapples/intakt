@@ -8,7 +8,7 @@ use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 
-// Apart from the comments, because only an umbrella whose parts are all closed is closed by plain code.
+// Apart from the comments, because plain code closes an issue in two cases only: an umbrella whose parts are all closed, and a task whose change landed on main.
 interface TaskCloses
 {
     // The comment first and once per key, then the close as completed, because a close whose comment failed would leave the issue out of every later listing with no word of why; a retry finds the comment and only closes. Busy while another run closes the same issue, and Reopened when the issue carries the comment and was reopened, because a person undid that close.

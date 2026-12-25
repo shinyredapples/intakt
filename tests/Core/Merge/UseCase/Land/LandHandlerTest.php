@@ -15,6 +15,7 @@ use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingRefusal;
@@ -29,6 +30,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchTip;
@@ -48,6 +50,8 @@ use Symfony\Component\Clock\ClockInterface;
 
 #[Group('persistence')]
 #[CoversClass(LandHandler::class)]
+#[CoversClass(LastMergeOfMain::class)]
+#[UsesClass(ProtectedChanges::class)]
 #[CoversClass(LandingJobLocks::class)]
 #[CoversClass(LandingJobBusy::class)]
 #[CoversClass(LandingReadiness::class)]
@@ -191,7 +195,9 @@ final class LandHandlerTest extends KernelTestCase
         yield 'a failed rerun after green CI' => [static function (LandingWorld $world): void { $world->ci = [CiRunState::Succeeded, CiRunState::Failed]; }, 'ci_not_green'];
         yield 'green CI of another head' => [static function (LandingWorld $world): void { $world->ciHead = LandingRig::THIRD; }, 'ci_not_green'];
         yield 'an unreadable forge answer' => [static function (LandingWorld $world): void { $world->unreachable = true; }, 'unreadable'];
+        yield 'a pull request somebody else opened' => [static function (LandingWorld $world): void { $world->pullOpenedByIntakt = false; }, 'not_opened_by_intakt'];
         yield 'a pull request from another repository' => [static function (LandingWorld $world): void { $world->pullBranch = null; }, 'branch_unavailable'];
+        yield 'a pull request that already was a draft at the hand-over' => [static function (LandingWorld $world): void { $world->pullDraft = true; }, 'pull_request_draft'];
     }
 
     /**
@@ -211,6 +217,29 @@ final class LandHandlerTest extends KernelTestCase
         yield 'a drain' => [StartDecision::Draining];
         yield 'a halt' => [StartDecision::Halted];
         yield 'a failure back-off' => [StartDecision::FailureBackedOff];
+    }
+
+    /**
+     * @return iterable<string, array{ProtectedChanges}>
+     */
+    public static function protectedChanges(): iterable
+    {
+        yield 'a protected path' => [ProtectedChanges::touching(new Paths('bin/check'))];
+        yield 'a change that cannot be read' => [ProtectedChanges::unreadable('the head is not in the mirror')];
+    }
+
+    // Green and approved all the same, because no head may land a protected change before the owner's approval of it is built.
+    #[DataProvider('protectedChanges')]
+    public function testAHeadThatTouchesProtectedPathsGetsNoPushToItsBranch(ProtectedChanges $changes): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->protectedChanges = $changes;
+        $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, LandingRig::THIRD);
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame(0, $this->rig->world->publications);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 protected_paths', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
     }
 
     // Kept because the merge-only reference case requires green CI on exactly the handed head.

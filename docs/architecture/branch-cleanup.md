@@ -2,7 +2,7 @@
 
 Branch cleanup ([design](../design/05-architecture/08-merge.md#branch-cleanup), plan task T30, #24) deletes the branches Intakt no longer needs. So far the forge side exists (the `ForgeBranches` contract, its local implementation and its GitHub implementation), the cleanup rules (a pure rule chain that decides on facts it is given), the archive of deleted branch heads, and the restore of a branch by pushing its archived commit back to the forge, with the command `intakt:branches:restore <project> <branch>`.
 
-The restore command is the only caller of the forge and the archive so far; no job or rule calls them yet, and the weekly run that archives, deletes and applies the verdicts comes in a later part of #24.
+Two callers use the forge and the archive: the restore command, and a [landing](merge.md#after-main-moved), which archives and deletes the branch of a pull request that landed (nothing lands yet, #5316). The landing asks rule 1 below through `Contract\CleanupBounds`. No job applies the whole chain yet: the weekly run that archives, deletes and applies the verdicts comes in a later part of #24.
 
 ### In short
 
@@ -105,7 +105,9 @@ A process killed while it holds the locks leaves the `index.lock` and `HEAD.lock
 
 A branch whose `isDeletable()` is false is refused before any call. Then the forge reads `GET /repos/<owner>/<repo>` and `GET /repos/<owner>/<repo>/branches/<name>` once more, and refuses the branch when it is the default branch now, when GitHub answers for another name (it redirects a renamed branch to its new name), when it is protected now, or when its head is no longer the head the `ForgeBranch` carries. Only then does `DELETE /repos/<owner>/<repo>/git/refs/heads/<name>` delete it. The delete is sent once (`max_retries: 0`): the client's automatic retry of a dropped connection or an answer such as `500` or `503` (the `retry_failed` setting of `github.client`) is turned off for it, because a retry would delete without reading the head again. A refusal, a failed read before the delete, and a delete that GitHub refuses or that does not reach it throw `ForgeWriteFailed`. A rate-limited call, one of those reads or the delete itself, throws `ForgeRateLimited` instead, as every GitHub call does. A read that fails before the delete means nothing is deleted. A delete whose connection drops leaves the outcome unknown, because GitHub may have deleted the branch before the answer was lost; the next listing shows which.
 
-**Accepted window.** GitHub's REST ref deletion takes no expected head. GraphQL's `updateRefs` mutation names the expected old commit, but it is not used, because this change could not prove it against an installation's permissions. So a push that lands between the final read and the delete is deleted with the branch. That window is short and accepted, because cleanup candidates have been idle for weeks (owner decision of 2026-11-24 on #24).
+**Accepted window.** GitHub's REST ref deletion takes no expected head. GraphQL's `updateRefs` mutation names the expected old commit, but it is not used, because this change could not prove it against an installation's permissions. So a push that lands between the final read and the delete is deleted with the branch.
+
+That window is short and accepted (owner decision of 2026-11-24 on #24), also for a branch that just [landed](merge.md#after-main-moved): the head that was read is archived first, and a push that slips in still exists in the clone it came from.
 
 ### Archive
 
