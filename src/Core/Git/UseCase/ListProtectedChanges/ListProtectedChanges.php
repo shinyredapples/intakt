@@ -30,7 +30,8 @@ final readonly class ListProtectedChanges
 
         try {
             $repository = $this->changed->repositoryAt($repository);
-            $changes = $this->changesOf($repository, $this->changed->mainOf($repository), $head);
+            $main = $this->changed->mainOf($repository);
+            $changes = [...$this->wholeChange($repository, $main, $head), ...$this->changed->ofEachCommit($repository, $main, $head)];
         } catch (ChangeNotRead|RepositoryAttributesRefused $unreadable) {
             return ProtectedChanges::unreadable($unreadable->getMessage());
         }
@@ -51,7 +52,8 @@ final readonly class ListProtectedChanges
         try {
             $repository = $this->changed->repositoryAt($repository);
             $this->changed->mustBeCommit($repository, $landing->main);
-            $changes = $this->changesOf($repository, $landing->main, $landing->head);
+            // Each commit compared with the main it builds on too, because an earlier landing leaves its merge of main on the branch and main moves on.
+            $changes = [...$this->wholeChange($repository, $landing->main, $landing->head), ...$this->changed->ofEachCommitSinceItsMergeBase($repository, $landing->main, $landing->head)];
         } catch (ChangeNotRead|RepositoryAttributesRefused $unreadable) {
             return ProtectedChanges::unreadable($unreadable->getMessage());
         }
@@ -59,21 +61,18 @@ final readonly class ListProtectedChanges
         return ProtectedChanges::touching(new Paths(...$protected->touchedBy($changes)));
     }
 
+    // Read beside the commits of the branch, because a crafted merge can hide a revert or a deletion from a diff against one parent, and a change undone later in the branch leaves no trace in the whole diff.
     /**
      * @return list<ChangedPath>
      *
      * @throws ChangeNotRead
      * @throws RepositoryAttributesRefused
      */
-    private function changesOf(string $repository, string $main, string $head): array
+    private function wholeChange(string $repository, string $main, string $head): array
     {
         $this->changed->mustBeCommit($repository, $head);
         $this->changed->mustBeComplete($repository);
 
-        // Both, because a crafted merge can hide a revert or a deletion from a diff against one parent, and a change undone later in the branch leaves no trace in the whole diff.
-        return [
-            ...$this->changed->sinceMergeBase($repository, $main, $head),
-            ...$this->changed->ofEachCommit($repository, $main, $head),
-        ];
+        return $this->changed->sinceMergeBase($repository, $main, $head);
     }
 }

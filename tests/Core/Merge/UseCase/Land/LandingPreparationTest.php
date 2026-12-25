@@ -109,6 +109,22 @@ final class LandingPreparationTest extends KernelTestCase
         self::assertSame([['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], 1], [$this->rig->lines(), $this->rig->world->publications]);
     }
 
+    // An earlier landing leaves its merge of main on the branch when CI of the merged head fails, and others change the protected file again before the next one.
+    public function testAnOrdinaryHeadThatMergedAnEarlierMainHasItsMergePublished(): void
+    {
+        $this->checkProtectedPathsWithGit();
+        $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'bin/check', "changed by others\n");
+        $this->scenario->mergeMainOn('task');
+        $head = $this->scenario->commitOn('task', 'b.txt', "three\n");
+        $this->scenario->commitOn('main', 'bin/check', "changed by others again\n");
+        $this->rig->hand('alpha', '7', $head);
+
+        self::assertNotNull($this->rig->deliver(new Land('alpha', '7', $head, 1)));
+
+        self::assertSame([['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], 1], [$this->rig->lines(), $this->rig->world->publications]);
+    }
+
     // Main renamed the file the head edits into a protected folder, because git's clean merge then carries the edit there although the head itself touches no protected path.
     public function testAnEditTheMergeCarriesIntoAProtectedPathIsRefused(): void
     {
