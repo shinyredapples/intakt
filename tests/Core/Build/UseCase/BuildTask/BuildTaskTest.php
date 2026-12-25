@@ -1075,7 +1075,8 @@ final class BuildTaskTest extends TestCase
         self::assertSame(self::IMAGE, $this->checked->image);
         self::assertSame([realpath(new Mirrors($this->mirrors)->pathOf('alpha')), RunCheckJob::MIRROR], [$this->checked->inputs[0]->hostPath, $this->checked->inputs[0]->containerPath]);
         self::assertSame(RunCheckJob::BUNDLE, $this->checked->inputs[1]->containerPath);
-        self::assertSame(['feat/task', '--', ...new PhpGate()->checkSteps(null)], array_slice([...$this->checked->command], 6));
+        // Without a gates cache, because the sample project has no lock file.
+        self::assertSame(['feat/task', '--no-gates-cache', '--', ...new PhpGate()->checkSteps(null)], array_slice([...$this->checked->command], 6));
     }
 
     public function testAFailureAtThePrePushCheckEndsThereWithItsExitCodeRecordedNothingOfItsLogAndNoPush(): void
