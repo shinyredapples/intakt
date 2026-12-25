@@ -16,6 +16,8 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\WeeklyBuildShares;
+use Intakt\Core\Budget\Contract\WeeklyUseMeter;
 use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -79,6 +81,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\BuildTask\TaskNotParked;
 use Intakt\Core\Build\UseCase\BuildTask\TaskRunMarker;
+use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
@@ -361,6 +364,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
 #[UsesClass(BuildLogin::class)]
+#[UsesClass(WeeklyShareOfBuild::class)]
 #[UsesClass(BuildLoginUnprotected::class)]
 #[UsesClass(OneLogin::class)]
 #[UsesClass(DeveloperNotOnClaudeCode::class)]
@@ -2571,7 +2575,7 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->automatedBuilds));
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->automatedBuilds), new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger()));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.
