@@ -116,11 +116,6 @@ final readonly class BootGate implements HeadGate
         return null === $wait ? null : $this->secondsFromNow($wait);
     }
 
-    private function secondsFromNow(int $seconds): DateTimeImmutable
-    {
-        return $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
-    }
-
     // Null when the head booted, because only then is there nothing to hand back.
     private function failedAgain(WatchedProject $project, HeadDecision $green): ?FailedBoot
     {
@@ -214,6 +209,11 @@ final readonly class BootGate implements HeadGate
     private function toolFingerprintOf(string $image): string
     {
         return self::BOOT_TOOLS.' '.hash('sha256', $image);
+    }
+
+    private function secondsFromNow(int $seconds): DateTimeImmutable
+    {
+        return $this->clock->now()->modify(sprintf('+%d seconds', $seconds));
     }
 
     private function judgedOrGreen(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision

@@ -317,7 +317,7 @@ final class BootResultsTest extends KernelTestCase
         self::assertCount(2, $bus->booted);
     }
 
-    // Forced order: the other worker's boot passes and is stored while this one's download is refused again.
+    // Forced order, because only a pass stored while this worker's download is refused again could be replaced by it.
     public function testARefusedDownloadDoesNotReplaceThePassAnotherWorkerStoredMeanwhile(): void
     {
         $bus = new BootingBus(BootOutcome::failedDownload(self::REFUSED));

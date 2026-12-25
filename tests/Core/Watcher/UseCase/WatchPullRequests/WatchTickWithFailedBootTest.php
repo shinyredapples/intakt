@@ -893,17 +893,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
                 $meanwhile();
             }
 
-            if (end($this->carriedBreakage) && $this->bootStepCrashes) {
-                return RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value);
-            }
-
-            if (!end($this->carriedBreakage) && null !== $this->mainInstallLog) {
-                return RecordingBootJobs::resultOf(['install.log' => $this->mainInstallLog], exitCode: BootStep::InstallFailed->value);
-            }
-
-            return end($this->carriedBreakage) && !$this->headBoots
-            ? $this->failedBoot()
-            : RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
+            return end($this->carriedBreakage) ? $this->bootOfTheHead() : $this->bootOfMain();
         });
         $this->labels = new RecordedStatusLabels();
         $this->forge = new RecordingForgeWrites();
@@ -920,11 +910,29 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         parent::tearDown();
     }
 
-    private function failedBoot(): JobResult
+    private function bootOfTheHead(): JobResult
     {
-        return null === $this->installLog
-            ? RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value)
-            : RecordingBootJobs::resultOf(['install.log' => $this->installLog], exitCode: BootStep::InstallFailed->value);
+        return match (true) {
+            $this->bootStepCrashes => RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value),
+            $this->headBoots => $this->passedBoot(),
+            null !== $this->installLog => $this->failedInstall($this->installLog),
+            default => RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value),
+        };
+    }
+
+    private function passedBoot(): JobResult
+    {
+        return RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value);
+    }
+
+    private function failedInstall(string $log): JobResult
+    {
+        return RecordingBootJobs::resultOf(['install.log' => $log], exitCode: BootStep::InstallFailed->value);
+    }
+
+    private function bootOfMain(): JobResult
+    {
+        return null === $this->mainInstallLog ? $this->passedBoot() : $this->failedInstall($this->mainInstallLog);
     }
 
     // Before anything reads the container, because a service it already made cannot be replaced.
