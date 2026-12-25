@@ -195,6 +195,7 @@ final class MergedHeadTest extends KernelTestCase
         yield 'an edited pull request' => [static function (LandingWorld $world): void { $world->pullUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); }, 'pull_request_edited'];
         yield 'an edit the forge gave no later update time' => [static function (LandingWorld $world): void { $world->pullContent = 'edited'; }, 'pull_request_edited'];
         yield 'a closed pull request' => [static function (LandingWorld $world): void { $world->pullOpen = false; }, 'pull_request_not_open'];
+        yield 'a pull request turned into a draft' => [static function (LandingWorld $world): void { $world->pullDraft = true; }, 'pull_request_draft'];
         yield 'a pull request retargeted to another branch' => [static function (LandingWorld $world): void { $world->base = 'release'; }, 'base_not_main'];
         yield 'a push to the pull request' => [static function (LandingWorld $world): void { $world->pullHeads['7'] = LandingRig::SECOND; }, 'head_moved'];
         yield 'a head whose repository is gone' => [static function (LandingWorld $world): void { $world->pullBranch = null; }, 'branch_unavailable'];
@@ -508,24 +509,15 @@ final class MergedHeadTest extends KernelTestCase
         self::assertSame(self::WAITING, $this->rig->lines());
     }
 
-    public function testAMergeIsNotPushedToTheBranchOfAnotherBot(): void
+    // Its author's branch gets no push, because the pull request cannot land by moving main and a bot rebases its own branch.
+    public function testAPullRequestIntaktDidNotOpenGetsNoPushToItsBranch(): void
     {
-        $this->rig->world->pullOfAnotherBot = true;
+        $this->rig->world->pullOpenedByIntakt = false;
 
         self::assertNull($this->rig->deliver($this->job));
 
         self::assertSame(0, $this->rig->world->publications);
-        self::assertSame([...self::WAITING, 'landing_refused alpha 7 branch_left_to_its_bot', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
-    }
-
-    public function testABranchOfAnotherBotThatAlreadyHoldsMainIsHandedOff(): void
-    {
-        $this->rig->world->pullOfAnotherBot = true;
-        $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, $merge->head);
-
-        $this->rig->deliver($this->job);
-
-        self::assertContains('landing_slot_released alpha 7 merged', $this->rig->lines());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 not_opened_by_intakt', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
     // Forced at the lock of the push, because that is the last moment another worker can still end the turn.

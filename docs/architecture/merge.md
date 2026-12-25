@@ -59,9 +59,19 @@ The slot, its ledger events (`LandingSlotTaken`, `LandingHandedOff`, `LandingSlo
 
 It returns a `LandingRefusal` cause, or a `Git\Contract\BranchMerge` of the pull request's branch, the handed head, main's name and the main commit it read; a pull request whose `LandingPullRequest::$branch` is null (a head in another repository) is `branch_unavailable`.
 
-The handler then checks again that its turn still holds the slot, because the reads are slow, and calls `Forge\Contract\LandingBranches::prepareMerge()` with that `BranchMerge` (see [Merging main into the branch](#merging-main-into-the-branch)).
+A pull request that Intakt's own App did not open (`LandingPullRequest::$openedByIntakt`) is `not_opened_by_intakt`, before anything is pushed. It lands by the forge's [merge call](../design/05-architecture/08-merge.md#merging-others-pull-requests), which is not built yet (T65), so its branch gets no merge of main either. This covers people, the Maintainer's App and every other bot.
 
-`MainConflicts` is `main_conflicts`: no registry-file list is configured yet, so every conflict is refused. `ForgeWriteFailed` (a tip that moved since the reads, also forward to an ancestor of the head or during the fetch, or a check the merge refuses) is `merge_not_prepared`. A head that already holds main goes on to the hand-off.
+A draft (`LandingPullRequest::$isDraft`) is `pull_request_draft` at every read of the pull request, also when it already was one at the hand-over, because a draft is how the owner parks a pull request. A GitHub answer without a boolean `draft` fails the read.
+
+`UseCase\Land\LastMergeOfMain` then checks again that its turn still holds the slot, because the reads are slow, and calls `Forge\Contract\LandingBranches::prepareMerge()` with that `BranchMerge` (see [Merging main into the branch](#merging-main-into-the-branch)).
+
+`MainConflicts` is `main_conflicts`: no registry-file list is configured yet, so every conflict is refused. `ForgeWriteFailed` (a tip that moved since the reads, also forward to an ancestor of the head or during the fetch, or a check the merge refuses) is `merge_not_prepared`.
+
+A head that touches a protected path, or whose changes cannot be read, is `protected_paths` (`Git\Contract\ProtectedHeads`), whoever approved it, until the owner's approval of a protected head is built (T64).
+
+The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
+
+A head that already holds main goes on to the hand-off.
 
 A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, and the step records `landing_merge_prepared` with the change, the head and the merged commit. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
@@ -69,9 +79,7 @@ A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `Landing
 
 The turn is checked after these reads, under the [lock of the push](#while-the-merge-is-pushed) and after the read that follows the push. A turn that ended by then raises `LandingTurnEnded`: the job stops without pushing, reading CI of the merged commit or coming back.
 
-A pull request of another bot (`LandingPullRequest::$ofAnotherBot`) gets no push and is `branch_left_to_its_bot`, because a [dependency bot](../design/05-architecture/08-merge.md#dependency-bots) rebases its own branch. A bot's branch that already holds main is handed off.
-
-On GitHub, another bot is a login ending in `[bot]` that is neither the Maintainer's App (`GITHUB_MAINTAINER_APP_SLUG`) nor this App. Both of these get main merged in like a person's pull request, because no bot brings their branches up to date. The Maintainer is asked about first, without a read; a bot that cannot be told from this App fails the read.
+On GitHub, a pull request is Intakt's when its author's login ends in `[bot]` and is this App's own. A bot that cannot be told from this App fails the read.
 
 The pull request is read again right after the push. After a failed push, the merged commit there counts as pushed and anything else is refused (`merge_not_published`).
 
@@ -203,15 +211,17 @@ Persistence tests in `tests/Core/Merge/` cover simultaneous takes, promotion for
 
 `LandingPreparationTest` lands heads against a temporary bare remote and mirror (`MergeScenario`): a branch that holds main, a conflict, a refused branch name, main moved after the reads or during the fetch, and a turn lost during the merge, each leaving both remote branches where they were.
 
+It also runs the protected-path check with real git on a mirror behind main, on a branch that merged an earlier main, and on an edit that main's rename carries into a protected path.
+
 `LandingPublicationTest` pushes for real. Two heads ready at once take their turns after green CI and after failed CI on the first merged head, with one merge of main each. The second runs the job its promotion queued. A job delivered again while CI is pending, after the hand-off or after failed CI changes no branch.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
 `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it.
 
-`MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells another bot from Intakt, the Maintainer's App and a person.
+`MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells Intakt's own pull requests from those of another bot, the Maintainer's App and a person.
 
-`WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued. It also delivers the message only after the round of the merge started, in three orders. `ReviewUnlandedMergeHandlerTest` covers a replaced head, a running listing, an unchanged listing before the message and a second delivery. `StatusOfALandingMergeTest` lists the merge of a protected change during its turn, runs the label pass and lands it on green CI.
+`WatchPullRequestsHandlerTest` lists a merge during its turn, ends the turn on failed CI and finds the head queued. It also delivers the message only after the round of the merge started, in three orders. `ReviewUnlandedMergeHandlerTest` covers a replaced head, a running listing, an unchanged listing before the message and a second delivery. `StatusOfALandingMergeTest` lists the merge of a change with an owner ask during its turn, runs the label pass and lands it on green CI.
 
 `LandingPreparationTest` also pushes and lists the prepared merge through `QueuePushedHead`, pushes another merge with the same parents, and forces a replacement push or listing between git's merge and the record. Command and board tests cover the displays. `QueuePushedHeadTest` and `WatchPullRequestsHandlerTest` exercise push handling, recovery and a listing of the prepared merge before and after the record.
 

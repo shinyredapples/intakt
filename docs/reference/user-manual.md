@@ -4008,13 +4008,20 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). 
 
-Before the landing step hands a head off, it reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not `hands-off`, not edited since the hand-off and still targets main at that head, and main did not move.
+Before the landing step hands a head off, it reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not edited since you handed it over and still targets main at that head, and main did not move.
 
-When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the hand-off; a pull request no build opened, such as one you queued by hand, has no task to read, so this part is skipped.
+When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped.
 
-A head that passes has main merged into its branch. A head that already holds main is handed off. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
+A head that passes has main merged into its branch; one that already holds main is handed off as it is. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
-A conflict (`main_conflicts`), a branch or main that moved since the reads, or a merge that fails its checks (`merge_not_prepared`), and a pull request from another repository (`branch_unavailable`) are refused, and nothing is pushed. So is a pull request of another bot, such as Dependabot, whose branch is behind main (`branch_left_to_its_bot`): the bot brings its own branch up to date. Intakt's own App and the maintainer's App (`GITHUB_MAINTAINER_APP_SLUG`) do not count as another bot.
+These heads are refused, and nothing is pushed:
+
+- `main_conflicts`: the branch conflicts with main.
+- `merge_not_prepared`: the branch or main moved since the reads, or the merge fails its checks.
+- `branch_unavailable`: the pull request comes from another repository.
+- `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself.
+- `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
+- `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it.
 
 After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Green CI hands the head off (moving main comes later); failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
 

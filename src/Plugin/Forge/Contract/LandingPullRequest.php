@@ -21,8 +21,10 @@ final readonly class LandingPullRequest
         public ?string $branch,
         // A digest of what people change on a pull request and a push does not, because a push moves the update time as an edit does and only this tells the two apart.
         public string $content,
-        // Opened by a bot account other than Intakt's own App and the Maintainer's, because such a bot rebases its branch itself and a push of Intakt's would take the branch from it.
-        public bool $ofAnotherBot,
+        // Opened by Intakt's own App, because only such a pull request lands by moving main; anyone else's lands by the forge's merge call, so its author keeps the credit and a bot keeps its branch.
+        public bool $openedByIntakt,
+        // Apart from the digest, because a pull request that already was a draft at the hand-over never changes it.
+        public bool $isDraft,
     ) {
     }
 }
