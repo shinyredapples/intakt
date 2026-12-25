@@ -83,7 +83,7 @@ Tests: `CheckMainHeadCommandTest` and, for the stored result, `CheckMainHeadResu
 
 ## In the container
 
-`docker/job/check.sh` (POSIX `sh`, with `git`, `env`, `sed`, `grep`, `wc` and `rm`, and `cp`, `chmod` and `od` for a dependency snapshot) runs as the job's command after the [start check](job-containers.md#start-check).
+`docker/job/check.sh` (POSIX `sh`, with `git`, `env`, `sed`, `grep`, `wc` and `rm`, with `cp`, `chmod` and `od` for a dependency snapshot, and with `head` and `cp` for the list of static gates of [a gates cache](#the-gates-cache-store)) runs as the job's command after the [start check](job-containers.md#start-check).
 
 Each git command of the script itself (the clone, fetch, checkout, `rev-parse`, `merge-base`, reset, merge, the conflict test's `diff` and the lock files' `hash-object`) runs through its function `own_git`, which, in a subshell, unsets every exported `GIT_*` variable (among them `GIT_CONFIG_COUNT`, `GIT_CONFIG_PARAMETERS` and `GIT_TEMPLATE_DIR`), sets `GIT_CONFIG_NOSYSTEM=1`, `GIT_CONFIG_GLOBAL=/dev/null` and `GIT_ATTR_NOSYSTEM=1`, and passes `-c core.attributesFile=/dev/null`, because git reads the user's attributes file even with `GIT_CONFIG_GLOBAL` set.
 
