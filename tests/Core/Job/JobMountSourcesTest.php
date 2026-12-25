@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\GitServices;
 use Intakt\Core\HandBack\Contract\HandBackServices;
@@ -40,10 +39,10 @@ final class JobMountSourcesTest extends TestCase
     private const string PROJECT_VAR = '%kernel.project_dir%/var/';
 
     // Named, so a new class that hands a job a folder fails until its folder is in the manual too.
-    private const array CALLERS = [InstanceBoot::class, RunCheckJob::class, CheckHeadInJob::class, RunRegressionTests::class, DependencyJobs::class, MainGatesCache::class, ReviewJob::class, RunBuildJob::class, BuildLoginFile::class, ProbeFolder::class];
+    private const array CALLERS = [InstanceBoot::class, RunCheckJob::class, CheckHeadInJob::class, RunRegressionTests::class, DependencyJobs::class, MainGatesCache::class, ReviewJob::class, RunBuildJob::class, ProbeFolder::class];
 
     // Read from the code instead of copied, so a moved folder fails the manual's list.
-    private const array AUTOWIRED_ORIGINS = [JobOutputDirectories::class, ReviewJob::class, RunBuildJob::class, BuildLoginFile::class, HeadClones::class, InstanceBoot::class, HandBackFile::class, DependencyJobs::class, MainGatesCache::class];
+    private const array AUTOWIRED_ORIGINS = [JobOutputDirectories::class, ReviewJob::class, RunBuildJob::class, HeadClones::class, InstanceBoot::class, HandBackFile::class, DependencyJobs::class, MainGatesCache::class];
     private const array PARAMETER_ORIGINS = [GitServices::class.'::MIRRORS_DIRECTORY', HandBackServices::class.'::DEPENDENCY_SNAPSHOTS_DIRECTORY'];
 
     // The data volume's path in the compose example, replaced by a scratch folder so the start can keep its generated secrets there.

@@ -8,6 +8,7 @@ use Closure;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobServices;
+use SensitiveParameter;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Contracts\HttpClient\Exception\TransportExceptionInterface;
 use Symfony\Contracts\HttpClient\HttpClientInterface;
@@ -40,8 +41,8 @@ final readonly class DockerEngine
     /**
      * @param array<string, mixed> $definition
      */
-    // Labeled with the install here, where every job container and proxy is made, so none can miss the label the sweeps select by.
-    public function create(string $name, array $definition): string
+    // Labeled with the install here, where every job container and proxy is made, so none can miss the label the sweeps select by; kept out of traces, because a proxy's definition may hold a login.
+    public function create(string $name, #[SensitiveParameter] array $definition): string
     {
         $definition['Labels'] = $this->install->labels()->onto(is_array($definition['Labels'] ?? null) ? $definition['Labels'] : []);
         $answer = $this->send('POST', 'containers/create', ['query' => ['name' => $name], 'json' => $definition])->accepting(201);

@@ -1,8 +1,9 @@
 #!/bin/sh
 # The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
-# Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login file>]
+# Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login gateway> <pass>]
 # Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
-# With a login file (the account's subscription token, mounted read-only), the CLI gets its content as CLAUDE_CODE_OAUTH_TOKEN and no login of the image; a login that cannot be read, or is empty, ends the job with 1 before the session, logging 'the login cannot be read'.
+# With a login gateway (the address in the job's proxy that signs the CLI's requests in, docker/egress-proxy/login-gateway.mjs), the CLI sends its requests there with the pass as CLAUDE_CODE_OAUTH_TOKEN and gets no login of the image; a gateway without a pass ends the job with 1 before the session, logging 'the login gateway has no pass'.
+# The account's login itself is nowhere in this job, because the commands of the session can read whatever the CLI can.
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads, and main's commit as INTAKT_BUILD_MAIN, which its size measure reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
@@ -37,7 +38,8 @@ turns="$5"
 allowance="$6"
 gates="$7"
 tool_time_limit="$8"
-login="${9:-}"
+gateway="${9:-}"
+pass="${10:-}"
 
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
@@ -650,18 +652,16 @@ if ! bundle_git="$(system_command git)"; then
     echo 'the image'"'"'s git is not in its system folders' >> "$log"
     exit 1
 fi
-# Read before the session, so a failed or empty read ends the job instead of letting the CLI fall back to another login.
-# Tracing and allexport go off first, because the one would write the login to the log and the other would export it to every command;
-# the variable is unset first and never exported, because one the image exports under this name would stay exported with the login in it.
-if [ -n "$login" ]; then
-    set +ax
-    unset login_token
-    if ! login_token="$(cat -- "$login" 2>> "$log")" || [ -z "$login_token" ]; then
-        echo 'the login cannot be read' >> "$log"
+# Checked before the session, because without the pass the gateway refuses every request of it.
+if [ -n "$gateway" ]; then
+    if [ -z "$pass" ]; then
+        echo 'the login gateway has no pass' >> "$log"
         exit 1
     fi
-    # An API key, another login or another address of the image would win over the login.
+    # An API key, another login or another address of the image would win over the gateway.
     unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN
+    gateway_host="${gateway#*://}"
+    gateway_host="${gateway_host%%:*}"
 fi
 # The same for the awk that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
 usage_awk="$(system_command awk)" || usage_awk=''
@@ -726,7 +726,8 @@ export INTAKT_CHECK_FAILURES_ONLY
 BASH_DEFAULT_TIMEOUT_MS="$((tool_time_limit * 1000))"
 BASH_MAX_TIMEOUT_MS="$BASH_DEFAULT_TIMEOUT_MS"
 export BASH_DEFAULT_TIMEOUT_MS BASH_MAX_TIMEOUT_MS
-time_limit_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIMEOUT_MS":"%s"}}' "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS")"
+# The gateway's address among them for the same reason: a clone whose settings name another address would send the session past the gateway, where its pass signs in to nothing.
+session_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIMEOUT_MS":"%s"%s}}' "$BASH_DEFAULT_TIMEOUT_MS" "$BASH_MAX_TIMEOUT_MS" "${gateway:+,\"ANTHROPIC_BASE_URL\":\"$gateway\"}")"
 # The CLI's output goes through a filter that copies it to the stream's file and writes each message's usage to the output as the session runs,
 # because the runner kills a job at its deadline and still reads its output, and a session that long is the one whose usage must count.
 # The filter is in a session of its own and not this script's child, so neither the watchdog's kill of the CLI's session nor a kill of this script ends it before it has written what the CLI logged; it ends when the CLI's output closes.
@@ -755,18 +756,15 @@ else
     exec 5>&8
 fi
 exec 8>&-
-# In a session of its own, so the processes it leaves running can be ended with it. The login goes into the environment of the CLI's session alone, never onto a command line,
-# and is dropped from the script once the session started, so no command after it gets it.
+# In a session of its own, so the processes it leaves running can be ended with it. The gateway is for the CLI's session alone, so no command of this script after it is sent there.
+# The job's proxy variables stand for every other host, and the gateway's is added to those reached without it, because Squid opens tunnels to the allowlist only.
 (
-    if [ -n "$login" ]; then
-        export CLAUDE_CODE_OAUTH_TOKEN="$login_token"
+    if [ -n "$gateway" ]; then
+        export ANTHROPIC_BASE_URL="$gateway" CLAUDE_CODE_OAUTH_TOKEN="$pass" NO_PROXY="${NO_PROXY:+$NO_PROXY,}$gateway_host" no_proxy="${no_proxy:+$no_proxy,}$gateway_host"
     fi
-    exec setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$time_limit_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&-
+    exec setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$session_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&-
 ) &
 session=$!
-if [ -n "$login" ]; then
-    unset login_token
-fi
 # A stop that arrived before the session's id was known ends it now.
 if [ "$stopped" -eq 1 ] && kill -s KILL -- "-$session" 2>/dev/null; then
     killed=1

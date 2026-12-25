@@ -37,7 +37,6 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
@@ -89,7 +88,6 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(BuildJobEndFailed::class)]
 #[CoversClass(RunningBuildWatch::class)]
 #[CoversClass(BuildJobObserver::class)]
-#[UsesClass(BuildLoginFile::class)]
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(BuildStopRule::class)]
 #[UsesClass(BuildWatch::class)]
@@ -327,23 +325,21 @@ final class RunBuildJobTest extends TestCase
         self::assertCount(3, $this->ran->inputs);
     }
 
-    public function testALoginIsOneMoreInputAndTheScriptsLastArgumentAndItsValueStaysOutOfTheCommand(): void
+    public function testALoginGoesToTheJobsProxyAndTheScriptGetsTheGatewayAndItsPassOnly(): void
     {
-        $login = '';
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$login): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
             $this->ran = $spec;
-            $login = (string) file_get_contents($spec->inputs[3]->hostPath);
 
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]));
         });
 
         (void) $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->jobHolding($this->login()));
 
-        self::assertNotNull($this->ran);
-        self::assertSame([RunBuildJob::CLONE, RunBuildJob::PROMPT, DeveloperPrompt::PRECHECK, RunBuildJob::LOGIN], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
-        self::assertSame('PLANT-login', $login);
-        self::assertSame(['1500', RunBuildJob::LOGIN], array_slice([...$this->ran->command], 11));
+        self::assertInstanceOf(JobSpec::class, $this->ran);
+        self::assertSame([RunBuildJob::CLONE, RunBuildJob::PROMPT, DeveloperPrompt::PRECHECK], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
+        self::assertSame(['api.anthropic.com', 'PLANT-login'], [$this->ran->egress->login?->host, $this->ran->egress->login?->token()]);
+        self::assertSame(['1500', 'http://egress-proxy:3129', $this->ran->egress->login->pass], array_slice([...$this->ran->command], 11));
         self::assertStringNotContainsString('PLANT-login', implode("\n", [...$this->ran->command]));
     }
 
@@ -1284,6 +1280,6 @@ final class RunBuildJobTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock), new BuildLoginFile(new Filesystem(), $this->clock, $this->folder.'/logins'));
+        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock));
     }
 }

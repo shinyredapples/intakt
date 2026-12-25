@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Contract;
 
-// Holds no environment and no mount but its inputs, so no forge credential or signing key can reach a job.
+// Holds no environment and no mount but its inputs, so no forge credential or signing key can reach a job; the login its egress may hold goes to the job's proxy only.
 final readonly class JobSpec
 {
     public const string WORK_AREA = '/work';
