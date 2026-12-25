@@ -154,7 +154,7 @@ A trusted author's head runs `composer install` (with the plugins the commit all
 
 `tests/Core/Watcher/UseCase/WatchPullRequests/WatchTickWithFailedBootTest.php` runs one whole tick of the installed watcher (the container's `WatchPullRequestsHandler`, its `BootGate` and `BootResults`, the boot query handlers and the SQLite ledger) over a `WATCHER_RECORDING` pull request.
 
-Only the job runner, the image lookup, the panel and the forge's labels and authorship are scripted, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
+Every test scripts the job runner, the image lookup, the panel and the forge's labels and authorship, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
 
 After the failed boot, the same test runs the installed `intakt:lanes:handed-over` on that SQLite database. It lists the head with its full commit and reason; the head's lane entry has no finished mark and is due a year later, and the head was booted once. With `WATCH_TASK_EVIDENCE` set, the test writes both to `hand-back.txt`.
 
@@ -221,7 +221,7 @@ So a head parked by an older release is caught up as well. `PublishBootHandOverH
 
 The head's code can word the reason. `BootHandOverAnswer` therefore redacts it, cuts it from the middle to 10,000 characters and quotes it in a code block without backticks or comment openers. The status never holds it. A reason the secret scan refuses is left out, and the comment names `intakt:lanes:handed-over` instead.
 
-Tests: `PublishBootHandOverTest`, `RecoverBootHandOverTest`, `HandedBackBootsTest` and, for the three hand-overs together over several passes, `NewestHandOverTest`. `WatchTickWithFailedBootTest` follows a refused download and a definite install failure from the tick to the published comment and status. With `WATCH_TASK_EVIDENCE` set, it writes both to files ending in `-on-the-pull-request.txt`.
+Tests: `PublishBootHandOverTest`, `RecoverBootHandOverTest`, `HandedBackBootsTest` and, for the three hand-overs together over several passes, `NewestHandOverTest`. `WatchTickWithFailedBootTest` follows a refused download and a definite install failure from the tick to the published comment and status, with the project in `reviewer-for-loop` mode and a recording forge. With `WATCH_TASK_EVIDENCE` set, it writes both to files ending in `-on-the-pull-request.txt`.
 
 ## How a commit boots
 
