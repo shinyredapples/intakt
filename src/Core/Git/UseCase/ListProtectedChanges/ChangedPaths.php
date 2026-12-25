@@ -115,19 +115,31 @@ final readonly class ChangedPaths
     public function ofEachCommit(string $repository, string $main, string $head): array
     {
         $changed = [];
-        foreach ($this->commitsMainLacks($repository, $main, $head) as [$commit, $parents]) {
-            $ofCommit = [];
-            foreach ($parents as $parent) {
-                $ofCommit = [...$ofCommit, ...$this->between($repository, $parent, $commit)];
-            }
+        foreach ($this->commitsMainLacks($repository, $main, $head) as $commit) {
+            $changed = [...$changed, ...$this->addedBy($repository, $main, $commit)];
+        }
 
-            if ([] === $ofCommit) {
+        return $changed;
+    }
+
+    /**
+     * @return list<ChangedPath>
+     *
+     * @throws ChangeNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function ofEachCommitSinceItsMergeBase(string $repository, string $main, string $head): array
+    {
+        $changed = [];
+        foreach ($this->commitsMainLacks($repository, $main, $head) as $commit) {
+            $added = $this->addedBy($repository, $main, $commit);
+
+            if ([] === $added) {
                 continue;
             }
 
-            // A path the commit holds exactly as the current main does adds nothing to main, so a merge of main does not list what main added; a revert to an old main still differs and stays listed.
-            $unlikeMain = array_column($this->between($repository, $main, $commit), 'path', 'path');
-            $changed = [...$changed, ...array_filter($ofCommit, static fn (ChangedPath $path): bool => isset($unlikeMain[$path->path]))];
+            // Its own merge base too, because an older merge of main no longer equals main once others change the same path again; a revert to an even older main differs from both and stays listed.
+            $changed = [...$changed, ...$this->onlyPathsOf($this->sinceMergeBase($repository, $main, $commit[0]), $added)];
         }
 
         return $changed;
@@ -188,6 +200,43 @@ final readonly class ChangedPaths
         }
 
         return $commits;
+    }
+
+    /**
+     * @param array{string, list<string>} $commitAndParents
+     *
+     * @return list<ChangedPath>
+     *
+     * @throws ChangeNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    private function addedBy(string $repository, string $main, array $commitAndParents): array
+    {
+        [$commit, $parents] = $commitAndParents;
+        $ofCommit = [];
+        foreach ($parents as $parent) {
+            $ofCommit = [...$ofCommit, ...$this->between($repository, $parent, $commit)];
+        }
+
+        if ([] === $ofCommit) {
+            return [];
+        }
+
+        // A path the commit holds exactly as the current main does adds nothing to main, so a merge of main does not list what main added; a revert to an old main still differs and stays listed.
+        return $this->onlyPathsOf($this->between($repository, $main, $commit), $ofCommit);
+    }
+
+    /**
+     * @param list<ChangedPath> $kept
+     * @param list<ChangedPath> $changes
+     *
+     * @return list<ChangedPath>
+     */
+    private function onlyPathsOf(array $kept, array $changes): array
+    {
+        $paths = array_column($kept, 'path', 'path');
+
+        return array_values(array_filter($changes, static fn (ChangedPath $change): bool => isset($paths[$change->path])));
     }
 
     /**

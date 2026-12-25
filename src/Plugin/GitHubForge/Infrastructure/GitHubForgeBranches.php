@@ -189,7 +189,7 @@ final readonly class GitHubForgeBranches implements ForgeBranches
         return [$this->calls->text($data, 'commit', 'author', 'email'), $this->calls->text($data, 'commit', 'committer', 'email')];
     }
 
-    // Read again right before the delete, because GitHub's ref deletion takes no expected head; the short window between this read and the delete is accepted, because cleanup candidates have been idle for weeks.
+    // Read again right before the delete, because GitHub's ref deletion takes no expected head; the short window between this read and the delete is accepted, because the head was archived before and a push that slips in still exists in the clone it came from.
     private function refuseUnlessStillDeletable(ForgeBranch $branch): void
     {
         if ($this->defaultBranch() === $branch->name) {

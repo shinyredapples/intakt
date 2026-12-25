@@ -12,6 +12,7 @@ use Intakt\Core\HandBack\Contract\HandBackNotChecked;
 use Intakt\Core\HandBack\Contract\HeadCheckResult;
 use Intakt\Core\HandBack\Contract\PassedGates;
 use Intakt\Core\HandBack\Domain\CheckResultLine;
+use Intakt\Core\HandBack\Infrastructure\GatesCacheLease;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
@@ -41,6 +42,8 @@ final readonly class CheckHeadInJob
 
     public const string DEPENDENCIES = '/input/dependencies';
 
+    public const string GATES_CACHE = '/input/gates-cache';
+
     public const string RESULT = 'check-result';
 
     public const string LOG = 'check.log';
@@ -61,7 +64,7 @@ final readonly class CheckHeadInJob
 
     public function __construct(
         private CheckDependencies $dependencies,
-        private MainGatesCache $gatesCache,
+        private CheckGatesCache $gatesCache,
         private JobRunner $jobs,
         private Gate $gate,
         private Filesystem $filesystem,
@@ -104,40 +107,64 @@ final readonly class CheckHeadInJob
     {
         $cache = $this->gatesCache->runFor($head, $dependencies);
 
-        try {
-            $spec = new JobSpec(
-                new JobId('check-'.substr($head->commit, 0, 40)),
-                $head->image,
-                $this->commandOf($head, $dependencies, $cache),
-                $this->inputsOf($head, $dependencies),
-                new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
-                $this->egress(),
-                $cache?->folder,
-            );
-
-            $started = $this->clock->now();
-            $result = $this->ranJob($spec, $started);
-            $microseconds = $this->microsecondsSince($started);
-            $outcome = $this->outcomeOf($result, intdiv($microseconds, 1_000_000));
-            $lastStep = $this->lastStepOf($result, $outcome->log);
-            $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
-
-            if ($cache instanceof GatesCacheRun) {
-                $this->gatesCache->save($cache, $result, $lastStep);
-            }
-
-            return $outcome;
-        } finally {
-            if ($cache instanceof GatesCacheRun) {
-                $this->gatesCache->discard($cache);
-            }
+        if (!$cache instanceof GatesCacheRun) {
+            return $this->checkedWith($head, $dependencies, null);
         }
+
+        try {
+            return $this->checkedWith($head, $dependencies, $cache);
+        } catch (DockerEngineFailed $failure) {
+            if (!$failure->refusedTheContainer()) {
+                throw $failure;
+            }
+
+            $this->gatesCache->warnRefused($cache, $failure);
+        } finally {
+            // Only once the job is gone, because it mounts the leased entry and fills the folder.
+            $this->gatesCache->discard($cache);
+        }
+
+        // Once more without the cache's folders, because an engine that cannot see them on its own host must cost the warm start and not the check.
+        return $this->checkedWith($head, $dependencies, null);
+    }
+
+    /**
+     * @throws JobRefused
+     * @throws DockerEngineFailed
+     * @throws JobEventNotRecorded
+     * @throws CheckJobNotRecorded
+     */
+    private function checkedWith(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): CheckJobOutcome
+    {
+        $spec = new JobSpec(
+            new JobId('check-'.substr($head->commit, 0, 40)),
+            $head->image,
+            $this->commandOf($head, $dependencies, $cache),
+            $this->inputsOf($head, $dependencies, $cache),
+            new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
+            $this->egress(),
+            $cache?->folder,
+        );
+
+        $started = $this->clock->now();
+        $result = $this->ranJob($spec, $started);
+        $microseconds = $this->microsecondsSince($started);
+        $outcome = $this->outcomeOf($result, intdiv($microseconds, 1_000_000));
+        $lastStep = $this->lastStepOf($result, $outcome->log);
+        $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
+
+        // Main's own head only, because later checks run what the store holds and nobody approved a pull request's yet.
+        if ($cache instanceof GatesCacheRun && $head->isMain()) {
+            $this->gatesCache->save($cache, $result, $lastStep);
+        }
+
+        return $outcome;
     }
 
     private function commandOf(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): JobCommand
     {
         $script = $this->filesystem->readFile($this->checkScript);
-        $options = $cache?->scriptArguments() ?? [];
+        $options = $this->gatesCache->scriptArguments($head, $cache);
 
         if ($dependencies instanceof CheckSnapshot) {
             // The script probes the platform again and swaps the install for the generate step only once it copied the snapshot, so a check that cannot use it still installs.
@@ -159,9 +186,13 @@ final readonly class CheckHeadInJob
     /**
      * @return list<JobInput>
      */
-    private function inputsOf(CheckedHead $head, ?CheckSnapshot $dependencies): array
+    private function inputsOf(CheckedHead $head, ?CheckSnapshot $dependencies, ?GatesCacheRun $cache): array
     {
         $inputs = [new JobInput($head->repository, self::MIRROR), ...$head->inputs];
+
+        if ($cache?->lease instanceof GatesCacheLease) {
+            $inputs[] = new JobInput($cache->lease->folder, self::GATES_CACHE);
+        }
 
         if ($dependencies instanceof CheckSnapshot) {
             $inputs[] = new JobInput($dependencies->lease->folder, self::DEPENDENCIES);

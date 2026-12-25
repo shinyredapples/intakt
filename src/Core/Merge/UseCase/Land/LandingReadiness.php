@@ -107,10 +107,13 @@ final readonly class LandingReadiness
         };
     }
 
+    // Only a pull request Intakt opened will land by the move of main; any other one waits for the forge's merge call, so its branch gets no push either (docs/design/05-architecture/08-merge.md, merging others' pull requests).
     private function pullRequestRefusal(LandingPullRequest $pull, string $mainBranch, string ...$heads): ?LandingRefusal
     {
         return match (true) {
+            !$pull->openedByIntakt => LandingRefusal::NotOpenedByIntakt,
             BranchChangeState::Open !== $pull->state => LandingRefusal::PullRequestNotOpen,
+            $pull->isDraft => LandingRefusal::PullRequestDraft,
             $pull->labels->contains(self::HANDS_OFF) => LandingRefusal::PullRequestHandsOff,
             !in_array($pull->head->hash, $heads, true) => LandingRefusal::HeadMoved,
             $pull->base !== $mainBranch => LandingRefusal::BaseNotMain,
@@ -136,7 +139,6 @@ final readonly class LandingReadiness
             $refusal instanceof LandingRefusal => $refusal,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
-            $pull->ofAnotherBot => LandingRefusal::BranchLeftToItsBot,
             default => new BranchTip($branch, $pull->head),
         };
     }

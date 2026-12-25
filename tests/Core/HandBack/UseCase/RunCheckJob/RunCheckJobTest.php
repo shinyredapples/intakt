@@ -129,7 +129,7 @@ final class RunCheckJobTest extends TestCase
             [new JobInput((string) realpath($this->history->mirror), '/input/mirror'), new JobInput((string) realpath($bundle), '/input/handback.bundle')],
             $spec->inputs,
         );
-        self::assertSame(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-check', '/input/mirror', '/input/handback.bundle', 'task', '--'], array_slice([...$spec->command], 0, 8));
+        self::assertSame(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-check', '/input/mirror', '/input/handback.bundle', 'task', '--no-gates-cache', '--'], array_slice([...$spec->command], 0, 9));
         self::assertSame('job-image', $spec->image);
     }
 
@@ -140,7 +140,7 @@ final class RunCheckJobTest extends TestCase
         $this->whenTheJobLeaves(['check-result' => "passed\n"]);
 
         $spec = $this->ranSpec();
-        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], array_slice([...$spec->command], 8));
+        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], array_slice([...$spec->command], 9));
         self::assertSame(['repo.packagist.org', 'api.github.com', 'codeload.github.com'], [...$spec->egress->hosts]);
     }
 

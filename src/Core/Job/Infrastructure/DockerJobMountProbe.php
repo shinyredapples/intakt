@@ -17,7 +17,7 @@ use Symfony\Component\Lock\Exception\ExceptionInterface;
 final readonly class DockerJobMountProbe implements JobMountProbe
 {
     // The folders the user manual lists; JobMountSourcesTest keeps them in step with the classes that hand a job a folder (#4713).
-    public const array FOLDERS = ['var/jobs', 'var/prompts', 'var/review-checkouts', 'var/boot-inputs', 'var/mirrors', 'var/hand-backs', 'var/dependency-snapshots', 'var/dependency-installs', 'var/gates-cache-runs'];
+    public const array FOLDERS = ['var/jobs', 'var/prompts', 'var/review-checkouts', 'var/boot-inputs', 'var/mirrors', 'var/hand-backs', 'var/dependency-snapshots', 'var/dependency-installs', 'var/gates-cache-runs', 'var/gates-caches'];
     public const string MARKER_NOT_FOUND = 'marker not found';
     // Shell builtins only, so it runs in any image with a POSIX shell; read needs the marker's newline to succeed.
     private const string CHECK = 'IFS= read -r seen < "$1" && [ "$seen" = "$2" ]';

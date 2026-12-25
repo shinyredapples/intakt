@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Job\Infrastructure;
 
 use Intakt\Core\Job\Contract\EgressRefusal;
+use Intakt\Core\Job\Contract\HeldLogin;
 
 // Reads Squid's native access log format (https://wiki.squid-cache.org/Features/LogFormat), because that is what the proxy writes.
 final readonly class EgressLog
@@ -23,12 +24,14 @@ final readonly class EgressLog
     /**
      * @return list<EgressRefusal>
      */
-    public function refusalsIn(string $log): array
+    public function refusalsIn(string $log, ?HeldLogin $login = null): array
     {
         preg_match_all(self::REFUSAL, $log, $lines, PREG_SET_ORDER);
         $refusals = [];
 
-        foreach ($lines as [, $method, $target]) {
+        foreach ($lines as [, $method, $logged]) {
+            // Before the cut, because a cut inside the login would leave its start, which no longer reads as the login.
+            $target = $login?->redactedIn($logged) ?? $logged;
             $refusals[$method.' '.$target] ??= new EgressRefusal($method, substr($target, 0, self::MAX_TARGET_BYTES));
         }
 

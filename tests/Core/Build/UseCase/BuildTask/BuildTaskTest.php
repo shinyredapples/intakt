@@ -1075,7 +1075,8 @@ final class BuildTaskTest extends TestCase
         self::assertSame(self::IMAGE, $this->checked->image);
         self::assertSame([realpath(new Mirrors($this->mirrors)->pathOf('alpha')), RunCheckJob::MIRROR], [$this->checked->inputs[0]->hostPath, $this->checked->inputs[0]->containerPath]);
         self::assertSame(RunCheckJob::BUNDLE, $this->checked->inputs[1]->containerPath);
-        self::assertSame(['feat/task', '--', ...new PhpGate()->checkSteps(null)], array_slice([...$this->checked->command], 6));
+        // Without a gates cache, because the sample project has no lock file.
+        self::assertSame(['feat/task', '--no-gates-cache', '--', ...new PhpGate()->checkSteps(null)], array_slice([...$this->checked->command], 6));
     }
 
     public function testAFailureAtThePrePushCheckEndsThereWithItsExitCodeRecordedNothingOfItsLogAndNoPush(): void
@@ -1403,6 +1404,20 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['task', 'mirror', 'clone', 'build_job'], array_column($ledger->payloads(), 'step'));
         self::assertSame(['passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
         self::assertSame(BuildVerdict::NoCommits->reason(), $ledger->payloads()[3]['failure']);
+    }
+
+    public function testABuildJobThatCannotReadItsLoginFailsTheBuildJobStepNamingTheLogin(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, RunBuildJob::LOGIN_NOT_READ), OutputFiles::of([RunBuildJob::LOG => "the login cannot be read\n"])));
+        $this->runner = $runner;
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::BuildJob, 'the build job could not read its login'], [$outcome->last, $outcome->failure]);
+        self::assertSame(['build_job', 'failed', 'the build job could not read its login'], [$ledger->payloads()[3]['step'], $ledger->payloads()[3]['outcome'], $ledger->payloads()[3]['failure']]);
+        self::assertNull($this->remoteTip());
     }
 
     public function testAQuestionThatBreaksTheQuestionRuleEndsAtTheBuildJobStepWithItsVerdictAndParksNothing(): void
@@ -2543,7 +2558,7 @@ final class BuildTaskTest extends TestCase
         $files = new HandBackFile($checkout, $this->handBackFiles, $this->mirrors.'-hand-backs');
         $jobs = new CheckJobsFor($this->mirrors.'-checks');
         $dependencies = $jobs->dependencies($this->checkRunner, new PhpGate());
-        $heads = new CheckHeadInJob($dependencies, $jobs->mainGatesCache($this->checkRunner, new PhpGate()), $this->checkRunner, new PhpGate(), new Filesystem(), $this->checkClock, new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
+        $heads = new CheckHeadInJob($dependencies, $jobs->gatesCache($this->checkRunner, new PhpGate()), $this->checkRunner, new PhpGate(), new Filesystem(), $this->checkClock, new StoredCheckResults(DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]), new NullLogger()), self::CHECK_SCRIPT);
         $checkJobs = new RunCheckJob($checks, new LostContentCheck($git), $heads);
 
         // The parked-task table alone, because a parking that works is proven on the install's own database in BuildTaskParksOnSqliteTest.

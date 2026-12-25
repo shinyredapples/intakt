@@ -64,5 +64,7 @@ framework:
             Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async
             # Queued in the transaction that gave its head the landing slot, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.
             Intakt\Core\Merge\UseCase\Land\Land: async
+            # Queued in the transaction that records the push to main, so a worker killed during the push leaves a job that reads main back.
+            Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding: async
             # Queued in the transaction that ends the landing turn, so the watcher takes its locks after the slot's are released.
             Intakt\Core\Merge\Contract\MergeLeftUnlanded: async
