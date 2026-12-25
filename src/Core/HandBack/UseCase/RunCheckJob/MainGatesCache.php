@@ -114,6 +114,11 @@ final readonly class MainGatesCache
         return null === $platform ? null : GatesCacheKey::of($listing, $platform);
     }
 
+    private function warnNotSaving(CheckedHead $head, string $reason): void
+    {
+        $this->logger->warning(self::NOT_SAVING, ['head' => $head->commit, 'reason' => $reason]);
+    }
+
     // A failed probe costs only the cache, because the check itself may still run; an engine that is down fails the check's own job next.
     private function platformOf(CheckedHead $head): ?string
     {
@@ -170,11 +175,6 @@ final readonly class MainGatesCache
     private function warn(string $message, string $commit, Throwable $failure): void
     {
         $this->logger->warning($message, ['head' => $commit, 'exception' => $failure]);
-    }
-
-    private function warnNotSaving(CheckedHead $head, string $reason): void
-    {
-        $this->logger->warning(self::NOT_SAVING, ['head' => $head->commit, 'reason' => $reason]);
     }
 
     private function release(GatesCacheRun $run): void
