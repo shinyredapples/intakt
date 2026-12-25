@@ -1,0 +1,50 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Merge\Infrastructure;
+
+use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Merge\Domain\LandingAttempt;
+use Intakt\Core\Merge\Domain\LandingIdentity;
+use Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding;
+use Intakt\Core\Merge\UseCase\Land\Land;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+
+// Run inside LandingSlots::inTurnOf, so the attempt, its ledger line and the job that finishes it commit together.
+final readonly class AttemptRecords
+{
+    // A push takes seconds, so the first look after this wait usually finds main moved instead of a push still running.
+    private const int FIRST_LOOK_AFTER_MILLISECONDS = 10_000;
+
+    public function __construct(
+        private LandingAttempts $attempts,
+        private LandingTurns $turns,
+        private MessageBusInterface $commands,
+        private ClockInterface $clock,
+    ) {
+    }
+
+    // The finishing job is queued before the push and not after it, because a worker killed in between must leave somebody who reads main back.
+    public function open(Land $land, BranchMerge $landing): bool
+    {
+        $isFirst = $this->attempts->open(new LandingAttempt($land->project, $land->change, $landing->head, $landing->main, $landing->branch, $landing->mainBranch, LandingIdentity::App, $land->turn, $this->clock->now()));
+        if ($isFirst) {
+            $this->turns->record(LedgerEventKind::LandingAttempted, $land->project, ['change' => $land->change, 'head' => $landing->head, 'main' => $landing->main, 'identity' => LandingIdentity::App->value]);
+            $this->commands->dispatch(new FinishLanding($land->project, $land->change, $landing->head, $landing->main), [new DelayStamp(self::FIRST_LOOK_AFTER_MILLISECONDS)]);
+        }
+
+        return $isFirst;
+    }
+
+    public function settle(LandingAttempt $attempt, MainStanding $outcome): void
+    {
+        if ($this->attempts->settle($attempt, $outcome, $this->clock->now()) && MainStanding::Landed === $outcome) {
+            $this->turns->record(LedgerEventKind::HeadLanded, $attempt->project, ['change' => $attempt->change, 'head' => $attempt->head, 'main' => $attempt->main, 'identity' => $attempt->identity->value]);
+        }
+    }
+}

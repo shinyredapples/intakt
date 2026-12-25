@@ -13,11 +13,18 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\ReadyHead;
+use Intakt\Core\Merge\Infrastructure\AttemptRecords;
+use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Merge\UseCase\CheckLandingSlots\CheckLandingSlotsHandler;
+use Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding;
+use Intakt\Core\Merge\UseCase\FinishLanding\FinishLandingHandler;
+use Intakt\Core\Merge\UseCase\FinishLanding\LandedBranch;
+use Intakt\Core\Merge\UseCase\FinishLanding\LandedTask;
+use Intakt\Core\Merge\UseCase\FinishLanding\LandingUnfinished;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
@@ -49,6 +56,9 @@ final class LandingRig implements MessageBusInterface
 
     /** @var list<MergeLeftUnlanded> */
     public array $unlanded = [];
+
+    /** @var list<FinishLanding> */
+    public array $finishing = [];
 
     // A project whose jobs the queue refuses, so a test can fail the enqueue after the ledger appended the promotion.
     public ?string $refusingJobsOf = null;
@@ -83,6 +93,10 @@ final class LandingRig implements MessageBusInterface
 
         if ($message instanceof Land) {
             $this->queued[] = $message;
+        }
+
+        if ($message instanceof FinishLanding) {
+            $this->finishing[] = $message;
         }
 
         if ($message instanceof MergeLeftUnlanded) {
@@ -121,6 +135,42 @@ final class LandingRig implements MessageBusInterface
     public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead
     {
         return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new LandingJobLocks($locks ?? $this->lockFactory));
+    }
+
+    public function attempts(): LandingAttempts
+    {
+        return new LandingAttempts($this->connection);
+    }
+
+    public function records(): AttemptRecords
+    {
+        return new AttemptRecords($this->attempts(), $this->turns(), $this, $this->clock);
+    }
+
+    public function finish(LandedForge $forge): FinishLandingHandler
+    {
+        return new FinishLandingHandler(
+            new LandingJobLocks($this->lockFactory),
+            $this->attempts(),
+            $this->records(),
+            $this->slots(),
+            $this->world,
+            new LandedTask($this->world, $this->world, $forge),
+            new LandedBranch($this->world, $forge, $forge, [$forge], $this->attempts(), $this->clock),
+            $this->clock,
+        );
+    }
+
+    // What the job came back with, so a test decides when the next delivery runs.
+    public function deliverFinish(FinishLanding $job, LandedForge $forge): ?LandingUnfinished
+    {
+        try {
+            $this->finish($forge)($job);
+        } catch (LandingUnfinished $unfinished) {
+            return $unfinished;
+        }
+
+        return null;
     }
 
     // One delivery as Messenger makes it; a held job is answered instead of thrown, so a test decides when it comes back.
@@ -186,7 +236,7 @@ final class LandingRig implements MessageBusInterface
     public function lines(): array
     {
         $lines = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingMergePrepared, LedgerEventKind::LandingSlotReleased) as $recorded) {
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::LandingSlotTaken, LedgerEventKind::LandingHandedOff, LedgerEventKind::LandingRefused, LedgerEventKind::LandingMergePrepared, LedgerEventKind::LandingAttempted, LedgerEventKind::HeadLanded, LedgerEventKind::LandingSlotReleased) as $recorded) {
             $lines[] = $this->lineOf($recorded);
         }
 
@@ -198,6 +248,6 @@ final class LandingRig implements MessageBusInterface
         $fields = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
         assert(is_array($fields));
 
-        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true, 'merged' => true])));
+        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true, 'merged' => true, 'main' => true, 'identity' => true])));
     }
 }
