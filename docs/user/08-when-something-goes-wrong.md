@@ -121,13 +121,13 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 - **What you see:** a missing or withdrawn review; `intakt:lanes:handed-over` lists head and reason.
 - **Why:** only main started. Empty-log timeouts retry once, refused downloads three times.
-- **What to do:** fix and push.
+- **What to do:** push a fix; after a refused download, any new commit.
 
 ## Main does not boot: "Operation not permitted"
 
-- **What you see:** the boot gate says main does not boot; its log shows `exec: ... Operation not permitted`.
+- **What you see:** the boot gate's log shows `exec: ... Operation not permitted`.
 - **Why:** the review image was built before Intakt removed file capabilities, or a program on its `PATH` carries one.
-- **What to do:** rebuild it with `intakt:job:build-image --kind=review` and run the boot again ([details](../reference/user-manual.md#job-images)).
+- **What to do:** rebuild it with `intakt:job:build-image --kind=review` and boot main again ([details](../reference/user-manual.md#job-images)).
 
 ## A step stops because the disk is low
 
