@@ -188,7 +188,7 @@ final class NewestHandOverTest extends KernelTestCase
         self::assertTrue($this->rows->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR), $subject))->succeeded());
     }
 
-    // Each pass asks in the watcher's order and a worker then takes what it queued.
+    // Asked in the watcher's order and delivered after each pass, because the overwriting shows only once a later pass reads what the earlier one published.
     private function passes(int $count): void
     {
         $modes = new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']);
