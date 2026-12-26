@@ -79,7 +79,7 @@ When a provider limits a call, the account that made it cools down until the res
 
 Before the answer's first chunk, the call moves at once to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands anyway. With all out, the review ends blocked; with none, the reviewer waits out the reset. When no pause can be saved, it waits anyway.
+With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. With all out, the review ends blocked; with none, the reviewer waits out the reset. When no pause can be saved, it waits anyway.
 
 The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 

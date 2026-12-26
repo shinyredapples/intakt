@@ -349,37 +349,6 @@ final class SubstituteTurnsTest extends KernelTestCase
         return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null, tags: array_values($tags))], [], []);
     }
 
-    private static function proven(Severity $severity, FindingTag ...$tags): Verdict
-    {
-        return self::changes($severity, ...$tags)->provedBy(ApprovalProof::CheckoutRead);
-    }
-
-    private function judgeAFirstHead(): void
-    {
-        $this->fixture->start(2);
-        $vendor = new VerdictPerRole([self::FIRST => self::changes(Severity::P1)]);
-        $this->deliver(0, $vendor);
-        $this->deliver(1, $vendor);
-        $this->judgeLast($vendor);
-    }
-
-    private function judgeLast(Vendor $vendor): void
-    {
-        $judging = array_last($this->fixture->judgings());
-        self::assertInstanceOf(DecideRound::class, $judging);
-        $this->fixture->judge($vendor)($judging);
-    }
-
-    /**
-     * @return list<Decision>
-     */
-    private function countedVotes(): array
-    {
-        $reading = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
-
-        return array_values($reading->votesOf($this->reviewer(3)->round()->id()->toRfc4122()));
-    }
-
     /**
      * @param list<string>           $out
      * @param array<string, Verdict> $verdicts
@@ -421,5 +390,36 @@ final class SubstituteTurnsTest extends KernelTestCase
     private function recorded(LedgerEventKind $kind): int
     {
         return count(array_filter($this->fixture->ledgerKinds(), static fn (LedgerEventKind $recorded): bool => $kind === $recorded));
+    }
+
+    private function judgeAFirstHead(): void
+    {
+        $this->fixture->start(2);
+        $vendor = new VerdictPerRole([self::FIRST => self::changes(Severity::P1)]);
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+        $this->judgeLast($vendor);
+    }
+
+    private static function proven(Severity $severity, FindingTag ...$tags): Verdict
+    {
+        return self::changes($severity, ...$tags)->provedBy(ApprovalProof::CheckoutRead);
+    }
+
+    private function judgeLast(Vendor $vendor): void
+    {
+        $judging = array_last($this->fixture->judgings());
+        self::assertInstanceOf(DecideRound::class, $judging);
+        $this->fixture->judge($vendor)($judging);
+    }
+
+    /**
+     * @return list<Decision>
+     */
+    private function countedVotes(): array
+    {
+        $reading = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
+
+        return array_values($reading->votesOf($this->reviewer(3)->round()->id()->toRfc4122()));
     }
 }
