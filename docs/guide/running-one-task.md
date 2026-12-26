@@ -46,7 +46,7 @@ flowchart LR
 
    If the work adds no test, or its new test already passes before the fix, the test proves nothing: the step fails and nothing is pushed.
 7. **Push:** it signs the commits with its own key and pushes the branch. It stops, with nothing pushed, when the remote's default branch is no longer the main checked; run the command again to follow it.
-8. **Pull request:** it opens the branch's pull request as Intakt's GitHub App, or updates the one it opened before. When another run of the task wrote it, or tried to, after this run's push, this run stops here. A fresh run of the task can try again, and may reuse a matching result that is already recorded. It also stops when the project's main branch became another one after the push.
+8. **Pull request:** it opens the branch's pull request as Intakt's GitHub App, or updates the one it opened before. When another run of the task wrote it, or tried to, after this run's push, this run stops here. A fresh run can try again, and may reuse a matching recorded result. It also stops when the project's main branch became another one after the push.
 
 ## How a build signs in
 
@@ -54,11 +54,11 @@ The Developer works on your Claude subscription, but its container never holds t
 
 1. Intakt picks one of your Claude accounts ([which one](accounts-and-costs.md)).
 2. It gives the login to the job's **proxy**, a doorkeeper outside that container. The Developer gets a random pass that works only there and ends with the job.
-3. The proxy swaps the pass for the login and sends the request on to the AI company, only for the two kinds the work needs.
+3. The proxy swaps the pass for the login and sends on only the two kinds of request the work needs.
 
 So no command of the Developer can read the login or publish it. Intakt still looks: it blanks the login in commit messages and stops when a file, the description or a question holds it.
 
-While the job runs, at most an hour, the commands can use your account through the proxy.
+While the job runs, at most an hour, the commands can use your account through the proxy. No real login has been tried yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
 ## Where it stops
 

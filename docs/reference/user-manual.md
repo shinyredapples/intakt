@@ -2383,7 +2383,9 @@ When the list of open issues comes back incomplete, or a read of comments, miles
 
 ### Closing finished umbrellas
 
-The task a split leaves open as the umbrella of its parts ([Sizing a new task](#sizing-a-new-task)) closes once every part is closed. The code that picks the next task does this in each round, but nothing runs that pick yet, so run `php bin/console intakt:umbrellas:close <project>`. It reads the open issues once, like `intakt:queue:show`, and closes each umbrella of a finished split that is still open while none of its parts is: first one comment `All parts are closed (#a, #b), so this umbrella is closed.`, then the close as completed (the installation's `issues:write` permission). It prints `Closed umbrella #<issue>: all parts are closed (#a, #b).` for each, or `No umbrella has every part closed.`
+The task a split leaves open as the umbrella of its parts ([Sizing a new task](#sizing-a-new-task)) closes once every part is closed. A worker does this when it picks a task for a free build slot ([Running a build](#running-a-build)). To do it yourself, run `php bin/console intakt:umbrellas:close <project>`.
+
+The command reads the open issues once, like `intakt:queue:show`, and closes each umbrella of a finished split that is still open while none of its parts is: first one comment `All parts are closed (#a, #b), so this umbrella is closed.`, then the close as completed (the installation's `issues:write` permission). It prints `Closed umbrella #<issue>: all parts are closed (#a, #b).` for each, or `No umbrella has every part closed.`
 
 The parts are the ones the split recorded in the project's current repository, never issues the umbrella's text or comments name. A split that stopped before its end closes nothing. Before it closes an umbrella, the command asks GitHub for each part on its own: a part that is still open, or was moved to another repository, keeps the umbrella open. When the list of open issues comes back incomplete, nothing is closed and the command exits with an error. A part GitHub cannot read or a close GitHub refuses is named with its reason, the command exits with an error, and the next run tries again without a second comment. When two runs close the same umbrella at once, one of them leaves it to the other. An umbrella you reopen after Intakt's closing comment is left open. One you had reopened before that comment is closed like any other.
 
@@ -2499,7 +2501,7 @@ The proxy comes from its own image, which you build once on the machine that run
 docker build -t intakt-egress-proxy docker/egress-proxy
 ```
 
-Build it again after an update that changes `docker/egress-proxy/`. An automated build and a Claude Code review job sign in through this proxy. With an image built before the proxy could do that, the proxy never gets ready, and the build or the reviewer fails. To see your own login work there before the first job, follow [the owner's check](../architecture/job-containers.md#the-owners-check).
+Build it again after an update that changes `docker/egress-proxy/`. An automated build and a Claude Code review job sign in through this proxy. With an image built before the proxy could do that, the proxy never gets ready, and the build or the reviewer fails. No real login has been tried there yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) before the first build or Claude Code review job. Intakt does not wait for it.
 
 Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
 
@@ -3739,7 +3741,7 @@ Nothing posts the question to the issue yet. A complete bug task's Developer pro
 
 The build job signs in with your Claude subscription. It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's [proxy](#job-containers); the job itself gets no key or token, only a random pass for that proxy, which ends with the job.
 
-So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the two kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way.
+So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the two kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way. No real login has been tried yet, so do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
 With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`; `intakt:team` shows why each account was left out and until when.
 

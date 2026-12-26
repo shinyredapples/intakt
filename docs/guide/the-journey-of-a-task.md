@@ -29,11 +29,13 @@ flowchart TD
   q --> order[Order today: tasks with an open pull request first,<br/>then the others,<br/>each group by priority (urgent first),<br/>then pull requests: sent back, needing main, the rest;<br/>new tasks: the milestone due first]
 ```
 
-Intakt does not yet take tasks from the queue on its own, but you can already look at the queue: the console command `intakt:queue:show`, with the project's name, lists the tasks in the order of the last box, then the tasks held back, each with the reason. A task with an open pull request, also one found only by its branch, stands in the first group and is marked `(rework of #<pull request>)`. If Intakt could not read the whole list of open tasks, it shows no order at all and says so, because an order made from part of the list could put the wrong task first.
+Once you [start the builds](../user/11-giving-intakt-a-labelled-share.md#start-the-builds), Intakt takes tasks from this queue and builds each new one. It does not build reworks on its own yet.
+
+To see the queue, run `intakt:queue:show` with the project's name. It lists the tasks in the order of the last box, then the tasks held back, each with the reason. A task with an open pull request, also one found only by its branch, stands in the first group and is marked `(rework of #<pull request>)`. If Intakt could not read the whole list of open tasks, it says so and shows no order.
 
 Planned: the design adds to this order: open pull requests first (an approved one before all others), then urgent tasks, then milestone by milestone with priority within a milestone; milestones due on the same day, or with no due date, share one turn, and priority decides between their tasks. The rules below are designed, not running.
 
-What runs today: `intakt:build:task`, with a project and an issue number, builds that one task, checks it and opens its pull request ([running one task](running-one-task.md)). A `bug` task that misses one of its four parts stops before the build with a question instead ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
+You can also start one task yourself: `intakt:build:task`, with a project and an issue number, builds it, checks it and opens its pull request ([running one task](running-one-task.md)). A `bug` task that misses one of its four parts stops before the build with a question instead ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
 
 Planned: within one priority and milestone, a task that other tasks wait on (directly or further down the chain) goes before an older one, so the work that frees the most tasks starts first. It never jumps ahead of a higher priority or a milestone due earlier.
 
@@ -52,7 +54,7 @@ While the review cap is full, an `urgent` task starts before the fix, which keep
 - *(Planned:)* **Two new tasks touching the same files** are built one after the other: when Intakt is confident which files a task will touch, a free Developer skips a task whose files another change is still working on and takes the next one, unless no task of the same milestone, priority and kind is free, so they don't trip over each other; everything else can run in parallel. A task first in line on the longest chain of waiting work in its milestone keeps its place and is never skipped this way.
 - *(Planned:)* **A task with an open pull request never waits** because another task is changing the same files.
 - *(Planned:)* **A follow-up waits for the pull request it follows** to be merged, so it is built on top of the finished change instead of beside it. Closing the task is not enough: any task that waits for a pull request starts only once that pull request is really merged.
-- *(Planned:)* **A task held back for files only lets a task of the same milestone, priority and kind go ahead, and only one that touches none of the files in flight**; if there is none, it is built anyway, so a later milestone never jumps ahead this way. A task first in line on the longest chain of waiting work in its milestone is never held back for its files. Today no task is held back for its files; the whole rule arrives with the build lane.
+- *(Planned:)* **A task held back for files only lets a task of the same milestone, priority and kind go ahead, and only one that touches none of the files in flight**; if there is none, it is built anyway, so a later milestone never jumps ahead this way. A task first in line on the longest chain of waiting work in its milestone is never held back for its files. Today no task is held back for its files.
 - *(Planned:)* **A blocked or waiting task** is passed over, and the next task in line is built instead, even one of a later milestone.
 - **Pace:** how many Developers run at once depends on how much of the week's AI allowance is left (see [Spending wisely](how-intakt-works.md#spending-wisely)).
 

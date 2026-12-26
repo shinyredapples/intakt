@@ -8,6 +8,8 @@ Your team already has a loop that builds issues. You want Intakt to take a few o
 
 **Builds use your Claude account.** Each one signs in with your Claude subscription. The commands it runs cannot read the login, but they can use the account while the build runs ([how a build signs in](../guide/running-one-task.md#how-a-build-signs-in)).
 
+**Not tried with a real login yet.** Do the owner's check, step 5 of [the setup](#set-up-the-project), before the first build. Intakt does not wait for it.
+
 ## Decide what is Intakt's
 
 1. Pick the label. It is `intakt`, unless the project's `watch` section names another `eligibility_label`. Use a name your other loop does not build from.
@@ -39,14 +41,15 @@ These steps are for an install from a clone with PHP, Docker and `gitleaks` on t
    php bin/console intakt:job:build-image /path/to/alpha intakt-job/alpha:review --kind=review
    ```
 
-5. Create the key Intakt signs its commits with:
+5. Do [the owner's check](../architecture/job-containers.md#the-owners-check) with your own login. Its last step is your decision: whether the AI company's terms allow this use.
+6. Create the key Intakt signs its commits with:
 
    ```
    mkdir -p var/data/keys
    ssh-keygen -t ed25519 -N '' -f var/data/keys/signing_key
    ```
 
-6. Run `php bin/console cache:clear`.
+7. Run `php bin/console cache:clear`.
 
 ## Check the list
 
