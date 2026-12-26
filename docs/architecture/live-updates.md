@@ -118,6 +118,8 @@ Plan task T21, parts 1 to 3 (design: [Dashboard](../design/05-architecture/13-da
 
   `ShowReviewController` passes the topics of the rounds that are neither judged nor ended (`ReviewedRound::hasEnded()`: blocked with no outcome in time or by a replaced head, or failed because the judging failed) from `topicOf()` as the page's `topics` to the shell's single `turbo_stream_from` (above): a `<turbo-mercure-stream-source private>` whose address and subscriber cookie the Mercure bundle makes locally from `MERCURE_JWT_SECRET`, so rendering never calls the hub.
 
+  A round ended by a replaced head keeps its topic while one of its reviewers can still be stopped (`ReviewedRound::stoppableReviewers()`, #5958), so that reviewer's row takes its outcome and loses its Stop without a reload. Its other streams find no target on the page.
+
   The page holds the elements the streams target: `round-<id>-state` (the same words the stream sends), and in `round-<id>-live` of the latest round while it is unjudged and has not ended (in the live log beside the timeline, see [Dashboard](dashboard.md)), per started reviewer, `templates/dashboard/_live_reviewer.html.twig`: `reviewer-<id>-activity` (a list) and `reviewer-<id>-text`, where `<id>` is the reviewer id the publisher uses, under a heading that follows one 24 px code reviewer head (see Characters in [Dashboard](dashboard.md)).
 
   A reviewer that starts after the page was loaded gets the same block from its first update: the tool-call and text streams begin with `stream/_reviewer_placed.stream.html.twig`, an `append` to `targets="#round-<id>-live:not(:has(#reviewer-<id>-text))"`, which matches nothing once the block exists, so a known reviewer keeps its text.

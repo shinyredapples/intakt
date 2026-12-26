@@ -461,9 +461,11 @@ The round runs in the workers; the new round's page shows its progress live, and
 
 Intakt removes the snapshot once the round is judged, or once every Code reviewer of a round ended by a newer push is done. Any other round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
 
-The dashboard has no login: anyone who can reach the dashboard's address on the computer can press the button. Each reviewer that is still running in a round that is neither judged nor blocked has a "Stop this reviewer" button in its row. Pressing it records a stop request in the ledger (`reviewer_stop_requested`, naming the round and the reviewer) and returns to the page with a line saying so.
+The dashboard has no login: anyone who can reach the dashboard's address on the computer can press the button. Each reviewer that is still running in a round that is neither judged nor ended has a "Stop this reviewer" button in its row. Pressing it records a stop request in the ledger (`reviewer_stop_requested`, naming the round and the reviewer) and returns to the page with a line saying so.
 
-A reviewer that has already answered, failed or been blocked, or a round that is judged or has ended, has no button and a post for it is refused with `404`, except that a post while no reviewer of the round runs returns to the page with the line "No reviewer runs in this round right now, so nothing was stopped.".
+A round that ended because a newer push replaced its head keeps that button on the Full record for a reviewer whose call is still running, because nobody will use its verdict.
+
+A reviewer that has already answered, failed or been blocked, or a round that is judged or has ended in another way, has no button, and a post for it is refused with `404`. A post while no reviewer runs in a round that is in review, or that a newer push ended, returns to the page with the line "No reviewer runs in this round right now, so nothing was stopped.".
 
 The worker running that reviewer looks for the request each time the reviewer reports progress (a call to the model, a tool call, a piece of streamed text) and stops it at the next one. A stop pressed while the reviewer waits to be tried again, or before its call to the model starts, still lands at its next progress update.
 
@@ -580,6 +582,8 @@ The checks Intakt runs on a verdict it could read (a malformed tool call, a find
 The reviewer is then asked once more (the second try's text replaces it, as below) or, on a second refused answer, fails, and the refused verdict never counts.
 
 The review page of a round that is not judged yet and has not ended (blocked with no outcome in time or because a newer push replaced its head, or failed because its judging failed) shows them without a reload: the round's "N of M reviewers finished" line and its "N of M reviewers started" line under Reviewers, and the same count in the current state block.
+
+A round ended by a newer push still changes by itself while one of its reviewers runs.
 
 The block goes once the Code reviewers' verdict step decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
 
@@ -1947,7 +1951,7 @@ When a pull request gets a new head while an earlier round's verdicts exist, the
 
 A Code reviewer of such a round that has not started yet, or whose worker stopped, then makes no model call. It ends as blocked with the reason `a newer push replaced the head under review`, and the round publishes no comment and no status. A call already running goes on. A round whose reviewers had all finished before the push is still judged and published.
 
-The dashboard shows a round that ended this way as **Blocked** with that reason, on the board and on its review page, and no longer as in progress. `intakt:status` lists it under `last_outcomes` with `end` `head_replaced`, until a later round of the change ends.
+The dashboard shows a round that ended this way as **Blocked** with that reason, on the board and on its review page, and no longer as in progress. A reviewer whose call is still running keeps its "Stop this reviewer" button on the Full record. `intakt:status` lists it under `last_outcomes` with `end` `head_replaced`, until a later round of the change ends.
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 
