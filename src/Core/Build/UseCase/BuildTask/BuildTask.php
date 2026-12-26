@@ -71,6 +71,7 @@ final readonly class BuildTask
         private EarlierBuildJobs $earlierJobs,
         private FileBuildRemainder $remainders,
         private BuildLogin $login,
+        private ContinuedBuildJob $continued,
     ) {
     }
 
@@ -244,7 +245,7 @@ final readonly class BuildTask
         }
 
         try {
-            $outcome = $this->builds->run($this->jobOf($request, $run, $task));
+            $outcome = $this->continued->outcomeOf($request, $run, $this->jobOf($request, $run, $task));
         } catch (BuildRoutingNotConfigured|BuildLoginUnprotected|EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
             return $failure->getMessage();
         } catch (BuildJobEndFailed $failure) {

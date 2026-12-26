@@ -67,7 +67,7 @@ final readonly class RunBuildJob
     // Apart from the usage, because build.sh writes it from the stream only after the session, so a job killed during it hands back usage without these figures.
     public const string CONTEXT = 'context.log';
 
-    // What the session's model said and none of its tool results, for the account that continues the build after a vendor limit.
+    // Without the tool results, because they must not leave the job; for the account that continues the build after a vendor limit.
     public const string CONVERSATION = 'conversation.log';
 
     // Written by build.sh while the session runs, so the watch of the running build sees its commits' content, whether a command of the session runs and fingerprints of its last tool steps, which the bundle shows only once the session ended.
@@ -147,7 +147,7 @@ final readonly class RunBuildJob
     #[NoDiscard]
     public function run(BuildJob $job): BuildJobOutcome
     {
-        return $this->ran($job)->ofJobHolding($job->login);
+        return $this->ran($job)->of($job);
     }
 
     // For a caller that picks a login, because a tier on another provider starts no job.

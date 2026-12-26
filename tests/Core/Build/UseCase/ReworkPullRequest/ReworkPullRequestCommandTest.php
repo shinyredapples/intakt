@@ -160,6 +160,7 @@ use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Build\NeverLimitedBuilds;
 use Intakt\Tests\Core\Build\OneLogin;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
@@ -264,6 +265,8 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 // On the install's SQLite ledger, so each decision and opening is read back as the next run of the command reads it.
 final class ReworkPullRequestCommandTest extends KernelTestCase
 {
+    use NeverLimitedBuilds;
+
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string BLOCKER_MERGE = '4871999999999999999999999999999999999999';
@@ -2004,7 +2007,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $this->ledger, self::createStub(ManagerRegistry::class), new MockClock());
         $branches = $this->branchPush();
 
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger), new FileBuildRemainder(self::createStub(TaskParts::class)), new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger), new FileBuildRemainder(self::createStub(TaskParts::class)), new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin), $this->neverLimited($builds, $checkout, $files));
     }
 
     // Keeps the branch each push names and fails a test that opens a pull request, because a rework pushes to the one that is open.

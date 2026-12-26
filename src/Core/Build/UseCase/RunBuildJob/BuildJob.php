@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Build\Contract\BuildBrief;
+use Intakt\Core\Build\Contract\HandOff;
 use Intakt\Core\Build\Domain\TaskSoFar;
 use Intakt\Core\Job\Contract\JobId;
 
@@ -25,7 +26,19 @@ final readonly class BuildJob
         public TaskSoFar $earlier = new TaskSoFar(0, 0),
         // Held by the job's proxy, never by the job; none for a job started by hand, because nothing there checks what comes back for it.
         public ?AccountLogin $login = null,
+        // The head an earlier session of the same run pushed, because the branch is no longer where the run found it.
+        public ?string $pushedHead = null,
     ) {
+    }
+
+    public function continuing(?HandOff $handOff): self
+    {
+        return clone($this, ['brief' => $this->brief->continuing($handOff)]);
+    }
+
+    public function continuedOn(AccountLogin $login, ?string $pushedHead, TaskSoFar $earlier): self
+    {
+        return clone($this, ['login' => $login, 'pushedHead' => $pushedHead, 'earlier' => $earlier]);
     }
 
     // Length-prefixed, so no project and branch pair names another pair's job; one id per pair, so the runner refuses a second build of a branch while one runs.

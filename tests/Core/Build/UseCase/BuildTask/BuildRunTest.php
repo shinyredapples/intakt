@@ -136,6 +136,17 @@ final class BuildRunTest extends TestCase
         self::assertSame($accepted, $run->pullRequestHead);
     }
 
+    public function testAQuestionAfterAHandOffBelongsToTheHeadTheRunPushedAndOtherwiseToTheOneItStartedFrom(): void
+    {
+        $accepted = new PullRequestHead(new ChangeId('https://github.com/acme/alpha/pull/3'), new CommitId(str_repeat('a', 40)));
+        $rework = new BuildRun('alpha', 7, self::RUN, new Rework([], null, 'text'), $accepted);
+        $asked = new BuildJobOutcome(BuildVerdict::Asked);
+
+        self::assertEquals(new PullRequestHead($accepted->change, new CommitId(str_repeat('b', 40))), $rework->pullRequestHeadAfter($asked->pushedAt(str_repeat('b', 40))));
+        self::assertSame([$accepted, $accepted], [$rework->pullRequestHeadAfter($asked), $rework->pullRequestHeadAfter(null)]);
+        self::assertNull(new BuildRun('alpha', 7, self::RUN)->pullRequestHeadAfter($asked->pushedAt(str_repeat('b', 40))));
+    }
+
     public function testAFirstBuildClonesTheBranchWhereverItIsAndParksWithoutAHead(): void
     {
         $request = new BuildTaskRequest('alpha', 7, 'remote', 'feat/task-7', 'clone', 'image');

@@ -8,6 +8,8 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -60,6 +62,7 @@ use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
+use Intakt\Core\Build\UseCase\BuildTask\ContinuedBuildJob;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
 use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
 use Intakt\Core\Build\UseCase\BuildTask\FileBuildRemainder;
@@ -76,6 +79,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteRefused;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
+use Intakt\Core\Build\UseCase\BuildTask\StoppedWork;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\BuildTask\TaskNotParked;
 use Intakt\Core\Build\UseCase\BuildTask\TaskRunMarker;
@@ -182,6 +186,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -207,6 +212,7 @@ use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\GitHubForge\Contract\IssueReads;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Build\NeverLimitedBuilds;
 use Intakt\Tests\Core\Build\OneLogin;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ReadBackLedger;
@@ -246,6 +252,8 @@ use Symfony\Component\Process\Process;
 use Symfony\Component\Uid\Uuid;
 
 #[CoversClass(BuildTask::class)]
+#[CoversClass(ContinuedBuildJob::class)]
+#[CoversClass(StoppedWork::class)]
 #[UsesClass(LockedTaskRuns::class)]
 #[UsesClass(TaskRunMarker::class)]
 #[UsesClass(FileBuildRemainder::class)]
@@ -413,6 +421,8 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(HeadReview::class)]
 final class BuildTaskTest extends TestCase
 {
+    use NeverLimitedBuilds;
+
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
 
@@ -2107,6 +2117,41 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['feat/task', $this->remoteTip()], [$rows[6]['branch'], $rows[6]['head']]);
     }
 
+    public function testAReworkStoppedAtALimitGoesOnFromTheHeadItPushedAndItsLastPushIsAccepted(): void
+    {
+        $ledger = new InMemoryLedger();
+        $sentBack = $this->sentBack($ledger);
+        $before = count($this->stepsIn($ledger));
+        $this->logins = self::createStub(AccountLogins::class);
+        $this->logins->method('claudeCode')->willReturnOnConsecutiveCalls(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), ['default', 'team']));
+        $this->runner = $this->limitedBefore($this->reworkingRunner());
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Push, null], [$outcome->last, $outcome->failure]);
+        self::assertSame([$this->jobStartedAt, $sentBack], explode("\n", trim($this->git(['rev-parse', 'feat/task^', 'feat/task^^'], $this->remote->path))));
+        self::assertSame(['three', 'unfinished'], [$this->git(['show', 'feat/task:c.txt'], $this->remote->path), $this->git(['show', 'feat/task:e.txt'], $this->remote->path)]);
+        self::assertCount(7, array_slice($this->stepsIn($ledger), $before));
+    }
+
+    public function testABuildLimitedOnEveryAccountItGetsEndsAfterTheMostHandOffs(): void
+    {
+        $started = 0;
+        $this->logins = self::createStub(AccountLogins::class);
+        $this->logins->method('claudeCode')->willReturnCallback(static function () use (&$started): AccountLogin {
+            return new AccountLogin(new Account(Provider::ClaudeCode, 0 === ++$started % 2 ? 'team' : 'default'), 'PLANT-login');
+        });
+        $this->runner = self::createStub(JobRunner::class);
+        $this->runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]), vendorLimit: new VendorLimit(null)));
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::BuildJob, BuildJobOutcome::AT_A_LIMIT], [$outcome->last, $outcome->failure]);
+        self::assertSame(1 + ContinuedBuildJob::MOST_HAND_OFFS, $started);
+        self::assertSame(['task', 'mirror', 'clone', 'build_job'], array_column($this->stepsIn($ledger), 'step'));
+    }
+
     public function testAReworkBriefsTheBuildJobWithTheOtherReviewsInsideTheirFence(): void
     {
         $ledger = new InMemoryLedger();
@@ -2429,23 +2474,42 @@ final class BuildTaskTest extends TestCase
     }
 
     // Commits on the clone's head, keeping it and the prompt, so a test sees where the job started and what it was told.
-    private function reworkingRunner(): JobRunner
+    private function reworkingRunner(string $file = 'c.txt', string $content = 'three'): JobRunner
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($file, $content): JobResult {
             $job = $this->clone.'-job';
             $this->git(['clone', '--quiet', $spec->inputs[0]->hostPath, $job], dirname($job));
             $this->jobStartedAt = trim($this->git(['rev-parse', 'HEAD'], $job));
             $prompt = array_find($spec->inputs, static fn (JobInput $input): bool => RunBuildJob::PROMPT === $input->containerPath);
             $this->jobPrompt = null === $prompt ? '' : (string) file_get_contents($prompt->hostPath);
-            new Filesystem()->dumpFile($job.'/c.txt', 'three');
-            $this->git(['add', 'c.txt'], $job);
+            new Filesystem()->dumpFile($job.'/'.$file, $content);
+            $this->git(['add', $file], $job);
             $this->git([...self::IDENTITY, 'commit', '--quiet', '-m', 'Rework task 7'], $job);
             $this->git(['bundle', 'create', '--quiet', $job.'.bundle', 'feat/task', '^origin/main'], $job);
             $bundle = (string) file_get_contents($job.'.bundle');
             new Filesystem()->remove([$job, $job.'.bundle']);
 
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([RunBuildJob::BUNDLE => $bundle, RunBuildJob::PULL_REQUEST_TEXT => "feat: task 7\n"]));
+        });
+
+        return $runner;
+    }
+
+    // A first session that commits and then ends at its account's limit without a pull request text, as the vendor's 429 ends one.
+    private function limitedBefore(JobRunner $next): JobRunner
+    {
+        $limited = $this->reworkingRunner('e.txt', 'unfinished');
+        $sessions = 0;
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec) use ($limited, $next, &$sessions): JobResult {
+            if (1 < ++$sessions) {
+                return $next->run($spec);
+            }
+
+            $stopped = $limited->run($spec);
+
+            return new JobResult($stopped->end, OutputFiles::of([RunBuildJob::BUNDLE => (string) $stopped->output->contents(RunBuildJob::BUNDLE)]), vendorLimit: new VendorLimit(null));
         });
 
         return $runner;
@@ -2571,7 +2635,11 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->automatedBuilds));
+        $handBacks = new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK));
+        $pushes = new PushStep($branches, $checkout);
+        $login = new BuildLogin($this->logins, $this->automatedBuilds);
+
+        return new BuildTask($admission, $checkout, $this->routing, $builds, $handBacks, new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, $pushes, $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), $login, $this->continuedWith($builds, new StoppedWork($handBacks, $pushes, $checkout), $login));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.
