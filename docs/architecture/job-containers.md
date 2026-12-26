@@ -272,4 +272,4 @@ The work area's ids ran on a real engine for #4700, outside the tests, in an ima
 
 The need for the work area's `exec` comes from a run that issue #6011 records, made on a real engine before the option was in this code: release v0.5.39 without `exec` ended `bin/check` with `Permission denied` and exit code 126, and with `exec` added and nothing else changed `bin/check --fast` ran all its gates.
 
-The definition as it is now has not run on a real engine yet. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.
+With `exec` in this code, one build job ran on a real engine ([the owner's check](#the-owners-check)), but that run does not record a file run from the work area. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.

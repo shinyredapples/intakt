@@ -263,7 +263,7 @@ It also checks what is handed over (4 and 6 for 3 and 2 slots on 12 processors w
 
 `UseCase/BuildTask/BuildLoginOnSqliteTest` runs `intakt:build:task` on the container with the real `build.sh`, a scripted `claude`, the proxy's real entrypoint and gateway, and a local stand-in for the vendor. A command of the session finds the login nowhere, the vendor gets the request signed in, and a login in what comes back is caught ([Build task](build-task.md#the-steps), steps 4 and 5). Squid is a stand-in too.
 
-`ToolTimeLimitConfigTest` reads the parameter from the install through a test kernel that sets it to 1800. `RunBuildJobTest` and `RunBuildJobCommandTest` run the use case and the command with a stubbed `JobRunner` and `TierResolver`, because the build sandbox has no Docker daemon. No build job has run against a live engine yet.
+`ToolTimeLimitConfigTest` reads the parameter from the install through a test kernel that sets it to 1800. `RunBuildJobTest` and `RunBuildJobCommandTest` run the use case and the command with a stubbed `JobRunner` and `TierResolver`, because the build sandbox has no Docker daemon. Outside the tests, one build job ran on a live engine, with a made-up login and no commit to hand back ([the owner's check](job-containers.md#the-owners-check)).
 
 `BuildScriptTest` also covers the stop: a scripted CLI that commits and then sends the script `SIGUSR1` returns a bundle of its commit with `claude stopped by the orchestrator, its commits are kept` and no cut line. A session that ends by itself logs no stop, nor one whose script gets `SIGUSR1` during the hand-back after the session exited (sent by a `chmod` on the path) or right after the wait reaped it (sent by a test-only `wait` function).
 
