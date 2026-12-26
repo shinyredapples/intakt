@@ -13,6 +13,8 @@ use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
+use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Throwable;
 
 // Reads the cause only through the positive limit marks, never through message text, because a limit and a transient failure read the same.
@@ -28,6 +30,13 @@ final readonly class ReviewerLimits
             ReviewerEnd::Blocked => $leases->recordOutage($reviewer, $this->outageOf($ended)),
             ReviewerEnd::Retry => $this->handBackToRetry($leases, $reviewer, $ended),
         };
+    }
+
+    public function handBackFrom(ReviewerLeases $leases, RoundReviewer $reviewer, VendorAccountBusy|VendorAccountOut $account): never
+    {
+        $leases->handBack($reviewer);
+
+        throw $account instanceof VendorAccountBusy ? ReviewerRateLimited::after(null) : ReviewerMovesToAnotherAccount::now();
     }
 
     // A real project keeps its queued retry, because only the demo has a visitor waiting on a screen.
