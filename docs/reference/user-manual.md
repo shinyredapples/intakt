@@ -2147,7 +2147,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one. On a fork Intakt cannot read, approve with a review.
 
-  An edited comment decides nothing, also when you edited it yourself: anyone with write access can edit your comment, and GitHub does not tell Intakt who did. To correct a note, write a new `changes` comment. A decision Intakt already recorded stays as it was before the edit.
+  An edited comment decides nothing, also when you edited it yourself: anyone with write access can edit your comment, and it still shows you as its author. To correct a note, write a new `changes` comment. A decision Intakt already recorded stays as it was before the edit.
 
   If one of your reviews of that version is dismissed, every approval you gave there up to that review no longer counts, also one Intakt already recorded, and the pull request waits on you again if it did before. Approve again. Recorded as `owner_approvals_voided`. A recorded send-back stays until you approve.
 

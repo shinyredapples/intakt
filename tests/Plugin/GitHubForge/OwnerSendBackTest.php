@@ -26,6 +26,11 @@ final class OwnerSendBackTest extends TestCase
         self::assertSame($note, new OwnerSendBack()->noteIn($this->comment($body), 'owner', self::HEAD));
     }
 
+    public function testTheOwnersLoginCountsInAnyLetterCase(): void
+    {
+        self::assertSame('Stop.', new OwnerSendBack()->noteIn($this->comment('changes '.self::HEAD.' Stop.'), 'Owner', self::HEAD));
+    }
+
     #[TestWith(['changes abcdef0'])]
     #[TestWith(['changes '.self::HEAD.'9'])]
     #[TestWith(['changes 1111111111111111111111111111111111111111'])]

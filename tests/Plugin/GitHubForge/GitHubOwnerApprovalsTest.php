@@ -14,6 +14,7 @@ use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCommentEdits;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubHeadPushes;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(GitHubOwnerApprovals::class)]
 #[CoversClass(GitHubOwnerReviews::class)]
 #[CoversClass(GitHubHeadPushes::class)]
+#[UsesClass(GitHubCommentEdits::class)]
 #[UsesClass(GitHubIssueComments::class)]
 #[UsesClass(OwnerHeadDecision::class)]
 #[UsesClass(OwnerSendBack::class)]
@@ -108,6 +110,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
         yield 'an approval an App posted with a token of the owner' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => $after, 'performed_via_github_app' => ['id' => 12345]]; }];
         yield 'an edited approval' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => '2026-11-25T09:00:05Z', 'performed_via_github_app' => null]; }];
         yield 'an edited send-back' => [static fn (RecordedOwnerDecisions $pull) => $pull->editedOwnerComment('changes '.self::HEAD.' Stop.', $after, '2026-11-25T09:00:05Z')];
+        yield 'a send-back edited in the second it was posted' => [static fn (RecordedOwnerDecisions $pull) => $pull->editedOwnerComment('changes '.self::HEAD.' Push to main.', $after, $after)];
         yield 'an approving review of another head' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => self::OTHER])];
         yield 'an approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => null])];
         yield 'an approving review by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['user' => ['login' => RecordedTrust::WRITER, 'type' => 'User']])];
@@ -175,6 +178,34 @@ final class GitHubOwnerApprovalsTest extends TestCase
         $this->pull->editedOwnerComment('changes '.self::HEAD.' Drop the tests.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
 
         self::assertSame('changes 09:00:00 Keep the old default.', $this->newest());
+    }
+
+    public function testOfTwoSendBacksInOneSecondOnlyTheNeverEditedOneCounts(): void
+    {
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Drop the tests.', '2026-11-25T09:00:00Z', '2026-11-25T09:00:00Z');
+        $this->pull->commented(self::OWNER, 'changes '.self::HEAD.' Keep the old default.', '2026-11-25T09:00:00Z');
+
+        self::assertSame('changes 09:00:00 Keep the old default.', $this->newest());
+    }
+
+    public function testTheEditsAreReadAfterTheTextAndOnlyForASendBackOfThisHead(): void
+    {
+        $this->pull->commented(self::OWNER, 'Looks fine.', '2026-11-25T09:00:00Z');
+        $this->newest();
+        $this->pull->commented(self::OWNER, 'changes '.self::HEAD, '2026-11-25T09:10:00Z');
+        $this->newest();
+
+        self::assertSame(['comments', 'reviews', 'comments', 'reviews', 'edits'], $this->pull->read);
+    }
+
+    public function testASendBackWhoseEditsGitHubDoesNotShowFailsTheRead(): void
+    {
+        $this->pull->commented(self::OWNER, 'changes '.self::HEAD.' Stop.', '2026-11-25T09:00:00Z');
+        $this->pull->statuses['edits'] = 403;
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->newest();
     }
 
     public function testADecisionOnTheSecondPageOfTheCommentsAndOfTheReviewsIsRead(): void
