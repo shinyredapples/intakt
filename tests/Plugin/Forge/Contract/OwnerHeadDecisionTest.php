@@ -39,14 +39,12 @@ final class OwnerHeadDecisionTest extends TestCase
         yield 'a send-back a second before an approval' => [new OwnerHeadDecision(OwnerDecisionKind::Changes, new DateTimeImmutable('2026-11-25T08:59:59+00:00')), $approval, false];
     }
 
-    #[TestWith([OwnerDecisionKind::Approval, '2026-11-25T09:00:00+00:00', true])]
-    #[TestWith([OwnerDecisionKind::Approval, '2026-11-25T08:59:59+00:00', false])]
+    #[TestWith([OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-25T09:00:00+00:00'), true])]
+    #[TestWith([OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-25T08:59:59+00:00'), false])]
     #[TestWith([OwnerDecisionKind::Approval, null, false])]
-    #[TestWith([OwnerDecisionKind::Changes, '2026-11-25T09:00:01+00:00', false])]
-    public function testOnlyAnApprovalGivenUpToTheVoidedMomentIsVoided(OwnerDecisionKind $kind, ?string $until, bool $voided): void
+    #[TestWith([OwnerDecisionKind::Changes, new DateTimeImmutable('2026-11-25T09:00:01+00:00'), false])]
+    public function testOnlyAnApprovalGivenUpToTheVoidedMomentIsVoided(OwnerDecisionKind $kind, ?DateTimeImmutable $until, bool $voided): void
     {
-        $decision = new OwnerHeadDecision($kind, new DateTimeImmutable('2026-11-25T09:00:00+00:00'));
-
-        self::assertSame($voided, $decision->isVoidedBy(null === $until ? null : new DateTimeImmutable($until)));
+        self::assertSame($voided, new OwnerHeadDecision($kind, new DateTimeImmutable('2026-11-25T09:00:00+00:00'))->isVoidedBy($until));
     }
 }

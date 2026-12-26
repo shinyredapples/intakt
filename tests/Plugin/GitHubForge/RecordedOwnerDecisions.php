@@ -80,7 +80,7 @@ final class RecordedOwnerDecisions
         return ['before' => str_repeat('0', 40), 'after' => $after, 'ref' => 'refs/heads/feat/'.$this->number, 'timestamp' => $at, 'activity_type' => 'push'];
     }
 
-    // The real adapter over these answers, for the owner a test names.
+    // Built here, because the reader's own test and the test that follows its answers into the ledger must read them through the same wiring.
     public function reader(string $owner = self::OWNER): GitHubOwnerApprovals
     {
         $identity = new RecordedTrust(TrustChecks::clock());

@@ -356,7 +356,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         return $round;
     }
 
-    // With its round and without a time, as a release before the decision per head wrote it.
+    // With its round and without a time, because a release before #6023 recorded the approval of one review.
     private function recordedByAnEarlierRelease(string $round): void
     {
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerApprovedHead, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $this->head(), 'round' => $round], JSON_THROW_ON_ERROR)))->succeeded());
