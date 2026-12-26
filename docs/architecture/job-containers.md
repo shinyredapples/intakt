@@ -24,7 +24,7 @@
 | Setting | Value | Why |
 |---|---|---|
 | `ReadonlyRootfs` | `true` | nothing outside the work area, the output directory and a kept folder can be written |
-| `Tmpfs` | `/work` (`rw,nosuid,nodev,uid=<uid>,gid=<gid>,mode=0700`, the ids of `User`) | the work area, gone with the container, and only the job's own: Docker otherwise gives the tmpfs the mode of the folder it creates for `WorkingDir` in an image without `/work`, root's 755, and the job could not write (#4700) |
+| `Tmpfs` | `/work` (`rw,exec,nosuid,nodev,uid=<uid>,gid=<gid>,mode=0700`, the ids of `User`) | `exec`, because Docker otherwise mounts a tmpfs `noexec` and no job could run a script of the project, such as `bin/check` (exit code 126, #6011); the job runs code it is given anyway, so `noexec` would protect nothing. The work area, gone with the container, and only the job's own: Docker otherwise gives the tmpfs the mode of the folder it creates for `WorkingDir` in an image without `/work`, root's 755, and the job could not write (#4700) |
 | `Entrypoint` | `/bin/sh -c <docker/job/start-check.sh> intakt-start-check <mark>`, the script's text read from the project folder for each job, and a mark of 32 hex digits from `random_bytes()`, new for every run | the [start check](#start-check) runs before the job's command in any image with a POSIX shell; the image's own entrypoint is not used |
 | `Cmd` | the inputs' container paths, `--`, then the job's command | the start check checks each input, then runs the command with `exec` |
 | `Env` | `HOME=/work`, `TMPDIR=/work`, `INTAKT_JOB_ID=<id>`, `INTAKT_JOB_OUTPUT=/output` only, with a kept folder `INTAKT_JOB_KEPT=/kept`, and with an allowlist `INTAKT_JOB_EGRESS=<hosts, space-separated>` and `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` set to `http://egress-proxy:3128` | a wiped home and own caches per job, no credential |
@@ -259,3 +259,5 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 `tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.
+
+The work area's `exec` was tried the same way for #6011: without it `bin/check` ended with `Permission denied`, with it the gates ran. The proxy's tmpfs keeps `noexec`, because it only holds a config.

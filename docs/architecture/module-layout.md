@@ -22,7 +22,7 @@ The Gate contract has six methods:
 - `isTestFile()`: which paths are test files, for a bug's regression runs.
 - `testSteps()`: the steps that run given test files in those runs.
 - `dependencyStep()`: the lock inputs and the clean install of the locked packages, apart from the generation of files made from the tree.
-- `gatesCacheStep()`: where the gate's analysers keep their results, and how to tell that every static gate has ended.
+- `gatesCacheStep()`: the gates that keep results, how to know their files in the cache folder, and the step that runs those gates over every file.
 
 The check job reads `dependencyStep()` through `CheckDependencies::leaseFor()` before a check of a gate that has one; `src/Plugin/PhpGate/` implements the Gate contract; see [The pre-push check job](check-job.md).
 

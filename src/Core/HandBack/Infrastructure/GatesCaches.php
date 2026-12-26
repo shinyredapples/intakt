@@ -29,7 +29,7 @@ final readonly class GatesCaches
 
     public const string ENTRY = 'entry.json';
 
-    // A few and not one, because the newest entry can come from a check that ended before an analyser wrote its results.
+    // A few and not one, because a change of the gates gives main another key, and a branch with the earlier gates still starts from the entry of its own.
     public const int KEPT = 3;
 
     // The commit of main whose check last ended, beside the project's entries, because a check that saved nothing leaves no entry to tell it by.

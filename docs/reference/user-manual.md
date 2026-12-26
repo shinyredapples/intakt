@@ -35,7 +35,7 @@ What the guide covers today, feature by feature; the parts marked planned arrive
 - Reviewer-for-loop mode per project: a project set to `mode: reviewer-for-loop` has Intakt's panel review the heads of the build loop that developed Intakt in place of the loop's own reviewers; its verdicts count, and it writes to the forge only the verdict on each head, a split approval's open P2 section, the `status:` label (with a restoration comment) and, on a handed-over pull request, an owner ask (see [below](#reviewer-for-loop-mode))
 - Running a job in a fresh container of its own, with its own memory limit and a start check of its folders and allowed hosts, and cleaning up after a crash with `intakt:job:sweep` (also run at every Docker image start with `INTAKT_CONTAINER_ENGINE=docker`); build jobs and `intakt:check:run` run in one, and so does every `claude_code` review with `INTAKT_CONTAINER_ENGINE` set (see [Job containers](#job-containers))
 - Checking a build's bundle before a push with `intakt:check:run`: the project's check in a fresh clone, starting from a saved dependency install of the same lock files when one fits, and a stop for a file that lost most of its content, and checking a build's pull request text with `intakt:check:pull-request-text` (see [The check before a push](#the-check-before-a-push))
-- Checking the head of main with `intakt:check:main`: the project's check in a fresh clone, without a build's bundle (see [The check of main's head](#the-check-of-mains-head))
+- Checking the head of main with `intakt:check:main`: the analysers over every file in a fresh clone, whose results later checks start from, or your own check command (see [The check of main's head](#the-check-of-mains-head))
 - Scanning one GitHub Actions workflow file for anything beyond a hosted runner with a read-only token and no secrets, with `intakt:forge:workflow-risk` (see [below](#scanning-a-workflow-file-for-ci-risk)), listing the changed files that are part of the CI definition with `intakt:forge:ci-paths`, and scanning the head's, main's and the merged workflows of a change with `intakt:forge:ci-scan`, and holding a risky CI change until your `approve <sha>` with `intakt:forge:push-approval`, which shows its complete diff on the task's issue; `intakt:build:task` does not call it yet, although it pushes builds (see [below](#holding-a-risky-ci-change-for-your-approval))
 - Building a project's job image with `intakt:job:build-image`, from its devcontainer, its Dockerfile or `composer.json`, and checking that it has the project's PHP and extensions, and with `--kind=review` the image of a review job, which a project names in its `review_job` section; with `INTAKT_CONTAINER_ENGINE` set the `claude_code` reviews run in that image (see [Job images](#job-images))
 - Taking tasks from GitHub issues: the code that chooses the next task feeds the build lane, which starts the build of each new task it claims (reworks come later; [Running a build](#running-a-build)). `intakt:queue:show` ([Showing the queue of tasks](#showing-the-queue-of-tasks)) and `intakt:umbrellas:close` ([Closing finished umbrellas](#closing-finished-umbrellas)) read it too.
@@ -2746,7 +2746,7 @@ A ledger that does not take the line or cannot be read, a lock that cannot be ta
 
 ### The check of main's head
 
-To learn whether main itself passes the project's check, run it on main's head in a job container:
+Checks start faster when they can reuse what the analysers found out on main. This command runs the analysers on main's head in a job container and keeps their results:
 
 ```
 php bin/console intakt:mirror:update my-project https://git.example.com/my-project.git
@@ -2755,13 +2755,19 @@ php bin/console intakt:check:main var/mirrors/my-project.git intakt-job/my-proje
 
 The arguments are the project's mirror and its job image ([Job images](#job-images)). The command checks the commit the mirror's `HEAD` points to and uses the mirror as it is, so the first line fetches the latest main. That commit stays the one checked, also when main moves while the job starts.
 
-The job runs the same steps as [the check before a push](#the-check-before-a-push), with the same limits, network and saved dependency installs, and takes `--check-command` too. It needs no branch and no bundle, and it merges nothing.
+The job runs `composer install` and then `bin/check --only=cs,phpstan,rector`, which reads every file and runs no tests. It has the limits, network and saved dependency installs of [the check before a push](#the-check-before-a-push). It needs no branch and no bundle, and it merges nothing.
 
-Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project, and longer any that a running check uses. Later checks start from a copy of them, and only a check of main ever saves one. When Intakt itself runs in a container, mount `/app/var/gates-caches` at the same path ([the folders](#running-intakt-in-docker-with-job-containers)).
+So `passed` means that these three gates passed, not the whole check. To learn whether main passes everything, name the whole check yourself. Such a run keeps no analyser results:
+
+```
+php bin/console intakt:check:main var/mirrors/my-project.git intakt-job/my-project:main --check-command="composer install --no-interaction --no-progress && bin/check"
+```
+
+Without `--check-command`, Intakt keeps what the analysers found out in `var/gates-caches`, also when one of them fails. When one did not finish, it keeps nothing. It keeps the newest 3 of each project, and longer any that a running check uses. Later checks start from a copy of them, and only a check of main ever saves one. When Intakt itself runs in a container, mount `/app/var/gates-caches` at the same path ([the folders](#running-intakt-in-docker-with-job-containers)).
 
 It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts.
 
-Intakt also runs this check on its own. Every five minutes it looks whether main moved, and checks its new head when the saved results are older, one project at a time. The check keeps one queue worker busy while it runs. This needs a `review_job` image and a GitHub repository for the project. A red main is checked too, once per head.
+Intakt also runs this check on its own. Every five minutes it looks whether main moved, and checks its new head when the saved results are older, one project at a time. The check keeps one queue worker busy while it runs. This needs a `review_job` image and a GitHub repository for the project. A main with a failing gate is checked too, once per head.
 
 On an install from a clone, keep `php bin/console messenger:consume scheduler_main_check` and `php bin/console messenger:consume async` running.
 
