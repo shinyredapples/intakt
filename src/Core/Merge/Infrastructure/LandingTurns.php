@@ -92,12 +92,12 @@ final readonly class LandingTurns
         $this->commands->dispatch(new Land($project, $next->change, $next->head, $turn));
     }
 
-    // The commit the reviewers saw, from the line that recorded its merge of main, because the turn may have ended before main answered and the slot then no longer names it.
+    // The commit the reviewers saw, from the line that recorded its merge of main, because the turn may have ended before main answered and the slot then no longer names it. Only the line of the turn that landed counts, because a merge an earlier turn left unlanded is reviewed and handed over as a head of its own.
     public function reviewedHeadOf(LandingAttempt $landed): string
     {
         foreach ($this->ledger->readOfKindsMentioning(new Mentions($landed->head), LedgerEventKind::LandingMergePrepared) as $recorded) {
             $fields = PayloadFields::of($recorded);
-            if ([$landed->project, $landed->change, $landed->head] === [$fields->text('project'), $fields->text('change'), $fields->text('merged')]) {
+            if ([$landed->project, $landed->change, $landed->head, $landed->turn] === [$fields->text('project'), $fields->text('change'), $fields->text('merged'), $fields->number('turn')]) {
                 return $fields->text('head') ?? $landed->head;
             }
         }
@@ -107,7 +107,7 @@ final readonly class LandingTurns
 
     // Thrown, so a slot change the ledger failed to record rolls back.
     /**
-     * @param array<string, string> $fields
+     * @param array<string, int|string> $fields
      */
     public function record(LedgerEventKind $kind, string $project, array $fields): void
     {

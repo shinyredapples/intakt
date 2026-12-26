@@ -91,7 +91,7 @@ final readonly class LastMergeOfMain
             }
 
             $this->slots->keepMergedMain($land->project, $land->turn, $main);
-            $this->turns->record(LedgerEventKind::LandingMergePrepared, $land->project, ['change' => $land->change, 'head' => $land->head, 'merged' => $prepared->merged]);
+            $this->turns->record(LedgerEventKind::LandingMergePrepared, $land->project, ['change' => $land->change, 'head' => $land->head, 'merged' => $prepared->merged, 'turn' => $land->turn]);
 
             return $prepared->merged;
         });

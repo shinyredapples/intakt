@@ -108,6 +108,27 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         self::assertSame([str_repeat('4', 40), LandingRig::THIRD], [$this->rig->world->moved[0]->head, $this->announced()[0]->reviewedHead]);
     }
 
+    // The merge's first turn fails in CI, so the merge is reviewed and handed over under its own hash and lands without another merge of main.
+    public function testAMergeAnEarlierTurnLeftUnlandedIsAnnouncedByItsOwnHashOnceItLands(): void
+    {
+        $merge = str_repeat('4', 40);
+        $holdsMain = $this->rig->world->preparing;
+        $this->rig->world->preparing = static fn (BranchMerge $landing): PreparedMerge => new PreparedMerge($landing->project, $landing->branch, $landing->head, $merge);
+        $this->rig->hand('alpha', self::PULL, LandingRig::THIRD);
+        $first = new Land('alpha', self::PULL, LandingRig::THIRD, 1);
+        self::assertNotNull($this->rig->deliver($first));
+        $this->rig->world->mergedCi = [CiRunState::Failed];
+        self::assertNull($this->rig->deliver($first));
+        self::assertSame([[], $merge], [$this->announced(), $this->rig->unlanded[0]->merged]);
+
+        $this->rig->world->preparing = $holdsMain;
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        $this->rig->hand('alpha', self::PULL, $merge);
+        self::assertNull($this->rig->deliver(new Land('alpha', self::PULL, $merge, 2)));
+
+        self::assertSame([$merge, $merge], [$this->rig->world->moved[0]->head, $this->announced()[0]->reviewedHead]);
+    }
+
     public function testARefusedLandingAnnouncesNothing(): void
     {
         $this->rig->world->ci = [CiRunState::Failed];

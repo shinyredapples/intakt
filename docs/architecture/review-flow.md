@@ -193,7 +193,7 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` does not hand its head to landing yet: the head is still sent back, and only `intakt:lanes:land` lands it (the automatic hand-over is planned, #4611).
+A `merge` does not hand its head to landing yet: the head is still sent back, and only `intakt:lanes:land` lands it (the automatic hand-over is planned, #6050).
 
 Once such a head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
 
