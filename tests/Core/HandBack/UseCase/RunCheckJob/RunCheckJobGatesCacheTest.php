@@ -74,7 +74,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
         $check = $this->ranCheck();
         self::assertEquals(new JobInput($before[0].'/cache', '/input/gates-cache'), array_last($check->inputs));
         self::assertSame(['/input/gates-cache', 'main', '75'], $this->warmFrom());
-        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], array_slice([...$check->command], -2));
+        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast --skip=tests'], array_slice([...$check->command], -2));
         self::assertInstanceOf(JobKeptFolder::class, $check->kept);
         self::assertStringNotContainsString('/gates-caches', $check->kept->hostPath);
         self::assertDirectoryDoesNotExist($check->kept->hostPath);
@@ -267,7 +267,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
         $log = $this->logOfTheRealScript();
 
         self::assertStringStartsWith("the analysers start from the gates cache of main's head $main, 42 min old\n", $log);
-        self::assertStringEndsWith("\$ bin/check --fast\nsaved by main\n", $log);
+        self::assertStringEndsWith("\$ bin/check --fast --skip=tests\nsaved by main\n", $log);
         self::assertStringEqualsFile($this->entries()[0].'/cache/cs.cache', "saved by main\n");
         self::assertCount(1, $this->entries());
     }

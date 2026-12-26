@@ -40,7 +40,7 @@ flowchart LR
 3. **Clone:** it makes a fresh copy for the work in `<folder>`.
 4. **Build job:** the Developer works on the issue in a container of its own and hands back its commits and the pull request text.
 5. **Hand-back check:** Intakt checks what came back: only new commits on the task's branch, nothing that rewrites history, no secrets.
-6. **Pre-push check:** it runs the project's checks on the work once more, in a fresh container, merged with the latest main.
+6. **Pre-push check:** it runs the project's checks once more (a PHP project's tests wait for CI), in a fresh container, merged with the latest main.
 
    For a `bug` task, once those checks pass and only when the work adds, changes or renames a test, it then also tries to run those tests twice, once on the code as it was before the fix and once on the fixed code, and records how both runs ended: a real regression test fails before the fix and passes after it.
 
@@ -86,7 +86,7 @@ Each line shows when it was written, its id, its kind and its details; the step 
 
 A passed push line also names its branch and the commit it pushed, as `branch` and `head`, and a passed pull request line its pull request, as `change`.
 
-`php bin/console intakt:build:check-runs <project> <issue number>` prints how many full checks the step before the push ran over all the task's runs (`check runs <n>`) and their time (`check seconds <s>`).
+`php bin/console intakt:build:check-runs <project> <issue number>` counts the checks before the push over all the task's runs (`check runs <n>`) and their time (`check seconds <s>`).
 
 The `build_job` line also says what the session spent, under `usage`: the token counts, or why there are none. Under `context`: `first_turn_tokens` and the five `largest` tool results in bytes, labeled by tool and program ([details](../reference/user-manual.md#what-fills-a-builds-context)).
 

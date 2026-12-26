@@ -23,7 +23,7 @@ use Symfony\Component\Messenger\Exception\HandlerFailedException;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 
-// CI checks the head merged with main, so a head whose own check passed can fail only together with what main got since, and no build of the branch alone would show it (#5861).
+// CI judges the head merged with main, so the rework merges main first: the check before the push leaves a PHP project's tests to CI, so a failure after it can be the branch's own or come only from the two together, which a build of the branch alone would not show (#5861).
 final readonly class RedHeadBehindMain
 {
     /**
