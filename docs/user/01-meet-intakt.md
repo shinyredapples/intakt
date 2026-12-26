@@ -52,7 +52,9 @@ It marks each reviewed pull request with a `status:in-review` or `status:waiting
 
 Watching keeps working as your review history grows over months. Each watcher pass looks up only the pull requests it is checking, and the **Projects** cards it refreshes add up what each project used a slice at a time, so neither runs out of memory on a large history.
 
-`status:waiting-on-you` and the Waiting on you column mean you have to act on its current version now: a protected change awaits your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version, or a later build clears the question, the label and the card move on at the next watcher pass. A pull request waiting for its builder, CI or the merge stays `status:in-review`.
+`status:waiting-on-you` and the Waiting on you column mean you have to act on its current version now: a protected change awaits your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
+
+A pull request waiting for its builder, CI or the merge stays `status:in-review`.
 
 When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first when a place is free. Hand it to landing yourself; it lands first. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order and holds back no rework.
 
@@ -62,7 +64,7 @@ While such a fix is open, a pull request whose only failure is that audit is not
 
 Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks include it. If the fix closes unmerged or anything else fails, it goes back as usual.
 
-When a review leaves a finding only you can settle, approve that version on the pull request, with a review or the comment `approve <sha>`. Once is enough: it also counts for later reviews of the same version.
+When a review leaves a finding only you can settle, approve that version with a review or the comment `approve <sha>`. It also counts for its later reviews. To send it back, request changes in a review: its next rework gets your note.
 
 Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-labelled-share.md)). You can check one first: Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)).
 

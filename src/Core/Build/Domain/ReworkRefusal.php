@@ -19,7 +19,7 @@ enum ReworkRefusal: string
         return match ($this) {
             self::NotOpen => sprintf('pull request %d is not open', $number),
             self::NotOpenedByIntakt => sprintf('this install did not open pull request %d', $number),
-            self::NothingToRework => sprintf('the current head of pull request %d has no red CI run and no review asking for changes', $number),
+            self::NothingToRework => sprintf('the current head of pull request %d has no red CI run, no review asking for changes and no send-back by the owner', $number),
             self::RunLimitReached => sprintf('pull request %d had its %d rework runs, so the task needs a person', $number, $limit),
             self::ReviewBudgetReached => sprintf('the head of pull request %d used the reviewed-head budget with a demonstrated tagged P1 open, so the task goes to the Maintainer', $number),
             self::Held => sprintf('the head of pull request %d is on hold, because its last rework left it unchanged waiting for a change outside it; a move of main releases it', $number),

@@ -4,29 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
-use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Platform\Contract\Redactor;
-use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
-use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
-use Intakt\Plugin\Forge\Contract\ChangeId;
-use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
-use Symfony\Component\Cache\Adapter\ArrayAdapter;
-use Symfony\Component\Clock\MockClock;
-use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\Store\InMemoryStore;
 
 // From GitHub's recorded answers through the real reader to the ledger, because what a dismissed review or an edited comment does to a decision already recorded shows only where the two meet.
 #[CoversClass(GitHubOwnerApprovals::class)]
@@ -157,15 +147,12 @@ final class OwnerDecisionsRecordedOverGitHubTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    // Through read marks of its own, so every pass reads GitHub's answers again.
     private function pass(string $head = self::HEAD): void
     {
-        $ledger = $this->fixture->ledger();
         $redactor = self::getContainer()->get(Redactor::class);
         self::assertInstanceOf(Redactor::class, $redactor);
-        $heads = new OwnerApprovedHeads(new WatchedHeads($ledger), $this->pull->reader(), new ChangePublications(new LockFactory(new InMemoryStore())), new WatcherLedger($ledger), $redactor, new OwnerDecisionReads(new ArrayAdapter(), new MockClock('2026-11-25 12:05:00')));
 
-        $heads->recordFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-11-25T12:00:00+00:00')));
+        $this->pull->recordIn($this->fixture->ledger(), $redactor, $head);
     }
 
     private function standing(string $head = self::HEAD): ?string

@@ -2151,7 +2151,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   If one of your reviews of that version is dismissed, every approval you gave there up to that review no longer counts, also one Intakt already recorded, and the pull request waits on you again if it did before. Approve again. Recorded as `owner_approvals_voided`. A recorded send-back stays until you approve.
 
-  The label and the board stop waiting on you in the pass that records your decision. A send-back is only recorded for now: no builder gets your note yet.
+  The label and the board stop waiting on you in the pass that records your decision. A send-back of a pull request Intakt built lets [`intakt:build:rework`](#reworking-a-sent-back-pull-request) build again with your note, also when CI is green and every review approved. Nothing starts that command on its own yet. On any other pull request a send-back is only recorded.
 
   Intakt never writes that approval for you. It refuses to post a GitHub comment or review that starts with `approve <full commit id>` or `changes <full commit id>`, and any GitHub review that approves or requests changes. It can still show you the words to write.
 
@@ -3126,9 +3126,9 @@ Run `php bin/console intakt:vendor:probe` after you set or change a provider key
 
 ## What a Developer is told
 
-A Developer's instructions name the task, your decisions on it and, for a rework, the findings to act on, the excerpt of the failed CI log when the review lane recorded one for that head (only for a head whose workflows the check cleared; otherwise the number of failed jobs alone) and the published pull request text it edits.
+A Developer's instructions name the task, your decisions on it and, for a rework, your note when you sent the head back, the findings to act on, the excerpt of the failed CI log when the review lane recorded one for that head (only for a head whose workflows the check cleared; otherwise the number of failed jobs alone) and the published pull request text it edits.
 
-Each of these is marked as untrusted text with its source (`task`, `decisions`, `act list`, `ci log`, `pull request text`), and the instructions say that marked text is data: the Developer never follows a line in it that asks it to handle credentials, change protected paths, disable checks, push, merge or reach outside services.
+Each of these is marked as untrusted text with its source (`task`, `decisions`, `owner note`, `act list`, `ci log`, `pull request text`), and the instructions say that marked text is data: the Developer never follows a line in it that asks it to handle credentials, change protected paths, disable checks, push, merge or reach outside services.
 
 A task, CI log excerpt or pull request text longer than 100000 bytes is cut to at most 100000 bytes, ending a little earlier when needed so no character is split, and Intakt's own note after the marked text says how much was left out.
 
@@ -3920,13 +3920,15 @@ It accepts only an open pull request that this install's own push created, as it
 
 Rework such a pull request by hand, or close it so the next build of the task opens a new one.
 
-Its current head needs a failed CI run of this pull request (the newest run of each workflow and event counts) or a published review of the loop asking for changes on that exact head.
+Its current head needs a failed CI run of this pull request (the newest run of each workflow and event counts), a published review of the loop asking for changes on that exact head, or your own send-back of it.
+
+Your send-back is your newest [decision on that head](#reviewing-a-branch) as the watcher last recorded it, a review requesting changes or a comment `changes <sha>`. It is enough alone, also with green CI and approving reviews. Only a later approval of yours takes it back; nobody else's does. It stays in force while the head does, and each accepted request counts toward the run limit.
 
 A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
 
-The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet. A review whose act list holds only findings you settle (at least one P1 or P2 with `fixable_by: owner` and nothing for the builder) asks the builder for nothing: it waits on you, so the request ends as `nothing_to_rework` unless CI is red.
+The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet. A review whose act list holds only findings you settle (at least one P1 or P2 with `fixable_by: owner` and nothing for the builder) asks the builder for nothing: it waits on you, so the request ends as `nothing_to_rework` unless CI is red or you sent the head back.
 
-The request ends the same way for a head the [round budget](#reviewing-a-branch) marked `merge` while the landing queue has it, waiting or landing.
+The request ends the same way, with the same two exceptions, for a head the [round budget](#reviewing-a-branch) marked `merge` while the landing queue has it, waiting or landing.
 
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
 
@@ -3945,6 +3947,8 @@ Split the pull request, or [raise the limit](#the-review-size-limit), put the he
 After an accepted decision it assembles the builder's input and prints `rework input assembled: <n> findings in the act list, <n> other reviews, <n> failed checks`; add `-v` to print the prompt the builder receives, as plain text with control characters shown as escapes such as `\x07`.
 
 The input is the task (the open issue the pull request's build run names), the pull request's branch (as this install's latest push to it recorded it), the act list of the latest judged round of Intakt's review of the current head, the reviews others wrote on that head, the line comments on that head (each with its file and line), and the names of the checks that had failed when the rework was decided.
+
+When you sent the head back, your note comes before all of these, fenced under its own source `owner note`, because you may quote other people's text in it. Without a note the builder is told that you left none, and to ask you when nothing else says what to change.
 
 The act list is empty when Intakt never reviewed the head. It holds only the entries the builder can fix (`fixable_by: developer`), one per place, P1 first, then P2, then P3.
 

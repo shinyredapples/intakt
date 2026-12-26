@@ -1255,7 +1255,7 @@ Without the line a round's owner findings wait for nobody ([Owner approvals](#ow
 
 It then tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record. Under it, it compares the decision with the head's recorded one (`WatchedHeads::ownerDecisionOn()`) and appends a line only when the new one overrides it. So overlapping passes write one line, an older forge read that ends late replaces nothing, and a busy lock leaves the decision to the next pass.
 
-`WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text: no model reads it yet, and a reader that hands it to one must fence it ([Prompt assembly](prompt-assembly.md)).
+`WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
 
 The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays when the owner deletes its comment; a later one replaces it.
 
@@ -1267,7 +1267,7 @@ A send-back recorded before a voided approval stands again. An approval line of 
 
 Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed, and wait again when the approval is voided ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
-Nothing acts on a send-back yet: issue #6024 hands its note to the Developer and issue #6025 to the Maintainer. Until then a head that waited on the owner reads as in review while its send-back stands, though the send-back starts no build. A head without open owner findings or an owner ask keeps its status.
+A send-back of a task's head makes it a sent-back rework, with the note fenced for the Developer ([Rework](build-rework.md#the-owners-send-back), issue #6024); one of the Maintainer's own pull request is recorded only (issue #6025). A head that waited on the owner reads as in review while its send-back stands. A head without open owner findings or an owner ask keeps its status.
 
 Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
 

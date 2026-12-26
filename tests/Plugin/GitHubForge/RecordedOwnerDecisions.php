@@ -4,6 +4,17 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use DateTimeImmutable;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubHeadPushes;
@@ -14,8 +25,12 @@ use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerReviews;
 use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Contracts\HttpClient\ResponseInterface;
 
 // The comments, the reviews, the head branch and the branch's pushes of one pull request in the shapes GitHub answers them, paged as GitHub pages them, so a test reads the owner's decision through the real adapter.
@@ -48,6 +63,7 @@ final class RecordedOwnerDecisions
         private readonly string $repository,
         private readonly int $number,
         private readonly string $head,
+        private readonly string $project = 'alpha',
     ) {
         $this->source = ['ref' => 'feat/'.$number, 'sha' => $head, 'repo' => ['full_name' => $repository]];
         $this->pushes = [$this->push($head, self::PUSHED_AT)];
@@ -85,11 +101,19 @@ final class RecordedOwnerDecisions
     {
         $identity = new RecordedTrust(TrustChecks::clock());
         $wiring = TrustChecks::wiring(new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->answer((string) parse_url($url, PHP_URL_PATH), (string) parse_url($url, PHP_URL_QUERY)) ?? $identity->answer($url, $options), 'https://api.github.com'));
-        $repositories = new WatchedRepositories(['alpha' => ['github' => $this->repository]]);
+        $repositories = new WatchedRepositories([$this->project => ['github' => $this->repository]]);
         $reads = new PullRequestReads($wiring->calls, $wiring->tokens, new NextLinks());
         $moments = new GitHubMoments();
 
         return new GitHubOwnerApprovals(new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubOwnerReviews($reads, $moments), new GitHubHeadPushes($reads, $moments), $repositories, new PushApproval(), new OwnerSendBack(), $moments, $owner);
+    }
+
+    // One watcher pass into the ledger, through read marks of its own, so every pass reads GitHub's answers again.
+    public function recordIn(Ledger $ledger, Redactor $redactor, ?string $listedHead = null): void
+    {
+        $heads = new OwnerApprovedHeads(new WatchedHeads($ledger), $this->reader(), new ChangePublications(new LockFactory(new InMemoryStore())), new WatcherLedger($ledger), $redactor, new OwnerDecisionReads(new ArrayAdapter(), new MockClock('2026-11-25 12:05:00')));
+
+        $heads->recordFor($this->project, new OpenChange(new ChangeId('https://github.com/'.$this->repository.'/pull/'.$this->number), new CommitId($listedHead ?? $this->head), new DateTimeImmutable('2026-11-25T12:00:00+00:00')));
     }
 
     public function answer(string $path, string $query): ?MockResponse

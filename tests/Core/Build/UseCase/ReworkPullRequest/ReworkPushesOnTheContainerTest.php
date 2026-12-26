@@ -29,6 +29,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ProjectSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimit;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
@@ -39,6 +40,7 @@ use Intakt\Tests\Core\Build\LocalOpenChanges;
 use Intakt\Tests\Core\Build\RecordedMainBranch;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Plugin\GitHubForge\RecordedOwnerDecisions;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -99,6 +101,23 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertSame($this->sentBack, $this->onTheRemote('rev-parse', 'feat/10^'));
         self::assertStringContainsString("\ngpgsig ", $this->onTheRemote('cat-file', 'commit', 'feat/10'));
         self::assertSame([self::CHANGE], array_map(static fn (RecordedEvent $recorded): ?string => PayloadFields::of($recorded)->text('change'), [...$this->ledger()->readOfKind(LedgerEventKind::ChangeOpened)]));
+    }
+
+    public function testAGreenHeadTheOwnerSentBackOnGitHubGetsANewHeadOnTheSameBranch(): void
+    {
+        $this->listAsOpenWithCi($this->sentBack, 'succeeded');
+        $pull = new RecordedOwnerDecisions('acme/widgets', 10, $this->sentBack, 'acme');
+        $pull->commented(RecordedOwnerDecisions::OWNER, 'changes '.$this->sentBack.' Rename the option.', '2026-11-25T09:00:00Z');
+        $redactor = self::getContainer()->get(Redactor::class);
+        self::assertInstanceOf(Redactor::class, $redactor);
+        $pull->recordIn($this->ledger(), $redactor);
+
+        $tester = $this->rework(verbosity: OutputInterface::VERBOSITY_VERBOSE);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED owner note (fence-[0-9a-f]{16})>>>\nRename the option\.\n<<<END \1>>>/', $tester->getDisplay());
+        self::assertStringEndsWith("rework pushed: the new head is on feat/10, the branch of pull request 10\n", $tester->getDisplay());
+        self::assertSame($this->sentBack, $this->onTheRemote('rev-parse', 'feat/10^'));
     }
 
     public function testTheReworkRecordsItsStepsEndingAtThePushOfTheNewHead(): void
@@ -304,7 +323,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
     {
         $first = $this->rework('first-clone');
         $pushed = $this->onTheRemote('rev-parse', 'feat/10');
-        $this->listAsOpenWithFailedCi($pushed);
+        $this->listAsOpenWithCi($pushed, 'failed');
         $steps = count([...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]);
 
         $again = $this->rework('second-clone');
@@ -462,11 +481,11 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
     }
 
     // The opening row a later push of this install records, because the local forge lists a pull request at the head of its newest one.
-    private function listAsOpenWithFailedCi(string $head): void
+    private function listAsOpenWithCi(string $head, string $state): void
     {
         $opening = ['project' => 'acme', 'branch' => 'feat/10', 'head' => $head, 'change' => self::CHANGE, 'opening' => 'updated_own'];
         self::assertTrue($this->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeOpened, json_encode($opening, JSON_THROW_ON_ERROR)))->succeeded());
-        new Filesystem()->dumpFile($this->folder.'/ci-runs.json', json_encode([$head => [['name' => 'ci', 'change' => self::CHANGE, 'state' => 'failed', 'created_at' => '2026-12-01T11:00:00+00:00']]], JSON_THROW_ON_ERROR));
+        new Filesystem()->dumpFile($this->folder.'/ci-runs.json', json_encode([$head => [['name' => 'ci', 'change' => self::CHANGE, 'state' => $state, 'created_at' => '2026-12-01T11:00:00+00:00']]], JSON_THROW_ON_ERROR));
     }
 
     // No bundle, because docker/job/build.sh hands back a branch without new commits only with the builder's PR.md.
