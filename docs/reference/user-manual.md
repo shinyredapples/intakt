@@ -1869,9 +1869,13 @@ When the provider and every substitute are out, the review stops with a reason t
 
 A reviewer whose provider is not listed under `accounts:` (so it has its default account only) ends `failed` when that key is rejected and the tier has no substitutes. Because a substitute reviewed (another provider, or another model on the own provider), the ledger gets a `catch_up_owed` event with the reviewer's role, tier, the substitute's provider and the model that answered, and the reviewer's row keeps the substitute.
 
-The dashboard then names the reviewer by the substitute's model when the event names one, also in a row an open review page already shows, so the model and the substitute name the same provider (an event without a model leaves the model the reviewer started on). A move to another account of the same provider owes nothing. The catch-up review itself is planned.
+The dashboard then names the reviewer by the substitute's model when the event names one, also in a row an open review page already shows, so the model and the substitute name the same provider (an event without a model leaves the model the reviewer started on). A move to another account of the same provider owes nothing.
 
 The substitute's verdict counts in the round's decision in the reviewer's place: its approval can complete the panel, and its request for changes counts against the head. An owed catch-up review does not hold the head back, so an approved head can be handed to landing at once.
+
+When Intakt [lands such a head](#landing-approved-heads), the ledger gets one `catch_up_due` event for each reviewer a substitute replaced in the head's newest decided round. It names the reviewer, the reviewed head, main before and after the landing, and whether the change touches one of the project's `sensitive_paths`. When Intakt cannot tell, it says yes.
+
+A head that is still open makes no catch-up due, and neither does one its own reviewer reviewed again before it landed. Running the due catch-up review is planned.
 
 When every provider of the tier is out, the substitutes too, the reviewer ends `blocked` with the reason (`Every provider of the tier is out: anthropic disabled, openai keys rejected, openai_compatible for 60 s.`: a wait in seconds, or why no wait helps), shown in the `reviewer_blocked` event, and the round completes without waiting.
 

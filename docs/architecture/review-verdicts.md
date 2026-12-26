@@ -41,6 +41,8 @@ The `Core/Review` module's `Contract` holds the verdict a reviewer returns (plan
 
   The classes are `ReviewStarted`, `ReviewerStarted`, `VerdictReceived`, `CatchUpOwed`, `ReviewerFailed`, `ReviewerBlocked`, `ReviewerStopped`, `VerdictStepDone` and `ReviewerFindingsRecorded`.
 
+  `CatchUpDue` is written the same way when a substituted head lands ([Review rounds](review-rounds.md)). The Dashboard does not read it yet; `RoundLedger` reads its `round` and `reviewer` back, so a catch-up already due is not recorded again.
+
   `VerdictReceived` has `fallback_model` and `fallback_for` (issue #3125): the router model that answered and the configured model it stood in for, when a pinned fallback answered; both are left out otherwise, and a row written before reads with both null. It has `proof` (#3402): the `ApprovalProof` code (`checkout-read` or `change-cited`) of a verdict a proof check counted, left out otherwise, so a row without it, written before or not, reads with `null` (see [Review flow](review-flow.md#the-proof-of-an-approval)).
 
   `VerdictStepDone` has its `VerdictStepDoneFinding` list, its `DroppedFinding` list (`dropped`: each finding the quote check or the declaration check dropped before the verdict step, with its `reason` and its `kind`, `quote` or `declared_name`; a row written before the list existed reads with none) and `fallback` (true when the verdict step left a finding without its mark, as the fallback for an unreadable answer does; absent on rows written before, which read as null).
