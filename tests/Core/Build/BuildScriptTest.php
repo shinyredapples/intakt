@@ -2349,6 +2349,32 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->output.'/pull-request.md');
     }
 
+    public function testAPullRequestDescriptionWhoseDigestFailedBeforeTheSessionIsNotHandedBackEvenWhenTheCliRewritesIt(): void
+    {
+        $this->history->commitFile('PR.md', "feat: an earlier task\n", 'docs: keep an old description');
+        $this->givenTheDigestFailsOnItsCall(1);
+        $this->givenTheCli('echo "feat: build the task" > PR.md');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/pull-request.md');
+        self::assertStringContainsString("PR.md is not handed back: it could not be hashed before the session\n", $this->outputFile('build.log'));
+    }
+
+    #[TestWith([1])]
+    #[TestWith([0])]
+    public function testAPullRequestDescriptionWhoseDigestFailsOrPrintsNothingAfterTheSessionIsNotHandedBack(int $status): void
+    {
+        $this->history->commitFile('PR.md', "feat: an earlier task\n", 'docs: keep an old description');
+        $this->givenTheDigestFailsOnItsCall(2, $status);
+        $this->givenTheCli('echo "feat: build the task" > PR.md');
+
+        $this->whenTheBuildRuns('task', 'claude-sonnet-5-5');
+
+        self::assertFileDoesNotExist($this->output.'/pull-request.md');
+        self::assertStringContainsString("PR.md is not handed back: it could not be hashed after the session\n", $this->outputFile('build.log'));
+    }
+
     public function testAQuestionTheCliWritesInTheCheckoutIsHandedBack(): void
     {
         $this->givenTheCli(<<<'SH'
