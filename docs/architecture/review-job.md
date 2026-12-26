@@ -123,7 +123,7 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 
 `SymfonyAiVendor` first settles the call, then throws that error instead of the job's failure (`TypedProviderFailure`). `AccountLimitedVendor` handles it as for a call in the app's own process ([Vendor](vendor.md)):
 
-- **Spent plan:** with a substitute on the tier or another free account of the provider, the reviewer starts again at once in the same round; a substitute owes a catch-up review. Otherwise it waits until an account is free, and the round stays open.
+- **Spent plan:** with a substitute on the tier or another free account of the provider, the reviewer starts again at once in the same round; a substitute waits for the other reviewers' answers, is skipped beside a rejection ([Review rounds](review-rounds.md)) and owes a catch-up review. Otherwise it waits until an account is free, and the round stays open.
 - **Lost login, or a model outside the plan (Codex only):** `EveryKeyRejected` when every Codex account is rejected, `KeyRejected` when another account is free, or `EveryAccountCoolingDown` when another one only cools down. So the reviewer goes to a substitute or the free account, or waits; with neither, it fails as `ProviderRejectedTheKey`.
 - **No stored cooldown:** when the cooldown cannot be stored, the failure carries no account error and fails the reviewer in its fixed words, because a new start would meet the same account at once.
 

@@ -143,6 +143,8 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
   Without a named substitute the reviewer waits instead.
 
+  A substitute first lets the other reviewers finish. If one of them sends the change back, no substitute is asked, because the change has to be reworked and reviewed again anyway.
+
   A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
 
   If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that is cut too, the review ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
