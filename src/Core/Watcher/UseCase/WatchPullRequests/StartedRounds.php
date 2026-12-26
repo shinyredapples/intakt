@@ -229,6 +229,21 @@ final readonly class StartedRounds
         $this->update($round, ['retryRequested' => true], []);
     }
 
+    // One transaction for the ask and what it leaves behind. An earlier ask for a review ends with it, because the start would read that ask against the verdict the failed boot withdrew and drop the round.
+    /**
+     * @param Closure(): void $record
+     */
+    public function askForABoot(?StartedRound $replaced, Closure $record): void
+    {
+        $this->entities->getConnection()->transactional(function () use ($replaced, $record): void {
+            if ($replaced instanceof StartedRound) {
+                $this->dropRetry($replaced);
+            }
+
+            $record();
+        });
+    }
+
     /**
      * @param Closure(): QueuedRound $start
      */
@@ -252,9 +267,14 @@ final readonly class StartedRounds
             return false;
         }
 
-        $this->update($stored, ['retryRequested' => false], []);
+        $this->dropRetry($stored);
 
         return true;
+    }
+
+    private function dropRetry(StartedRound $round): void
+    {
+        $this->update($round, ['retryRequested' => false], []);
     }
 
     // A lost connection ends the transaction and DBAL reconnects in autocommit, so the record and the end of the wait would be written for real and the discarded round's head would never be due again.

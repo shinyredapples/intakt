@@ -86,7 +86,7 @@ final readonly class HandedOverHeadsCommand
         ));
     }
 
-    // With the corrective action, because only a push of a fixed head replaces such a head: putting it back would boot the same commit again. The reason is escaped because it quotes the head's own output, which may hold a tag the console would read as a style.
+    // With the corrective action, because putting such a head back is refused: a push of a fixed head replaces it, and only a retry boots the same commit again. The reason is escaped because it quotes the head's own output, which may hold a tag the console would read as a style.
     /**
      * @param list<ReviewLaneHead> $failedBoots
      */
@@ -96,7 +96,7 @@ final readonly class HandedOverHeadsCommand
             return;
         }
 
-        $io->text('Handed back after a failed boot (Intakt withdraws any approval of the head and retries until the forge takes it back): push a fix to the change; the new head replaces this one.');
+        $io->text('Handed back after a failed boot (Intakt withdraws any approval of the head and retries until the forge takes it back): push a fix to the change; the new head replaces this one. When the cause was not the change (a refused download, say), `php bin/console intakt:review:retry <change>` boots the same head again.');
         $io->table(['Project', 'Change', 'Head', 'Reason'], array_map(
             static fn (ReviewLaneHead $head): array => [$head->project, $head->change, $head->head, OutputFormatter::escape((string) $head->bootFailure)],
             $failedBoots,
@@ -108,7 +108,7 @@ final readonly class HandedOverHeadsCommand
     {
         $queued = $this->heads->queued($project, new ChangeId($change));
         if (null !== $queued?->bootFailure && !$queued->handedOverAt instanceof DateTimeImmutable) {
-            $io->error(sprintf('The head of change %s of project %s failed to boot, so putting it back would boot it again; push a fix to the change instead.', $change, $project));
+            $io->error(sprintf('The head of change %s of project %s failed to boot, so putting it back would boot it again; push a fix to the change instead, or run `php bin/console intakt:review:retry <change>` when the cause was not the change.', $change, $project));
 
             return Command::FAILURE;
         }
