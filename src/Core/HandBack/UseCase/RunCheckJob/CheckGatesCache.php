@@ -101,7 +101,7 @@ final readonly class CheckGatesCache
     // Saved by what finished and not by the verdict, because a cache kept only by a passing check stops moving while a gate of main is red.
     public function save(GatesCacheRun $run, ?JobResult $result, ?string $lastStep): void
     {
-        // Without the script's mark the folder can hold half a copy, which the gates then never saw.
+        // Never without the script's mark, because the folder can then hold half a copy the gates never saw.
         if (null === $result?->output->contents(self::USED) || !$this->everyGateEndedIn($lastStep ?? '', $run->step)) {
             return;
         }

@@ -12,7 +12,7 @@ final readonly class PhpGateSteps
 
     public const string CHECK = 'bin/check --fast';
 
-    // The named gates over every file, unlike CHECK, which leaves out the files that did not change against main.
+    // Without --fast, because that leaves out every file that did not change against main, and on main's own head that is all of them.
     public const string CHECK_ONLY = 'bin/check --only=%s';
 
     // Where bin/check's analysers keep their results; the same variable CI sets.
