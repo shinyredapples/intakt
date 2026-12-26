@@ -508,7 +508,7 @@ final class BuildTaskTest extends TestCase
 
     /**
      * @param array<string, string> $handedBack
-     * @param list<string> $missing
+     * @param list<string>          $missing
      */
     #[TestWith([[], [], BuildStep::HandBackCheck, false], 'a job that built')]
     #[TestWith([[RunBuildJob::QUESTION => '{"question":"Which name?","choices":["a","b"],"recommendation":"a"}'], [], BuildStep::BuildJob, true], 'a job that asked')]
