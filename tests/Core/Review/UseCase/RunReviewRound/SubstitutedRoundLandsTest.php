@@ -116,7 +116,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->rig->world->mainTip = fn (): string => $this->git->tipOf('main');
         $this->rig->world->preparing = fn (BranchMerge $merge): PreparedMerge|MainConflicts => $this->git->merges()->prepare($merge, $this->git->remote);
         $this->rig->world->protecting = $protected->ofLanding(...);
-        $this->rig->world->movingMain =fn (BranchMerge $landing): MainStanding => $this->git->advances()->advance($landing, $this->git->remote);
+        $this->rig->world->movingMain = fn (BranchMerge $landing): MainStanding => $this->git->advances()->advance($landing, $this->git->remote);
     }
 
     protected function tearDown(): void
@@ -164,7 +164,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return $this->fixture->startHandlerOn($this->fixture->bus)(new RunReviewRound(new ReviewTarget($subject, $identity), $sample->panel, $sample->round));
     }
 
-    // In panel order, the out reviewer first, read by reviewer id as the quorum reads them.
+    // Looked up by reviewer id, because the quorum counts a vote only under the seat it was given for.
     /**
      * @return list<mixed>
      */
@@ -206,18 +206,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertNull($this->rig->deliver($this->rig->queued[0]));
     }
 
-    private function assertOneCatchUpIsOwedFor(string $round): void
-    {
-        self::assertSame([[
-            'round' => $round,
-            'reviewer' => $this->reviewerIds()[0],
-            'role' => 'role-1',
-            'tier' => 'standard',
-            'substitute' => 'openai',
-            'model' => RoundFixture::SUBSTITUTE_MODEL,
-        ]], $this->payloads(LedgerEventKind::CatchUpOwed));
-    }
-
     /**
      * @return list<array<mixed>>
      */
@@ -233,23 +221,29 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return $payloads;
     }
 
+    private function assertOneCatchUpIsOwedFor(string $round): void
+    {
+        self::assertSame([[
+            'round' => $round,
+            'reviewer' => $this->reviewerIds()[0],
+            'role' => 'role-1',
+            'tier' => 'standard',
+            'substitute' => 'openai',
+            'model' => RoundFixture::SUBSTITUTE_MODEL,
+        ]], $this->payloads(LedgerEventKind::CatchUpOwed));
+    }
+
     private function rejection(): Verdict
     {
         return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null)], [], []);
     }
 
-    private function console(): ApplicationTester
-    {
-        $application = new Application(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
-        $application->setAutoExit(false);
-
-        return new ApplicationTester($application);
-    }
-
     private function migrateAnEmptyDatabase(): void
     {
         EmptyDatabase::in(self::getContainer());
-        $console = $this->console();
+        $application = new Application(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
+        $application->setAutoExit(false);
+        $console = new ApplicationTester($application);
         $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
         $console->assertCommandIsSuccessful($console->getDisplay());
         // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
