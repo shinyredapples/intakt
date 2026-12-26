@@ -26,6 +26,7 @@ final readonly class RetryReview
         private FindChangedPullRequests $listings,
         private ReviewRetries $retries,
         private StartedRounds $rounds,
+        private ParkedHeads $parked,
         private PendingHeads $pending,
         private EntityManagerInterface $entities,
         private MessageBusInterface $commands,
@@ -74,6 +75,19 @@ final readonly class RetryReview
             throw ReviewRetryRefused::headMoved($open, $head);
         }
 
+        // Owed asked first, because a tick may turn the promise into a hand-back between the two reads, which the second then still sees.
+        $asked = match (true) {
+            $this->parked->owesABoot($project, $open) => $this->parked->alreadyAsked($project, $open),
+            $this->parked->holds($project, $open) => $this->parked->askForABoot($project, $open),
+            default => $this->askForARound($project, $open),
+        };
+        $this->logger->info('A fresh review round was asked for a head.', ['project' => $project, 'change' => $open->id->value, 'head' => $open->head->hash, 'replaces' => $asked->replaced, 'boot_asked' => $asked->bootAsked]);
+
+        return $asked;
+    }
+
+    private function askForARound(string $project, OpenChange $open): RetriedHead
+    {
         $verdict = $this->retries->verdictAt($project, $open->id->value, $open->head);
 
         if (!$verdict->allowsRetry()) {
@@ -85,7 +99,6 @@ final readonly class RetryReview
             $this->rounds->requestRetry($stored);
             $this->pending->enqueue($project, [$open]);
         });
-        $this->logger->info('A fresh review round was asked for a head.', ['project' => $project, 'change' => $open->id->value, 'head' => $open->head->hash, 'replaces' => $stored->roundId()]);
 
         return new RetriedHead($project, $open, $stored->roundId());
     }
@@ -107,7 +120,7 @@ final readonly class RetryReview
         return array_find($this->listings->openOf($project), static fn (OpenChange $open): bool => ChangeAddress::sameChange($open->id->value, $change));
     }
 
-    // Read after the tick: the head must still be the one the tick listed, since the forge may have moved or closed it after the recorded listing was read; then a fresh round under the head's key started; the ask dropped from the same round means the start found a verdict published since; otherwise the head waits for a later tick.
+    // Read after the tick: the head must still be the one the tick listed, since the forge may have moved or closed it after the recorded listing was read; then a fresh round under the head's key started; a head handed back for its boot starts none; the ask dropped from the same round means the start found a verdict published since; otherwise the head waits for a later tick.
     private function outcomeOf(RetriedHead $asked): RetriedHead
     {
         $listed = $this->openIn($asked->project, $asked->head->id->value) ?? throw ReviewRetryRefused::notOpen($asked->head->id->value);
@@ -122,7 +135,11 @@ final readonly class RetryReview
             return $asked->startedAs($now->roundId());
         }
 
-        if ($now instanceof StartedRound && !$now->retryWasRequested()) {
+        if ($this->parked->holds($asked->project, $asked->head)) {
+            throw ReviewRetryRefused::headNotBooted($asked->head);
+        }
+
+        if (!$asked->bootAsked && $now instanceof StartedRound && !$now->retryWasRequested()) {
             throw ReviewRetryRefused::verdictPublishedSince($asked->head);
         }
 

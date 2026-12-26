@@ -1064,7 +1064,7 @@ If a retry boots, the review starts. If it crashes, cannot run or fails for anot
 
 When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer.
 
-Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
+Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix, or to run `intakt:review:retry` when the change was not the cause.
 
 In a `reviewer-for-loop` project, or on a pull request handed to Intakt, the pull request shows it too: the status `intakt/review` becomes `error` with `This head failed to boot; handed over to the Maintainer`, and one comment quotes the boot's reason. A reason that looks like it holds a secret is left out of the comment.
 
@@ -1074,7 +1074,7 @@ A withdrawal the forge refuses is retried on later ticks, and the head is listed
 
 A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
 
-The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, also after a refused download: push a new commit instead.
+The review lane leaves a listed head for a year; a push replaces it and its reason. When the change was not the cause, after a refused download for example, `php bin/console intakt:review:retry <change>` boots the same head again ([Retrying a review](#retrying-a-review)). Putting it back with `intakt:lanes:handed-over <project> <change>` is refused.
 
 When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, and not for a refused download, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
@@ -2245,9 +2245,15 @@ It also refuses, with exit code 1, a change no watched project lists as open, on
 
 It refuses a head the watcher has not started a round on yet (the watcher starts that one once the head is due) and a head whose round is still running (retry once it has ended).
 
+A head handed to the Maintainer because it failed to boot is accepted too, also when it never had a round, or when the failed boot withdrew its review. The command boots that head again, and the round starts only if it boots. While the watcher is working on the head, the command refuses: try again in a moment.
+
+A head that still waits for a boot retry, because you asked before or because Intakt promised one itself, is accepted as well, also without a round. The command asks for nothing new and the retry keeps its time. It only runs the watcher's tick.
+
 The command then runs one watcher tick of the project. The fresh round passes every check a new head passes: CI, the boot check, the budget, the review lane (a handed-over head stays with the Maintainer), the review cycles and a free review slot. It is no approval. When the tick starts the round, the command prints `Started review round <id> on head <head> of <change> (project <project>).`
 
 When the tick finds the pull request closed or on another head, the command fails with exit code 1 and the same message as before the tick.
+
+When the head does not pass its boot, no round starts and the command fails with exit code 1. The head is with the Maintainer, and `php bin/console intakt:lanes:handed-over` shows the reason. You can run the command again. A refused download may first get the automatic retries it has left; then the command prints the line below.
 
 When a check holds the head back, it prints `Asked for a fresh round on head ...` and exits 0; a later tick starts it once the checks pass. While the review lane does not admit the head, for example because it conflicts with main, the request is kept and the head is not booted.
 
@@ -3571,11 +3577,13 @@ A task of the other loop is an issue that one of its pull requests closes (`Clos
 
 - `builds`: pull requests opened in the week plus send-backs, always `at least`, because a run that pushed nothing leaves no trace.
 - `send-backs`: heads that Intakt's review or a failed CI run sent back and that a newer head followed. Intakt's review counts only in a project with the mode `reviewer-for-loop`. What the loop's own reviewers sent back is not recorded.
+- `hand-overs by cause`: those Intakt recorded on the loop's pull requests, once per commit and cause, always `at least`. What the loop itself handed over is not recorded.
 - `cycles to merge`: as above, from the loop's pull requests and send-backs.
+- `tokens`: for a merged task, those of Intakt's reviews that counted for the loop, always `at least`. What the loop itself used is not recorded.
 
-`not recorded` means that neither Intakt's records nor GitHub holds the figure. The report never estimates one. Hand-overs and tokens of the other loop are not shown.
+`not recorded` means that the report finds the figure neither in Intakt's records nor in GitHub's list of pull requests. It never estimates one.
 
-The table of both sides counts each pull request and each send-back once, also when it closes two issues. The report reads that project's newest 5000 pull requests. When there are more, it says so, shows send-backs as `at least`, and shows merged tasks and their cycles as `not recorded`.
+The table of both sides counts each pull request and each send-back once, also when it closes two issues. The report reads that project's newest 5000 pull requests. When there are more, it says so, shows send-backs as `at least`, and shows merged tasks, their cycles and their tokens as `not recorded`.
 
 A week with nothing recorded, or a project Intakt knows nothing about, says so and exits with 0. An `--until` that is not such a moment, or a blank `--loop`, is refused with exit code 2. When GitHub cannot be read, accepts no more reads for now, or does not find a pull request in the project's own repository, the command says so, prints no report and exits with 1.
 

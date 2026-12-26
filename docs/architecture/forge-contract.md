@@ -723,7 +723,15 @@ The retry is the one exception to the once-per-head start above: it lets a head 
 
 It refuses a head without a `watcher_started_round` row (`noRoundStarted`), because only that row carries the ask to the start, and a row neither stale nor `round_ended` (`roundRunning`), because that round still holds its slot.
 
-In one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
+A head parked for a failed boot is the exception (issue #5970): it may have no row at all. `ParkedHeads` then asks for a boot in the ledger instead of on the row ([Boot step](boot-step.md#a-boot-someone-asks-for)), and only a boot that passes starts the round.
+
+A published verdict still refuses such a head, unless its round was withdrawn (`StartedRound::withdrawalWasRequested()`), because the failed boot itself withdrew that verdict. The refusal `headInWork` means that a tick is settling the head right now. An earlier `retry_requested` is dropped, since the start would hold it against the withdrawn verdict.
+
+The exemption reads the watcher's row, not the round that published. A round started outside the watcher after the withdrawal is therefore not told apart: its published verdict does not refuse the command either.
+
+A head that still waits for a boot retry is not asked about its verdict and gets neither ask: the command only makes it due and runs the tick, with or without a row.
+
+For any other head, in one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
 
 In that tick an ended row with `retry_requested` counts as replaceable, like a stale one and only once its queued line is recorded (`StartedRound::isReplaceable()`): `hasStartedAt()` is false, so `offerEach()` queues the head in the review lane again, and the start runs the whole admission, slot, cycle, budget and boot path. Inside `startOnce()`'s transaction `StartedRounds` asks `ReviewRetries` again. For an admitted head that runs within `startWithCyclesLeft()`, so the change's publications are held.
 
@@ -733,7 +741,9 @@ Every row with the flag is checked, a stale one too. A verdict that stands clear
 
 After the tick, the command reads the project's recorded listing again and refuses a pull request it no longer lists (`notOpen`) or lists on another head (`headMoved`), because the tick listed the forge after the command's first read.
 
-It then reads the row again: a new round id is started, a cleared flag on the old round is the refusal `verdictPublishedSince`, and anything else waits for a later tick. Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick).
+It then reads the row again: a new round id is started. A head that is parked for its boot now is the refusal `headNotBooted`, because no later tick starts it. After an ask on the row, a cleared flag on the old round is the refusal `verdictPublishedSince`. Anything else waits for a later tick.
+
+Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick).
 
 ### Verdict identity
 
