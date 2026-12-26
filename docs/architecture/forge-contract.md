@@ -719,11 +719,11 @@ A head the lane does not admit, for example because it conflicts with main, is n
 
 Every row with the flag is checked, a stale one too. A verdict that stands clears the flag and starts nothing; otherwise the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
 
-After the tick the command reads the outcome. A head that is parked for its boot now, whichever way it was asked for, is the refusal `headNotBooted`, because no later tick starts it.
-
 After the tick, the command reads the project's recorded listing again and refuses a pull request it no longer lists (`notOpen`) or lists on another head (`headMoved`), because the tick listed the forge after the command's first read.
 
-It then reads the row again: a new round id is started, a cleared flag on the old round is the refusal `verdictPublishedSince`, and anything else waits for a later tick. Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick).
+It then reads the row again: a new round id is started. A head that is parked for its boot now is the refusal `headNotBooted`, because no later tick starts it. After an ask on the row, a cleared flag on the old round is the refusal `verdictPublishedSince`. Anything else waits for a later tick.
+
+Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick).
 
 ### Verdict identity
 
