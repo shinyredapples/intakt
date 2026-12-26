@@ -53,8 +53,8 @@ flowchart LR
 The Developer works on your Claude subscription, but its container never holds the login:
 
 1. Intakt picks one of your Claude accounts ([which one](accounts-and-costs.md)).
-2. It gives the login to the job's **proxy**, a doorkeeper in a container of its own. The Developer gets a random pass that works only there and ends with the job.
-3. The proxy swaps the pass for the login and sends the request on to the AI company, only for the two kinds of request the work needs.
+2. It gives the login to the job's **proxy**, a doorkeeper outside that container. The Developer gets a random pass that works only there and ends with the job.
+3. The proxy swaps the pass for the login and sends the request on to the AI company, only for the two kinds the work needs.
 
 So no command of the Developer can read the login or publish it. Intakt still looks: it blanks the login in commit messages and stops when a file, the description or a question holds it.
 
