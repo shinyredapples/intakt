@@ -47,7 +47,7 @@ final class ReviewScriptTest extends TestCase
 
     private const string PROBE = "<?php\necho 'total: ', 3 - 1, \"\\n\";\n";
 
-    private const array OF_THE_SCRIPT = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
+    private const array OF_THE_SCRIPT = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'TZ'];
 
     /** @var list<string> */
     private array $shell = ['/bin/sh'];
@@ -598,6 +598,15 @@ final class ReviewScriptTest extends TestCase
         $names = array_map(static fn (string $line): string => explode('=', $line, 2)[0], explode("\n", trim($seen[2])));
         $ofTheScript = array_values(array_diff($names, $this->namesGivenToTheScript($cleared), ['PWD']));
         self::assertSame(self::OF_THE_SCRIPT, $ofTheScript);
+    }
+
+    public function testTheCliRunsInUtcWhateverZoneTheImageSets(): void
+    {
+        $this->givenTheCli('claude', 'printf "%s" "$TZ" > "$RECORD/zone"; echo "{\"type\":\"result\"}"');
+
+        $run = $this->whenTheReviewRuns(['TZ' => 'Asia/Tokyo']);
+
+        self::assertSame([0, 'UTC'], [$run->getExitCode(), $this->recorded('zone')]);
     }
 
     // Posix mode takes no such name, so bash keeps the function for the programs it starts and cannot remove it.

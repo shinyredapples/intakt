@@ -57,11 +57,11 @@ final readonly class JobAccountErrors
     /**
      * @return ($failure is ReviewJobFailure ? ReviewJobFailure : ReviewJobFailure|UnreadableJobAnswer)
      */
-    public function afterASpentClaudeCodePlan(Account $account, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
+    public function afterASpentClaudeCodePlan(Account $account, #[SensitiveParameter] ?string $message, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
     {
-        return $this->carrying($account, $failure, function () use ($account): ?RateLimitExceededException {
+        return $this->carrying($account, $failure, function () use ($account, $message): ?RateLimitExceededException {
             new ReviewJobWarnings($this->logger)->ofASpentPlan($account);
-            $this->cooldowns->coolDownUntilPlanResets($account);
+            $this->cooldowns->coolDownUntilPlanResets($account, $message);
 
             return $this->cooldowns->isCoolingDown($account) ? new RateLimitExceededException(errorMessage: 'The Claude Code plan reached its usage limit.') : null;
         });

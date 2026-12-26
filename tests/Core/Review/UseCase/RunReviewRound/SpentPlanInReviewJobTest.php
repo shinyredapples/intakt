@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
+use Intakt\Core\Ai\Infrastructure\CliPlanReset;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexCliAccountErrors;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
@@ -103,6 +105,7 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(ReviewerInJob::class)]
 #[UsesClass(CodexAccountFailure::class)]
 #[UsesClass(AccountCooldownWindows::class)]
+#[UsesClass(CliPlanReset::class)]
 #[UsesClass(AccountFailoverPlatform::class)]
 #[UsesClass(TierPlatform::class)]
 #[UsesClass(HeadClones::class)]
@@ -147,16 +150,16 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([1, 0], [$this->recorded(LedgerEventKind::CatchUpOwed), $this->recorded(LedgerEventKind::ReviewerFailed)]);
     }
 
-    public function testASpentCodexPlanWithoutASubstituteWaitsForTheAccountAndLeavesTheRoundOpen(): void
+    public function testASpentCodexPlanWithoutASubstituteWaitsUntilTheResetTheCliNamesAndLeavesTheRoundOpen(): void
     {
-        $this->errors = [self::SPENT_PLAN];
+        $reset = $this->resetInThreeHours();
+        $this->errors = ['You\'ve hit your usage limit. Upgrade to Pro or try again at '.$reset->format('M jS, Y g:i A').'.'];
         $message = $this->startedReviewer();
         $vendor = $this->vendor([]);
 
         $wait = $this->waitOf($message, $vendor);
 
-        self::assertGreaterThan(0, $wait);
-        self::assertLessThanOrEqual(61_000, $wait);
+        $this->assertWaitsUntil($reset, $wait);
         $this->assertStillWaiting($this->fixture->reviewer($message->reviewerId));
 
         // Delivered before the account is free, because a queue may hand it out early; it starts no second job on the spent plan.
@@ -219,15 +222,15 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([1, 1, 0], [$this->recorded(LedgerEventKind::AccountCooledDown), $this->recorded(LedgerEventKind::CatchUpOwed), $this->recorded(LedgerEventKind::ReviewerFailed)]);
     }
 
-    public function testASpentClaudeCodePlanWithoutASubstituteWaitsForTheAccountAndLeavesTheRoundOpen(): void
+    public function testASpentClaudeCodePlanWithoutASubstituteWaitsUntilTheResetTheCliNamesAndLeavesTheRoundOpen(): void
     {
-        $message = $this->startedClaudeCodeReviewer($this->spentClaudeCodePlan());
+        $reset = $this->resetInThreeHours();
+        $message = $this->startedClaudeCodeReviewer(str_replace('<time> (<zone>)', $reset->format('g:ia').' (UTC)', $this->spentClaudeCodePlan()));
         $vendor = $this->vendor([]);
 
         $wait = $this->waitOf($message, $vendor);
 
-        self::assertGreaterThan(0, $wait);
-        self::assertLessThanOrEqual(61_000, $wait);
+        $this->assertWaitsUntil($reset, $wait);
         $this->assertStillWaiting($this->fixture->reviewer($message->reviewerId));
 
         // Delivered before the account is free, because a queue may hand it out early; it starts no second job on the spent plan.
@@ -259,6 +262,19 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     {
         new Filesystem()->remove($this->folder);
         parent::tearDown();
+    }
+
+    // On the system time, because the cooldown's limiter reads it, and a whole minute, because the CLIs write no seconds; never the full hour, because Claude Code would leave its minutes out.
+    private function resetInThreeHours(): DateTimeImmutable
+    {
+        $ahead = new NativeClock('UTC')->now()->modify('+3 hours');
+
+        return $ahead->setTime((int) $ahead->format('G'), max(1, (int) $ahead->format('i')));
+    }
+
+    private function assertWaitsUntil(DateTimeImmutable $reset, int $wait): void
+    {
+        self::assertEqualsWithDelta($reset->getTimestamp() - new NativeClock()->now()->getTimestamp(), $wait / 1000, 15);
     }
 
     private function spentClaudeCodePlan(): string
