@@ -66,3 +66,5 @@ framework:
             Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding: async
             # Queued in the transaction that ends the landing turn, so the watcher takes its locks after the slot's are released.
             Intakt\Core\Merge\Contract\MergeLeftUnlanded: async
+            # Queued in the transaction that records the landing, so a review's follow-up task is filed for every change that landed and for no other.
+            Intakt\Core\Merge\Contract\ChangeLanded: async

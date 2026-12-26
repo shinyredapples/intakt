@@ -5,6 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Plugin\WorkSource\Contract;
 
 use DateTimeImmutable;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use NoDiscard;
 
 interface WorkSource
@@ -26,4 +30,14 @@ interface WorkSource
 
     // Holds the tasks that wait on this one with the reason, because building on a missing base wastes the build.
     public function failedForGood(string $project, int $number, string $reason): void;
+
+    // One task per key however often it is asked for, and its number. Filed without any label, because its text can quote a model, so a person with write access makes it eligible before anything is built from it.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeWriteFailed
+     * @throws ForgeRateLimited
+     * @throws ReviewTextHoldsSecret
+     */
+    #[NoDiscard('the number is the only trace of the task its caller gets')]
+    public function fileFollowUp(string $project, FollowUpTask $task): int;
 }

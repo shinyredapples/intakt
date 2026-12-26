@@ -129,9 +129,9 @@ final class ScriptedIssueTracker
         $this->held->acquire();
     }
 
-    public function parts(string $repository = 'acme/widget'): GitHubTaskParts
+    public function parts(string $repository = 'acme/widget', string $project = self::PROJECT): GitHubTaskParts
     {
-        return new GitHubTaskParts($this->calls(), new WatchedRepositories([self::PROJECT => ['github' => $repository]]), new CreatedParts($this->ledger, $this->locks), self::own());
+        return new GitHubTaskParts($this->calls(), new WatchedRepositories([$project => ['github' => $repository]]), new CreatedParts($this->ledger, $this->locks), self::own());
     }
 
     // Over the App's recorded answer about itself, because its slug is what names the author of its issues.

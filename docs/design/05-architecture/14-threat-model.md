@@ -369,6 +369,8 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   Safeguards: the count and the outcome are plain code over the recorded votes and judged findings, recorded once with the verdict step under the round's and the change's locks. Only a head with a counted Code vote that is not blocked spends the budget.
 
+  The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It gets no label, so it is built only once a person with write access labels it.
+
   The open P2s are model text written into the pull request text, so each line is redacted and kept on one line with no comment opener, and the section is secret-scanned before it is written. It is written only while the pull request is at the approved head, and a later model reads that text only fenced, like any pull request text.
 
   **Accepted window:** GitHub cannot update a pull request body conditionally. Intakt takes its installation token before it reads the body, so no token refresh falls between the read and the write, reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This remaining window is accepted by decision (#4609).

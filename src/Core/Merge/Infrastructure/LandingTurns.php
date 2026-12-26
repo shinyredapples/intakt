@@ -7,9 +7,12 @@ namespace Intakt\Core\Merge\Infrastructure;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\ChangeHead;
+use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Domain\LandingSlot;
 use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
@@ -86,6 +89,19 @@ final readonly class LandingTurns
 
         $this->record(LedgerEventKind::LandingSlotTaken, $project, ['change' => $oldest->change, 'head' => $oldest->head]);
         $this->commands->dispatch(new Land($project, $oldest->change, $oldest->head, $turn));
+    }
+
+    // The commit the reviewers saw, from the line that recorded its merge of main, because the turn may have ended before main answered and the slot then no longer names it.
+    public function reviewedHeadOf(LandingAttempt $landed): string
+    {
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions($landed->head), LedgerEventKind::LandingMergePrepared) as $recorded) {
+            $fields = PayloadFields::of($recorded);
+            if ([$landed->project, $landed->change, $landed->head] === [$fields->text('project'), $fields->text('change'), $fields->text('merged')]) {
+                return $fields->text('head') ?? $landed->head;
+            }
+        }
+
+        return $landed->head;
     }
 
     // Thrown, so a slot change the ledger failed to record rolls back.

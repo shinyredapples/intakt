@@ -115,8 +115,13 @@ final class LandingRig implements MessageBusInterface
             $this->unlanded[] = $message;
         }
 
+        $this->dispatched[] = $message;
+
         return new Envelope($message);
     }
+
+    /** @var list<object> */
+    public array $dispatched = [];
 
     // For a test that writes rows as another release of Intakt would.
     public function connection(): Connection

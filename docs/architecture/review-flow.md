@@ -193,7 +193,13 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` changes nothing yet: merging such a head and filing its one follow-up task are planned (part 3 of #4601).
+A `merge` does not hand its head to landing yet: the head is still sent back, and only `intakt:lanes:land` lands it (the automatic hand-over is planned, #4611).
+
+Once such a head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
+
+The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
+
+A rate limit brings the filing back at the reset, and a failed call every minute for an hour after the landing; then it reaches the failure transport. Tests: `FileBudgetFollowUpTest`.
 
 Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3 (a rejected or unmarked one does not extend), the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
 
