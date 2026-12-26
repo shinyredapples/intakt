@@ -34,6 +34,9 @@ use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
 use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Psr\Log\NullLogger;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobInput;
@@ -398,6 +401,7 @@ final class RunBuildJobCommandTest extends TestCase
             new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
+            new RejectedBuildLogin(new NoCooldowns(), new NullLogger()),
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([

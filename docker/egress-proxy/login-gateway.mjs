@@ -11,13 +11,14 @@ const PER_CONNECTION = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy
 const NEVER_FROM_THE_JOB = [...PER_CONNECTION, 'authorization', 'x-api-key', 'host', 'expect'];
 // All a session of the CLI asks for, because the commands the model runs can send requests here too, and the login would open the rest of the account to them.
 const OPERATIONS = ['POST /v1/messages', 'POST /v1/messages/count_tokens'];
-// Each writes at most two lines, so a job cannot push Squid's refusals out of the lines the orchestrator reads; a limit past them only costs the job its hand-off.
-// The other way round it can: enough refused requests after a limit push the limit's line out, which hides the job's own limit and never makes one up.
-const MOST_LIMITS = 20;
+// Limits and rejections together. Each writes at most two lines, so a job cannot push Squid's refusals out of the lines the orchestrator reads; a limit past them only costs the job its hand-off, and a rejection its report.
+// The other way round it can: enough refused requests after such a line push it out, which hides the job's own limit or rejection and never makes one up.
+const MOST_NOTICES = 20;
 // Because a delay counts from each answer, so the same limit names an end a little later at every retry.
 const LATER_END_SECONDS = 60;
-let limits = 0;
-let limited = false;
+let notices = 0;
+// What the last line written says of the account: null, 'limited' or 'rejected'.
+let standing = null;
 let limitedUntil = null;
 
 const [port, origin] = process.argv.slice(2);
@@ -31,7 +32,7 @@ if (!isHeaderText(pass) || !isHeaderText(login)) {
 const expected = digest(`Bearer ${pass}`);
 
 const server = createServer(answer);
-// Besides this line only the bounded limit lines below: the job decides how many requests come and what they hold, and Squid's refusals are read from the same log.
+// Besides this line only the bounded lines about the account below: the job decides how many requests come and what they hold, and Squid's refusals are read from the same log.
 server.listen(Number(port), () => process.stderr.write(`login gateway: listens on port ${server.address().port}\n`));
 
 // Read to the end, so whatever held the login to write it here is gone before the gateway serves its first request.
@@ -81,7 +82,7 @@ function forward(request, response) {
         return;
     }
     call.on('response', (answered) => {
-        noteLimit(request, answered);
+        noteStanding(request, answered);
         response.writeHead(answered.statusCode, answered.statusMessage, without(answered.headers, PER_CONNECTION));
         // At once, because the CLI shows an answer as it grows and counts a silent connection as a stalled one.
         response.flushHeaders();
@@ -94,21 +95,25 @@ function forward(request, response) {
     request.pipe(call);
 }
 
-// Tells the orchestrator that the vendor limits the account (Job\Infrastructure\EgressLog reads it), because only this process sees the vendor's real answer: what the CLI prints is the job's to forge.
+// Tells the orchestrator that the vendor limits the account or rejects its login (Job\Infrastructure\EgressLog reads it), because only this process sees the vendor's real answer: what the CLI prints is the job's to forge.
 // On standard output, the one stream the orchestrator reads, and only when the state changes or the vendor names a clearly later end, so a CLI that retries writes one line.
-function noteLimit(request, answered) {
+function noteStanding(request, answered) {
     // Messages alone, because only they spend the account, and an answered token count would hide a limit that still stands.
     if (operationOf(request) !== 'POST /v1/messages') {
         return;
     }
     const end = endOfLimit(answered.headers);
-    if (answered.statusCode === 429 && limits < MOST_LIMITS && (!limited || isLaterEnd(end))) {
-        limited = true;
+    if (answered.statusCode === 429 && notices < MOST_NOTICES && (standing !== 'limited' || isLaterEnd(end))) {
+        standing = 'limited';
         limitedUntil = end;
-        limits++;
+        notices++;
         process.stdout.write(`login gateway: the vendor limits the account ${end === null ? 'with no end named' : `until ${end}`}\n`);
-    } else if (limited && answered.statusCode < 300) {
-        limited = false;
+    } else if (answered.statusCode === 401 && notices < MOST_NOTICES && standing !== 'rejected') {
+        standing = 'rejected';
+        notices++;
+        process.stdout.write('login gateway: the vendor rejects the login of the account\n');
+    } else if (standing !== null && answered.statusCode < 300) {
+        standing = null;
         process.stdout.write('login gateway: the vendor answers the account again\n');
     }
 }

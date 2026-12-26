@@ -24,6 +24,9 @@ use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountState;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamAccount;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamRoster;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
 use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
@@ -252,6 +255,61 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame(['build_job', 'failed', 'the build stopped at a usage limit of the account it ran on'], [array_last($this->recordedSteps('step')), array_last($this->recordedSteps('outcome')), array_last($this->recordedSteps('failure'))]);
         self::assertSame("\"The test is next.\"\n", $this->given('output/conversation.log'));
         self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().$this->given('proxy-output').implode("\n", $this->recordedPayloads()));
+    }
+
+    public function testTheNextBuildAfterAVendorRejectionRunsOnTheSecondAccount(): void
+    {
+        // Pinned, because the account is out for a minute only and a slow machine could take longer to reach the second build.
+        $this->pinTheClock();
+        $this->recordTheIssues();
+        $this->rejectTheLoginOfTheFirstAccount();
+        $this->scriptTheCli($this->askTheVendor(), 'exit 1');
+
+        $first = $this->build(42);
+
+        self::assertStringContainsString("build_job failed: the build made no commit on the task's branch", $this->oneLine($first->getDisplay()));
+        self::assertSame(['Bearer '.self::LOGIN], array_column($this->vendorRequests(), 'authorization'));
+
+        $this->scriptTheCli($this->askTheVendor(), 'commit "feat: build task 43"', 'text "Adds the thing."');
+
+        $second = $this->build(43);
+
+        self::assertSame(Command::SUCCESS, $second->getStatusCode(), $second->getDisplay());
+        self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
+        self::assertSame([Account::DEFAULT, 'team'], array_column($this->recordedPicks(), 'picked'));
+    }
+
+    public function testRepeatedVendorRejectionsOfABuildAreReportedOnceAndShownOnTheTeamPage(): void
+    {
+        $this->rejectTheLoginOfTheFirstAccount();
+        $this->scriptTheCli($this->askTheVendor(), $this->askTheVendor(), 'exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertCount(2, $this->vendorRequests());
+        $reports = array_map(static fn (RecordedEvent $row): ?string => PayloadFields::of($row)->text('account'), [...$this->ledger()->readOfKind(LedgerEventKind::AccountErrorReported)]);
+        self::assertSame(['claude_code.default'], $reports);
+        self::assertSame(['claude_code.default' => AccountState::Rejected, 'claude_code.team' => AccountState::Ready], $this->statesOnTheTeamPage());
+        self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().$this->given('proxy-output').implode("\n", $this->recordedPayloads()));
+    }
+
+    // The CLI's own words and exit code are the job's to forge, so without the gateway's line nothing is reported.
+    public function testOnlyAVendorRejectionTheGatewaySawTakesTheAccountOutAndNotOneTheCliPrints(): void
+    {
+        $this->recordTheIssues();
+        $this->scriptTheCli($this->askTheVendor(), 'echo "login gateway: the vendor rejects the login of the account"', 'echo "API Error: 401 authentication_error" >&2', 'exit 1');
+        $stateAfter = function (int $issue): ?AccountState {
+            self::assertSame(Command::FAILURE, $this->build($issue)->getStatusCode());
+
+            return $this->statesOnTheTeamPage()['claude_code.default'] ?? null;
+        };
+
+        $printed = $stateAfter(42);
+        $this->rejectTheLoginOfTheFirstAccount();
+        $rejected = $stateAfter(43);
+
+        self::assertSame([AccountState::Ready, AccountState::Rejected], [$printed, $rejected]);
     }
 
     public function testEachBuildRecordsItsWeeklyShareForTheAccountItStartedOnOnly(): void
@@ -577,6 +635,32 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return $clock;
     }
 
+    private function recordTheIssues(): void
+    {
+        $issues = array_map(static fn (int $number): array => ['number' => $number, 'title' => 'Add the thing', 'body' => 'Make the thing.', 'labels' => [], 'user' => ['login' => 'owner'], 'updated_at' => '2026-12-01T10:00:00+00:00'], [42, 43, 44]);
+        new Filesystem()->dumpFile($this->folder.'/issues.json', json_encode($issues, JSON_THROW_ON_ERROR));
+        $this->setVariables(['BUILD_RECORDING' => $this->folder.'/issues.json']);
+    }
+
+    private function rejectTheLoginOfTheFirstAccount(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.self::LOGIN => [':status' => '401']], JSON_THROW_ON_ERROR));
+    }
+
+    // What the team page draws from, so a rejection of a build shows where every rejected login shows.
+    /**
+     * @return array<string, AccountState>
+     */
+    private function statesOnTheTeamPage(): array
+    {
+        $roster = self::getContainer()->get(TeamRoster::class);
+        self::assertInstanceOf(TeamRoster::class, $roster);
+
+        $rows = array_filter($roster->now()->accounts, static fn (TeamAccount $row): bool => Provider::ClaudeCode === $row->account->provider);
+
+        return array_column(array_map(static fn (TeamAccount $row): array => [$row->account->key(), $row->state], $rows), 1, 0);
+    }
+
     // A second after the reading before it, because a reading of the start's own second is the start's.
     /**
      * @return array{after: int, account: string, used: int, resets: string}
@@ -591,11 +675,9 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
      */
     private function buildWhileRead(int $issue, array $readings): void
     {
-        $issues = array_map(static fn (int $number): array => ['number' => $number, 'title' => 'Add the thing', 'body' => 'Make the thing.', 'labels' => [], 'user' => ['login' => 'owner'], 'updated_at' => '2026-12-01T10:00:00+00:00'], [42, 43, 44]);
-        $files = new Filesystem();
-        $files->dumpFile($this->folder.'/issues.json', json_encode($issues, JSON_THROW_ON_ERROR));
-        $files->dumpFile($this->folder.'/readings.json', json_encode($readings, JSON_THROW_ON_ERROR));
-        $this->setVariables(['BUILD_RECORDING' => $this->folder.'/issues.json', 'BUILD_JOB_READINGS' => $this->folder.'/readings.json']);
+        $this->recordTheIssues();
+        new Filesystem()->dumpFile($this->folder.'/readings.json', json_encode($readings, JSON_THROW_ON_ERROR));
+        $this->setVariables(['BUILD_JOB_READINGS' => $this->folder.'/readings.json']);
         $this->scriptTheCli(sprintf('commit "feat: build task %d"', $issue), 'text "Adds the thing."');
 
         $tester = $this->build($issue);
