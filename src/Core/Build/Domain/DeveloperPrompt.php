@@ -56,7 +56,7 @@ final readonly class DeveloperPrompt
     // Public, so a test can find it in the prompt of exactly the run a released hold asks for.
     public const string MERGE_MAIN = 'Main moved since this head was held for a change outside it. '.self::MERGE_MAIN_FIRST;
 
-    // With what CI checks, because a builder that runs the branch alone sees no failure to fix; public for the same reason.
+    // With what CI checks, because a builder that runs the branch alone may see no failure to fix; public for the same reason.
     public const string MERGE_MAIN_FOR_RED_CI = 'This head passed its own check before the push, its CI is red, and main holds commits the branch does not. CI checks the head merged with main, so the failure can come from the two together and not show on the branch alone. '.self::MERGE_MAIN_FIRST;
 
     // Because the head is checked again after the hand-back (the check job before the push, CI in full on the pushed head), a builder that runs the whole check after every step spends the machine for nothing.
