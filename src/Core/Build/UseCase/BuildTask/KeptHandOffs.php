@@ -65,6 +65,17 @@ final readonly class KeptHandOffs
         });
     }
 
+    private function saidIn(UuidV7 $conversation): string
+    {
+        $texts = [];
+
+        foreach ($this->conversations->load($conversation) as $message) {
+            $texts[] = $message instanceof AssistantMessage ? (string) $message->asText() : '';
+        }
+
+        return implode("\n\n", $texts);
+    }
+
     // Logged and not thrown, because the note only helps the next session while a build that already ran must not be lost for it.
     /**
      * @template T
@@ -84,28 +95,6 @@ final readonly class KeptHandOffs
         }
     }
 
-    private function store(BuildRun $run, HandOff $handOff): void
-    {
-        $conversation = new UuidV7();
-
-        if ('' !== $handOff->conversation) {
-            $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($handOff->conversation))));
-        }
-
-        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation));
-    }
-
-    private function saidIn(UuidV7 $conversation): string
-    {
-        $texts = [];
-
-        foreach ($this->conversations->load($conversation) as $message) {
-            $texts[] = $message instanceof AssistantMessage ? (string) $message->asText() : '';
-        }
-
-        return implode("\n\n", $texts);
-    }
-
     // Only what Intakt itself knows, so nothing the stopped session wrote can pass for Intakt's word.
     private function noteOf(BuildRun $run, string $branch, BuildJobOutcome $stopped): string
     {
@@ -118,5 +107,16 @@ final readonly class KeptHandOffs
             'Left: what the task asks and the branch does not hold yet, and the pull request text.',
             sprintf('Open findings: %s', [] === $findings ? 'none.' : "\n\n".implode("\n\n", $findings)),
         ]);
+    }
+
+    private function store(BuildRun $run, HandOff $handOff): void
+    {
+        $conversation = new UuidV7();
+
+        if ('' !== $handOff->conversation) {
+            $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($handOff->conversation))));
+        }
+
+        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation));
     }
 }

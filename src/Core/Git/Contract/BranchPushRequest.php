@@ -6,8 +6,10 @@ namespace Intakt\Core\Git\Contract;
 
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Plugin\Forge\Contract\ChangeText;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The repository is the bare one that holds the accepted head (the project's mirror), because the signing writes its commits there; the remote is where the branch goes.
+#[Exclude]
 final readonly class BranchPushRequest
 {
     public function __construct(
