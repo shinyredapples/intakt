@@ -258,7 +258,6 @@ final class LoginGatewayTest extends TestCase
 
         self::assertSame('', $this->proxy->standardOutput());
 
-        // Shows that the same vendor's refusal of a message is the one that counts.
         $this->answerTo('POST /v1/messages', self::SIGNED_IN);
         self::assertTrue(new EgressLog()->rejectsTheLoginIn($this->proxy->standardOutput()));
     }
