@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
-use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -21,8 +19,6 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
-use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
-use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
@@ -335,9 +331,7 @@ final class StoredChangeRequestsTest extends KernelTestCase
 
     private function requests(): StoredChangeRequests
     {
-        $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
-
-        return new StoredChangeRequests($this->fixture->transactions(), new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $ledger, new ChangeDecision()), $this->fixture->ledger(), $this->fixture->ledgerPayloads(), $this->fixture->findingStore(), $ledger);
+        return $this->fixture->changeRequests();
     }
 
     // As a reviewer writes it, routed to the owner by the reviewer step (OwnerEvidence), so the test goes through the same path a round takes.

@@ -66,6 +66,7 @@ use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\KeptVerdicts;
 use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
+use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
@@ -84,6 +85,7 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\StandingHandOvers;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -594,7 +596,16 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), new StoredLandingBoards(new LandingSlots($this->entities->getConnection()), LedgerLandingOrder::over($this->ledger)));
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->landingBoards());
+    }
+
+    // Over another ledger when a test hands one in, because a test of failing reads scripts them there.
+    public function changeRequests(?Ledger $ledger = null): StoredChangeRequests
+    {
+        $ledger ??= $this->ledger;
+        $judged = new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
+
+        return new StoredChangeRequests($this->transactions(), new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), $judged, new ChangeDecision()), $ledger, $this->ledgerPayloads(), $this->findingStore(), $judged, $this->landingBoards());
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.
@@ -711,6 +722,12 @@ final readonly class RoundFixture
     private function checkoutsOn(EntityManagerInterface $entities): EndedRoundCheckouts
     {
         return new EndedRoundCheckouts(new ReviewerPanels($entities), $this->discards, $this->log);
+    }
+
+    // The real board on the fixture's own database, so a head a test hands to landing is seen where the review reads it.
+    private function landingBoards(): StoredLandingBoards
+    {
+        return new StoredLandingBoards(new LandingSlots($this->entities->getConnection()), LedgerLandingOrder::over($this->ledger));
     }
 
     private function subject(): ReviewSubject

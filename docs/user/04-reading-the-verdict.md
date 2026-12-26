@@ -87,11 +87,11 @@ In the second pass, each reviewer sees only what changed since the commit it las
 
 Missing work your Decisions move to a named later issue stays a follow-up on every commit until the change adds it or drops or changes that number. A decision inside a code example moves nothing. A bug stays a finding ([details](../reference/user-manual.md#asking-a-model-for-a-verdict)).
 
-From round two on, a new P1 or P2 is lowered to P3, unless the reviewer marks it a regression or names a requirement it breaks.
+From round two, a new P1 or P2 drops to P3, unless marked a regression or naming a requirement it breaks.
 
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
-A change gets three reviewed commits, five while a tagged finding is open. When a commit at that budget is sent back, a tagged P1 a test proved goes to the Maintainer. Any other is still sent back (planned: merged); once it lands, its open findings become one follow-up.
+A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged P1 a test proved goes to the Maintainer. Otherwise the commit is sent back until you hand it to landing (planned: automatic), and again if landing refuses it. Once landed, its open findings become one follow-up.
 
 ## The rest of the page
 
