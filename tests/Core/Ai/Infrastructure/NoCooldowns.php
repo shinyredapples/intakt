@@ -24,7 +24,7 @@ final readonly class NoCooldowns implements AccountCooldowns
     }
 
     #[Override]
-    public function coolDownUntilPlanResets(Account $account): void
+    public function coolDownUntilPlanResets(Account $account, ?string $cliMessage = null): void
     {
     }
 

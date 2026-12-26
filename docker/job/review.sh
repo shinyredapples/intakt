@@ -102,6 +102,9 @@ harden_environment() {
     GIT_CONFIG_NOSYSTEM=1
     GIT_ATTR_NOSYSTEM=1
     export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_ATTR_NOSYSTEM
+    # Whatever the image sets, because Codex names a spent plan's reset in local time without its zone, and Intakt reads it as UTC.
+    TZ=UTC
+    export TZ
 }
 
 # The job's internal network has no other way out, and with no bypass list every request of the CLI goes through the proxy.

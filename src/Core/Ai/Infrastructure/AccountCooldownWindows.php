@@ -18,6 +18,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Psr\Cache\CacheItemPoolInterface;
 use Psr\Log\LoggerInterface;
+use SensitiveParameter;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -70,9 +71,9 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $this->coolDownLimitedFor($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
     }
 
-    public function coolDownUntilPlanResets(Account $account): void
+    public function coolDownUntilPlanResets(Account $account, #[SensitiveParameter] ?string $cliMessage = null): void
     {
-        $this->coolDownLimitedFor($account, $this->secondsUntilSpentWindowResets($account) ?? self::SECONDS_WITHOUT_RESET);
+        $this->coolDownLimitedFor($account, $this->secondsUntilSpentWindowResets($account) ?? $this->secondsUntilNamedReset($cliMessage) ?? self::SECONDS_WITHOUT_RESET);
     }
 
     // The marker ends with the window that runs, the rejection's minute or a limit set before it, so the account is retried when its cooldown ends like any other; a limit's mark is dropped apart from it, so a rejection marker the cache refuses still leaves no limit behind.
@@ -162,7 +163,7 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
     {
         try {
             $usages = array_map(fn (UsageWindow $window): ?Usage => $this->measured->of($account, $window)?->usage, UsageWindow::cases());
-            // Boundary: logs the failed read and keeps the default minute, because the provider's own limit must still reach the caller and the account must still pause.
+            // Boundary: logs the failed read and counts as no measured reset, because the provider's own limit must still reach the caller and the account must still pause.
         } catch (Throwable $unreadable) {
             $this->logger->warning('The measured readings of account {account} could not be read.', ['account' => $account->key(), 'exception' => $unreadable]);
 
@@ -174,6 +175,14 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $longest = max(0, ...$waits);
 
         return 0 < $longest ? $longest : null;
+    }
+
+    private function secondsUntilNamedReset(#[SensitiveParameter] ?string $cliMessage): ?int
+    {
+        $now = $this->clock->now();
+        $reset = null === $cliMessage ? null : CliPlanReset::in($cliMessage, $now);
+
+        return $reset instanceof DateTimeImmutable ? $reset->getTimestamp() - $now->getTimestamp() : null;
     }
 
     // An instant read once the save returned, only when this call saved a new window, because only such a window may carry a limit mark, and the mark tells by it whether a wait read saw the window.

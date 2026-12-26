@@ -10,7 +10,7 @@ Once a claim commits, the worker queues one build of that task ([The build of a 
 
 Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
-A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Expiring room may lift the limit for a fresh build, but the room is not measured yet (#4539), so today the limit always holds.
+A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Measured expiring room lifts the limit for a fresh build; an unknown room, which is every install's until live readings are stored, keeps it.
 
 The review lane keeps pushed heads in a queue, one per change; a head whose CI is pending stays there and holds nothing, and a head that conflicts with main leaves it before any CI read, back to the builder or with one notice. The watcher queues each pushed head.
 
@@ -533,7 +533,7 @@ A refused append is logged. With the limit above 0 it holds new tasks, logged as
 
 **The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
 
-The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already stores each build's share of its account's week and answers its median per account ([Weekly build shares](measured-use.md#weekly-build-shares)), but nothing reads that median yet. It also forecasts one account's room at its weekly reset ([Weekly room forecast](measured-use.md#weekly-room-forecast)), which nothing reads yet.
+The wired answer is Budget's `Infrastructure\MeasuredExpiringRoom` (issue #4600): the room each build account is forecast to have left at its weekly reset, counted in that account's median build and summed ([The pool's expiring room](measured-use.md#the-pools-expiring-room)). It is null until one account has a trusted reading, a measured rate and a recorded build. Nothing stores a live vendor reading yet, so on an install it stays null today and the limit holds.
 
 `Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
 
@@ -541,7 +541,7 @@ The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because t
 
 `LedgerOpenPullRequestCounts::of()` reads the marks before and after its one read of the newest count and counts only a build marked in both, so a build marked after that read, or ended before it, never lifts it. A render where marked builds only hand over between the two reads misses the notice; the next shows it while the count still holds new tasks and a marked build still runs. That is the intended trade against a false notice.
 
-The notice reads the marks, not the latest walk, so a walk that starts nothing past the limit leaves it; it goes when that build ends or a newer count is below the limit. Today the room is unmeasured, so no build is marked and the notice never shows.
+The notice reads the marks, not the latest walk, so a walk that starts nothing past the limit leaves it; it goes when that build ends or a newer count is below the limit. While the room is unknown no new build is marked, so the notice first shows once live readings are stored.
 
 Those builds are counted over every slot, whatever project it builds for, because the room is the pool's: the claim marks its slot (`build_slot.on_expiring_room`, migration `Version20261207100000`) in its transaction, and a release clears the mark.
 
@@ -583,7 +583,7 @@ In forced order on two connections, `FillBuildSlotOnTwoConnectionsTest.php`: a h
 
 The lift, in the same file: room 1.5 at the limit starts a new task and records it, room 1.0 or none known does not; with three open pull requests, a limit of 2 and no build past it, 1.5 admits one fresh build and a second needs room above 2; builds below the limit, reworks and released slots spend no room.
 
-Also there: two projects at their limits with room 1.5 start one, the second held under the lock in forced order; a refused count record holds whatever the room; a full review cap holds; and an outranked claim on the container's ledger leaves no lift and the next append succeeds. `tests/Core/Lanes/Domain/ExpiringRoomLiftTest.php` and `tests/Core/Lanes/Infrastructure/UnmeasuredExpiringRoomTest.php` cover the rule and the wiring.
+Also there: two projects at their limits with room 1.5 start one, the second held under the lock in forced order; a refused count record holds whatever the room; a full review cap holds; and an outranked claim on the container's ledger leaves no lift and the next append succeeds. `tests/Core/Lanes/Domain/ExpiringRoomLiftTest.php` covers the rule and `tests/Core/Budget/Infrastructure/MeasuredExpiringRoomTest.php` the wired room.
 
 A negative or non-whole limit stops the boot (`tests/Core/Lanes/Infrastructure/HeadsInFlightConfigurationTest.php`, `tests/Application/ProjectTiersTest.php`).
 
@@ -1086,9 +1086,9 @@ The step runs inside the admission step's looks, which the watcher's tick calls 
 
 **Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start, the [review cycle limit](#the-review-cycle-limit) or the [review size limit](#size-screening-of-a-pushed-head)); the cause is in the ledger row.
 
-Below those rows, under a line telling the Maintainer to push a fix, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
+Below those rows, under a line telling the Maintainer to push a fix, or to run `intakt:review:retry` when the change was not the cause, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
 
-The reason goes through `OutputFormatter::escape()`, so a tag such as `<info>` in it prints as written. It says "No head is handed over." only when both lists are empty. Putting back a head handed back after a failed boot is refused with an error saying to push a fix, and the head stays parked until a push.
+The reason goes through `OutputFormatter::escape()`, so a tag such as `<info>` in it prints as written. It says "No head is handed over." only when both lists are empty. Putting back a head handed back after a failed boot is refused with an error that names the same two ways, and the head stays parked until a push or [an asked boot](boot-step.md#a-boot-someone-asks-for).
 
 With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge.
 

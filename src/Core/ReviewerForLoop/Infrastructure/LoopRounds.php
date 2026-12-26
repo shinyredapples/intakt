@@ -31,7 +31,7 @@ final readonly class LoopRounds
     /**
      * @param array<string, VerdictReceived> $verdicts
      */
-    private function countForTheLoop(array $verdicts): bool
+    public function countForTheLoop(array $verdicts): bool
     {
         return array_any($verdicts, static fn (VerdictReceived $verdict): bool => ProjectMode::ReviewerForLoop === $verdict->mode);
     }

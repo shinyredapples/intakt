@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Ai\Contract;
 
 use DateTimeImmutable;
+use SensitiveParameter;
 
 interface AccountCooldowns
 {
@@ -20,8 +21,8 @@ interface AccountCooldowns
     // A provider's limit (a 429) is marked as one beside the window it saved, because only a positive mark may tell a limit apart from an outage (issue #4437).
     public function coolDownLimited(Account $account, ?int $resetInSeconds): void;
 
-    // Apart from coolDownLimited(), because only a subscription plan's limit without a reset waits for the plan's measured reset (issue #1749); marked as a limit like it.
-    public function coolDownUntilPlanResets(Account $account): void;
+    // Apart from coolDownLimited(), because only a subscription plan's limit without a reset waits for the plan's own (issue #1749): the measured one, else the one a review job's CLI names in its message (issue #5983); marked as a limit like it.
+    public function coolDownUntilPlanResets(Account $account, #[SensitiveParameter] ?string $cliMessage = null): void;
 
     // A rejected key is remembered with its cooldown, because a wait for an account that rejected its key brings nothing back; it is reported to the owner once, because only the owner can fix it.
     public function coolDownRejected(Account $account): void;
