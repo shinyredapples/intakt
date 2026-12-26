@@ -255,47 +255,93 @@ final class StartedRoundsTest extends KernelTestCase
         self::assertSame('round-1', $this->storedRoundId());
     }
 
-    public function testAHeadWithNoStoredRoundIsFresh(): void
+    public function testAHeadWithNoStoredRoundCanWaitForItsAdmission(): void
     {
-        self::assertTrue($this->rounds->isFreshHead('alpha', $this->green()));
+        self::assertTrue($this->rounds->canWaitForAdmission('alpha', $this->green()));
     }
 
-    public function testAHeadWithAStoredRoundIsNotFresh(): void
+    public function testAHeadWithAStoredRoundCannotWaitForItsAdmission(): void
     {
         $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
 
-        self::assertFalse($this->rounds->isFreshHead('alpha', $this->green()));
+        self::assertFalse($this->rounds->canWaitForAdmission('alpha', $this->green()));
     }
 
-    public function testAHeadWhoseStoredRoundIsStaleIsNotFresh(): void
+    public function testAHeadWhoseStoredRoundIsStaleCannotWaitForItsAdmission(): void
     {
         $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
         $this->rounds->markStaleOnce($this->rounds->notYetRecorded('alpha')[0], static function (): void {});
 
-        self::assertFalse($this->rounds->isFreshHead('alpha', $this->green()));
+        self::assertFalse($this->rounds->canWaitForAdmission('alpha', $this->green()));
     }
 
-    public function testANewCommitWhoseChangeStillOwesAWithdrawalForAnOlderCommitIsFreshOnlyOnceItIsWithdrawn(): void
+    public function testAHeadWhoseRoundEndedWithoutARequestedRetryCannotWaitForItsAdmission(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $this->endStored();
+
+        self::assertFalse($this->rounds->canWaitForAdmission('alpha', $this->green()));
+    }
+
+    public function testAHeadAskedToRetryItsEndedRoundCanWaitForItsAdmission(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $this->rounds->requestRetry($this->rounds->notYetRecorded('alpha')[0]);
+        $this->endStored();
+
+        self::assertTrue($this->rounds->canWaitForAdmission('alpha', $this->green()));
+    }
+
+    public function testAHeadAskedToRetryItsStaleRoundCanWaitForItsAdmission(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $stale = $this->rounds->notYetRecorded('alpha')[0];
+        $this->rounds->markStaleOnce($stale, static function (): void {});
+        $this->rounds->requestRetry($stale);
+
+        self::assertTrue($this->rounds->canWaitForAdmission('alpha', $this->green()));
+    }
+
+    public function testAHeadAskedToRetryARoundThatStillRunsCannotWaitForItsAdmission(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $this->rounds->requestRetry($this->rounds->notYetRecorded('alpha')[0]);
+
+        self::assertFalse($this->rounds->canWaitForAdmission('alpha', $this->green()));
+    }
+
+    public function testAHeadAskedToRetryThatStillOwesAWithdrawalCannotWaitForItsAdmission(): void
+    {
+        $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
+        $owing = $this->rounds->notYetRecorded('alpha')[0];
+        $this->rounds->requestRetry($owing);
+        $this->endStored();
+        $this->rounds->oweWithdrawalOnce($owing, WithdrawalCause::FailedCheck, static function (): void {});
+
+        self::assertFalse($this->rounds->canWaitForAdmission('alpha', $this->green()));
+    }
+
+    public function testANewCommitWhoseChangeStillOwesAWithdrawalForAnOlderCommitCanWaitOnlyOnceItIsWithdrawn(): void
     {
         $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
         $old = $this->rounds->notYetRecorded('alpha')[0];
         $this->rounds->oweWithdrawalOnce($old, WithdrawalCause::FailedCheck, static function (): void {});
         $newer = RecordedForge::change('7', 'c', '2026-11-02T09:00:00Z');
 
-        self::assertFalse($this->rounds->isFreshHead('alpha', $newer));
+        self::assertFalse($this->rounds->canWaitForAdmission('alpha', $newer));
 
         $this->rounds->withdrawn($old);
 
-        self::assertTrue($this->rounds->isFreshHead('alpha', $newer));
+        self::assertTrue($this->rounds->canWaitForAdmission('alpha', $newer));
     }
 
-    public function testARoundOfAnotherProjectChangeOrCommitLeavesTheHeadFresh(): void
+    public function testARoundOfAnotherProjectChangeOrCommitLeavesTheHeadToWaitForItsAdmission(): void
     {
         $this->rounds->startOnce('alpha', $this->green(), static fn (): QueuedRound => RecordingCommandBus::queued(1));
 
-        self::assertTrue($this->rounds->isFreshHead('beta', $this->green()));
-        self::assertTrue($this->rounds->isFreshHead('alpha', RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z')));
-        self::assertTrue($this->rounds->isFreshHead('alpha', RecordedForge::change('7', 'c', '2026-11-02T09:00:00Z')));
+        self::assertTrue($this->rounds->canWaitForAdmission('beta', $this->green()));
+        self::assertTrue($this->rounds->canWaitForAdmission('alpha', RecordedForge::change('8', 'b', '2026-11-02T09:00:00Z')));
+        self::assertTrue($this->rounds->canWaitForAdmission('alpha', RecordedForge::change('7', 'c', '2026-11-02T09:00:00Z')));
     }
 
     public function testAReturningHeadWhoseStaleRoundStillOwesItsQueuedLineStaysDueUntilTheLineIsRecorded(): void
@@ -424,6 +470,12 @@ final class StartedRoundsTest extends KernelTestCase
     private function markStored(bool $stale, bool $recorded): void
     {
         $this->entities->getConnection()->executeStatement('UPDATE watcher_started_round SET stale = ?, queued_recorded = ?', [$stale, $recorded], [Types::BOOLEAN, Types::BOOLEAN]);
+        $this->entities->clear();
+    }
+
+    private function endStored(): void
+    {
+        $this->entities->getConnection()->executeStatement('UPDATE watcher_started_round SET round_ended = ?', [true], [Types::BOOLEAN]);
         $this->entities->clear();
     }
 

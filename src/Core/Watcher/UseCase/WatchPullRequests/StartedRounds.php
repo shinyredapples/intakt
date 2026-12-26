@@ -133,12 +133,16 @@ final readonly class StartedRounds
         return $this->entities->getRepository(StartedRound::class)->count(['project' => $project, 'change' => $change->id->value]) > 0;
     }
 
-    // Stale and replaceable rows still count as a round, and an owed withdrawal still needs the boot, so neither head may be deferred.
-    public function isFreshHead(string $project, OpenChange $change): bool
+    // Only a head without a round, or whose round is over and waits to be retried, because neither has an approval a failed boot must withdraw; any other round, and an owed withdrawal, still needs the boot.
+    public function canWaitForAdmission(string $project, OpenChange $change): bool
     {
-        $stored = $this->entities->getRepository(StartedRound::class)->count(['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);
+        if ([] !== $this->owingWithdrawal($project, $change)) {
+            return false;
+        }
 
-        return 0 === $stored && [] === $this->owingWithdrawal($project, $change);
+        $stored = $this->roundAt($project, $change);
+
+        return !$stored instanceof StartedRound || $stored->waitsToBeRetried();
     }
 
     // Read once per start, so the row this read returns decides both whether the round starts and whether the head stays due; a stale row is returned too, because a start replaces it with a fresh round.
