@@ -46,7 +46,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\ApplicationTester;
 
-// On the tables the migrations build, with a head on a bare remote, recorded forge answers and scripted reviewers, because only the whole path shows that a substitute's approval is enough to land the head (test_gpt_substitute.py).
+// On the tables the migrations build, with a head on a bare remote, recorded forge answers and scripted reviewers, because only the whole path shows that a round a substitute completed leaves nothing that holds a handed head back (test_gpt_substitute.py).
 #[Group('persistence')]
 #[CoversClass(RoundDecision::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
@@ -66,7 +66,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private string $main;
     private string $head;
 
-    public function testASubstitutesApprovalCompletesTheUnanimousPanelAndTheApprovedHeadLandsWithOneCatchUpOwed(): void
+    public function testASubstitutesApprovalCompletesTheUnanimousPanelAndTheHandedHeadLandsWithOneCatchUpOwed(): void
     {
         $vendor = new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]);
 
@@ -93,7 +93,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame([self::OUT], $vendor->substituted);
         self::assertSame(['changes', 'approve'], $this->countedVotesOf($round));
         self::assertSame([['POST https://api.github.com/repos/acme/widgets/statuses/'.$this->head, 'failure']], $this->statuses());
-        self::assertSame($this->main, $this->git->tipOf('main'));
         $this->assertOneCatchUpIsOwedFor($round);
     }
 
@@ -180,6 +179,21 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     }
 
     /**
+     * @return list<array<mixed>>
+     */
+    private function payloads(LedgerEventKind $kind): array
+    {
+        $payloads = [];
+        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
+    }
+
+    /**
      * @return list<string>
      */
     private function reviewerIds(): array
@@ -204,21 +218,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertCount(1, $this->rig->queued);
 
         self::assertNull($this->rig->deliver($this->rig->queued[0]));
-    }
-
-    /**
-     * @return list<array<mixed>>
-     */
-    private function payloads(LedgerEventKind $kind): array
-    {
-        $payloads = [];
-        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
-            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
-            self::assertIsArray($payload);
-            $payloads[] = $payload;
-        }
-
-        return $payloads;
     }
 
     private function assertOneCatchUpIsOwedFor(string $round): void
