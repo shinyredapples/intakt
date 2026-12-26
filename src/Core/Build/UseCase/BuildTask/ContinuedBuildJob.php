@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Ai\Contract\AccountLogin;
-use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
@@ -32,18 +31,17 @@ final readonly class ContinuedBuildJob
         $job = $job->continuing($this->handOffs->of($run));
         $spent = null;
 
-        for ($handOffs = 0; ; ++$handOffs) {
+        for ($handOffs = 0;; ++$handOffs) {
             $startedAt = $this->clock->now()->getTimestamp();
             $outcome = $this->session($request, $run, $job);
-            $spent = $spent instanceof SessionUsage ? $outcome->usage?->plus($spent) : $outcome->usage;
             $next = $handOffs < self::MOST_HAND_OFFS ? $this->nextAfter($outcome) : null;
 
             if (!$next instanceof AccountLogin) {
-                return $spent instanceof SessionUsage ? $outcome->withUsage($spent) : $outcome;
+                return $outcome->includingUsage($spent);
             }
 
-            $earlier = $job->earlier->plus($this->clock->now()->getTimestamp() - $startedAt, $outcome->usage?->usage?->total() ?? 0);
-            $job = $job->continuedOn($next, $outcome->pushedHead, $earlier)->continuing($this->handOffs->of($run));
+            $spent = $outcome->includingUsage($spent)->usage;
+            $job = $job->after($outcome, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($next, $this->handOffs->of($run));
         }
     }
 

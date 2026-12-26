@@ -2496,7 +2496,7 @@ final class BuildTaskTest extends TestCase
         return $runner;
     }
 
-    // A first session that commits and then ends at its account's limit without a pull request text, as the vendor's 429 ends one.
+    // Hands back no pull request text for the first session, because a session with one had finished and its account's limit stopped nothing.
     private function limitedBefore(JobRunner $next): JobRunner
     {
         $limited = $this->reworkingRunner('e.txt', 'unfinished');

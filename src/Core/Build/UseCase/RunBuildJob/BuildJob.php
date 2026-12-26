@@ -36,9 +36,15 @@ final readonly class BuildJob
         return clone($this, ['brief' => $this->brief->continuing($handOff)]);
     }
 
-    public function continuedOn(AccountLogin $login, ?string $pushedHead, TaskSoFar $earlier): self
+    public function continuedBy(AccountLogin $login, ?HandOff $handOff): self
     {
-        return clone($this, ['login' => $login, 'pushedHead' => $pushedHead, 'earlier' => $earlier]);
+        return clone($this->continuing($handOff), ['login' => $login]);
+    }
+
+    // What the stopped session spent counts as earlier work of the task, because its row is recorded only once the whole step ends.
+    public function after(BuildJobOutcome $stopped, int $seconds): self
+    {
+        return clone($this, ['pushedHead' => $stopped->pushedHead, 'earlier' => $this->earlier->plus($seconds, $stopped->usage?->usage?->total() ?? 0)]);
     }
 
     // Length-prefixed, so no project and branch pair names another pair's job; one id per pair, so the runner refuses a second build of a branch while one runs.

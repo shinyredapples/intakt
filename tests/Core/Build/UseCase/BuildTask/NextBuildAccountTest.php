@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
-use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
@@ -31,9 +30,9 @@ use Symfony\Component\Clock\MockClock;
 #[UsesClass(AccountLimit::class)]
 final class NextBuildAccountTest extends TestCase
 {
-    private const string NOW = '2026-12-26 10:00:00 UTC';
-
     private PicksInMemory $picks;
+
+    private MockClock $clock;
 
     public function testTheNextPickedAccountIsTakenAndTheHandOffRecorded(): void
     {
@@ -42,7 +41,7 @@ final class NextBuildAccountTest extends TestCase
         self::assertSame('PLANT-team', $next?->token());
         $handOff = $this->picks->handOffs[0];
         self::assertSame(['claude_code.default', HandOffCause::Limit, 'claude_code.team'], [$handOff->left->key(), $handOff->cause, $handOff->took->key()]);
-        self::assertEquals(new DateTimeImmutable(self::NOW), $handOff->at);
+        self::assertEquals($this->clock->now(), $handOff->at);
     }
 
     public function testTheLimitedAccountPickedAgainIsNoHandOff(): void
@@ -60,17 +59,21 @@ final class NextBuildAccountTest extends TestCase
         self::assertSame([], $this->picks->handOffs);
     }
 
-    #[TestWith(['2026-12-26 10:00:01 UTC', 1], 'a second ahead')]
-    #[TestWith([self::NOW, null], 'just passed')]
+    #[TestWith(['+1 second', 1], 'a second ahead')]
+    #[TestWith(['+0 seconds', null], 'just passed')]
     #[TestWith([null, null], 'none named')]
-    public function testTheLimitedAccountCoolsDownUntilItsResetOrAsLongAsItsPlanSays(?string $resetsAt, ?int $seconds): void
+    public function testTheLimitedAccountCoolsDownUntilItsResetOrAsLongAsItsPlanSays(?string $reset, ?int $seconds): void
     {
         $cooldowns = $this->createMock(AccountCooldowns::class);
         $cooldowns->expects(null === $seconds ? self::never() : self::once())->method('coolDownLimited')->with($this->login('default')->account, $seconds);
         $cooldowns->expects(null === $seconds ? self::once() : self::never())->method('coolDownUntilPlanResets')->with($this->login('default')->account);
-        $limit = new AccountLimit(null === $resetsAt ? null : new DateTimeImmutable($resetsAt), '');
+        $limit = new AccountLimit(null === $reset ? null : $this->clock->now()->modify($reset), '');
 
-        $this->accounts($this->loginsGiving('team'), $cooldowns)->coolDown(new BuildJobOutcome(BuildVerdict::Built, login: $this->login('default'), limit: $limit));
+        $this->accounts($this->loginsGiving('team'), $cooldowns)->coolDown(new BuildJobOutcome(
+            BuildVerdict::Built,
+            login: $this->login('default'),
+            limit: $limit,
+        ));
     }
 
     public function testAnAccountThatWasNotLimitedDoesNotCoolDown(): void
@@ -84,11 +87,7 @@ final class NextBuildAccountTest extends TestCase
     protected function setUp(): void
     {
         $this->picks = new PicksInMemory();
-    }
-
-    private function accounts(AccountLogins $logins, ?AccountCooldowns $cooldowns = null): NextBuildAccount
-    {
-        return new NextBuildAccount(new BuildLogin($logins, AutomatedBuilds::WithADummyLogin), $cooldowns ?? self::createStub(AccountCooldowns::class), $this->picks, new MockClock(self::NOW));
+        $this->clock = new MockClock('2026-12-26 10:00:00 UTC');
     }
 
     private function loginsGiving(string $name): AccountLogins
@@ -97,6 +96,11 @@ final class NextBuildAccountTest extends TestCase
         $logins->method('claudeCode')->willReturn($this->login($name));
 
         return $logins;
+    }
+
+    private function accounts(AccountLogins $logins, ?AccountCooldowns $cooldowns = null): NextBuildAccount
+    {
+        return new NextBuildAccount(new BuildLogin($logins, AutomatedBuilds::WithADummyLogin), $cooldowns ?? self::createStub(AccountCooldowns::class), $this->picks, $this->clock);
     }
 
     private function login(string $name): AccountLogin

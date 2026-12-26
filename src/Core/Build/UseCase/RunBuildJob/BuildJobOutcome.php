@@ -100,6 +100,12 @@ final readonly class BuildJobOutcome
         return clone($this, ['usage' => $usage]);
     }
 
+    // With what the sessions before it spent, because one row stands for all of them; null stays null, because nothing says then what this session spent.
+    public function includingUsage(?SessionUsage $earlier): self
+    {
+        return $earlier instanceof SessionUsage ? clone($this, ['usage' => $this->usage?->plus($earlier)]) : $this;
+    }
+
     public function withContext(?ContextFigures $context): self
     {
         return clone($this, ['context' => $context]);
