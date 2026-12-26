@@ -128,7 +128,9 @@ Its decision line is `rework accepted: a merge of main ..., counted as no run`. 
 
 ## Red CI behind main
 
-By default, the check before the push leaves a PHP project's tests to CI, and CI checks the head merged with main. When CI is red on a head that passed that check, the failure can therefore be the branch's own, such as a failing test, or come only from the two together, which a build of the branch alone does not show (#5861). When such a head lacks main's newest commit, its rework merges main first, because CI judges the merged result.
+By default, the check before the push leaves a PHP project's tests to CI, and CI checks the head merged with main. When CI is red on a head that passed that check, the failure can therefore be the branch's own, such as a failing test, or come only from the two together, which a build of the branch alone does not show (#5861).
+
+When such a head lacks main's newest commit, its rework merges main first, because CI judges the merged result.
 
 - **When:** `RedHeadBehindMain::mergesMainFirst()` asks four questions in this order and stops at the first no, so main is read only for a red head that passed its own check:
   1. Did the decision read failed checks?
