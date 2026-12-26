@@ -32,15 +32,6 @@ final readonly class MeasuredExpiringRoom implements ExpiringRoom
         return [] === $rooms ? null : array_sum($rooms);
     }
 
-    // Claude Code only, because a build refuses a Developer on any other provider, so room elsewhere could never carry one.
-    /**
-     * @return list<Account>
-     */
-    private function buildAccounts(): array
-    {
-        return $this->accounts->of(Provider::ClaudeCode);
-    }
-
     private function typicalBuildsLeftOn(Account $account): ?float
     {
         $room = $this->measured->weeklyRoomOf($account);
@@ -52,5 +43,14 @@ final readonly class MeasuredExpiringRoom implements ExpiringRoom
         }
 
         return $room / $typicalBuild;
+    }
+
+    // Claude Code only, because a build refuses a Developer on any other provider, so room elsewhere could never carry one.
+    /**
+     * @return list<Account>
+     */
+    private function buildAccounts(): array
+    {
+        return $this->accounts->of(Provider::ClaudeCode);
     }
 }

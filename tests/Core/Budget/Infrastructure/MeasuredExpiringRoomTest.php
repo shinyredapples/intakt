@@ -5,6 +5,8 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Budget\Infrastructure;
 
 use DateTimeImmutable;
+use DateTimeInterface;
+use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\Provider;
@@ -46,7 +48,7 @@ final class MeasuredExpiringRoomTest extends KernelTestCase
         $this->recordBuilds($this->claude('main'), 0.05, 0.1, 0.4);
         $this->recordBuilds($this->claude('spare'), 0.125);
 
-        // 65% of a week left in builds of 10%, and 50% of a week left in builds of 12.5%.
+        // Two terms, because main has 65% of its week left in builds of 10% and spare 50% in builds of 12.5%.
         self::assertEqualsWithDelta(6.5 + 4.0, $this->typicalBuilds(), 1e-9);
     }
 
@@ -76,7 +78,7 @@ final class MeasuredExpiringRoomTest extends KernelTestCase
         $this->read($this->claude('main'), 20.0, '2026-11-01T10:15:01Z');
         $this->recordBuilds($this->claude('main'), 0.2);
 
-        // 20% at 09:30:01 and 10 points more every 1801 seconds leave 100 - 20 - 27000 / 1801 percent at the reset 2700 seconds later.
+        // Not a round number, because main uses 10 points every 1801 seconds and its reset is 2700 seconds after its latest reading of 20%.
         self::assertEqualsWithDelta((80.0 - 27000 / 1801) / 100 / 0.2, $this->typicalBuilds(), 1e-9);
     }
 
@@ -162,14 +164,14 @@ final class MeasuredExpiringRoomTest extends KernelTestCase
         return new Account(Provider::ClaudeCode, $name);
     }
 
-    // 65% of the week left at the reset, in builds of 10% of it.
+    // Always 6.5 typical builds, so a test sees any room another account adds to it.
     private function measureMain(): void
     {
         $this->useUpAnHour($this->claude('main'), '2026-11-01T10:30:00Z');
         $this->recordBuilds($this->claude('main'), 0.1);
     }
 
-    // 10 points of the week an hour, read at 08:00 and at 09:00, where it leaves the clock.
+    // Pins the clock back to 08:00 first, because every account is read in the same hour, whatever order a test measures them in.
     private function useUpAnHour(Account $account, string $resetsAt): void
     {
         $this->clock->pinAt('2026-11-01 08:00:00 UTC');
@@ -182,8 +184,10 @@ final class MeasuredExpiringRoomTest extends KernelTestCase
     {
         $measured = self::getContainer()->get(MeasuredUse::class);
         self::assertInstanceOf(MeasuredUse::class, $measured);
+        $reset = DateTimeImmutable::createFromFormat(DateTimeInterface::ATOM, $resetsAt, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $reset);
 
-        self::assertSame(ReadingOutcome::Recorded, $measured->record(new WindowReading($account, UsageWindow::Weekly, new Usage($usedPercent, new DateTimeImmutable($resetsAt)))));
+        self::assertSame(ReadingOutcome::Recorded, $measured->record(new WindowReading($account, UsageWindow::Weekly, new Usage($usedPercent, $reset))));
     }
 
     private function recordBuilds(Account $account, float ...$shares): void
