@@ -184,6 +184,18 @@ final class ProbeInReviewJobTest extends TestCase
         self::assertStringNotContainsString('PLANT-codex-access', $kept.$this->toolAnswer());
     }
 
+    // The sandbox runs the reviewer's own code, so what it is asked to run is all that could hand that code the login.
+    public function testTheSandboxIsAskedToRunTheProbeWithNothingOfTheJobsLogin(): void
+    {
+        $this->givenACodexThatRunsAProbeAndCitesIt('total: 2');
+
+        $this->reviewInAJob();
+
+        self::assertCount(2, $this->ran);
+        self::assertStringContainsString('cart_total([1, 2])', print_r($this->ran, true));
+        self::assertStringNotContainsString('PLANT-codex', print_r($this->ran, true));
+    }
+
     #[Override]
     protected function setUp(): void
     {

@@ -93,7 +93,7 @@ One part of that approval is built: the GitHub client [refuses to write the owne
 
 A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off` or an edit in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 
-A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, `keepMergedMain()` adds the main commit, and the step records `landing_merge_prepared` with the change, the head and the merged commit. Only then does the same job go on to `UseCase\Land\MergedHead`.
+A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, `keepMergedMain()` adds the main commit, and the step records `landing_merge_prepared` with the change, the head, the merged commit and the turn. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
 `MergedHead::outcomeOf()` reads the task, main's name and the pull request, which must show the approved head or the merged commit. Before the push, an edit since the hand-off is refused, the content digest is stored and `publishMerge()` pushes.
 
@@ -202,7 +202,7 @@ Main is judged by one read. For a commit that is neither the recorded one nor th
 
 `UseCase\FinishLanding\FinishLandingHandler` runs apart from the landing job, so the next head does not wait for it. Its message is queued with the attempt and comes 10 seconds later, so a worker killed during the push still leaves a job that reads main back.
 
-1. **Settle:** an open attempt is asked about through `standingOnMain()`, every minute until main answers. `moved` closes it with nothing more to do. Whichever job settles first records `head_landed`, once.
+1. **Settle:** an open attempt is asked about through `standingOnMain()`, every minute until main answers. `moved` closes it with nothing more to do. Whichever job settles first records `head_landed`, once, and queues `Contract\ChangeLanded` in the same transaction. That message names the head the reviewers saw, also when its merge of main landed. Only the landing turn's merge line counts, so a merge an earlier turn left unlanded keeps its own hash; the [review's follow-up](review-flow.md#the-round-budget) starts from it.
 2. **Close the task** (`LandedTask`): only the task Intakt's build record names, with one comment naming the landed commit. A task that is already closed is left as it is. `task_done_at` then records the step, so a retry of the next one never closes a task that a person reopened, also when the forge had closed it without a comment.
 3. **Delete the branch** (`LandedBranch`): once the forge reports the pull request merged, the head is [archived](branch-cleanup.md#archive) and the branch deleted.
 

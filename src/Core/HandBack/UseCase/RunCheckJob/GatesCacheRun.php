@@ -15,6 +15,8 @@ final readonly class GatesCacheRun
 {
     public function __construct(
         public GatesCacheStep $step,
+        // The step that gets the folder in this check, because main's check runs another one than a hand-back's.
+        public string $gateStep,
         public GatesCacheOrigin $origin,
         public JobKeptFolder $folder,
         public LockInterface $lock,
@@ -30,6 +32,6 @@ final readonly class GatesCacheRun
     {
         $warmFrom = $this->lease instanceof GatesCacheLease ? ['--warm-from', CheckHeadInJob::GATES_CACHE, $this->lease->commit, (string) $this->lease->ageInMinutes] : [];
 
-        return ['--gates-cache', $this->step->variable, $this->step->gateStep, $this->step->staticGatesCommand, ...$warmFrom];
+        return ['--gates-cache', $this->step->variable, $this->gateStep, ...$warmFrom];
     }
 }

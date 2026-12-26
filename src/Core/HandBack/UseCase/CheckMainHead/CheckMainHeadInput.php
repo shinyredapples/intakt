@@ -18,6 +18,6 @@ final class CheckMainHeadInput
     #[Argument('The project\'s job image the check runs in')]
     public string $image;
 
-    #[Option('The project\'s check command, run instead of the gate\'s own steps')]
+    #[Option('The project\'s check command, run instead of the gates that fill the cache')]
     public ?string $checkCommand = null;
 }

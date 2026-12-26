@@ -333,6 +333,25 @@ final class ProbeRunTest extends TestCase
         self::assertSame("no token\nexit code: 0\n", $outcome->output);
     }
 
+    // Where the install holds the logins of its review jobs: its variables and, for Codex, the job's input file under its own folder; the probe names what it finds, so a miss that only came from a search that never ran shows too.
+    public function testAProbeOfAReviewReadsNeitherTheClaudeCodeNorTheCodexLoginOfTheInstall(): void
+    {
+        $head = $this->repository->commitFile('src/Feature.php', "<?php\n");
+        $login = dirname(__DIR__, 3).'/var/prompts/login-'.bin2hex(random_bytes(6));
+        new Filesystem()->dumpFile($login, '{"tokens":{"access_token":"synthetic-codex-login"}}');
+        $previous = getenv('CLAUDE_CODE_OAUTH_TOKEN');
+        putenv('CLAUDE_CODE_OAUTH_TOKEN=synthetic-claude-code-login');
+
+        try {
+            $outcome = $this->probeAt($head, "<?php\n\$places = ['own environment' => implode(\"\\n\", getenv()), 'login file' => (string) @file_get_contents(".var_export($login, true).")];\nforeach ((array) glob('/proc/[0-9]*/{environ,cmdline}', GLOB_BRACE) as \$file) { \$places[\$file] = (string) @file_get_contents((string) \$file); }\necho [] === preg_grep('~/proc/[0-9]+/environ~', array_keys(array_filter(\$places))) ? 'no process searched' : 'searched', \"\\n\";\nforeach (\$places as \$place => \$held) { if (1 === preg_match('/synthetic-(claude-code|codex)-logi[n]/', \$held)) { echo \$place, \"\\n\"; } }\n");
+        } finally {
+            putenv(false === $previous ? 'CLAUDE_CODE_OAUTH_TOKEN' : 'CLAUDE_CODE_OAUTH_TOKEN='.$previous);
+            new Filesystem()->remove($login);
+        }
+
+        self::assertSame("searched\nexit code: 0\n", $outcome->output);
+    }
+
     // Looked for by a word on the child's command line, because the sandbox covers every folder the test could read a marker from, while its processes stay visible from outside its PID namespace.
     public function testAProbeThatPassesItsLimitLeavesNoProcessOfItsRunBehind(): void
     {

@@ -33,10 +33,10 @@ final class CodexCliAccountErrorsTest extends TestCase
 
     private const string MODEL_NOT_IN_PLAN = 'To use Codex with your ChatGPT plan, upgrade to Plus.';
 
-    public function testASpentPlanWaitsForThePlansMeasuredReset(): void
+    public function testASpentPlanWaitsForThePlansResetAndHandsOnTheMessageThatMayNameIt(): void
     {
         $cooldowns = $this->createMock(AccountCooldowns::class);
-        $cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($this->codex());
+        $cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($this->codex(), self::USAGE_LIMIT);
         $cooldowns->expects(self::never())->method('coolDownRejected');
         $cooldowns->method('isCoolingDown')->willReturn(true);
 
