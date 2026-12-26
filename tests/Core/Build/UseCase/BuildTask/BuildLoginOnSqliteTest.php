@@ -15,12 +15,14 @@ use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WeeklyBuildShares;
 use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
@@ -35,6 +37,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\LocalChangeOpening;
+use Intakt\Tests\Core\Build\ReadingDuringJobRunner;
 use Intakt\Tests\Core\Build\RecordedIssues;
 use Intakt\Tests\Core\Build\ScriptedCliJobRunner;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
@@ -43,8 +46,10 @@ use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Job\LocalEgressProxy;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -67,11 +72,14 @@ use Symfony\Component\Process\Process;
 #[CoversClass(EgressProxyDefinition::class)]
 #[CoversClass(HandBackCheck::class)]
 #[CoversClass(HandBackFile::class)]
+#[CoversClass(WeeklyShareOfBuild::class)]
 #[UsesClass(LocalChangeOpening::class)]
 #[UsesClass(RecordedIssues::class)]
 #[UsesClass(ScriptedJobRunner::class)]
 #[UsesClass(ScriptedCliJobRunner::class)]
 #[UsesClass(LocalEgressProxy::class)]
+#[UsesClass(ReadingDuringJobRunner::class)]
+#[UsesClass(PinnableClock::class)]
 final class BuildLoginOnSqliteTest extends KernelTestCase
 {
     private const string BRANCH = 'feat/42';
@@ -232,6 +240,64 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame([['picked' => null, 'left_out' => [$this->atItsWeeklyCeiling(Account::DEFAULT, $first), $this->atItsWeeklyCeiling('team', $second)]]], $this->recordedPicks());
     }
 
+    public function testEachBuildRecordsItsWeeklyShareForTheAccountItStartedOnOnly(): void
+    {
+        $this->pinTheClock();
+        $this->storeWeeklyUse(Account::DEFAULT, 80.0, $this->in('+2 days'));
+        $this->storeWeeklyUse('team', 20.0, $this->in('+3 days'));
+
+        // The first build takes its account past its ceiling, so the second starts on the other one; both accounts are read during both jobs.
+        $this->buildWhileRead(42, [self::reading(Account::DEFAULT, 91, '+2 days'), self::reading('team', 21, '+3 days')]);
+        $this->buildWhileRead(43, [self::reading(Account::DEFAULT, 94, '+2 days'), self::reading('team', 25, '+3 days')]);
+
+        self::assertSame([Account::DEFAULT, 'team'], array_column($this->recordedPicks(), 'picked'));
+        self::assertSame([['claude_code', Account::DEFAULT, 0.11], ['claude_code', 'team', 0.04]], $this->recordedShares());
+        self::assertSame([0.11, 0.04], [$this->medianShareOf(Account::DEFAULT), $this->medianShareOf('team')]);
+    }
+
+    public function testTheSharesOfThreeBuildsOnOneAccountGiveTheirMedianAndTheOtherAccountHasNone(): void
+    {
+        $this->pinTheClock();
+        $this->storeWeeklyUse(Account::DEFAULT, 20.0, $this->in('+2 days'));
+
+        $this->buildWhileRead(42, [self::reading(Account::DEFAULT, 22, '+2 days')]);
+        $this->buildWhileRead(43, [self::reading(Account::DEFAULT, 30, '+2 days')]);
+        $this->buildWhileRead(44, [self::reading(Account::DEFAULT, 35, '+2 days')]);
+
+        self::assertSame([0.02, 0.08, 0.05], array_column($this->recordedShares(), 2));
+        self::assertSame([0.05, null], [$this->medianShareOf(Account::DEFAULT), $this->medianShareOf('team')]);
+    }
+
+    public function testABuildReadAtTheSameUseAgainRecordsAMeasuredZero(): void
+    {
+        $this->pinTheClock();
+        $this->storeWeeklyUse(Account::DEFAULT, 20.0, $this->in('+2 days'));
+
+        $this->buildWhileRead(42, [self::reading(Account::DEFAULT, 20, '+2 days')]);
+
+        self::assertSame([['claude_code', Account::DEFAULT, 0.0]], $this->recordedShares());
+    }
+
+    /**
+     * @param array{string, int}|null                                         $start    the reset of the reading before the build and its age in seconds
+     * @param list<array{after: int, account: string, used: int, resets: string}> $readings
+     */
+    #[DataProvider('buildsWithoutAMeasuredShare')]
+    public function testABuildWithoutTwoTrustedReadingsOfOneWeekRecordsNoShareAndNoZero(?array $start, array $readings): void
+    {
+        $clock = $this->pinTheClock();
+
+        if (null !== $start) {
+            $this->storeWeeklyUse(Account::DEFAULT, 20.0, $this->in($start[0]));
+            $clock->sleep($start[1]);
+        }
+
+        $this->buildWhileRead(42, $readings);
+
+        self::assertSame([Account::DEFAULT], array_column($this->recordedPicks(), 'picked'));
+        self::assertSame([[], null], [$this->recordedShares(), $this->medianShareOf(Account::DEFAULT)]);
+    }
+
     #[TestWith(['%s/none'], 'without a CLI')]
     #[TestWith(['%s/cli:1'], 'with a colon')]
     #[TestWith(['%s/crlf'], 'unusable interpreter')]
@@ -246,6 +312,19 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         $this->expectExceptionObject(new LogicException('BUILD_JOB_CLI names no usable claude.'));
 
         $this->build();
+    }
+
+    /**
+     * @return iterable<string, array{array{string, int}|null, list<array{after: int, account: string, used: int, resets: string}>}>
+     */
+    public static function buildsWithoutAMeasuredShare(): iterable
+    {
+        yield 'no reading at the start' => [null, [self::reading(Account::DEFAULT, 25, '+2 days')]];
+        yield 'no newer reading at the end' => [['+2 days', 0], []];
+        yield 'a start reading older than 30 minutes' => [['+2 days', 1801], [self::reading(Account::DEFAULT, 25, '+2 days')]];
+        // The other account's later reading only moves the clock on, so the build ends 1801 seconds after its own account was read.
+        yield 'an end reading older than 30 minutes' => [['+2 days', 0], [self::reading(Account::DEFAULT, 25, '+2 days'), [...self::reading('team', 5, '+3 days'), 'after' => 1801]]];
+        yield 'a weekly reset inside the build' => [['+1 hour', 0], [[...self::reading(Account::DEFAULT, 25, '+6 days'), 'after' => 3601]]];
     }
 
     public static function tearDownAfterClass(): void
@@ -358,11 +437,11 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($cli.'/claude', 0o755);
     }
 
-    private function build(): CommandTester
+    private function build(int $issue = 42): CommandTester
     {
         $kernel = self::$kernel ?? self::bootKernel();
         $tester = new CommandTester(new Application($kernel)->find('intakt:build:task'));
-        $tester->execute(['project' => 'acme', 'issue' => '42', '--remote' => $this->remote->path, '--branch' => self::BRANCH, '--directory' => $this->folder.'/clone', '--image' => 'intakt-job-acme:1']);
+        $tester->execute(['project' => 'acme', 'issue' => (string) $issue, '--remote' => $this->remote->path, '--branch' => 'feat/'.$issue, '--directory' => $this->folder.'/clone-'.$issue, '--image' => 'intakt-job-acme:1']);
 
         return $tester;
     }
@@ -474,13 +553,71 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return $picks;
     }
 
-    private function parkedTasks(): int
+    // Pinned, because a reading's trust, the week's reset and the second a reading was taken in decide whether a share is measured.
+    private function pinTheClock(): PinnableClock
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt('2026-12-08 10:00:00 UTC');
+
+        return $clock;
+    }
+
+    // A second after the reading before it, because a reading of the start's own second is the start's.
+    /**
+     * @return array{after: int, account: string, used: int, resets: string}
+     */
+    private static function reading(string $account, int $usedPercent, string $resets): array
+    {
+        return ['after' => 1, 'account' => $account, 'used' => $usedPercent, 'resets' => $resets];
+    }
+
+    /**
+     * @param list<array{after: int, account: string, used: int, resets: string}> $readings
+     */
+    private function buildWhileRead(int $issue, array $readings): void
+    {
+        $issues = array_map(static fn (int $number): array => ['number' => $number, 'title' => 'Add the thing', 'body' => 'Make the thing.', 'labels' => [], 'user' => ['login' => 'owner'], 'updated_at' => '2026-12-01T10:00:00+00:00'], [42, 43, 44]);
+        $files = new Filesystem();
+        $files->dumpFile($this->folder.'/issues.json', json_encode($issues, JSON_THROW_ON_ERROR));
+        $files->dumpFile($this->folder.'/readings.json', json_encode($readings, JSON_THROW_ON_ERROR));
+        $this->setVariables(['BUILD_RECORDING' => $this->folder.'/issues.json', 'BUILD_JOB_READINGS' => $this->folder.'/readings.json']);
+        $this->scriptTheCli(sprintf('commit "feat: build task %d"', $issue), 'text "Adds the thing."');
+
+        $tester = $this->build($issue);
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+    }
+
+    /**
+     * @return list<array{mixed, mixed, float}>
+     */
+    private function recordedShares(): array
+    {
+        return array_map(static fn (array $row): array => [$row['provider'], $row['account'], is_numeric($row['share']) ? (float) $row['share'] : self::fail('A stored share is no number.')], $this->connection()->fetchAllAssociative('SELECT provider, account, share FROM budget_weekly_build_share ORDER BY position'));
+    }
+
+    private function connection(): Connection
     {
         $registry = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $registry);
         $connection = $registry->getConnection();
         self::assertInstanceOf(Connection::class, $connection);
-        $count = $connection->fetchOne('SELECT COUNT(*) FROM build_parked_task');
+
+        return $connection;
+    }
+
+    private function medianShareOf(string $account): ?float
+    {
+        $shares = self::getContainer()->get(WeeklyBuildShares::class);
+        self::assertInstanceOf(WeeklyBuildShares::class, $shares);
+
+        return $shares->medianShareOf(new Account(Provider::ClaudeCode, $account));
+    }
+
+    private function parkedTasks(): int
+    {
+        $count = $this->connection()->fetchOne('SELECT COUNT(*) FROM build_parked_task');
 
         return is_numeric($count) ? (int) $count : self::fail('The parked tasks cannot be counted.');
     }
