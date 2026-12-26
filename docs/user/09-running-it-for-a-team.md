@@ -72,7 +72,7 @@ The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call, and e
 
 An account without a reading from the last 30 minutes comes after every account with one, even if its old reading showed a ceiling, and an API-key account after every subscription account with room. Your order breaks a tie.
 
-When every account is left out, nothing starts: a build fails, and a reviewer moves to a substitute you listed for its tier, or waits until the first account can start again, at its reset or the end of its cooldown; with both, at the first moment after the cooldown that its ceiling allows.
+When every account is left out, nothing starts: a build fails, and a reviewer moves to its tier's substitute (unless a rejection stands anyway), or waits until the first account can start again, at its reset or the end of its cooldown; with both, at the first moment after the cooldown that its ceiling allows.
 
 The weekly pace looks at all your accounts together, counting readings taken by the decision. A five-hour window held back only by that pace is free at the first moment Intakt would let it start.
 

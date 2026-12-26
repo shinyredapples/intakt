@@ -19,6 +19,7 @@ interface Vendor
 
     /**
      * @throws LockedBeforeTheCall
+     * @throws SubstituteRequired
      * @throws UsageNotRecorded
      * @throws ProviderRateLimited
      * @throws ProviderFailedTransiently

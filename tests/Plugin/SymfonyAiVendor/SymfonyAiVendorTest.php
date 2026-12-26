@@ -40,6 +40,7 @@ use Intakt\Core\Review\Contract\ReviewRequest;
 use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\StreamEndedEarly;
+use Intakt\Core\Review\Contract\Substitution;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
@@ -75,6 +76,7 @@ use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\UsageNotRecorded;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -623,6 +625,21 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertSame(['openai', 'openai'], $sent);
         self::assertSame(Provider::OpenAi, $review->substitute);
         self::assertSame(Decision::Approve, $review->verdict->verdict);
+    }
+
+    // Its platform fails every call, so only a refusal before the call gives this exception.
+    public function testASubstituteTheRoundDoesNotAllowYetIsRefusedBeforeAnyCall(): void
+    {
+        $this->expectException(SubstituteRequired::class);
+
+        $this->cutOnTheOwnProviderBy('owner/other:two')->review('alpha', Tier::Strong, $this->withoutASubstitute());
+    }
+
+    public function testAPinnedFallbackNeedsNoAllowanceBecauseItIsNoSubstitute(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:two')->review('alpha', Tier::Strong, $this->withoutASubstitute());
+
+        self::assertSame('owner/primary:two', $review->fallbackModel);
     }
 
     public function testAReviewOnAProviderWhosePlacesAreAllTakenIsRefusedBeforeAnyUsageOrCall(): void
@@ -1453,6 +1470,13 @@ final class SymfonyAiVendorTest extends KernelTestCase
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/primary:one']]]], []);
 
         return new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger(new InMemoryLedger(), new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
+    }
+
+    private function withoutASubstitute(): ReviewRequest
+    {
+        $request = $this->request();
+
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, substitution: Substitution::NotYet);
     }
 
     // The tier's own provider is the subscription CLI, which cannot read the checkout, and its one substitute reads it.

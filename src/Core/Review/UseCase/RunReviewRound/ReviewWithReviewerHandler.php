@@ -36,6 +36,7 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
@@ -62,6 +63,7 @@ final readonly class ReviewWithReviewerHandler
         private ReviewerVerdicts $verdicts,
         private ReplacedHeadReviews $replacedHeads,
         private EndedRoundCheckouts $checkouts,
+        private SubstituteTurns $substitutes,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -95,6 +97,8 @@ final readonly class ReviewWithReviewerHandler
 
             return;
         }
+
+        $this->substitutes->waitForTheOthers($command->reviewerId);
 
         $reviewer = $this->leases->take($command->reviewerId, $delivery?->getId());
         $roundId = $reviewer->round()->id();
@@ -146,17 +150,15 @@ final readonly class ReviewWithReviewerHandler
             $this->limits->end($this->leases, $reviewer, $limited);
 
             return;
-        } catch (VendorAccountBusy) {
-            $this->leases->handBack($reviewer);
-
-            throw ReviewerRateLimited::after(null);
-        } catch (VendorAccountOut) {
-            $this->leases->handBack($reviewer);
-
-            throw ReviewerMovesToAnotherAccount::now();
+        } catch (VendorAccountBusy|VendorAccountOut $elsewhere) {
+            $this->limits->handBackFrom($this->leases, $reviewer, $elsewhere);
         } catch (VerdictUnreadable|ReviewJobFailed $failed) {
             // Not asked of the network, because the agent answered or Intakt saw the job end itself, so neither is an outage.
             $this->leases->recordFailure($reviewer, $failed->keySafeInWords());
+
+            return;
+        } catch (SubstituteRequired) {
+            $this->substitutes->reviewOnItsTurn($reviewer, $this->review(...));
 
             return;
         } catch (AgentSessionNotFound) {
@@ -216,7 +218,7 @@ final readonly class ReviewWithReviewerHandler
         $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff));
         $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since);
 
-        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()));
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()), $reviewer->substitution());
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.

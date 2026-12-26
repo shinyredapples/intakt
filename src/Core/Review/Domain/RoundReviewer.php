@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\ReviewCeiling;
+use Intakt\Core\Review\Contract\Substitution;
 use Symfony\Component\Uid\UuidV7;
 
 #[ORM\Entity]
@@ -84,6 +85,10 @@ final class RoundReviewer implements HasPlace
     #[ORM\Column(type: 'utc_datetime_immutable', nullable: true)]
     private ?DateTimeImmutable $holdEndedAt = null;
 
+    // Set when the vendor found the reviewer's own model out in the current attempt, so the round's other reviewers do not wait for it while it waits for them; every start clears it, because the model may be served again.
+    #[ORM\Column(options: ['default' => false])]
+    private bool $needsSubstitute = false;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(type: 'uuid')]
@@ -110,6 +115,7 @@ final class RoundReviewer implements HasPlace
     public function recordStart(DateTimeImmutable $now): void
     {
         $this->startedAt = $now;
+        $this->needsSubstitute = false;
         $this->conversationId = new UuidV7(UuidV7::generate($now));
     }
 
@@ -144,6 +150,11 @@ final class RoundReviewer implements HasPlace
     public function holdingDelivery(): ?string
     {
         return $this->isAttemptOfTheDelivery() ? $this->deliveryId : null;
+    }
+
+    public function recordSubstituteNeeded(): void
+    {
+        $this->needsSubstitute = true;
     }
 
     public function recordInterruption(): void
@@ -308,6 +319,23 @@ final class RoundReviewer implements HasPlace
     public function owesCatchUp(): bool
     {
         return $this->substitute instanceof Provider;
+    }
+
+    public function needsSubstitute(): bool
+    {
+        return $this->needsSubstitute;
+    }
+
+    // Allowed only once the need is recorded, because the round then decided the reviewer's turn on the others' answers.
+    public function substitution(): Substitution
+    {
+        return $this->needsSubstitute ? Substitution::Allowed : Substitution::NotYet;
+    }
+
+    // Handed back until the round's other reviewers have answered; a running one that needs a substitute has its turn.
+    public function waitsForASubstitute(): bool
+    {
+        return $this->needsSubstitute && ReviewerState::Queued === $this->state;
     }
 
     public function failure(): ?string
