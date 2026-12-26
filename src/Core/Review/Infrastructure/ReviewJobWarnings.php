@@ -22,7 +22,7 @@ final readonly class ReviewJobWarnings
     ) {
     }
 
-    // Logged only, because the failure is recorded in fixed words that hold none of the CLI's text, so nothing else would tell an account limit from an outage.
+    // Logged only, because the failure is recorded in fixed words that hold none of the CLI's text, so nothing else would tell a lost login from an outage.
     public function ofAClaudeCodeError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, ReviewJobFailure|UnreadableJobAnswer $failure): void
     {
         if (Provider::ClaudeCode !== $request->model->provider) {
