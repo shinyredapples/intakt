@@ -183,7 +183,7 @@ The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stay
 
 **After a rejected login (#6078).** When the vendor rejects the login during the job, the proxy's login gateway tells the orchestrator ([The login gateway](job-containers.md#the-login-gateway)); nothing the CLI prints counts. `RunBuildJob` then cools the account down for 60 seconds and reports it once, as `account_error_reported`. The Team page and `intakt:team` show it as `rejected` for that time.
 
-The build that met the rejection still fails. A build that starts within that minute picks another account, and its `account_picked` row lists the rejected one as `cooling-down`. After it, the account can be picked again, as after any rejected key.
+The build that met the rejection usually fails, because the job made no commit. The rejection itself does not change the verdict: a build that handed back valid work still succeeds. A build that starts within that minute picks another account, and its `account_picked` row lists the rejected one as `cooling-down`. After it, the account can be picked again, as after any rejected key.
 
 `UseCase/BuildTask/WeeklyShareOfBuild` measures what the build used of that account's week (issue #4607, [Weekly build shares](measured-use.md#weekly-build-shares)). It takes the account from `BuildJob::$login`, never from a new pick, keeps the weekly reading just before the job, and records the share right after it, for a first build and a rework alike.
 

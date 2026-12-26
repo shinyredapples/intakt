@@ -128,7 +128,7 @@ The gateway answers 502 when the vendor cannot be reached or its certificate is 
 
 **A vendor limit (#4169).** The gateway sees the vendor's real answer, which the job cannot forge. When `POST /v1/messages` gets a 429, it writes `login gateway: the vendor limits the account until <seconds since 1970>` to standard output, or `with no end named`. The end comes from `retry-after` in seconds, else from `anthropic-ratelimit-unified-reset`.
 
-A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 lines about a limit or a rejection (below) are written, so a job cannot flood the log.
+A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 lines about a limit or a rejection (below) are written, so a job cannot flood the log. After them, a 401 that follows a limit, or a 429 that follows a rejection, writes only the `answers the account again` line: the old state ends and the new one is not reported.
 
 `EgressLog::limitIn()` takes the last of the gateway's lines about the account, and `JobResult::$vendorLimit` holds a `VendorLimit` (its `resetsAt`, or null) only while a limit still stood when the job ended.
 

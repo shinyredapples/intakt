@@ -17,7 +17,7 @@ const MOST_NOTICES = 20;
 // Because a delay counts from each answer, so the same limit names an end a little later at every retry.
 const LATER_END_SECONDS = 60;
 let notices = 0;
-// What the last line written says of the account: null, 'limited' or 'rejected'.
+// Kept between answers, because a CLI that retries gets the same refusal over and over and only a change is worth one of the notices.
 let standing = null;
 let limitedUntil = null;
 
@@ -112,7 +112,8 @@ function noteStanding(request, answered) {
         standing = 'rejected';
         notices++;
         process.stdout.write('login gateway: the vendor rejects the login of the account\n');
-    } else if (standing !== null && answered.statusCode < 300) {
+    } else if (standing !== null && (answered.statusCode < 300 || answered.statusCode === (standing === 'limited' ? 401 : 429))) {
+        // The other refusal comes here only once no notice is left. It still ends the old state, because the orchestrator would else act on one the vendor has since replaced.
         standing = null;
         process.stdout.write('login gateway: the vendor answers the account again\n');
     }

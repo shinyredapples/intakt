@@ -301,6 +301,32 @@ final class LoginGatewayTest extends TestCase
         self::assertSame([20, 20], [substr_count($this->proxy->output(), 'rejects the login'), substr_count($this->proxy->output(), 'answers the account again')]);
     }
 
+    /**
+     * @param array<string, string> $last
+     * @param array<string, string> $next
+     * @param array{bool, bool}     $lastStands
+     */
+    #[TestWith([self::REJECTED, ['anthropic-ratelimit-unified-reset' => '4200000000'], [false, true]], 'a rejection, then a limit')]
+    #[TestWith([['anthropic-ratelimit-unified-reset' => '4200000000'], self::REJECTED, [true, false]], 'a limit, then a rejection')]
+    public function testTheLastNoticeEndsOnceTheVendorAnswersOtherwise(array $last, array $next, array $lastStands): void
+    {
+        foreach (range(1, 19) as $day) {
+            $this->limitTheAccount(['anthropic-ratelimit-unified-reset' => (string) (4102444800 + 86400 * $day)]);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        }
+        $stands = [];
+
+        foreach ([$last, $next, $last, $next] as $refusal) {
+            $this->limitTheAccount($refusal);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+            $log = $this->proxy->standardOutput();
+            $stands[] = [new EgressLog()->limitIn($log) instanceof VendorLimit, new EgressLog()->rejectsTheLoginIn($log)];
+        }
+
+        self::assertSame([$lastStands, [false, false], [false, false], [false, false]], $stands);
+        self::assertSame(21, substr_count($this->proxy->standardOutput(), "\n"));
+    }
+
     #[TestWith([self::PASS."\n"], 'no login')]
     #[TestWith(["\n".self::LOGIN."\n"], 'no pass')]
     #[TestWith([self::PASS."\n".self::LOGIN."\x01\n"], 'a login no header can hold')]

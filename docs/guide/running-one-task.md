@@ -60,7 +60,7 @@ So no command of the Developer can read the login or publish it. Intakt still lo
 
 While the job runs, at most an hour, the commands can use your account through the proxy. No real login has been tried yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
-If Claude rejects the login, the build fails. That account pauses for a minute and is reported once; a build started meanwhile uses another.
+If Claude rejects the login, the build usually fails. That account pauses for a minute and is reported once; a build started meanwhile uses another.
 
 ## Where it stops
 
