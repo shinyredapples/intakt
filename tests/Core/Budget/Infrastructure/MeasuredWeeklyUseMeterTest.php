@@ -52,8 +52,8 @@ final class MeasuredWeeklyUseMeterTest extends TestCase
         $start = $this->startOf('main');
         $this->clock->sleep(600);
         $this->read(24.0);
-        $this->read(70.0, account: 'spare');
-        $this->read(80.0, window: UsageWindow::FiveHour);
+        $this->store('spare', UsageWindow::Weekly, new Usage(70.0, $this->moment(self::RESET)));
+        $this->store('main', UsageWindow::FiveHour, new Usage(80.0, $this->moment('2026-12-08 12:00:00 UTC')));
 
         self::assertSame(0.04, $this->meter->shareSince($start));
     }
@@ -70,7 +70,7 @@ final class MeasuredWeeklyUseMeterTest extends TestCase
 
     public function testAnAccountWithoutAReadingHasNoStart(): void
     {
-        $this->read(20.0, account: 'spare');
+        $this->store('spare', UsageWindow::Weekly, new Usage(20.0, $this->moment(self::RESET)));
 
         self::assertNull($this->meter->startOf($this->account('main')));
     }
@@ -204,9 +204,24 @@ final class MeasuredWeeklyUseMeterTest extends TestCase
         $this->meter = new MeasuredWeeklyUseMeter($this->readings, $this->clock);
     }
 
-    private function read(float $usedPercent, ?string $reset = self::RESET, string $account = 'main', UsageWindow $window = UsageWindow::Weekly): void
+    private function read(float $usedPercent, ?string $reset = self::RESET): void
     {
-        $this->readings->record(new WindowReading($this->account($account), $window, new Usage($usedPercent, null === $reset ? null : new DateTimeImmutable($reset))));
+        $this->store('main', UsageWindow::Weekly, new Usage($usedPercent, null === $reset ? null : $this->moment($reset)));
+    }
+
+    private function moment(string $moment): DateTimeImmutable
+    {
+        return new MockClock($moment)->now();
+    }
+
+    private function store(string $account, UsageWindow $window, Usage $usage): void
+    {
+        $this->readings->record(new WindowReading($this->account($account), $window, $usage));
+    }
+
+    private function account(string $name): Account
+    {
+        return new Account(Provider::ClaudeCode, $name);
     }
 
     private function startOf(string $account): WeeklyUseStart
@@ -215,10 +230,5 @@ final class MeasuredWeeklyUseMeterTest extends TestCase
         self::assertInstanceOf(WeeklyUseStart::class, $start);
 
         return $start;
-    }
-
-    private function account(string $name): Account
-    {
-        return new Account(Provider::ClaudeCode, $name);
     }
 }

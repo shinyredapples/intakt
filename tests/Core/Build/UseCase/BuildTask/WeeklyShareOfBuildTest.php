@@ -107,7 +107,7 @@ final class WeeklyShareOfBuildTest extends TestCase
 
     private function measuring(float $share): WeeklyShareOfBuild
     {
-        $now = new DateTimeImmutable('2026-12-08 10:00:00 UTC');
+        $now = new DateTimeImmutable('2026-12-08T10:00:00Z');
         $meter = self::createStub(WeeklyUseMeter::class);
         $meter->method('startOf')->willReturnCallback(static fn (Account $account): WeeklyUseStart => new WeeklyUseStart($account, $now, new WindowUse(new Usage(20.0, null), $now, 0)));
         $meter->method('shareSince')->willReturn($share);
@@ -134,6 +134,13 @@ final class WeeklyShareOfBuildTest extends TestCase
     private function logged(): array
     {
         // Taken out of the logger, because it prints what is left in it when it is destroyed.
-        return array_map(static fn (array $record): array => [$record[0] ?? null, $record[1] ?? null, is_array($record[2] ?? null) ? $record[2]['account'] ?? null : null], array_values($this->logger->cleanLogs()));
+        $logged = [];
+        foreach ($this->logger->cleanLogs() as $record) {
+            self::assertIsArray($record);
+            self::assertIsArray($record[2] ?? null);
+            $logged[] = [$record[0] ?? null, $record[1] ?? null, $record[2]['account'] ?? null];
+        }
+
+        return $logged;
     }
 }
