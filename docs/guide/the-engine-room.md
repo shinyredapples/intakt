@@ -8,7 +8,7 @@ Think of a workshop: each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
 - The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits.
-- The **landing step** lets approved work through one at a time per project, marked [blockers](the-journey-of-a-task.md#when-things-go-wrong) first, then the oldest. It merges main in, waits up to 20 minutes for CI, then moves main to exactly that version.
+- The **landing step** lets approved work through one at a time per project, marked [blockers](the-journey-of-a-task.md#when-things-go-wrong) first, then the oldest. It merges main in, waits up to 20 minutes for CI, checks your list of protected files once more, then moves main to exactly that version.
 
 The benches work **independently**: one task is reviewed while another is built.
 
