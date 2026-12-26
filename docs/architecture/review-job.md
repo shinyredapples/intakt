@@ -231,7 +231,7 @@ Both pinned CLIs ran through the real script outside the tests, with a made-up l
 - Claude Code 2.1.354 signed in through the gateway. It refused `Bash`, `/proc/self/environ`, `/input/login`, the prompt, `HOME`, a `Grep` in `/proc/self` and a `Glob` outside the checkout, and read a file of the checkout.
 - Codex 0.179.0 answered `shell`, `shell_command`, `exec_command` and `view_image` with `unsupported call`, and refused to update, move, delete or overwrite `auth.json`. It ran with a made-up API key as its login, because the stand-in does not serve its ChatGPT account check.
 
-The login was in no request body, answer or log, and in the environment of neither probe tool.
+The login was in no tool's result, answer or log, and in the environment of neither probe tool.
 
 ## The cut diff as a file
 
