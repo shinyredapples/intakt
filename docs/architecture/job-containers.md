@@ -248,6 +248,6 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid` and installs `ca-certificates`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
-`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the refusals, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
+`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the refusals, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, the lines about a vendor limit, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.

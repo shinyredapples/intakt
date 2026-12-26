@@ -26,7 +26,7 @@ use Intakt\Tests\Core\Budget\PicksInMemory;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\Component\Clock\MockClock;
 
-// The build job step of a test whose vendor limits no account, because the hand-off has its own test on the container's parts (BuildHandOffOnSqliteTest).
+// The build job step of a test whose vendor limits no account, because the hand-off has its own tests on the container's parts (BuildLoginOnSqliteTest).
 trait NeverLimitedBuilds
 {
     private function neverLimited(RunBuildJob $builds, BuildCheckout $checkout, HandBackFile $files): ContinuedBuildJob

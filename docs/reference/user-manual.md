@@ -1865,7 +1865,7 @@ It serves **Reviewer: <role>** for each reviewer of a project's panel (with ever
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
 
-After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
+After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
 
 The ledger keeps each hand-off as an `account_handed_off` event. Today a model call that moves off its picked account because of a limit records one, and so does a [build](#a-build-at-a-limit), so the cause shown is `limit`. It prints the providers its routing or panel picks, and nothing from a provider key.
 
