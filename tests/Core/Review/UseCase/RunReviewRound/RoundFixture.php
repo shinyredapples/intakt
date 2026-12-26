@@ -637,7 +637,7 @@ final readonly class RoundFixture
         return array_values(array_filter(array_map(static fn (Envelope $sent): object => $sent->getMessage(), $queue->getSent()), static fn (object $message): bool => $message instanceof HandBudgetHeadToLanding));
     }
 
-    // A new handler on every delivery, as a restarted worker has, on the landing queue the test looks at.
+    // A new handler on every delivery, because a restarted worker has one too, on the landing queue the test looks at.
     public function handOff(HandBudgetHeadToLanding $message, LandingQueue $landing): void
     {
         $judged = new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
@@ -647,7 +647,7 @@ final readonly class RoundFixture
         new HandBudgetHeadToLandingHandler($this->transactions(), new ChangePublications($this->locks), new PublishedReviews($this->modes, new HandedOverChanges($this->ledger)), new ListedHeads($this->entities), $exclusions, $this->budgetHandOffs(), $landing, $this->clock)($message);
     }
 
-    // As the watcher's listing stores it, with the address as the forge spells it.
+    // Stored as the watcher's listing does, because the hand-off takes the address as the forge spells it.
     public function list(string $change, string $head): void
     {
         $this->entities->clear();

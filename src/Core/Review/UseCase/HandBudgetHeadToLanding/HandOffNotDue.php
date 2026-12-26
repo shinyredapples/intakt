@@ -19,6 +19,10 @@ final class HandOffNotDue extends RecoverableMessageHandlingException
 
     public static function whileEscalating(string $change, Throwable $pending): self
     {
-        return new self(sprintf('An escalation of %s has no outcome yet, so landing does not get the head.', $change), previous: $pending, retryDelay: self::RETRY_AFTER_MILLISECONDS);
+        return new self(
+            sprintf('An escalation of %s has no outcome yet, so landing does not get the head.', $change),
+            previous: $pending,
+            retryDelay: self::RETRY_AFTER_MILLISECONDS,
+        );
     }
 }

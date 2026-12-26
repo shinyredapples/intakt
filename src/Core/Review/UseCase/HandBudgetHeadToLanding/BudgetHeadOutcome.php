@@ -8,7 +8,7 @@ namespace Intakt\Core\Review\UseCase\HandBudgetHeadToLanding;
 enum BudgetHeadOutcome: string
 {
     case HandedToLanding = 'handed_to_landing';
-    // Another loop builds and merges the changes of a project Intakt only reviews.
+    // Not landed, because another loop builds and merges the changes of a project Intakt only reviews.
     case OnlyReviewed = 'only_reviewed';
     case VerdictsWithdrawn = 'verdicts_withdrawn';
     // Also by a newer round of the same head, because that round's own outcome then decides.

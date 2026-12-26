@@ -72,7 +72,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
 
         $this->deliver();
 
-        self::assertTrue($this->rig->queue()->releaseClosed('alpha', [new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $this->review->clock->now())]) === []);
+        self::assertSame([], $this->rig->queue()->releaseClosed('alpha', [new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $this->review->clock->now())]));
         self::assertSame([self::PULL, 'handed_to_landing'], [$this->rig->holderOf('alpha'), $this->outcome()]);
     }
 
@@ -320,7 +320,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         return $this->review->round($round);
     }
 
-    // The verdicts of a pull request handed to Intakt are published, also in a live project.
+    // Written first, because a live project publishes the verdicts of a pull request handed to Intakt only.
     private function handedToIntakt(): void
     {
         $line = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => LandingRig::FIRST], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);

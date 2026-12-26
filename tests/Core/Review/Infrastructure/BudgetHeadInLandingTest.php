@@ -68,10 +68,10 @@ final class BudgetHeadInLandingTest extends KernelTestCase
     public function testABudgetHeadWhoseHandOffIsOpenIsSentBackOnlyAnHourAfterItsPublication(): void
     {
         $this->rejectedAtTheBudget();
-        $this->review->clock->modify("+59 minutes +59 seconds");
+        $this->review->clock->modify('+59 minutes +59 seconds');
         $decisions = [$this->isSentBack(LandingRig::THIRD)];
 
-        $this->review->clock->modify("+1 second");
+        $this->review->clock->modify('+1 second');
 
         self::assertSame([false, true], [...$decisions, $this->isSentBack(LandingRig::THIRD)]);
     }

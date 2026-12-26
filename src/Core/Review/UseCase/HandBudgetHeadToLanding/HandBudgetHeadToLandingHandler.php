@@ -22,7 +22,7 @@ use Symfony\Component\Clock\ClockInterface;
 #[AsCommandHandler]
 final readonly class HandBudgetHeadToLandingHandler
 {
-    // Landing refuses a pull request edited after its head was handed over, and the forge stamps the verdict's comment and label with a clock that may run ahead of this one.
+    // Waited, because landing refuses a pull request edited after its head was handed over, and the forge stamps the verdict's comment and label with a clock that may run ahead of this one.
     private const string AFTER_PUBLICATION = '+1 minute';
 
     public function __construct(
