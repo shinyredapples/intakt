@@ -1,0 +1,88 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Job\Infrastructure;
+
+use Closure;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\JobServices;
+use PharException;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
+use Symfony\Component\Lock\LockFactory;
+
+// Tagged with the digest of the release's own sources and built from them when the engine lacks it, because an image built by hand under a fixed name stayed in use after an update and stopped every review (#6051).
+final readonly class EgressProxyImage
+{
+    private const float POLL_SECONDS = 1.0;
+
+    public function __construct(
+        private DockerEngine $engine,
+        private LockFactory $locks,
+        private ClockInterface $clock,
+        #[Autowire(param: JobServices::EGRESS_PROXY_IMAGE)]
+        private string $name,
+        #[Autowire('%kernel.project_dir%/docker/egress-proxy')]
+        private string $directory,
+    ) {
+    }
+
+    // The image to create a container from, on the engine once this returns.
+    public function ready(): string
+    {
+        $sources = EgressProxySources::in($this->directory);
+        $image = $this->name.':'.$sources->digest();
+
+        if (!$this->engine->hasImage($image)) {
+            $this->buildOnce($image, $sources);
+        }
+
+        return $image;
+    }
+
+    // One build at a time, because the first jobs after an update start together; tried again in pauses instead of a blocking wait, because a worker's keepalive signal would break that off. The wait ends with the other build, or with its process.
+    private function buildOnce(string $image, EgressProxySources $sources): void
+    {
+        $lock = $this->locks->createLock('intakt-image-'.$image, ttl: null);
+
+        while (!$lock->acquire()) {
+            $this->clock->sleep(self::POLL_SECONDS);
+        }
+
+        try {
+            if (!$this->engine->hasImage($image)) {
+                $this->build($image, $sources);
+            }
+        } finally {
+            $lock->release();
+        }
+    }
+
+    private function build(string $image, EgressProxySources $sources): void
+    {
+        try {
+            $build = $this->engine->build($this->upload($sources->tar()), $image, 'Dockerfile');
+        } catch (DockerEngineFailed|IOExceptionInterface|PharException $failure) {
+            throw DockerEngineFailed::proxyImageNotBuilt($image, $failure->getMessage());
+        }
+
+        if (null !== $build->error) {
+            throw DockerEngineFailed::proxyImageNotBuilt($image, $build->error, $build->output);
+        }
+    }
+
+    /**
+     * @return Closure(int): string
+     */
+    private function upload(string $tar): Closure
+    {
+        return static function (int $size) use (&$tar): string {
+            $chunk = substr($tar, 0, $size);
+            $tar = substr($tar, $size);
+
+            return $chunk;
+        };
+    }
+}

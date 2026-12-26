@@ -65,7 +65,7 @@ final class EgressProxyTest extends TestCase
 
     public function testTheProxyIsHealthyOnlyOnceItAcceptsConnectionsOnItsPort(): void
     {
-        $definition = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1');
+        $definition = new EgressProxyDefinition()->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1', 'intakt-egress-proxy:one');
 
         self::assertSame([
             'Test' => ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/3128'],
@@ -81,10 +81,10 @@ final class EgressProxyTest extends TestCase
     {
         $login = new EgressLogin('api.vendor.example', 'dummy login');
         $egress = JobEgress::to(new EgressHosts('api.vendor.example', 'repo.packagist.org'));
-        $config = 'INTAKT_EGRESS_SQUID_CONF='.new EgressProxyDefinition('intakt-egress-proxy')->squidConfigOf($egress);
+        $config = 'INTAKT_EGRESS_SQUID_CONF='.new EgressProxyDefinition()->squidConfigOf($egress);
 
-        $without = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress), 'intakt-job-build-1');
-        $with = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress->signedInWith($login)), 'intakt-job-build-1');
+        $without = new EgressProxyDefinition()->of($this->spec($egress), 'intakt-job-build-1', 'intakt-egress-proxy:one');
+        $with = new EgressProxyDefinition()->of($this->spec($egress->signedInWith($login)), 'intakt-job-build-1', 'intakt-egress-proxy:one');
 
         self::assertSame([$config], $without['Env']);
         self::assertSame([
@@ -105,7 +105,16 @@ final class EgressProxyTest extends TestCase
 
     public function testTheProxyImageKeepsItsEntrypointExecutable(): void
     {
-        self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
+        $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
+
+        self::assertStringContainsString("\nCOPY entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", $dockerfile);
+        self::assertStringContainsString("\nRUN chmod 0755 /usr/local/bin/intakt-egress-proxy ", $dockerfile);
+    }
+
+    // Intakt builds through POST /build, whose classic builder refuses these options and has no here-documents, and no test has an engine that would say so.
+    public function testTheProxyImageBuildsWithoutBuildKit(): void
+    {
+        self::assertDoesNotMatchRegularExpression('/^(?:(?:COPY|ADD|RUN) (?:--(?:chmod|link|mount|parents|exclude|network|security)\b|.*<<)|# syntax=)/m', (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
     }
 
     // Named in the image, because the base image has no certificates and Debian's nodejs only recommends them.
@@ -127,7 +136,7 @@ final class EgressProxyTest extends TestCase
 
     public function testTheProxyRunsReadOnlyWithoutCapabilitiesOnTheJobsNetworkAndTheBridge(): void
     {
-        $definition = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1');
+        $definition = new EgressProxyDefinition()->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1', 'intakt-egress-proxy:one');
 
         self::assertSame(['intakt.job' => 'build-1'], $definition['Labels']);
         self::assertSame([
@@ -234,7 +243,7 @@ final class EgressProxyTest extends TestCase
      */
     private function configFor(JobEgress $egress): array
     {
-        return explode(PHP_EOL, new EgressProxyDefinition('intakt-egress-proxy')->squidConfigOf($egress));
+        return explode(PHP_EOL, new EgressProxyDefinition()->squidConfigOf($egress));
     }
 
     /**

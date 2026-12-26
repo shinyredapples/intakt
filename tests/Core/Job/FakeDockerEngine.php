@@ -60,6 +60,8 @@ final class FakeDockerEngine
 
     public readonly FakeMountProbes $mountProbes;
 
+    public readonly FakeImages $images;
+
     /** @var array<string, non-empty-list<string>> */
     private array $proxyHealth = [];
 
@@ -80,6 +82,7 @@ final class FakeDockerEngine
         $this->logs = new FakeContainerLogs();
         $this->signals = new FakeContainerSignals();
         $this->mountProbes = new FakeMountProbes();
+        $this->images = new FakeImages();
     }
 
     public function client(): MockHttpClient
@@ -304,7 +307,7 @@ final class FakeDockerEngine
             return new MockResponse('', ['error' => 'Connection refused']);
         }
 
-        return $this->networks->answer($method, $this->pathOf($url), $options) ?? $this->answerOnContainers($method, $url, $options);
+        return $this->networks->answer($method, $this->pathOf($url), $options) ?? $this->images->answer($this->pathOf($url), $options, $this->queryOf($url)) ?? $this->answerOnContainers($method, $url, $options);
     }
 
     private function pathOf(string $url): string
@@ -335,10 +338,14 @@ final class FakeDockerEngine
     private function create(string $url, array $options): MockResponse
     {
         $query = $this->queryOf($url);
-        /** @var array{Labels: array<string, string>, Entrypoint?: list<string>, HostConfig: array{NetworkMode: string, Mounts?: list<array{Source: string, Target: string}>}, NetworkingConfig?: array{EndpointsConfig: array<string, mixed>}} $definition */
+        /** @var array{Image: string, Labels: array<string, string>, Entrypoint?: list<string>, HostConfig: array{NetworkMode: string, Mounts?: list<array{Source: string, Target: string}>}, NetworkingConfig?: array{EndpointsConfig: array<string, mixed>}} $definition */
         $definition = json_decode(is_string($options['body'] ?? null) ? $options['body'] : '{}', true, flags: JSON_THROW_ON_ERROR);
         $job = $definition['Labels']['intakt.job'];
         $name = is_string($query['name'] ?? null) ? $query['name'] : '';
+
+        if (!$this->images->holds($definition['Image'])) {
+            return $this->json(['message' => 'No such image: '.$definition['Image']], 404);
+        }
 
         if (in_array($name, array_column($this->containers, 'name'), true)) {
             return $this->json(['message' => sprintf('Conflict. The container name "/%s" is already in use.', $name)], 409);

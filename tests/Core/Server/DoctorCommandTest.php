@@ -42,6 +42,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\ForgeConnectionCheck;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Tests\Core\Job\FakeDockerEngine;
+use Intakt\Tests\Core\Job\ShippedEgressProxyImage;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -458,7 +459,7 @@ final class DoctorCommandTest extends TestCase
         }
 
         $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
-        $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, 'intakt-egress-proxy');
+        $probe = new DockerJobMountProbe($engine, new JobLocks(new LockFactory(new InMemoryStore())), new Filesystem(), $this->project, ShippedEgressProxyImage::on($engine));
 
         return new JobMountsCheck(new ContainerEngine('docker'), $probe);
     }
