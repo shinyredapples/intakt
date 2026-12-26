@@ -232,6 +232,20 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame([['picked' => null, 'left_out' => [$this->atItsWeeklyCeiling(Account::DEFAULT, $first), $this->atItsWeeklyCeiling('team', $second)]]], $this->recordedPicks());
     }
 
+    public function testABuildTheVendorLimitsMidRunFailsNamingTheLimitAndHandsBackWhatItsSessionSaid(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.self::LOGIN => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
+        $this->scriptTheCli('commit "feat: start task 42"', 'printf \'{"type":"assistant","message":{"id":"msg_01","content":[{"type":"text","text":"The test is next."}]}}\n\'', $this->askTheVendor(), 'exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('build_job failed: the build stopped at a usage limit of the account it ran on', $this->oneLine($tester->getDisplay()));
+        self::assertSame(['build_job', 'failed', 'the build stopped at a usage limit of the account it ran on'], [array_last($this->recordedSteps('step')), array_last($this->recordedSteps('outcome')), array_last($this->recordedSteps('failure'))]);
+        self::assertSame("\"The test is next.\"\n", $this->given('output/conversation.log'));
+        self::assertStringNotContainsString(self::LOGIN, $tester->getDisplay().$this->given('proxy-output').implode("\n", $this->recordedPayloads()));
+    }
+
     #[TestWith(['%s/none'], 'without a CLI')]
     #[TestWith(['%s/cli:1'], 'with a colon')]
     #[TestWith(['%s/crlf'], 'unusable interpreter')]

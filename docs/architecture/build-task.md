@@ -44,7 +44,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    Any other such question parks the task: `run()` calls `ParkedTasks::park(<the run>, <question>, <the job's outcome>)` (a `BuildRun` with the project, the issue and the run id, and in a rework its `PullRequestHead`), which records this step as `asked` (see [The parked-task record](#the-parked-task-record)), and the run ends there without a failure and runs no later step.
 
-   A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`).
+   A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`). A job that ended unfinished at its account's limit fails it with `BuildJobOutcome::AT_A_LIMIT` instead ([Build job](build-job.md)).
 
    A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or is not on `claude_code` (`TierResolutionFailure`, `DeveloperNotOnClaudeCode`), no Claude Code account to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
 

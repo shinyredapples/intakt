@@ -19,6 +19,7 @@ use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\RemainderRefused;
+use Intakt\Core\Build\Domain\SessionConversation;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\EgressLogin;
@@ -35,6 +36,7 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Plugin\Gate\Contract\Gate;
 use InvalidArgumentException;
 use NoDiscard;
@@ -64,6 +66,9 @@ final readonly class RunBuildJob
 
     // Apart from the usage, because build.sh writes it from the stream only after the session, so a job killed during it hands back usage without these figures.
     public const string CONTEXT = 'context.log';
+
+    // What the session's model said and none of its tool results, for the account that continues the build after a vendor limit.
+    public const string CONVERSATION = 'conversation.log';
 
     // Written by build.sh while the session runs, so the watch of the running build sees its commits' content, whether a command of the session runs and fingerprints of its last tool steps, which the bundle shows only once the session ended.
     public const string PROGRESS = 'progress';
@@ -282,7 +287,7 @@ final readonly class RunBuildJob
         // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.
         $usage = $this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? '');
 
-        return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->observedAs($this->observer->observe($result->output, $usage, $clone));
+        return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->limitedBy($this->limitIn($result))->observedAs($this->observer->observe($result->output, $usage, $clone));
     }
 
     // A failed removal is dropped only here, because the job-end failure carries the stop cause the row must keep, and the prompt is a scratch file.
@@ -374,5 +379,10 @@ final readonly class RunBuildJob
         $context = $output->contents(self::CONTEXT);
 
         return null === $context ? null : ContextFigures::fromHandedBack($context);
+    }
+
+    private function limitIn(JobResult $result): ?AccountLimit
+    {
+        return $result->vendorLimit instanceof VendorLimit ? new AccountLimit($result->vendorLimit->resetsAt, SessionConversation::fromHandedBack($result->output->contents(self::CONVERSATION))) : null;
     }
 }
