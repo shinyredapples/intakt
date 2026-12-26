@@ -86,7 +86,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
         $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier));
         $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
-        SubstituteRequired::unlessAllowed($request, $this->substituteOf($configured, $answering));
+        SubstituteRequired::unlessAllowed($request, $answering->isTheSameModelAs($configured) ? null : $answering);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);

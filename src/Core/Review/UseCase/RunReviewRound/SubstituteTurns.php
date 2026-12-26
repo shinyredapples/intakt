@@ -62,7 +62,7 @@ final readonly class SubstituteTurns
         }
     }
 
-    // Null when the attempt ended without a substitute or is no longer this worker's.
+    // Null when nothing is left to review, because the attempt ended without a substitute or another worker took it over.
     /**
      * @throws AwaitingReviewerAnswers
      * @throws BriefLocked

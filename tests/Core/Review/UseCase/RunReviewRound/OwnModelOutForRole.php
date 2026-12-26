@@ -24,7 +24,7 @@ final class OwnModelOutForRole implements Vendor
     public array $substituted = [];
 
     /**
-     * @param list<string>          $out
+     * @param list<string>         $out
      * @param Closure(): void|null $beforeTheRefusal
      */
     public function __construct(private readonly Vendor $vendor, public array $out, private readonly ?Closure $beforeTheRefusal = null)
