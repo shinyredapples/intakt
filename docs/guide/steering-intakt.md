@@ -77,7 +77,7 @@ A question from a rework of a sent-back pull request is stored with that pull re
 ## Changing course
 
 - **On a task in flight:** comment on the issue with the new instruction. The task restarts with it (a limited number of times, so it can't loop).
-- **Sending work back:** on the pull request, request changes in a review (or comment `changes <sha>` and your note). The next rework of a task's version puts your note first.
+- **Sending work back:** on the pull request, request changes in a review (or comment `changes <sha>` and your note). The next rework gets your note first.
 - **From the dashboard:** open the task's card to **stop** the job running now, **continue** it, or **send it back with a note**.
 - **New work from the dashboard** *(planned)*: describe it in plain words in the **New task** box and pick the project; you approve the draft before it becomes an issue ([starting a task from the dashboard](a-tour-of-the-dashboard.md#starting-a-task-from-the-dashboard)).
 

@@ -179,7 +179,7 @@ final class OwnerSendBackOnSqliteTest extends KernelTestCase
         $this->pull->recordIn($this->ledger(), $redactor);
     }
 
-    // The text between the fence lines of the previewed prompt, which is the prompt the build job gets.
+    // From the verbose preview, because it shows exactly the prompt the build job gets.
     private function ownerNoteIn(string $display): string
     {
         return 1 === preg_match('/<<<UNTRUSTED owner note (fence-[0-9a-f]{16})>>>\n(.*?)\n<<<END \1>>>/s', $display, $fence) ? $fence[2] : self::fail('The prompt holds no fence of the owner note: '.$display);
