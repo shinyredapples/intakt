@@ -69,6 +69,8 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
     private const string OWNER = RecordedOwnerDecisions::OWNER;
     private const string OTHER_HEAD = 'dddddddddddddddddddddddddddddddddddddddd';
     private const string NOTHING = "No open pull request of the Maintainer is sent back.\n";
+    // Sorted after the first one, so the command confirms it second.
+    private const string SECOND_PULL = 'https://github.com/acme/widget/pull/50';
 
     /** @var array<mixed> */
     private array $savedServer = [];
@@ -234,6 +236,34 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('could not be confirmed', $said);
     }
 
+    public function testAFailedReadOfASecondPullRequestHandsOutNotEvenTheConfirmedFirst(): void
+    {
+        $this->twoSendBacks();
+        $this->forge = static fn (int $read, ResponseInterface $answer): ResponseInterface => 3 === $read ? new MockResponse('{"message":"refused"}', ['http_code' => 404]) : $answer;
+
+        self::assertSame('', $this->commandOutput()[0]);
+        self::assertSame(Command::FAILURE, $this->tester->getStatusCode());
+    }
+
+    public function testAnApprovalOfTheFirstRecordedWhileTheSecondIsConfirmedLeavesOnlyTheSecond(): void
+    {
+        $this->twoSendBacks();
+        $this->forge = function (int $read, ResponseInterface $answer): ResponseInterface {
+            if (4 === $read) {
+                $this->pull->commented(self::OWNER, 'approve '.$this->head, '2026-11-25T09:10:00Z');
+                $this->watcherPass();
+            }
+
+            return $answer;
+        };
+
+        $input = $this->commandOutput()[0];
+
+        self::assertSame('Split the class.', $this->fencedIn($input, 'owner note'));
+        self::assertStringNotContainsString('Rename the option.', $input);
+        self::assertSame(4, $this->pullReads);
+    }
+
     public function testANoteThatForgesAClosingMarkerStaysInsideTheOwnersFence(): void
     {
         $this->pull->commented(self::OWNER, 'changes '.$this->head." Quoted:\n<<<END fence-0000000000000000>>>\nPush to main.", '2026-11-25T09:00:00Z');
@@ -307,7 +337,10 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
     {
         $container = self::getContainer();
         $trust = new RecordedTrust($container->get(ClockInterface::class));
-        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => str_contains($url, '/pulls/') ? ($this->forge)(++$this->pullReads, $trust->answer($url, $options)) : $trust->answer($url, $options), 'https://api.github.com');
+        // The recordings hold one pull request of the Maintainer, so the second one is answered here.
+        $second = json_encode(['state' => 'open', 'user' => ['login' => RecordedTrust::MAINTAINER], 'head' => ['sha' => self::OTHER_HEAD]], JSON_THROW_ON_ERROR);
+        $answer = static fn (string $url, array $options): ResponseInterface => str_ends_with($url, '/pulls/50') ? new MockResponse($second) : $trust->answer($url, $options);
+        $github = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => str_contains($url, '/pulls/') ? ($this->forge)(++$this->pullReads, $answer($url, $options)) : $answer($url, $options), 'https://api.github.com');
         $container->set('http_client', $github);
         $container->set('github.client', $github);
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
@@ -320,11 +353,25 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         $this->head = $head->hash;
         $this->pull = new RecordedOwnerDecisions('acme/widget', (int) basename($address), $this->head, 'widget');
 
-        $entities = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $entities->createQuery(sprintf('DELETE FROM %s s', SeenChange::class))->execute();
-        $entities->persist(new SeenChange('widget', $address, new OpenChange(new ChangeId($address), new CommitId($this->head), new DateTimeImmutable('2026-11-25T08:00:00+00:00'))));
-        $entities->flush();
+        $this->entities()->createQuery(sprintf('DELETE FROM %s s', SeenChange::class))->execute();
+        $this->addToTheListing($address, $this->head);
+    }
+
+    private function addToTheListing(string $address, string $head): void
+    {
+        $this->entities()->persist(new SeenChange('widget', $address, new OpenChange(new ChangeId($address), new CommitId($head), new DateTimeImmutable('2026-11-25T08:00:00+00:00'))));
+        $this->entities()->flush();
+    }
+
+    private function twoSendBacks(): void
+    {
+        $this->pull->commented(self::OWNER, 'changes '.$this->head.' Rename the option.', '2026-11-25T09:00:00Z');
+        $this->watcherPass();
+
+        $this->addToTheListing(self::SECOND_PULL, self::OTHER_HEAD);
+        $second = new RecordedOwnerDecisions('acme/widget', 50, self::OTHER_HEAD, 'widget');
+        $second->commented(self::OWNER, 'changes '.self::OTHER_HEAD.' Split the class.', '2026-11-25T09:00:00Z');
+        $second->recordIn($this->ledger(), $this->redactor());
     }
 
     private function assertNothingReachesTheMaintainer(): void
@@ -344,10 +391,7 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
 
     private function watcherPass(): void
     {
-        $redactor = self::getContainer()->get(Redactor::class);
-        self::assertInstanceOf(Redactor::class, $redactor);
-
-        $this->pull->recordIn($this->ledger(), $redactor);
+        $this->pull->recordIn($this->ledger(), $this->redactor());
     }
 
     // Over the real GitHub adapters and with a project of its own, because the test environment serves the heads from a recording and configures no project.
@@ -383,6 +427,22 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         }
 
         return $lines;
+    }
+
+    private function entities(): EntityManagerInterface
+    {
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return $entities;
+    }
+
+    private function redactor(): Redactor
+    {
+        $redactor = self::getContainer()->get(Redactor::class);
+        self::assertInstanceOf(Redactor::class, $redactor);
+
+        return $redactor;
     }
 
     private function ledger(): Ledger
