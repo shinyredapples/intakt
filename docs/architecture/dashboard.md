@@ -469,7 +469,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `ChangedHeads` dispatches that event once the listing's transaction committed, before it queues the review lane, and only when a listed pull request's commit differs from the one listed before (a first listing counts; a title edit or timestamp at the same commit does not). The push still waits for the worker's end, and `LiveBoardHeadline` skips a board equal to the last one pushed.
 
-  Tests: `BoardWatcherUpdatesOnSqliteTest` (a green replacement head that writes no state line and an owner approval at an unchanged head each push once at the worker's end; a listing rolled back before its commit and a timestamp-only listing announce and push nothing).
+  Tests: `BoardWatcherUpdatesOnSqliteTest` (a green replacement head that writes no state line and an owner approval or send-back at an unchanged head each push once at the worker's end; a listing rolled back before its commit and a timestamp-only listing announce and push nothing).
 
   A pushed column is rendered from `Board::pageOf(column)` (#4862, part 2 of #4857): the stream passes that page and `pushed: true` (which only keeps the start fold). The column holds the first `Board::PAGE_LIMIT` (12) across every project and each project's own first 12, deduplicated, newest first, each card with its scopes, so a quieter project keeps its cards. No diff is loaded.
 

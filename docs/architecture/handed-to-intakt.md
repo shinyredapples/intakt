@@ -112,7 +112,7 @@ It reads the `change_opened`, `change_handed_to_intakt`, `change_not_handed_to_i
 
 `Watcher/Contract/ChangeMentions::of()` gives the texts: a GitHub pull request's `/pull/<number>` followed by what may end the number in a stored address (the closing `"`, a `/`, `?`, `#`, a space or a JSON escape), with the slashes escaped and plain, so every letter case and escaping of its address is found and pull request 7 never reads the lines of 70 or 700. Any other address gives the tick's `"project":` text, with its slashes escaped and plain.
 
-Each text finds a superset, and the address is compared without letter case afterwards, as before. `WatchedHeads` reads a change's CI and owner lines with the same texts, so the rule has one home (test `ChangeMentionsTest`).
+Each text finds a superset, and the address is compared without letter case afterwards, as before. `WatchedHeads` reads a change's CI lines with the same texts, so the rule has one home, and the owner lines of one head by that head (test `ChangeMentionsTest`).
 
 It decides each open pull request in this order: a created `change_opened` line or a `change_handed_to_intakt` line means handed over; otherwise an updated `change_opened` line or a `change_not_handed_to_intakt` line means not handed over, and the forge is not asked; only when there is none of these is `ChangeAuthorship` asked.
 
