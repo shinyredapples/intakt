@@ -123,7 +123,8 @@ final class SharedRateLimitTest extends KernelTestCase
 
         $phases = array_values($this->run->usagePhasesByCall());
         self::assertSame(['started', 'settled'], $phases[0]);
-        self::assertSame(array_fill(0, 4, ['started', 'unsettled']), array_slice($phases, 1));
+        // Two and not four, because the rejection beside them spares both their substitutes.
+        self::assertSame(array_fill(0, 2, ['started', 'unsettled']), array_slice($phases, 1));
     }
 
     public function testEachProviderCoolsDownOnceThoughEveryCallOnItWasLimited(): void

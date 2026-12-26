@@ -161,7 +161,7 @@ The other tests:
 
 **A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
 
-The position (`ReviewRounds::reviewedHeadPosition()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
+The position (`ReviewedHeads::positionOf()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
 
 From position 2, exactly one Code vote short of approval becomes `approve`: a `changes` whose findings are all P2 or P3 and none tagged (`Finding::isTagged()`: a `tags` entry or the `security` kind). It needs a Code reviewer whose own verdict is `approve`, every Code reviewer voting and no P1 or tagged finding on the act list.
 
@@ -177,7 +177,7 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 <a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.
 
-Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
+Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`ReviewedHeads::codeReviewerVoted()`).
 
 For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when an open finding of the round is tagged: one on `DecidedFindings::$actList` or wrapped in `$followUps` (the deferred ones), with the tags a repeat inherits. A P3 the verdict step marked `reject` or left unmarked is on neither list, so its tag does not extend the budget.
 
@@ -193,7 +193,11 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` does not hand its head to landing yet: the head is still sent back, and only `intakt:lanes:land` lands it (the automatic hand-over is planned, #6050).
+A `merge` does not hand its head to landing yet (the automatic hand-over is planned, #6050). The head is sent back until a person hands it over with `intakt:lanes:land`, and landing then makes every check it makes of an approved head.
+
+While landing has that head, waiting for the slot or holding it, `StoredChangeRequests::areAskedOn()` answers no. It reads the `budget` of the head's newest published round and, only for a `merge`, the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
+
+Nothing is stored for this. A head that leaves the queue while its pull request stays open (refused, released, past the wait ceiling) is sent back as before. A rejected head without that outcome is sent back also while landing has it. Tests: `BudgetHeadInLandingTest`, on SQLite with the command and the landing job.
 
 Once such a head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
 
@@ -1377,7 +1381,7 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
-`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere.
+`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere. So does the round of a head the budget merges while [landing has it](#the-round-budget).
 
 Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped. So is a row whose `contained_main` is false: the head did not hold main when its CI ran, so the failure may be main's (#5862).
 
