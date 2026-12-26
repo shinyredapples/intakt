@@ -37,7 +37,7 @@ final readonly class ReviewerPanels
         );
     }
 
-    // Collecting rounds only, because an ended reviewer keeps its round there, so the read stays small on an install with a long history.
+    // Collecting rounds only, because an ended reviewer keeps its round there, so no judged round is read; each round ended this way stays in the read for good.
     /**
      * @return array<string, true>
      *
