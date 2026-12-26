@@ -26,7 +26,7 @@ final readonly class CliPlanReset
         return $reset instanceof DateTimeImmutable && $reset > $now ? $reset : null;
     }
 
-    // Codex leaves the day out only for a reset on the day it writes the message.
+    // A missing day is today, because Codex leaves it out only for a reset on the day it writes the message.
     private static function namedByCodex(#[SensitiveParameter] string $message, DateTimeImmutable $now): ?DateTimeImmutable
     {
         if (1 !== preg_match(self::CODEX, $message, $named)) {
@@ -39,7 +39,7 @@ final readonly class CliPlanReset
         return self::exactly('M jS, Y g:i A', $day.' '.$named[2], $zone);
     }
 
-    // Claude Code leaves the year out within the current one, and the day out within the next 24 hours.
+    // A missing year is this one and a missing day the next such time, because Claude Code leaves the year out within the current one and the day out within the next 24 hours.
     private static function namedByClaudeCode(#[SensitiveParameter] string $message, DateTimeImmutable $now): ?DateTimeImmutable
     {
         if (1 !== preg_match(self::CLAUDE_CODE, $message, $named)) {

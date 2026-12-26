@@ -272,11 +272,6 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         return $ahead->setTime((int) $ahead->format('G'), max(1, (int) $ahead->format('i')));
     }
 
-    private function assertWaitsUntil(DateTimeImmutable $reset, int $wait): void
-    {
-        self::assertEqualsWithDelta($reset->getTimestamp() - new NativeClock()->now()->getTimestamp(), $wait / 1000, 15);
-    }
-
     private function spentClaudeCodePlan(): string
     {
         return new Filesystem()->readFile(__DIR__.'/../../Infrastructure/fixtures/claude-code-spent-plan.jsonl');
@@ -405,6 +400,11 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
             return $limited->getRetryDelay() ?? self::fail('The reviewer waits without an end.');
         }
         self::fail('The reviewer did not wait for its account: '.$this->fixture->reviewer($message->reviewerId)->failure());
+    }
+
+    private function assertWaitsUntil(DateTimeImmutable $reset, int $wait): void
+    {
+        self::assertEqualsWithDelta($reset->getTimestamp() - new NativeClock()->now()->getTimestamp(), $wait / 1000, 15);
     }
 
     // An open round with no judging queued publishes nothing, so no `error` status can come from the spent plan.

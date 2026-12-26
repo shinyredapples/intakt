@@ -14,9 +14,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(CliPlanReset::class)]
 final class CliPlanResetTest extends TestCase
 {
-    private const string NOW = '2026-12-26 10:00:00';
-
-    // The Claude Code texts are those the pinned CLI wrote for a limit answered by a local server.
+    // The Claude Code texts have the forms the pinned CLI wrote when a local server answered it with a limit, because its source is not published.
     /**
      * @return iterable<string, array{string, string}>
      */
@@ -40,7 +38,7 @@ final class CliPlanResetTest extends TestCase
         self::assertSame($reset, CliPlanReset::in($message, $this->now())?->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM));
     }
 
-    // At the minute itself nothing is ahead any more; a Claude Code time that just passed is not tomorrow's.
+    // Also the very minute and a time that just passed, because neither is ahead and read as tomorrow's it would cool an account for a day.
     /**
      * @return iterable<string, array{string}>
      */
@@ -74,7 +72,7 @@ final class CliPlanResetTest extends TestCase
         self::assertNull(CliPlanReset::in($message, $this->now()));
     }
 
-    // Read in the job's zone, never in the zone of the app that reads the message.
+    // Under another default zone, because the CLI wrote the time in the job's zone and not in that of the app that reads it.
     public function testACodexResetIsReadInTheJobsZoneWhateverZoneTheAppRunsIn(): void
     {
         $zone = date_default_timezone_get();
@@ -90,6 +88,6 @@ final class CliPlanResetTest extends TestCase
 
     private function now(): DateTimeImmutable
     {
-        return new DateTimeImmutable(self::NOW, new DateTimeZone('UTC'));
+        return new DateTimeImmutable('2026-12-26T10:00:00+00:00');
     }
 }

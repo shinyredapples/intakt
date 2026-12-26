@@ -1923,13 +1923,17 @@ The tool is told to read the files it needs through those tools before it gives 
 
 Its `approve` counts like any other reviewer's when the tool's own report of that call shows at least one completed read through the review's server (one of its reading tools, on that server).
 
-A call that read nothing through it (no tool call, only failed ones or ones the server refused, or calls to another server) or that was started without the server (a review without a round) counts as not having read the change. When it answers `approve`, or `changes` with only P3 findings (which can count as approval, see [Reviewing a branch](#reviewing-a-branch)), its verdict becomes `blocked` with the reason that it approved a change it could not read. Any other `changes` stays `changes`.
+A call that read nothing through it (no tool call, only failed ones or ones the server refused, or calls to another server) or that was started without the server (a review without a round) counts as not having read the change.
+
+When it answers `approve`, or `changes` with only P3 findings (which can count as approval, see [Reviewing a branch](#reviewing-a-branch)), its verdict becomes `blocked` with the reason that it approved a change it could not read. Any other `changes` stays `changes`.
 
 The same holds for a `changes` whose findings are each a P3 or a claim that a name, file or test is missing, since a refuted claim can let it count as approval too.
 
 When no credential can be made for the server (an empty `APP_SECRET`), the tool is not started and the reviewer is `blocked` for want of tools.
 
-Its answer is read as for the Claude subscription: bare JSON, or prose around exactly one fenced `json` block. Its answer must be a complete run of the tool: an answer that is not a valid verdict, including text that only says a limit was reached, is asked for once more and then fails the reviewer ("the reviewer's answer could not be read as a verdict"), never counts as a limit, and the account is not paused. A run that ends before the tool reported the turn complete is `blocked` (`incomplete-stream`).
+Its answer is read as for the Claude subscription: bare JSON, or prose around exactly one fenced `json` block.
+
+Its answer must be a complete run of the tool: an answer that is not a valid verdict, including text that only says a limit was reached, is asked for once more and then fails the reviewer ("the reviewer's answer could not be read as a verdict"), never counts as a limit, and the account is not paused. A run that ends before the tool reported the turn complete is `blocked` (`incomplete-stream`).
 
 When the tool itself reports that the plan's usage limit is reached, the account is paused like any limited account, and the review waits or moves to another account. In Intakt's own process that pause is one minute, because the date in the tool's message is read only in a review job (below).
 

@@ -219,7 +219,7 @@ final class AccountCooldownWindowsTest extends TestCase
         self::assertSame(['2026-11-02T15:00:00+00:00'], array_column($this->ledger->payloads(), 'until'));
     }
 
-    // Exactly a day ahead is still the named reset; from there on the cap decides.
+    // On both sides of exactly a day ahead, because from there on the cap decides and not the named reset.
     #[TestWith(['Nov 3rd, 2026 11:59 AM', '2026-11-03T11:59:00+00:00'])]
     #[TestWith(['Nov 3rd, 2026 12:00 PM', '2026-11-03T12:00:00+00:00'])]
     #[TestWith(['Nov 3rd, 2026 12:01 PM', '2026-11-03T12:00:00+00:00'])]
