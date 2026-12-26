@@ -274,7 +274,7 @@ final class SubstituteTurnsTest extends KernelTestCase
         self::assertSame([self::THIRD], $vendor->substituted);
     }
 
-    // The head may refute the claim, and the P2 left beside it is one a majority outvotes.
+    // Not certain, because the head may refute the claim and a majority may outvote the P2 left beside it.
     public function testAP1ClaimOfAMissingNameBesideAP2KeepsTheSubstituteAMajorityNeeds(): void
     {
         $claim = new Finding('B', Severity::P1, 'src/Thing.php', 3, null, 'Thing::run() does not exist.', FixableBy::Developer, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, 'Thing::run'));
