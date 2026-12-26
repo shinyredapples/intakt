@@ -539,6 +539,8 @@ The step a boot reached is the exit code of the job's script, the container's fi
 
 One text the commit can write has an effect: an install log that names a refused package download buys the head up to three more boots. It cannot start a review: the failure stays a failure, and only a boot that passes clears it ([Boot step](../../architecture/boot-step.md#a-refused-download)).
 
+The reason of a failed boot can also be published in a comment under Intakt's name. It is redacted, cut in length and quoted in a code block it cannot close, so it holds no working mention, link, marker or verdict block, and it never enters the status ([Boot step](../../architecture/boot-step.md#the-published-boot-hand-over)).
+
 The status line comes from the harness, which boots the head's code in its own process, so a head can always report itself ready: the boot checks a broken head, not a hostile one. A harness that exits with an error is a failed boot whatever the line says, so writing the line cannot turn that failure into a crash. A trusted author whose account is taken over, or a dependency the head pulls in, carries this risk.
 
 The probe canary that runs after a head's boot passed ([Boot step](../../architecture/boot-step.md#the-probe-canary)) is not part of the boot job: it runs the head through the local probe sandbox ([Instance and probes](../../architecture/instance-and-probes.md)), whose `composer install` keeps network access and runs the head's Composer plugins as the install's user.

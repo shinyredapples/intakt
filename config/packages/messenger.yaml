@@ -50,6 +50,8 @@ framework:
             Intakt\Core\Review\Contract\PublishReviewCyclesHandOver: async
             # Queued in the hand-over's transaction too, so a split request the ledger refused publishes nothing and the watcher's tick never waits on the forge write.
             Intakt\Core\Review\Contract\PublishSizeHandOver: async
+            # Queued by the watcher's pass over the open pull requests, so the tick never waits on the forge write and a refused one is retried.
+            Intakt\Core\Review\Contract\PublishBootHandOver: async
             # A replay sleeps at the recorded pace for minutes, so it runs in a queue worker and never in a web worker.
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async
             # A push waits for the hub, so a queue worker takes the turns past a caller's own.
