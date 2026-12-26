@@ -225,7 +225,7 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertSame([0, 1], [$this->startedRows(), $this->storedRounds()]);
     }
 
-    // The other side of the parked heads: a failed boot of an earlier commit says nothing about the head the pull request shows now.
+    // Refused like any head without a round, because a failed boot of an earlier commit says nothing about the head the pull request shows now.
     public function testAFailedBootOfAnotherCommitDoesNotMakeTheHeadEligible(): void
     {
         $this->entities()->getConnection()->executeStatement('DELETE FROM watcher_started_round');

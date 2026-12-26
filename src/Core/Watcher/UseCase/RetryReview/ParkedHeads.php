@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\RetryReview;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Watcher\Contract\HandedBackBoot;
 use Intakt\Core\Watcher\Contract\HandedBackBoots;
@@ -28,6 +29,7 @@ final readonly class ParkedHeads
         private StartedRounds $rounds,
         private PendingHeads $pending,
         private WatcherLedger $ledger,
+        private EntityManagerInterface $entities,
         private ClockInterface $clock,
     ) {
     }
@@ -52,7 +54,12 @@ final readonly class ParkedHeads
         $stored = $this->rounds->roundAt($project, $open);
         $this->refuseAStandingVerdict($project, $open, $stored);
 
-        $this->rounds->askForABoot($stored, function () use ($project, $open, $parked): void {
+        $this->entities->wrapInTransaction(function () use ($project, $open, $parked, $stored): void {
+            // Dropped, because the start would hold an earlier ask for a review against the verdict the failed boot withdrew, and start nothing.
+            if ($stored instanceof StartedRound) {
+                $this->rounds->dropRetry($stored);
+            }
+
             $this->ledger->headDecided($project, new HeadDecision($open, HeadAdmission::Green)->bootsAgainAt(new FailedBoot($parked->reason), $this->clock->now()));
             $this->pending->enqueue($project, [$open]);
         });

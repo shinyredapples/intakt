@@ -1415,12 +1415,6 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return $tester;
     }
 
-    // On one line, because the console wraps an error where a sentence the test looks for goes on.
-    private function answerOf(CommandTester $retried): string
-    {
-        return trim((string) preg_replace('/\s+/', ' ', $retried->getDisplay()));
-    }
-
     // Opt-in like exportEvidence(), so the pull request's evidence shows the command's answer above what the ledger and the Maintainer's list hold after it.
     private function exportAsked(string $file, CommandTester $retried): void
     {
@@ -1430,6 +1424,12 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         if (is_string($folder) && '' !== $folder) {
             new Filesystem()->dumpFile($folder.'/'.$file, sprintf("$ bin/console intakt:review:retry 12\n%s\nexit code: %d\n\n%s", $this->answerOf($retried), $retried->getStatusCode(), new Filesystem()->readFile($folder.'/'.$file)));
         }
+    }
+
+    // On one line, because the console wraps an error where a sentence the test looks for goes on.
+    private function answerOf(CommandTester $retried): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', $retried->getDisplay()));
     }
 
     // The newest main's row by plain SQL, because the state and the mark on disk are what a restart or an older release reads.
