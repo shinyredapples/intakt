@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use DateTimeInterface;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
@@ -81,6 +82,7 @@ final readonly class ReviewJob
         private Filesystem $filesystem,
         private ClockInterface $clock,
         private CodexAccountErrors $accountErrors,
+        private AccountCooldowns $cooldowns,
         #[Autowire('%kernel.project_dir%/docker/job/review.sh')]
         private string $reviewScript,
         // Under the project folder like the jobs' output directories, because the engine mounts host paths.
@@ -381,11 +383,15 @@ final readonly class ReviewJob
     {
         // The login's provider alone, because the request takes a login only of its model's provider.
         $login = $request->login;
+        $answer = $result->output->contents(self::ANSWER) ?? '';
+        if (Provider::ClaudeCode === $login?->account->provider && ReviewJobAnswer::showsASpentClaudeCodePlan($answer, $request->withoutLogin(...))) {
+            return $this->accountErrorsOfAJob()->afterASpentClaudeCodePlan($login->account, $failure);
+        }
         if (Provider::Codex !== $login?->account->provider) {
             return $failure;
         }
 
-        $errors = ReviewJobAnswer::codexErrorsIn($result->output->contents(self::ANSWER) ?? '', $request->withoutLogin(...));
+        $errors = ReviewJobAnswer::codexErrorsIn($answer, $request->withoutLogin(...));
 
         if ($result->refusedATunnelTo($this->accountErrors->refreshTarget())) {
             return CodexTokenExpired::afterARefusedRefresh($errors, $failure, $login);
@@ -396,7 +402,7 @@ final readonly class ReviewJob
 
     private function accountErrorsOfAJob(): JobAccountErrors
     {
-        return new JobAccountErrors($this->accountErrors, $this->logger);
+        return new JobAccountErrors($this->accountErrors, $this->cooldowns, $this->logger);
     }
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.

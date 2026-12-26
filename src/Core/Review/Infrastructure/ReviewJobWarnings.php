@@ -36,6 +36,12 @@ final readonly class ReviewJobWarnings
         }
     }
 
+    // In the words of every other failed account, because the owner looks for one line whichever way the account was used.
+    public function ofASpentPlan(Account $account): void
+    {
+        $this->warned('Account {account} failed.', ['account' => $account->key(), 'failure' => ClaudeCodeJobEvents::SPENT_PLAN]);
+    }
+
     public function ofAnUnwrittenCooldown(Account $account, Throwable $unwritten): void
     {
         $this->warned('The cooldown of account {account} after a review job failed was not written.', ['account' => $account->key(), 'exception' => $unwritten]);

@@ -108,6 +108,30 @@ final class ReviewJobAnswerTest extends TestCase
         ReviewJobAnswer::read(Provider::ClaudeCode, $output, strval(...));
     }
 
+    // The line beside the captured result is a diagnostic, which must hide no limit.
+    public function testClaudeCodesCapturedResultAtItsPlansLimitShowsASpentPlan(): void
+    {
+        $captured = file_get_contents(__DIR__.'/fixtures/claude-code-spent-plan.jsonl');
+        self::assertIsString($captured);
+
+        self::assertTrue(ReviewJobAnswer::showsASpentClaudeCodePlan("not an event\n".$captured, strval(...)));
+    }
+
+    #[TestWith(['{"type":"result","is_error":true,"result":"You\'ve hit your 5-hour limit"}'], 'the text of the limit alone')]
+    #[TestWith(['{"type":"result","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","result":"no"}'], 'a rate limit without the value')]
+    #[TestWith(['{"type":"result","is_error":true,"api_error":"overloaded","result":"no"}'], 'another API error')]
+    #[TestWith(['{"type":"result","is_error":true,"api_error":["usage_limit_reached"],"result":"no"}'], 'an API error that is no text')]
+    #[TestWith(['{"type":"result","is_error":false,"api_error":"usage_limit_reached","result":"fine"}'], 'a result that is no error')]
+    #[TestWith(['{"type":"result","is_error":"true","api_error":"usage_limit_reached","result":"no"}'], 'an error flag that is no boolean')]
+    #[TestWith(['{"type":"result","api_error":"usage_limit_reached","result":"no"}'], 'no error flag')]
+    #[TestWith(['{"type":"assistant","is_error":true,"api_error":"usage_limit_reached"}'], 'another event')]
+    #[TestWith(["{\"type\":\"result\",\"is_error\":true,\"api_error\":\"usage_limit_reached\"}\n{\"type\":\"result\",\"is_error\":true,\"result\":\"no\"}"], 'a limit before the last result')]
+    #[TestWith([''], 'no event')]
+    public function testAnyOtherClaudeCodeOutputShowsNoSpentPlan(string $output): void
+    {
+        self::assertFalse(ReviewJobAnswer::showsASpentClaudeCodePlan($output, strval(...)));
+    }
+
     /**
      * @return iterable<string, array{string}>
      */
