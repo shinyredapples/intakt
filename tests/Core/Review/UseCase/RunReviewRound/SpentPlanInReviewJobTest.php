@@ -212,6 +212,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         $message = $this->startedClaudeCodeReviewer($this->spentClaudeCodePlan());
         $vendor = $this->vendor([['provider' => Provider::OpenAi->value, 'model' => RoundFixture::SUBSTITUTE_MODEL]]);
 
+        $this->approveAsEveryOther($message);
         $this->deliverMoving($message, $vendor);
         $this->fixture->deliver($message, $vendor);
 
