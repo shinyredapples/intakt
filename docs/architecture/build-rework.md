@@ -49,7 +49,10 @@ A head past it is refused with `past_split_tier`: no run is spent, no job starts
 
 `Review/Infrastructure/StoredChangeRequests` answers `ChangeRequests`: of the change's rounds, newest first (`ReviewRounds::ofEverySpelling()`), the first decided round of exactly that head whose publication is recorded (`ReviewRound::publishedAt()`, set after a forge write that took), and the verdict the loop publishes for it (`VerdictForTheLoop::of()`): a `failure` with a comment asks for changes.
 
-The exception: `Review/Domain/BuilderFeedback::waitsOnlyOnTheOwner()` finds the round's act list holds no entry for the builder and an owner P1 or P2. That round waits on the owner as a Needs-you card ([Rework feedback](review-flow.md#rework-feedback)), so it sends nothing back.
+Two exceptions send nothing back:
+
+- `Review/Domain/BuilderFeedback::waitsOnlyOnTheOwner()` finds the round's act list holds no entry for the builder and an owner P1 or P2. That round waits on the owner as a Needs-you card ([Rework feedback](review-flow.md#rework-feedback)).
+- The round's recorded budget is `merge` and landing has the head, waiting or holding the slot ([The round budget](review-flow.md#the-round-budget)). Once landing gives the head up without landing it, the round asks for changes again.
 
 A round still queued for publication asks for nothing yet and hides no round published before it on the same head: a published send-back keeps asking until a later round of the head is published. A round whose text the publication refused, which publishes an error status and records no publication, counts as little. A `failure` without a comment is the withdrawn review of a head that no longer boots, which asks for none.
 
