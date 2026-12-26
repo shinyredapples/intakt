@@ -206,7 +206,7 @@ final class MeasuredWeeklyUseMeterTest extends TestCase
 
     private function read(float $usedPercent, ?string $reset = self::RESET, string $account = 'main', UsageWindow $window = UsageWindow::Weekly): void
     {
-        (void) $this->readings->record(new WindowReading($this->account($account), $window, new Usage($usedPercent, null === $reset ? null : new DateTimeImmutable($reset))));
+        $this->readings->record(new WindowReading($this->account($account), $window, new Usage($usedPercent, null === $reset ? null : new DateTimeImmutable($reset))));
     }
 
     private function startOf(string $account): WeeklyUseStart
