@@ -80,7 +80,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
         self::assertNotSame($this->main, $this->head);
         self::assertSame($this->head, $this->git->tipOf('main'));
-        self::assertSame([$this->head], array_column($this->payloads(LedgerEventKind::HeadLanded), 'head'));
+        self::assertSame([$this->head], $this->landedHeads());
         $this->assertOneCatchUpIsOwedFor($round);
     }
 
@@ -179,6 +179,21 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     }
 
     /**
+     * @return list<array<mixed>>
+     */
+    private function payloads(LedgerEventKind $kind): array
+    {
+        $payloads = [];
+        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
+    }
+
+    /**
      * @return list<string>
      */
     private function reviewerIds(): array
@@ -206,18 +221,11 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     }
 
     /**
-     * @return list<array<mixed>>
+     * @return list<mixed>
      */
-    private function payloads(LedgerEventKind $kind): array
+    private function landedHeads(): array
     {
-        $payloads = [];
-        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
-            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
-            self::assertIsArray($payload);
-            $payloads[] = $payload;
-        }
-
-        return $payloads;
+        return array_column($this->payloads(LedgerEventKind::HeadLanded), 'head');
     }
 
     private function assertOneCatchUpIsOwedFor(string $round): void
