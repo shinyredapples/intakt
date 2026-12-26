@@ -96,7 +96,7 @@ final class StopReviewerEndToEndTest extends WebTestCase
         self::assertCount(0, $crawler->filter('form.stop-reviewer'));
     }
 
-    // The order that leaves a paid call running in an ended round: the push lands during one reviewer's call, and the other reviewer ends with the replaced head meanwhile.
+    // The other reviewer is delivered inside this one's call, because only that order leaves a paid call running in a round the replaced head already ended.
     public function testAReviewerStillWorkingInARoundEndedByAReplacedHeadIsStoppedFromThePage(): void
     {
         $round = $this->fixture->startAtHead('https://github.com/acme/widget/pull/5958', SampleIdentity::HEAD);
@@ -104,7 +104,7 @@ final class StopReviewerEndToEndTest extends WebTestCase
         $page = '/reviews/'.$round.'/record';
         $during = [];
 
-        $script = function () use ($working, $waiting, $page, &$during): ToolCallResult {
+        $script = function () use ($waiting, $page, &$during): ToolCallResult {
             $this->headReplaced = true;
             $this->fixture->deliver($waiting, new VerdictPerRole());
             $crawler = $this->browser->request('GET', $page);
