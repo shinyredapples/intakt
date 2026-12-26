@@ -46,7 +46,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\ApplicationTester;
 
-// On the tables the migrations build, with a head on a bare remote, recorded forge answers and scripted reviewers, because only the whole path shows that a round a substitute completed leaves nothing that holds a handed head back (test_gpt_substitute.py).
+// On the tables the migrations build, with a head on a bare remote and scripted reviewers, because only the whole path shows that a round a substitute completed leaves nothing that holds a handed head back; the landing's checks are scripted green, whatever status the round published (test_gpt_substitute.py).
 #[Group('persistence')]
 #[CoversClass(RoundDecision::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
