@@ -105,7 +105,7 @@ final class GitHubCommentEditsTest extends TestCase
         return '{"data":{"nodes":['.$nodes.']}}';
     }
 
-    // Null answers every comment asked for as never edited.
+    // Null answers every comment asked for as never edited, because a test of many comments cannot write their answers out.
     private function edits(MockResponse|string|null $answer): GitHubCommentEdits
     {
         $identity = new RecordedTrust(TrustChecks::clock());

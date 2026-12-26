@@ -66,24 +66,13 @@ final readonly class GitHubCommentEdits
      */
     private function uneditedAmong(array $ids): array
     {
-        $answered = [];
-        $unedited = [];
-        foreach ($this->nodesIn($this->answer($ids)) as $node) {
-            $id = $node['id'] ?? null;
-            $lastEdit = array_key_exists('lastEditedAt', $node) ? $node['lastEditedAt'] : false;
-            $edited = $node['includesCreatedEdit'] ?? null;
-            if (!is_string($id) || (null !== $lastEdit && !is_string($lastEdit)) || !is_bool($edited)) {
-                throw new ForgeReadFailed('GitHub answered a comment without its id or its edits.');
-            }
-
-            $answered[] = $id;
-            if (null === $lastEdit && !$edited) {
-                $unedited[] = $id;
-            }
+        $nodes = $this->nodesIn($this->answer($ids));
+        // A comment left out fails instead of counting either way, because nothing then says whether its text is still its author's.
+        if ([] !== array_diff($ids, array_map($this->idIn(...), $nodes))) {
+            throw new ForgeReadFailed('GitHub did not answer the edits of every comment asked for.');
         }
 
-        // A comment left out fails instead of counting either way, because nothing then says whether its text is still its author's.
-        return [] === array_diff($ids, $answered) ? $unedited : throw new ForgeReadFailed('GitHub did not answer the edits of every comment asked for.');
+        return array_values(array_diff($ids, array_map($this->idIn(...), array_filter($nodes, $this->showsAnEdit(...)))));
     }
 
     /**
@@ -138,5 +127,30 @@ final readonly class GitHubCommentEdits
         }
 
         return array_map(static fn (mixed $node): array => is_array($node) ? $node : throw new ForgeReadFailed('GitHub did not answer the edits of every comment asked for.'), array_values($nodes));
+    }
+
+    /**
+     * @param array<mixed> $node
+     */
+    private function idIn(array $node): string
+    {
+        $id = $node['id'] ?? null;
+
+        return is_string($id) ? $id : throw new ForgeReadFailed('GitHub answered the edits of a comment without its id.');
+    }
+
+    /**
+     * @param array<mixed> $node
+     */
+    private function showsAnEdit(array $node): bool
+    {
+        // False for a missing time, because null is GitHub's answer for a comment nobody edited and must not stand in for no answer.
+        $lastEdit = array_key_exists('lastEditedAt', $node) ? $node['lastEditedAt'] : false;
+        $edited = $node['includesCreatedEdit'] ?? null;
+        if ((null !== $lastEdit && !is_string($lastEdit)) || !is_bool($edited)) {
+            throw new ForgeReadFailed('GitHub answered a comment without its edits.');
+        }
+
+        return null !== $lastEdit || $edited;
     }
 }
