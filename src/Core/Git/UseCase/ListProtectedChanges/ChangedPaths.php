@@ -177,6 +177,17 @@ final readonly class ChangedPaths
     }
 
     /**
+     * @return list<ChangedPath>
+     *
+     * @throws ChangeNotRead
+     * @throws RepositoryAttributesRefused
+     */
+    public function between(string $repository, string $from, string $to): array
+    {
+        return ChangedPath::listFrom($this->mustSucceed($this->run($repository, [...self::RAW_DIFF, $from, $to]), 'diff-tree'));
+    }
+
+    /**
      * @return list<array{string, list<string>}>
      *
      * @throws ChangeNotRead
@@ -237,17 +248,6 @@ final readonly class ChangedPaths
         $paths = array_column($kept, 'path', 'path');
 
         return array_values(array_filter($changes, static fn (ChangedPath $change): bool => isset($paths[$change->path])));
-    }
-
-    /**
-     * @return list<ChangedPath>
-     *
-     * @throws ChangeNotRead
-     * @throws RepositoryAttributesRefused
-     */
-    private function between(string $repository, string $from, string $to): array
-    {
-        return ChangedPath::listFrom($this->mustSucceed($this->run($repository, [...self::RAW_DIFF, $from, $to]), 'diff-tree'));
     }
 
     /**

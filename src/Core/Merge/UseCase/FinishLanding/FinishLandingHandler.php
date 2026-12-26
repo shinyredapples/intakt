@@ -16,6 +16,7 @@ use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingNotRecorded;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\CatchUpNotRecorded;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
@@ -69,7 +70,7 @@ final readonly class FinishLandingHandler
             }
         } catch (ForgeRateLimited $limit) {
             throw LandingUnfinished::untilReset($limit, $finish->project, $this->clock->now());
-        } catch (Exception|LandingNotRecorded|BranchNotArchived|ChangeNotFound|ForgeReadFailed|ForgeWriteFailed $failed) {
+        } catch (Exception|LandingNotRecorded|CatchUpNotRecorded|BranchNotArchived|ChangeNotFound|ForgeReadFailed|ForgeWriteFailed $failed) {
             throw $this->isWorthARetry($finish, $attempt) ? LandingUnfinished::because($failed, $finish->project) : $failed;
         }
     }
