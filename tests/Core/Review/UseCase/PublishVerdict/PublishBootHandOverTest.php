@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
+use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -231,7 +232,7 @@ final class PublishBootHandOverTest extends KernelTestCase
         $this->deliver();
         $this->deliver();
 
-        self::assertSame([[self::COMMENT, self::STATUS], self::WITHOUT_REASON.$this->marker()], [$this->github->stored, $this->postedComment()]);
+        self::assertSame([[self::COMMENT, self::STATUS], self::WITHOUT_REASON.$this->markerWithoutReason()], [$this->github->stored, $this->postedComment()]);
         self::assertSame(['warning', 'warning'], array_column($this->log->cleanLogs(), 0));
     }
 
@@ -241,7 +242,7 @@ final class PublishBootHandOverTest extends KernelTestCase
 
         $this->deliver();
 
-        self::assertSame(self::WITHOUT_REASON.$this->marker(), $this->postedComment());
+        self::assertSame(self::WITHOUT_REASON.$this->markerWithoutReason(), $this->postedComment());
     }
 
     public function testAHeadOfALocalBranchIsLoggedAndPublishesNothing(): void
@@ -325,6 +326,20 @@ final class PublishBootHandOverTest extends KernelTestCase
 
     private function marker(): string
     {
-        return sprintf(GitHubForge::VERDICT_MARKER, 'boot-hand-over-'.hash('sha256', json_encode(['alpha', self::PULL, self::HEAD], JSON_THROW_ON_ERROR)));
+        return $this->markerNaming(['alpha', self::PULL, self::HEAD]);
+    }
+
+    // The time the in-memory ledger dates every row with, because an answer without its reason names the hand-back it was posted for.
+    private function markerWithoutReason(): string
+    {
+        return $this->markerNaming(['alpha', self::PULL, self::HEAD, new DateTimeImmutable('2026-11-28T12:00:00Z')->getTimestamp()]);
+    }
+
+    /**
+     * @param list<string|int> $named
+     */
+    private function markerNaming(array $named): string
+    {
+        return sprintf(GitHubForge::VERDICT_MARKER, 'boot-hand-over-'.hash('sha256', json_encode($named, JSON_THROW_ON_ERROR)));
     }
 }
