@@ -97,9 +97,9 @@ Open **Projects** in the menu: every configured or reviewed project gets one car
 3. On the right, see changes in review and how the last three decided ones ended. Click one to open its review. **Green, verdict overdue** lists pull requests green for 20 minutes without the verdict Intakt owes them, and why.
 4. An orange count means reviews wait on you. Click it for the board's **Waiting on you** column. A pull request handed to the Maintainer is not counted there.
 5. Click the project's name for all its reviews. Point at a long name to read it whole.
-6. Click **Open project page** for its own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
+6. Click **Open project page**: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
-   One pull request at a time takes the slot: Intakt merges main in and waits up to 20 minutes for CI. Green, it lands on main. The next follows.
+   One pull request at a time takes the slot: Intakt merges main in and waits up to 20 minutes for CI. Green, it lands, unless you meanwhile protected a file that it changes.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. No weekly use is read yet, so not today.
 
