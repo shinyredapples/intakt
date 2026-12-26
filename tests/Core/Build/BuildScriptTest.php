@@ -9,6 +9,7 @@ use Intakt\Core\Build\Domain\CommandShape;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\ContextReading;
 use Intakt\Core\Build\Domain\RecentToolSteps;
+use Intakt\Core\Build\Domain\SessionConversation;
 use Intakt\Core\Build\Domain\SessionLog;
 use Intakt\Core\Build\Domain\ToolLabel;
 use Intakt\Core\Build\Domain\UsageReading;
@@ -303,6 +304,59 @@ final class BuildScriptTest extends TestCase
         self::assertSame("first_turn -\nresults 0 0\n", $this->outputFile('context.log'));
     }
 
+    public function testTheConversationHoldsWhatTheModelSaidAndNoToolCallOrResult(): void
+    {
+        $said = ['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [['type' => 'thinking', 'thinking' => 'SYNTHETIC_PRIVATE'], ['type' => 'text', 'text' => "I read \"a.txt\".\nNext: {the test}."], ['type' => 'tool_use', 'id' => 'toolu_a', 'name' => 'Bash', 'input' => ['type' => 'text', 'text' => 'SYNTHETIC_PRIVATE']]]]];
+        $this->givenTheCli($this->printed(
+            ['type' => 'system', 'subtype' => 'init'],
+            $said,
+            $this->results(['toolu_a', [['type' => 'text', 'text' => 'SYNTHETIC_PRIVATE_RESULT']]]),
+            ['type' => 'assistant', 'message' => ['id' => 'msg_02', 'content' => [['text' => 'The test fails as it should.', 'type' => 'text']]]],
+            ['type' => 'result', 'result' => 'SYNTHETIC_PRIVATE'],
+        ));
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("I read \"a.txt\".\nNext: {the test}.\n\nThe test fails as it should.", SessionConversation::fromHandedBack($this->outputFile('conversation.log')));
+    }
+
+    public function testTheConversationKeepsItsNewestPartWithinItsBoundAndReplacesAPlantedOne(): void
+    {
+        $this->givenTheCli(<<<'SH'
+            printf '"SYNTHETIC_PLANTED"\n' > "$INTAKT_JOB_OUTPUT/conversation.log"
+            block=$(head -c 30000 /dev/zero | tr '\0' x)
+            for said in first second third; do
+                printf '{"type":"assistant","message":{"content":[{"type":"text","text":"%s %s"}]}}\n' "$said" "$block"
+            done
+            printf '{"type":"assistant","message":{"content":[{"type":"text","text":"huge %s%s%s"}]}}\n' "$block" "$block" "$block"
+            SH);
+
+        $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        $kept = $this->outputFile('conversation.log');
+        self::assertLessThanOrEqual(SessionConversation::MOST_BYTES, strlen($kept));
+        self::assertSame(['"second', '"third'], array_map(static fn (string $line): string => explode(' ', $line)[0], explode("\n", trim($kept))));
+    }
+
+    public function testAConversationFilterThatIsCutHandsBackNoConversationAndLogsWhy(): void
+    {
+        $timeout = (string) new ExecutableFinder()->find('timeout');
+        $this->givenTheTimeout(<<<SH
+            case "\$*" in
+                *'bound=65536'*) exit 124 ;;
+            esac
+            exec '{$timeout}' "\$@"
+            SH);
+        $this->givenTheCli('true');
+
+        $run = $this->whenTheBuildRuns('task', 'claude-opus-5-5');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertFileDoesNotExist($this->output.'/conversation.log');
+        self::assertStringContainsString("no conversation is handed back: the session's stream could not be filtered\n", $this->outputFile('build.log'));
+    }
+
     public function testAFirstMessageWithoutItsCacheCountsHandsBackNoFirstTurnContext(): void
     {
         $this->givenTheCli($this->printed(['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [], 'usage' => ['input_tokens' => 10, 'output_tokens' => 1]]]));
@@ -454,13 +508,13 @@ final class BuildScriptTest extends TestCase
             static fn (array $record): string => json_encode($record, JSON_THROW_ON_ERROR)."\n",
             [$call, $wide, $call, $result, $call, $result, $call, $result, $call, $result],
         )));
-        if (1 !== preg_match("/^steps_filter='\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter)) {
+        if (1 !== preg_match("/^json_reader='\n(.*?\n})'$.*^steps_filter=\"\\\$json_reader\"'\n(.*?\n})'$/ms", (string) file_get_contents(self::SCRIPT), $filter)) {
             throw new RuntimeException('The script holds no steps filter.');
         }
 
         // The reporter's own limit of 20 seconds, so a filter that outlasts it fails here as it loses the steps there.
         $run = new Process(
-            ['awk', '-v', 'bound=4194304', '-v', 'folder='.$this->work, $filter[1], $stream],
+            ['awk', '-v', 'bound=4194304', '-v', 'folder='.$this->work, $filter[1]."\n".$filter[2], $stream],
             env: ['LC_ALL' => 'C'],
             timeout: 20,
         );

@@ -11,6 +11,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use Intakt\Core\Job\Infrastructure\EgressRoute;
 use Intakt\Core\Job\Infrastructure\JobContainerDefinition;
@@ -59,11 +60,12 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             $ended = new JobEnd(JobCause::Exited, $script->run());
             $files->dumpFile($this->cli.'/vendor-requests', implode("\n", $proxy->requests()));
             $files->dumpFile($this->cli.'/proxy-output', $proxy->output());
+            $limit = new EgressLog()->limitIn($proxy->standardOutput());
         } finally {
             $proxy->stop();
         }
 
-        return new JobResult($ended, new JobOutputDirectories($this->cli)->read($this->cli.'/output'));
+        return new JobResult($ended, new JobOutputDirectories($this->cli)->read($this->cli.'/output'), vendorLimit: $limit);
     }
 
     private function keep(JobSpec $spec, Filesystem $files): void

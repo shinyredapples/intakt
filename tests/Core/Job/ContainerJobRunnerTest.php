@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\Decisions;
@@ -45,6 +46,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Job\Contract\StartCheck;
+use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Core\Job\Infrastructure\ContainerEnd;
 use Intakt\Core\Job\Infrastructure\ContainerHealth;
 use Intakt\Core\Job\Infrastructure\ContainerJobRunner;
@@ -97,6 +99,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(ContainerEnd::class)]
 #[UsesClass(JobContainerRequest::class)]
 #[UsesClass(StartCheck::class)]
+#[UsesClass(VendorLimit::class)]
 #[UsesClass(StartCheckFailure::class)]
 #[UsesClass(EgressProxyDefinition::class)]
 #[UsesClass(EgressLog::class)]
@@ -1074,11 +1077,20 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertEquals([new EgressRefusal('CONNECT', '[redacted].example:443')], $result->egressRefusals);
     }
 
-    public function testAJobWithoutEgressHasNoRefusalsInItsResult(): void
+    public function testAJobWithoutEgressHasNoRefusalsAndNoLimitInItsResult(): void
     {
         $result = $this->whenJobRuns($this->spec('build-1'));
 
-        self::assertSame([], $result->egressRefusals);
+        self::assertSame([[], null], [$result->egressRefusals, $result->vendorLimit]);
+    }
+
+    public function testTheVendorsLimitTheProxyLoggedReachesTheJobsResult(): void
+    {
+        $this->engine->proxyLogs('build-1', "login gateway: the vendor limits the account until 1762855200\n");
+
+        $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertEquals(new VendorLimit(new DateTimeImmutable('@1762855200')), $result->vendorLimit);
     }
 
     public function testTheProxyAndTheNetworkAreRemovedAfterTheJob(): void

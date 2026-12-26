@@ -1,0 +1,4 @@
+## Symfony AI Agent
+
+| Message store (`MessageStoreInterface`, Doctrine DBAL store) | the conversation of each reviewer in each round, and what a build's model said before a usage limit stopped it, for the account that goes on; both kept in the `reviewer_conversation` table | in progress | T7 (#12), T29 (#29), T81 (#4169), `src/Core/Review/Infrastructure/ReviewerRuns.php`, `src/Core/Build/UseCase/BuildTask/KeptHandOffs.php`, `config/packages/ai.php`, `migrations/Version20261029120000.php` |
+| `MemoryInputProcessor` | looked at and not used, because its fixed preamble tells the model that memory outweighs the system prompt: the reviewer's briefing sends its notes as a fenced user message, and a build that goes on after a usage limit reads the hand-off note and the kept conversation in fences of its prompt | done | T17 (#463), T81 (#4169), `src/Core/Review/Infrastructure/ReviewerMemory.php`, `src/Core/Build/Domain/DeveloperPrompt.php` |

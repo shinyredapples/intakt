@@ -34,7 +34,7 @@ Here is what Intakt keeps, and for how long.
 | What | How long | Good to know |
 |---|---|---|
 | **The ledger** | kept, and only ever added to | The record of what Intakt did. You cannot edit it. Removing the demo project also removes the events it replayed. |
-| **Conversations** | 30 days after the last message, unless you change it | What a model saw and said, so it holds your code. Set `retention.conversation_days` (1 to 36500, or `forever`). Only reviewer conversations are stored today. |
+| **Conversations** | 30 days after the last message by default | What a reviewer saw and said, or a build said before a usage limit, so it holds your code. Set `retention.conversation_days` (1 to 36500, or `forever`). |
 | **Saved CLI transcripts** | as long as conversations | Claude Code and Codex sessions, for resuming after an outage. They expire with conversations, by each file's last modification time. |
 | **The log** | written to the service output (the journal, or `docker logs`), warnings and errors only unless you raise the level; how long it lasts is up to the journal or Docker, not Intakt | Set with `INTAKT_LOG_LEVEL`. Secrets Intakt knows about are written as `[redacted]`. |
 | **CI logs** | on GitHub, 90 days by default | Intakt stores at most a short, redacted excerpt (below). Change the time in the repository's Actions settings on GitHub. |

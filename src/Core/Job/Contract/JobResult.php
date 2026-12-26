@@ -17,6 +17,8 @@ final readonly class JobResult
         public array $failedStartChecks = [],
         // The requests the job's egress proxy refused, as the ledger records them, because a refused request can be the cause of the job's failure that only its caller can tell (#5272).
         public array $egressRefusals = [],
+        // Null unless the vendor's last answer to the job's CLI was a limit, because a CLI can wait out a short one and go on.
+        public ?VendorLimit $vendorLimit = null,
     ) {
     }
 

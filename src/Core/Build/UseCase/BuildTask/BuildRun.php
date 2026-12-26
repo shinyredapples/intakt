@@ -13,6 +13,7 @@ use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\Uid\Uuid;
 
 // One run of a task, named by an id every step row of the run carries, because two runs of the same task can overlap and the task page shows the steps of one run only.
@@ -90,6 +91,12 @@ final readonly class BuildRun
     public function parkedPayload(): string
     {
         return json_encode(['project' => $this->project, 'task' => (string) $this->task, 'run' => $this->id], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
+    }
+
+    // The head a session of this run pushed when a limit stopped it, because the pull request shows that one since and a question on the older head would belong to none.
+    public function pullRequestHeadAfter(?BuildJobOutcome $job): ?PullRequestHead
+    {
+        return $this->pullRequestHead instanceof PullRequestHead && null !== $job?->pushedHead ? new PullRequestHead($this->pullRequestHead->change, new CommitId($job->pushedHead)) : $this->pullRequestHead;
     }
 
     // Only in a rework, because a first build has no head that could wait; the build job's row stays failed, so an older release reads it as before.

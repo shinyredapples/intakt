@@ -11,6 +11,10 @@ const PER_CONNECTION = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy
 const NEVER_FROM_THE_JOB = [...PER_CONNECTION, 'authorization', 'x-api-key', 'host', 'expect'];
 // All a session of the CLI asks for, because the commands the model runs can send requests here too, and the login would open the rest of the account to them.
 const OPERATIONS = ['POST /v1/messages', 'POST /v1/messages/count_tokens'];
+// Each writes at most two lines, so a job cannot push Squid's refusals out of the lines the orchestrator reads; a limit past them only costs the job its hand-off.
+const MOST_LIMITS = 20;
+let limits = 0;
+let limited = false;
 
 const [port, origin] = process.argv.slice(2);
 const vendor = new URL(origin);
@@ -23,7 +27,7 @@ if (!isHeaderText(pass) || !isHeaderText(login)) {
 const expected = digest(`Bearer ${pass}`);
 
 const server = createServer(answer);
-// Only this one line for the whole run: the job decides how many requests come and what they hold, and Squid's refusals are read from the same log.
+// Besides this line only the bounded limit lines below: the job decides how many requests come and what they hold, and Squid's refusals are read from the same log.
 server.listen(Number(port), () => process.stderr.write(`login gateway: listens on port ${server.address().port}\n`));
 
 // Read to the end, so whatever held the login to write it here is gone before the gateway serves its first request.
@@ -73,6 +77,7 @@ function forward(request, response) {
         return;
     }
     call.on('response', (answered) => {
+        noteLimit(request, answered);
         response.writeHead(answered.statusCode, answered.statusMessage, without(answered.headers, PER_CONNECTION));
         // At once, because the CLI shows an answer as it grows and counts a silent connection as a stalled one.
         response.flushHeaders();
@@ -83,6 +88,34 @@ function forward(request, response) {
     // A request the CLI gave up ends at the vendor too, so it spends nothing more of the account.
     response.on('close', () => call.destroy());
     request.pipe(call);
+}
+
+// Tells the orchestrator that the vendor limits the account (Job\Infrastructure\EgressLog reads it), because only this process sees the vendor's real answer: what the CLI prints is the job's to forge.
+// On standard output, the one stream the orchestrator reads, and only when the state changes, so a CLI that retries writes one line.
+function noteLimit(request, answered) {
+    // Messages alone, because only they spend the account, and an answered token count would hide a limit that still stands.
+    if (operationOf(request) !== 'POST /v1/messages') {
+        return;
+    }
+    if (answered.statusCode === 429 && !limited && limits < MOST_LIMITS) {
+        limited = true;
+        limits++;
+        const end = endOfLimit(answered.headers);
+        process.stdout.write(`login gateway: the vendor limits the account ${end === null ? 'with no end named' : `until ${end}`}\n`);
+    } else if (limited && answered.statusCode < 300) {
+        limited = false;
+        process.stdout.write('login gateway: the vendor answers the account again\n');
+    }
+}
+
+// In seconds since 1970, because the orchestrator reads the line only once the job has ended; numbers alone, so no other text of the vendor reaches the log.
+function endOfLimit(headers) {
+    if (/^\d{1,9}$/.test(headers['retry-after'] ?? '')) {
+        return Math.ceil(Date.now() / 1000) + Number(headers['retry-after']);
+    }
+    const reset = headers['anthropic-ratelimit-unified-reset'] ?? '';
+
+    return /^\d{1,10}$/.test(reset) ? Number(reset) : null;
 }
 
 function headersFor(request) {

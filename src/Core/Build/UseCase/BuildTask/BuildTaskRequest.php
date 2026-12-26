@@ -36,6 +36,12 @@ final readonly class BuildTaskRequest
         return $this->pullRequest?->head->hash;
     }
 
+    // For the push of a session a limit stopped, because only the finished head must hold the merge the rework was asked for.
+    public function beforeItsRequiredCommit(): self
+    {
+        return clone($this, ['mustContain' => null]);
+    }
+
     // The branch alone for a first build, which starts wherever the branch is; with the head in a rework, so the clone holds exactly it.
     /**
      * @throws ObjectIdMalformed

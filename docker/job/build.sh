@@ -8,7 +8,7 @@
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file), question.json (only when QUESTION.json is a regular file) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), conversation.log (what the session's model said, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file), question.json (only when QUESTION.json is a regular file) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -46,6 +46,7 @@ clone="${TMPDIR:-/work}/clone"
 log="$output/build.log"
 usage="$output/usage.log"
 context="$output/context.log"
+conversation="$output/conversation.log"
 # The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only the usage read from it leaves the job.
 stream="${TMPDIR:-/work}/session.jsonl"
 # Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
@@ -151,15 +152,8 @@ index($0, "{\"type\":\"assistant\"") != 1 || substr($0, 20, 1) !~ /[,}]/ {
     print line
     fflush()
 }'
-# Keeps the last 12 tool calls and tool results of the stream's end, for the actions part of the progress report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
-# The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
-# so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
-# A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
-# The members of every object are sorted by name at every level, because the same call can come with its members in another order.
-# They are sorted by merging and joined by halves, because a tool result can hold tens of thousands of blocks, and sorting by insertion or appending them one by one takes time that grows with their square.
-# A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
-# A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
-steps_filter='
+# Reads one JSON value of a record field by field, for the two filters below, because a record matched as text would take a tool result for a field of the message.
+json_reader='
 function blank(c) {
     return c == " " || c == "\t" || c == "\r" || c == "\n"
 }
@@ -250,7 +244,16 @@ function member(s, name,    names, values, count, k) {
         }
     }
     return ""
-}
+}'
+# Keeps the last 12 tool calls and tool results of the stream's end, for the actions part of the progress report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
+# The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
+# so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
+# A Bash call's description is left out, because it says the same command in other words each time; every other tool's input is kept whole.
+# The members of every object are sorted by name at every level, because the same call can come with its members in another order.
+# They are sorted by merging and joined by halves, because a tool result can hold tens of thousands of blocks, and sorting by insertion or appending them one by one takes time that grows with their square.
+# A record that cannot be read so is kept as it is, so it differs from every other step: a pattern is missed, never made up.
+# A line that does not end in } is the one the CLI is still writing, and the first line is left out when the stream was longer than the part read, because it was cut.
+steps_filter="$json_reader"'
 function without(s, name,    names, values, count, k, kept) {
     count = parts(s, "{", names, values)
     if (count < 0) {
@@ -369,6 +372,36 @@ END {
         printf "%s", text > (folder "/actions." written)
         close(folder "/actions." written)
         print (kinds[at] == "result" && failed ? "error" : kinds[at])
+    }
+}'
+# Writes what the session's model said, for the account that continues the build after a vendor limit: the JSON string of each text block of its messages, one per line, oldest first.
+# Text blocks only, because tool inputs and results must not leave the job; the newest up to the bound in all, because they say where the session stood, and a block past the bound alone is left out whole, since a cut could fall inside a JSON escape.
+conversation_filter="$json_reader"'
+BEGIN {
+    first = 0
+    last = 0
+}
+substr($0, length($0)) != "}" || index($0, "{\"type\":\"assistant\"") != 1 || $0 !~ /[{,]"type":"text"/ {
+    next
+}
+{
+    count = parts(member(member($0, "message"), "content"), "[", none, blocks)
+    for (k = 1; k <= count; k++) {
+        text = member(blocks[k], "type") == "\"text\"" ? member(blocks[k], "text") : ""
+        if (text !~ /^"/ || length(text) >= bound) {
+            continue
+        }
+        said[last++] = text
+        bytes += length(text) + 1
+        while (bytes > bound) {
+            bytes -= length(said[first]) + 1
+            delete said[first++]
+        }
+    }
+}
+END {
+    for (k = first; k < last; k++) {
+        print said[k]
     }
 }'
 # Writes the context figures of the stream after the session, so the context cost of a build can be read from its ledger row: what its first turn started with, and which tool results added the most.
@@ -995,12 +1028,12 @@ if ! replace_settings >> "$log" 2>&1; then
 fi
 
 # Only what this script writes after the session is handed back.
-for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context"; do
+for planted in "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context" "$conversation"; do
     if [ -d "$planted" ] && [ ! -L "$planted" ]; then
         restore_folders "$planted"
     fi
 done
-rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context"
+rm -rf -- "$output/pull-request.md" "$output/handback.bundle" "$output/question.json" "$output/remainder.json" "$usage" "$context" "$conversation"
 
 # The orchestrator reads this exit code as no result, because a planted file left here would otherwise be handed back.
 if [ -e "$output/pull-request.md" ] || [ -L "$output/pull-request.md" ] \
@@ -1008,7 +1041,8 @@ if [ -e "$output/pull-request.md" ] || [ -L "$output/pull-request.md" ] \
     || [ -e "$output/question.json" ] || [ -L "$output/question.json" ] \
     || [ -e "$output/remainder.json" ] || [ -L "$output/remainder.json" ] \
     || [ -e "$usage" ] || [ -L "$usage" ] \
-    || [ -e "$context" ] || [ -L "$context" ]; then
+    || [ -e "$context" ] || [ -L "$context" ] \
+    || [ -e "$conversation" ] || [ -L "$conversation" ]; then
     echo 'the output folder could not be cleared' >> "$log"
     exit 3
 fi
@@ -1034,6 +1068,17 @@ if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
     echo 'no context figures are handed back: the session'"'"'s stream could not be filtered' >> "$log"
     rm -f -- "$context"
     if [ -e "$context" ] || [ -L "$context" ]; then
+        echo 'the output folder could not be cleared' >> "$log"
+        exit 3
+    fi
+fi
+
+# The conversation comes from the same stream under the same bounds, at every end, because only the orchestrator knows whether a vendor limit ended the session; one cut by the filter's own end is not handed back.
+if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
+    && ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" -v bound=65536 "$conversation_filter" < "$stream" > "$conversation" 2>> "$log"; then
+    echo 'no conversation is handed back: the session'"'"'s stream could not be filtered' >> "$log"
+    rm -f -- "$conversation"
+    if [ -e "$conversation" ] || [ -L "$conversation" ]; then
         echo 'the output folder could not be cleared' >> "$log"
         exit 3
     fi

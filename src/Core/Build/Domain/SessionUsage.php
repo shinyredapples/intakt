@@ -52,6 +52,22 @@ final readonly class SessionUsage
         return new self($usage instanceof BuildUsage ? UsageReading::Read : UsageReading::ReaderFailed, $usage);
     }
 
+    // Unknown when either is, because the counts of one session alone would settle the build as having spent less than it did.
+    public function plus(self $other): self
+    {
+        if (!$this->usage instanceof BuildUsage) {
+            return $this;
+        }
+
+        if (!$other->usage instanceof BuildUsage) {
+            return $other;
+        }
+
+        $sum = $this->usage->plus($other->usage);
+
+        return new self($sum instanceof BuildUsage ? UsageReading::Read : UsageReading::ReaderFailed, $sum);
+    }
+
     public function answer(): string
     {
         return json_encode($this->payload(), JSON_THROW_ON_ERROR);

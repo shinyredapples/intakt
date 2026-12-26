@@ -12,6 +12,9 @@ use Symfony\Component\Process\Process;
 // The egress proxy's own entrypoint and login gateway on this machine, before a local stand-in for the vendor; only Squid is a stand-in too, because no test machine needs one installed.
 final readonly class LocalEgressProxy
 {
+    // Beside the folder and not in it, because the scripted build job removes the folder before each job and the account stays limited; JSON of each limited `Authorization` value and the headers of its 429.
+    public const string LIMITS = '-limits.json';
+
     private const string IMAGE_DIRECTORY = __DIR__.'/../../../docker/egress-proxy';
 
     private function __construct(
@@ -33,7 +36,7 @@ final readonly class LocalEgressProxy
         $files->chmod($folder.'/bin/squid', 0o755);
 
         $vendor = new Process(
-            [self::node(), __DIR__.'/Fixtures/local-vendor.mjs', $folder.'/requests'],
+            [self::node(), __DIR__.'/Fixtures/local-vendor.mjs', $folder.'/requests', $folder.self::LIMITS],
             env: self::only([]),
             timeout: 300,
         );
@@ -72,6 +75,12 @@ final readonly class LocalEgressProxy
     public function output(): string
     {
         return $this->proxy->getOutput().$this->proxy->getErrorOutput();
+    }
+
+    // Alone, because the orchestrator reads only this stream of the proxy's container (DockerEngine::logs()).
+    public function standardOutput(): string
+    {
+        return $this->proxy->getOutput();
     }
 
     // Kept as the lines the vendor wrote, because each test reads other fields of a request.

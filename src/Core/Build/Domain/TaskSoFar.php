@@ -15,4 +15,10 @@ final readonly class TaskSoFar
         public int $tokens,
     ) {
     }
+
+    // Held at PHP's largest integer, because a sum past it would turn into a float.
+    public function plus(int $seconds, int $tokens): self
+    {
+        return new self($this->seconds + $seconds, $tokens > PHP_INT_MAX - $this->tokens ? PHP_INT_MAX : $this->tokens + $tokens);
+    }
 }

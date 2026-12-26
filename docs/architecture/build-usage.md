@@ -43,7 +43,7 @@ The child prints one JSON line. `Domain/SessionUsage::fromAnswer()` checks it li
 
 ## Where it goes
 
-`RunBuildJob` reads `usage.log` (`RunBuildJob::USAGE`) for every job the runner ran, whatever the verdict, and puts the result on `BuildJobOutcome::$usage` as a `SessionUsage`: the `UsageReading` and, when read, the `BuildUsage` counts. A job without a `usage.log` is `not_reported`; usage records in `build.log` are not counted. A job whose output the runner refused carries none (null), because nothing was read.
+`RunBuildJob` reads `usage.log` (`RunBuildJob::USAGE`) for every job the runner ran, whatever the verdict, and puts the result on `BuildJobOutcome::$usage` as a `SessionUsage`: the `UsageReading` and, when read, the `BuildUsage` counts. A job without a `usage.log` is `not_reported`; usage records in `build.log` are not counted. A job whose output the runner refused carries none (null), because nothing was read. A build that [went on with another account](build-task.md#a-build-at-its-accounts-limit) carries the sum of its sessions (`SessionUsage::plus()`).
 
 `BuildTask` writes it into the `usage` key of the build job step's `build_step_ended` row (`EndedStep::ofBuildJob()`); for a parked task, `ParkedTasks::park()` writes it into the `asked` row it appends instead, from the `?BuildJobOutcome` it gets.
 

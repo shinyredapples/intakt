@@ -6,6 +6,7 @@ namespace Intakt\Core\Job\Infrastructure;
 
 use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobEnd;
+use Intakt\Core\Job\Contract\VendorLimit;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 #[Exclude]
@@ -20,7 +21,13 @@ final readonly class ContainerEnd
         public string $mark,
         // Set by the egress proxy after the container is gone, because only the proxy's log holds them.
         public array $egressRefusals = [],
+        public ?VendorLimit $vendorLimit = null,
     ) {
+    }
+
+    public function limitedBy(?VendorLimit $limit): self
+    {
+        return clone($this, ['vendorLimit' => $limit]);
     }
 
     /**
