@@ -713,7 +713,7 @@ A published verdict still refuses such a head, unless its round was withdrawn (`
 
 The exemption reads the watcher's row, not the round that published. A round started outside the watcher after the withdrawal is therefore not told apart: its published verdict does not refuse the command either.
 
-A head that still waits for a boot retry gets neither ask: the command makes it due and runs the tick, with or without a row.
+A head that still waits for a boot retry is not asked about its verdict and gets neither ask: the command only makes it due and runs the tick, with or without a row.
 
 For any other head, in one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
 
