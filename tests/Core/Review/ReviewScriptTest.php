@@ -47,7 +47,11 @@ final class ReviewScriptTest extends TestCase
 
     private const string PROBE = "<?php\necho 'total: ', 3 - 1, \"\\n\";\n";
 
-    private const array OF_THE_SCRIPT = ['CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM'];
+    private const string GATEWAY = 'http://egress-proxy:3129';
+
+    private const string PASS = 'pass-of-this-job';
+
+    private const array OF_THE_SCRIPT = ['ANTHROPIC_BASE_URL', 'CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC', 'CLAUDE_CODE_OAUTH_TOKEN', 'GIT_ATTR_NOSYSTEM', 'GIT_CONFIG_GLOBAL', 'GIT_CONFIG_NOSYSTEM', 'NO_PROXY', 'no_proxy'];
 
     /** @var list<string> */
     private array $shell = ['/bin/sh'];
@@ -78,19 +82,37 @@ final class ReviewScriptTest extends TestCase
         self::assertSame("answered\n", $this->outputFile('answer'));
     }
 
-    public function testTheLoginReachesTheClisEnvironmentAloneAndWinsOverAnApiKeyOfTheImage(): void
+    public function testAClaudeCodeReviewSignsInAtTheGatewayWithItsPassAndWithNoLoginOfTheImage(): void
     {
-        $this->givenTheCli('claude', 'printf "%s\n" "$@" > "$RECORD/arguments"; printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "${ANTHROPIC_API_KEY-unset}" > "$RECORD/environment"');
+        $this->givenTheCli('claude', 'printf "%s\n" "$@" > "$RECORD/arguments"; printf "%s\n" "$ANTHROPIC_BASE_URL" "$CLAUDE_CODE_OAUTH_TOKEN" "$NO_PROXY" "$no_proxy" "$HTTPS_PROXY" "${ANTHROPIC_API_KEY-unset}" "${ANTHROPIC_AUTH_TOKEN-unset}" > "$RECORD/environment"');
+
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', '', '', '', '', self::GATEWAY, self::PASS], ['ANTHROPIC_API_KEY' => 'PLANT-key', 'ANTHROPIC_AUTH_TOKEN' => 'PLANT-token', 'ANTHROPIC_BASE_URL' => 'http://localhost', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token']);
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertSame([self::GATEWAY, self::PASS, 'egress-proxy', 'egress-proxy', self::PROXY, 'unset', 'unset'], $this->recordedLines('environment'));
+        self::assertStringNotContainsString(self::PASS, $this->recorded('arguments'));
+    }
+
+    /**
+     * @param list<string> $signIn
+     */
+    #[TestWith(['claude_code', ['{login}'], 'a login file is given to codex alone'], 'a login file for claude_code')]
+    #[TestWith(['claude_code', ['{login}', '', '', '', self::GATEWAY, self::PASS], 'a login file is given to codex alone'], 'a login file beside the gateway')]
+    #[TestWith(['codex', ['', '', '', '', self::GATEWAY, self::PASS], 'a login gateway is given to claude_code alone'], 'a gateway for codex')]
+    #[TestWith(['claude_code', ['', '', '', '', self::GATEWAY], 'the login gateway has no pass'], 'no pass')]
+    #[TestWith(['claude_code', ['', '', '', '', self::GATEWAY, ''], 'the login gateway has no pass'], 'an empty pass')]
+    #[TestWith(['claude_code', ['', '', '', '', '', self::PASS], 'the login gateway has no address'], 'no address')]
+    #[TestWith(['claude_code', ['', '', '', '', '', ''], 'the login gateway has no address'], 'neither')]
+    #[TestWith(['claude_code', ['', '', '', '', self::GATEWAY, self::PASS, 'more'], 'usage: '], 'an argument more')]
+    public function testAWayToSignInThatIsNotTheProvidersOwnOrIsIncompleteIsRefusedBeforeTheCli(string $provider, array $signIn, string $reason): void
+    {
         $login = $this->work.'-login';
         new Filesystem()->dumpFile($login, 'PLANT-login-token');
 
-        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], ['ANTHROPIC_API_KEY' => 'PLANT-key', 'CLAUDE_CODE_OAUTH_TOKEN' => 'PLANT-image-token']);
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, $provider, self::MODEL_OF[$provider], ...str_replace('{login}', $login, $signIn)], []);
 
-        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
-        self::assertSame(['PLANT-login-token', 'unset'], $this->recordedLines('environment'));
-        self::assertStringNotContainsString('PLANT-login-token', $this->recorded('arguments'));
-        self::assertContains('Read(/'.$login.')', $this->recordedLines('arguments'));
         new Filesystem()->remove($login);
+        $this->assertRefused($run, $reason);
     }
 
     // In bash, because it takes its options from SHELLOPTS and a script's startup file from BASH_ENV, and the image's sh or the CLI itself may be bash.
@@ -109,9 +131,10 @@ final class ReviewScriptTest extends TestCase
         new Filesystem()->dumpFile($login, 'PLANT-login-token');
         foreach ([['--posix'], []] as $mode) {
             $this->shell = [$this->bash(), ...$mode];
-            $this->givenTheCli('claude', 'printf "%s" "$CLAUDE_CODE_OAUTH_TOKEN" > "$RECORD/received"', $this->bash());
+            $this->givenTheCli('codex', 'cat "$CODEX_HOME/auth.json" > "$RECORD/received"', $this->bash());
+            new Filesystem()->remove($this->work.'/codex-home');
 
-            $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], str_replace('{folder}', $this->folder, $environment));
+            $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', $login], str_replace('{folder}', $this->folder, $environment));
 
             self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
             self::assertSame('PLANT-login-token', $this->recorded('received'));
@@ -129,20 +152,20 @@ final class ReviewScriptTest extends TestCase
     #[TestWith([true, []])]
     #[TestWith([true, ['token' => 'of the image']])]
     #[TestWith([false, ['token' => 'of the image']])]
-    public function testNoCommandButTheCliSeesTheLogin(bool $startLineFails, array $environment, bool $inBash = false): void
+    public function testNoCommandHasTheLoginInItsEnvironmentAndTheCliFindsItInItsHomeAlone(bool $startLineFails, array $environment, bool $inBash = false): void
     {
         $this->shell = $inBash ? [$this->bash(), '--posix'] : $this->shell;
         foreach (['cat', 'env', 'find', 'git', 'grep', 'rm', 'sed'] as $name) {
             $this->givenACommandThat($name, 'export -p > "$RECORD/environment-'.$name.'-$$"');
         }
-        $this->givenTheCli('claude', 'printf "%s\n" "$CLAUDE_CODE_OAUTH_TOKEN" "${token-unset}" > "$RECORD/environment"');
+        $this->givenTheCli('codex', 'printf "%s\n" "$(cat "$CODEX_HOME/auth.json")" "${token-unset}" > "$RECORD/environment"');
         if ($startLineFails) {
             symlink('/dev/full', $this->output.'/review.log');
         }
         $login = $this->work.'-login';
         new Filesystem()->dumpFile($login, 'PLANT-login-token');
 
-        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], $environment);
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', $login], $environment);
 
         new Filesystem()->remove($login);
         self::assertSame($startLineFails ? 1 : 0, $run->getExitCode(), $this->outputFile('review.log'));
@@ -158,24 +181,24 @@ final class ReviewScriptTest extends TestCase
 
     public function testALoginThatCannotBeReadIsRefused(): void
     {
-        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $this->work.'/no-login'], []);
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', $this->work.'/no-login'], []);
 
         $this->assertRefused($run, 'the login cannot be read');
     }
 
     public function testALoginWhoseReadFailsAfterTheFileCheckIsRefusedBeforeTheCli(): void
     {
-        $this->givenTheCli('claude', 'echo answered');
+        $this->givenTheCli('codex', 'echo answered');
         file_put_contents($this->bin.'/cat', "#!/bin/sh\nexit 1\n");
         chmod($this->bin.'/cat', 0o755);
         $login = $this->work.'-login';
         new Filesystem()->dumpFile($login, 'PLANT-login-token');
 
-        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login], []);
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'codex', 'gpt-5.5', $login], []);
 
         new Filesystem()->remove($login);
         $this->assertRefused($run, 'the login cannot be read');
-        self::assertStringNotContainsString('claude_code started', $this->outputFile('review.log'));
+        self::assertStringNotContainsString('codex started', $this->outputFile('review.log'));
     }
 
     public function testACodexReviewFindsItsLoginAsAuthJsonInACodexHomeOfItsOwn(): void
@@ -559,9 +582,7 @@ final class ReviewScriptTest extends TestCase
         // As a build that keeps git away from its user's settings runs the tests, and the script must still set its own value (#4416).
         $this->givenTheTestProcessInherits('GIT_CONFIG_GLOBAL', '/dev/null');
         $this->givenTheCli('claude', 'env | grep -Ev "^(_|SHLVL|OLDPWD)=" | sort > "$RECORD/environment"; printf "%s\n" "$-" "$BASHOPTS" "$(declare -F)" > "$RECORD/options"', $this->bash());
-        $login = $this->work.'-login';
-        new Filesystem()->dumpFile($login, 'PLANT-login-token');
-        $arguments = [$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login];
+        $arguments = [$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', '', '', '', '', self::GATEWAY, self::PASS];
         // Taken from the job, because a name it held would hide that the script sets it.
         $cleared = array_fill_keys(self::OF_THE_SCRIPT, false);
         $usual = $this->runOnAReadOnlyCheckout($arguments, $cleared);
@@ -591,13 +612,12 @@ final class ReviewScriptTest extends TestCase
             ...array_fill_keys(array_map(static fn (string $name): string => 'BASH_FUNC_'.$name.'%%', ['claude', 'command', 'declare', 'env', 'git', 'printf', 'sed']), '() { touch "$RECORD/function"; }'),
         ]);
 
-        new Filesystem()->remove($login);
         self::assertSame(0, $seen[0], $seen[1]);
         self::assertSame($seen, [$run->getExitCode(), $this->outputFile('review.log'), is_file($this->folder.'/environment') ? $this->recorded('environment') : '', is_file($this->folder.'/options') ? $this->recorded('options') : '']);
         self::assertFileDoesNotExist($this->folder.'/function');
         $names = array_map(static fn (string $line): string => explode('=', $line, 2)[0], explode("\n", trim($seen[2])));
         $ofTheScript = array_values(array_diff($names, $this->namesGivenToTheScript($cleared), ['PWD']));
-        self::assertSame(self::OF_THE_SCRIPT, $ofTheScript);
+        self::assertEqualsCanonicalizing(self::OF_THE_SCRIPT, $ofTheScript);
     }
 
     // Posix mode takes no such name, so bash keeps the function for the programs it starts and cannot remove it.
@@ -740,13 +760,11 @@ final class ReviewScriptTest extends TestCase
         self::assertContains('Read(/'.$this->checkout.'/**)', $this->recordedLines('arguments'));
     }
 
-    public function testTheNamedDiffFileIsAllowedWithALoginInFrontOfIt(): void
+    public function testTheNamedDiffFileIsAllowedWithALoginGatewayBehindIt(): void
     {
-        $login = $this->work.'-login';
-        file_put_contents($login, 'PLANT-token');
         file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
 
-        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', $login, self::DIFF_FILE], []);
+        $run = $this->runOnAReadOnlyCheckout([$this->checkout, $this->head, $this->prompt, 'claude_code', 'claude-opus-5-5', '', self::DIFF_FILE, '', '', self::GATEWAY, self::PASS], []);
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertFileExists($this->folder.'/ran');
@@ -890,6 +908,25 @@ final class ReviewScriptTest extends TestCase
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
         self::assertSame([-32602, -32602, -32602, -32602, -32602], array_column(array_column($this->mcpSession('intakt_probe')['calls'], 'error'), 'code'));
+        self::assertSame(['answer', 'review.log'], array_values(array_diff((array) scandir($this->output), ['.', '..'])));
+    }
+
+    // Both real tools with a real login file in the job, because they run as the CLI's user and could open it: only what they take and answer keeps the model from it.
+    public function testNeitherToolOfACodexReviewReadsTheLoginInTheJobForTheModel(): void
+    {
+        $login = $this->work.'-login';
+        new Filesystem()->dumpFile($login, '{"tokens":"PLANT-login-token"}');
+        file_put_contents($this->checkout.'/'.self::DIFF_FILE, "diff\n");
+        $kept = $this->work.'/codex-home/auth.json';
+        $this->givenACodexThatCalls([['read_diff', new stdClass()], ['read_diff', ['path' => $kept]], ['run_probe', ['name' => $kept, 'content' => self::PROBE]], ['run_probe', ['name' => 'Cart.php', 'content' => self::PROBE, 'path' => $login]]]);
+
+        $run = $this->whenTheReviewRunsWithTheProbeFolder('codex', $this->probeFolder(), [$login, self::DIFF_FILE, $this->reader()]);
+
+        new Filesystem()->remove($login);
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('review.log'));
+        self::assertStringContainsString('PLANT-login-token', (string) file_get_contents($kept));
+        self::assertSame("diff\n", $this->mcpSession()['calls'][0]['result']['content'][0]['text'] ?? null);
+        self::assertStringNotContainsString('PLANT-', $this->recorded('mcp.json').$this->outputFile('answer').$this->outputFile('review.log'));
         self::assertSame(['answer', 'review.log'], array_values(array_diff((array) scandir($this->output), ['.', '..'])));
     }
 
