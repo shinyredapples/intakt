@@ -260,4 +260,4 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.
 
-The work area's `exec` was tried the same way for #6011: without it `bin/check` ended with `Permission denied`, with it the gates ran. The proxy's tmpfs keeps `noexec`, because it only holds a config.
+The need for the work area's `exec` comes from a run that issue #6011 records, made on a real engine before the option was in this code: release v0.5.39 without `exec` ended `bin/check` with `Permission denied` and exit code 126, and with `exec` added and nothing else changed `bin/check --fast` ran all its gates. The definition as it is now has not run on a real engine yet. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.

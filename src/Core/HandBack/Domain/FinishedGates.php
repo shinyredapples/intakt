@@ -6,7 +6,7 @@ namespace Intakt\Core\HandBack\Domain;
 
 use stdClass;
 
-// Read from the gate lines and never from the check's result, because bin/check prints a gate's line the moment that gate ends, so a check that timed out in its tests still shows which gates had finished.
+// Read from the gate lines and never from the check's result, because bin/check prints a gate's line the moment that gate ends, so a check stopped after its last gate line but before its result still shows that every gate had finished.
 final readonly class FinishedGates
 {
     // Far above bin/check's longest gate line (10 findings of 300 characters), because the code under test writes this text and one huge line would decode to many times its size.
