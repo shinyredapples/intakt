@@ -146,7 +146,7 @@ flowchart TD
 - **Sent back only with something to fix:** a reviewer that asked for changes only over small points the judge put off or set aside, or over refuted findings, counts as approving; one whose points never reached the to-fix list otherwise (the plain check dropped them, or the judge's answer was unreadable) counts as not approving.
 - **No moving goalposts:** from the second review round on, a new P1 or P2 is lowered to P3 unless it is something the change broke or it names a rule or task requirement it breaks.
 - **Reviews settle on a split:** from the second reviewed version, an approval beside a request for only P2 or P3 fixes approves, unless a finding is marked a security, data loss or concurrency risk; the open P2s go into the pull request text.
-- **Reviews end:** at the budget (three reviewed versions, five if risky), a proven marked P1 goes to the Maintainer; any other goes back until you hand it to landing (planned: automatic), and again if refused. Once landed, open findings become one follow-up.
+- **Reviews end:** at the budget (three reviewed versions, five if risky), a proven marked P1 goes to the Maintainer; any other goes back until you hand it to landing (planned: automatic), and again if refused. Once landed, its open findings become one follow-up.
 - **A finding keeps its name:** each finding gets a short id (F1, F2, ...). Each next round, reviewers see the open findings (the Technical writer only those on docs pages) and say which are fixed; a problem still there keeps its id.
 - **All reviewers at once:** the core panel reads the same version together.
 - **Evidence beats opinion:** a finding can carry a probe (a small test) and its output as proof for the Developer (run by reviewers).
