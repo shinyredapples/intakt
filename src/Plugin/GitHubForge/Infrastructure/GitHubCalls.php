@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use SensitiveParameter;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
@@ -28,10 +29,14 @@ final readonly class GitHubCalls
      * @param array<string, mixed> $options
      *
      * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
      * @throws ExceptionInterface
      */
     public function asInstallation(string $method, string $url, #[SensitiveParameter] array $options): ResponseInterface
     {
+        // Here and not in each writer, because a writer added later would otherwise go around it.
+        OwnerOnlyWrites::refuseRequest($method, $url, $options);
+
         return $this->counted($method, $url, $options);
     }
 

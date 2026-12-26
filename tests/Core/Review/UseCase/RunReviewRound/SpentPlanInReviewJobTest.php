@@ -4,12 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
+use Intakt\Core\Ai\Infrastructure\CliPlanReset;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexCliAccountErrors;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
@@ -103,6 +105,7 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(ReviewerInJob::class)]
 #[UsesClass(CodexAccountFailure::class)]
 #[UsesClass(AccountCooldownWindows::class)]
+#[UsesClass(CliPlanReset::class)]
 #[UsesClass(AccountFailoverPlatform::class)]
 #[UsesClass(TierPlatform::class)]
 #[UsesClass(HeadClones::class)]
@@ -128,6 +131,10 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     /** @var list<string> */
     private array $errors = [];
 
+    private Provider $cli = Provider::Codex;
+
+    private string $claudeCodeResult = '';
+
     public function testASpentCodexPlanInAReviewJobIsReviewedByTheSubstituteInTheSameRoundAndOwesACatchUp(): void
     {
         $this->errors = [self::SPENT_PLAN];
@@ -143,16 +150,16 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([1, 0], [$this->recorded(LedgerEventKind::CatchUpOwed), $this->recorded(LedgerEventKind::ReviewerFailed)]);
     }
 
-    public function testASpentCodexPlanWithoutASubstituteWaitsForTheAccountAndLeavesTheRoundOpen(): void
+    public function testASpentCodexPlanWithoutASubstituteWaitsUntilTheResetTheCliNamesAndLeavesTheRoundOpen(): void
     {
-        $this->errors = [self::SPENT_PLAN];
+        $reset = $this->resetInThreeHours();
+        $this->errors = ['You\'ve hit your usage limit. Upgrade to Pro or try again at '.$reset->format('M jS, Y g:i A').'.'];
         $message = $this->startedReviewer();
         $vendor = $this->vendor([]);
 
         $wait = $this->waitOf($message, $vendor);
 
-        self::assertGreaterThan(0, $wait);
-        self::assertLessThanOrEqual(61_000, $wait);
+        $this->assertWaitsUntil($reset, $wait);
         $this->assertStillWaiting($this->fixture->reviewer($message->reviewerId));
 
         // Delivered before the account is free, because a queue may hand it out early; it starts no second job on the spent plan.
@@ -201,6 +208,48 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([0, 1], [$this->recorded(LedgerEventKind::AccountCooledDown), $this->recorded(LedgerEventKind::ReviewerFailed)]);
     }
 
+    public function testASpentClaudeCodePlanInAReviewJobIsReviewedByTheSubstituteInTheSameRoundAndOwesACatchUp(): void
+    {
+        $message = $this->startedClaudeCodeReviewer($this->spentClaudeCodePlan());
+        $vendor = $this->vendor([['provider' => Provider::OpenAi->value, 'model' => RoundFixture::SUBSTITUTE_MODEL]]);
+
+        $this->deliverMoving($message, $vendor);
+        $this->fixture->deliver($message, $vendor);
+
+        $reviewer = $this->fixture->reviewer($message->reviewerId);
+        self::assertSame([ReviewerState::Verdict, Provider::OpenAi, true], [$reviewer->state(), $reviewer->substitute(), $reviewer->owesCatchUp()]);
+        self::assertSame(1, $this->jobs);
+        self::assertSame([1, 1, 0], [$this->recorded(LedgerEventKind::AccountCooledDown), $this->recorded(LedgerEventKind::CatchUpOwed), $this->recorded(LedgerEventKind::ReviewerFailed)]);
+    }
+
+    public function testASpentClaudeCodePlanWithoutASubstituteWaitsUntilTheResetTheCliNamesAndLeavesTheRoundOpen(): void
+    {
+        $reset = $this->resetInThreeHours();
+        $message = $this->startedClaudeCodeReviewer(str_replace('<time> (<zone>)', $reset->format('g:ia').' (UTC)', $this->spentClaudeCodePlan()));
+        $vendor = $this->vendor([]);
+
+        $wait = $this->waitOf($message, $vendor);
+
+        $this->assertWaitsUntil($reset, $wait);
+        $this->assertStillWaiting($this->fixture->reviewer($message->reviewerId));
+
+        // Delivered before the account is free, because a queue may hand it out early; it starts no second job on the spent plan.
+        self::assertGreaterThan(0, $this->waitOf($message, $vendor));
+        self::assertSame(1, $this->jobs);
+        $this->assertStillWaiting($this->fixture->reviewer($message->reviewerId));
+    }
+
+    public function testAClaudeCodeCliFailureThatIsNoSpentPlanStillFailsTheReviewerInItsFixedWords(): void
+    {
+        $message = $this->startedClaudeCodeReviewer('{"type":"result","subtype":"success","is_error":true,"api_error_status":529,"api_error":"overloaded","result":"You\'ve hit your 5-hour limit"}'."\n");
+
+        $this->fixture->deliver($message, $this->vendor([['provider' => Provider::OpenAi->value, 'model' => RoundFixture::SUBSTITUTE_MODEL]]));
+
+        $reviewer = $this->fixture->reviewer($message->reviewerId);
+        self::assertSame([ReviewerState::Failed, 'the reviewer\'s CLI in the review job failed'], [$reviewer->state(), $reviewer->failure()]);
+        self::assertSame([0, 1], [$this->recorded(LedgerEventKind::AccountCooledDown), $this->recorded(LedgerEventKind::ReviewerFailed)]);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -215,6 +264,27 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         parent::tearDown();
     }
 
+    // On the system time, because the cooldown's limiter reads it, and a whole minute, because the CLIs write no seconds; never the full hour, because Claude Code would leave its minutes out.
+    private function resetInThreeHours(): DateTimeImmutable
+    {
+        $ahead = new NativeClock('UTC')->now()->modify('+3 hours');
+
+        return $ahead->setTime((int) $ahead->format('G'), max(1, (int) $ahead->format('i')));
+    }
+
+    private function spentClaudeCodePlan(): string
+    {
+        return new Filesystem()->readFile(__DIR__.'/../../Infrastructure/fixtures/claude-code-spent-plan.jsonl');
+    }
+
+    private function startedClaudeCodeReviewer(string $result): ReviewWithReviewer
+    {
+        $this->cli = Provider::ClaudeCode;
+        $this->claudeCodeResult = $result;
+
+        return $this->startedReviewer();
+    }
+
     private function startedReviewer(): ReviewWithReviewer
     {
         new Filesystem()->dumpFile($this->folder.'/checkout/src/Thing.php', "<?php\n");
@@ -225,7 +295,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
 
         // Its own ledger on the same database, because the fixture that holds the round's ledger takes the job reviewer, which cools accounts down.
         $ledger = new DoctrineLedger(self::getContainer()->get('doctrine'), new NativeClock());
-        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), $this->windows, new LockFactory(new InMemoryStore()), new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), [Provider::Codex->value => [Account::DEFAULT], Provider::OpenAi->value => [Account::DEFAULT]]);
+        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), $this->windows, new LockFactory(new InMemoryStore()), new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), [$this->cli->value => [Account::DEFAULT], Provider::OpenAi->value => [Account::DEFAULT]]);
         $this->fixture = new RoundFixture(
             self::getContainer(),
             checkoutRoot: $this->folder.'/checkout',
@@ -246,14 +316,19 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     {
         $logins = self::createStub(AccountLogins::class);
         $logins->method('codex')->willReturn(new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'job-login'));
+        $logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'job-login'));
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback($this->codexJob(...));
+        $runner->method('run')->willReturnCallback(function (): JobResult {
+            ++$this->jobs;
+
+            return Provider::ClaudeCode === $this->cli ? $this->failedClaudeCodeJob() : $this->codexJob();
+        });
 
         return new ReviewerInJob(
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones(new Filesystem(), $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-24 10:00:00'), new CodexCliAccountErrors($this->cooldowns, new NullLogger()), __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-24 10:00:00'), new CodexCliAccountErrors($this->cooldowns, new NullLogger()), $this->cooldowns, __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
             $logins,
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
@@ -261,10 +336,14 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         );
     }
 
+    private function failedClaudeCodeJob(): JobResult
+    {
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $this->claudeCodeResult, ReviewJob::LOG => "claude_code started\nclaude_code exited with 1\n"]));
+    }
+
     // Fails with the errors set when the job runs, else answers, so a test can end the limit between two deliveries.
     private function codexJob(): JobResult
     {
-        ++$this->jobs;
         $events = [] === $this->errors
             ? [['type' => 'item.completed', 'item' => ['type' => 'agent_message', 'text' => "```json\n".$this->changes()->with('cited', [])->json()."\n```"]], ['type' => 'turn.completed', 'usage' => ['input_tokens' => 10, 'output_tokens' => 2]]]
             : array_map(static fn (string $error): array => ['type' => 'error', 'message' => $error], $this->errors);
@@ -284,10 +363,11 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     private function vendor(array $substitutes): Vendor
     {
         $clock = $this->fixture->clock;
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => Provider::Codex->value, 'model' => 'gpt-5.5', 'substitutes' => $substitutes]]]], []);
+        $model = Provider::ClaudeCode === $this->cli ? 'sonnet' : 'gpt-5.5';
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => $this->cli->value, 'model' => $model, 'substitutes' => $substitutes]]]], []);
         $answering = MockPlatformFactory::createPlatform(fn (): TextResult => new TextResult($this->changes()->json()), eventDispatcher: ScriptedReviewer::in(self::getContainer())->dispatcher);
         $tiers = new TierPlatform($resolver, new ServiceLocator([
-            Provider::Codex->value => fn (): PlatformInterface => $this->accountsOf(Provider::Codex, $answering),
+            $this->cli->value => fn (): PlatformInterface => $this->accountsOf($this->cli, $answering),
             Provider::OpenAi->value => fn (): PlatformInterface => $this->accountsOf(Provider::OpenAi, $answering),
         ]), $this->cooldowns, new NullLogger(), new NativeClock());
         $reviewer = new ReviewerAgent(new ReviewerPrompt(new Fence(), new PromptCut(new Fence()), new VerdictParser()), new ReviewerToolboxFactory()->create(...), new ReviewerRuns(new InMemoryMessageStore(), new StreamingFallbacks(new InMemoryLedger(), new NullLogger()), new LiveProgress(new RecordedRoundUpdates()), new ReviewerStopping(new StopRequests(new InMemoryLedger(), new LedgerPayloads(StoredSerializerFactory::create())))));
@@ -320,6 +400,11 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
             return $limited->getRetryDelay() ?? self::fail('The reviewer waits without an end.');
         }
         self::fail('The reviewer did not wait for its account: '.$this->fixture->reviewer($message->reviewerId)->failure());
+    }
+
+    private function assertWaitsUntil(DateTimeImmutable $reset, int $wait): void
+    {
+        self::assertEqualsWithDelta($reset->getTimestamp() - new NativeClock()->now()->getTimestamp(), $wait / 1000, 15);
     }
 
     // An open round with no judging queued publishes nothing, so no `error` status can come from the spent plan.

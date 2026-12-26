@@ -122,6 +122,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
+use Intakt\Tests\Core\Merge\LedgerLandingOrder;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\EscalateRecurringP1\QueuedEscalations;
@@ -590,7 +591,7 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), new StoredLandingBoards(new LandingSlots($this->entities->getConnection())));
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), new StoredLandingBoards(new LandingSlots($this->entities->getConnection()), LedgerLandingOrder::over($this->ledger)));
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.

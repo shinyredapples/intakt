@@ -35,14 +35,41 @@ final readonly class CheckMainHead
     #[NoDiscard]
     public function run(string $repository, string $image, ?string $configuredCommand): CheckJobOutcome
     {
-        $folder = $this->folderOf($repository);
-        $main = $this->headOf($folder);
+        return $this->check($this->headOf($repository, $image, $configuredCommand));
+    }
 
+    // Read once here and given to the job by its id, so the job checks the commit its result is stored under, also when main moves meanwhile.
+    /**
+     * @throws MainNotChecked
+     * @throws RepositoryAttributesRefused
+     */
+    public function headOf(string $repository, string $image, ?string $configuredCommand): CheckedHead
+    {
+        $folder = $this->folderOf($repository);
+        $main = $this->git->answer($folder, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']) ?? '';
+
+        if ('' === $main) {
+            throw MainNotChecked::in($folder, 'it is no bare repository whose HEAD names a commit');
+        }
+
+        return new CheckedHead($folder, $main, $image, $configuredCommand, [CheckedHead::MAIN, $main]);
+    }
+
+    /**
+     * @throws MainNotChecked
+     * @throws JobRefused
+     * @throws DockerEngineFailed
+     * @throws JobEventNotRecorded
+     * @throws CheckJobNotRecorded
+     */
+    #[NoDiscard]
+    public function check(CheckedHead $main): CheckJobOutcome
+    {
         try {
-            return $this->heads->run(new CheckedHead($folder, $main, $image, $configuredCommand, [CheckedHead::MAIN, $main]));
+            return $this->heads->run($main);
         } catch (HandBackNotChecked $failure) {
             // Named anew, because the lock file reader shared with the pre-push check speaks of a hand-back, which main has none of.
-            throw MainNotChecked::in($folder, 'git could not read the lock files of its head', $failure);
+            throw MainNotChecked::in($main->repository, 'git could not read the lock files of its head', $failure);
         }
     }
 
@@ -56,17 +83,5 @@ final readonly class CheckMainHead
         }
 
         return $folder;
-    }
-
-    // Read once here and given to the job by its id, so the job checks the commit its result is stored under, also when main moves meanwhile.
-    private function headOf(string $folder): string
-    {
-        $main = $this->git->answer($folder, ['rev-parse', '--verify', '--quiet', 'HEAD^{commit}']) ?? '';
-
-        if ('' === $main) {
-            throw MainNotChecked::in($folder, 'it is no bare repository whose HEAD names a commit');
-        }
-
-        return $main;
     }
 }

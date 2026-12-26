@@ -78,6 +78,8 @@
 
   A green head whose server gave no answer in time and printed nothing is booted once more before it goes back; then only a boot that passes admits it (#5464). The same holds for a green head whose install failed because a package registry refused a download or was not reached: it is booted up to three more times, with a growing wait (#5968). The install log may only buy such a retry, because the head's code can write it.
 
+  A head handed to the Maintainer for its boot is booted again when someone asks, under the same rule (#5970).
+
   Main's own refused download is no alert and no lasting result: main is booted again after a few minutes, and a head that waits for a retry keeps it meanwhile (#5991).
 - **A canary checks the probe path.** After a passing boot, one fixed probe of Intakt's own runs through the same path as a reviewer's probes and must print its known line. A failure is compared with main's canary; a broken probe path is an infrastructure alert and the reviewers run with probes marked unavailable, so a broken tool never reads as a finding against the head.
 - **Reviewers check how the code reads.** Besides correctness, every reviewer checks the principles of [How code reads](../02-principles.md#how-code-reads) explicitly: story readability (does the entry method read as named steps, can a newcomer follow the flow), needless abstraction (an interface, factory or base class without a second real case), duplication of knowledge, and comments that say what instead of why. Such a finding cites the rule it breaks in `requirement`.

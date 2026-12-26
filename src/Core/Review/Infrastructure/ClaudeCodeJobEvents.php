@@ -13,6 +13,8 @@ final readonly class ClaudeCodeJobEvents
 {
     private const string TYPE = 'type';
 
+    public const string SPENT_PLAN = 'usage_limit_reached';
+
     // The only tool of the job's Claude Code that reads one file, because Grep and Glob can answer without opening a file of the checkout.
     private const string READ_TOOL = 'Read';
 
@@ -44,6 +46,14 @@ final readonly class ClaudeCodeJobEvents
         $result = $this->lastResult();
 
         return ClaudeCodeErrorReason::in($result['is_error'] ?? null, $result['result'] ?? null);
+    }
+
+    // By the CLI's own value beside a true error flag, never by the result's text, which a new release may word anew; the subtype says "success" here too, so it decides nothing.
+    public function endedOnASpentPlan(): bool
+    {
+        $result = $this->lastResult();
+
+        return true === ($result['is_error'] ?? null) && self::SPENT_PLAN === ($result['api_error'] ?? null);
     }
 
     // A Read call of a file of the checkout that the CLI answered without a tool error, because a call that failed or read elsewhere (git's own metadata included) showed the reviewer nothing of the change.

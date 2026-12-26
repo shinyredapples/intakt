@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\PublishBootHandOver;
+use Intakt\Core\Watcher\Contract\HandedBackBoot;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
@@ -23,17 +24,17 @@ final readonly class BootHandOverAnswer
     // Cut at this length because GitHub refuses a comment past 65536 characters; the two reasons of a retried head (about 4000 bytes each) still fit whole.
     private const int LONGEST_REASON = 10_000;
 
-    public function of(PublishBootHandOver $command, string $reason): PublishedVerdict
+    public function of(PublishBootHandOver $command, HandedBackBoot $handedBack): PublishedVerdict
     {
-        $shown = $this->shown($reason);
+        $shown = $this->shown($handedBack->reason);
 
-        return '' === $shown ? $this->withoutReason($command) : $this->saying($command, self::WHY."\n\n".$this->quoted($shown));
+        return '' === $shown ? $this->withoutReason($command, $handedBack) : $this->saying($command, self::WHY."\n\n".$this->quoted($shown), $this->tokenOf($command));
     }
 
-    // For a reason the secret scan refuses, because the head must not wait in silence for the sake of its log.
-    public function withoutReason(PublishBootHandOver $command): PublishedVerdict
+    // For a reason the secret scan refuses, because the head must not wait in silence for the sake of its log. Its token names the hand-back by its time, in the whole seconds the ledger keeps, because the text is the same for every hand-back; never by the reason or a digest of it, because the token is public.
+    public function withoutReason(PublishBootHandOver $command, HandedBackBoot $handedBack): PublishedVerdict
     {
-        return $this->saying($command, self::WHY_NOT_SHOWN);
+        return $this->saying($command, self::WHY_NOT_SHOWN, $this->tokenOf($command, $handedBack->at->getTimestamp()));
     }
 
     // Redacted again although the line was redacted when it was written, because an older release may have written it with fewer rules; after the invisible characters are gone, because one inside a token would hide it.
@@ -67,18 +68,18 @@ final readonly class BootHandOverAnswer
         return "```text\n| ".str_replace("\n", "\n| ", $inert)."\n```";
     }
 
+    // Encoded as a list, so no two heads share a token; a name of its own, so no other hand-over's comment on the head is taken for this one.
+    private function tokenOf(PublishBootHandOver $command, int ...$handedBackAt): ReviewToken
+    {
+        return new ReviewToken('boot-hand-over-'.hash('sha256', json_encode([$command->project, $command->change, $command->head, ...$handedBackAt], JSON_THROW_ON_ERROR)));
+    }
+
     // Without repeating its status, so a redelivery writes only what the head does not show yet; only while the change stands at the head, so a push between the hand-back and the post publishes nothing.
-    private function saying(PublishBootHandOver $command, string $why): PublishedVerdict
+    private function saying(PublishBootHandOver $command, string $why, ReviewToken $token): PublishedVerdict
     {
         $head = new CommitId($command->head);
         $comment = implode("\n\n", [LoopReviewComment::headingOf($head).' '.self::DESCRIPTION, $why, self::NEXT]);
 
-        return new PublishedVerdict($head, HeadStatus::Error, self::DESCRIPTION, $comment, $this->tokenOf($command))->withoutRepeatingItsStatus()->onlyWhileCurrent();
-    }
-
-    // Encoded as a list, so no two heads share a token; a name of its own, so no other hand-over's comment on the head is taken for this one.
-    private function tokenOf(PublishBootHandOver $command): ReviewToken
-    {
-        return new ReviewToken('boot-hand-over-'.hash('sha256', json_encode([$command->project, $command->change, $command->head], JSON_THROW_ON_ERROR)));
+        return new PublishedVerdict($head, HeadStatus::Error, self::DESCRIPTION, $comment, $token)->withoutRepeatingItsStatus()->onlyWhileCurrent();
     }
 }

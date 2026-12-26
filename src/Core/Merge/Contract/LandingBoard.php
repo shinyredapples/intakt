@@ -9,7 +9,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The waiting heads come oldest ready first and leave the holder out, because that is the order they take the slot in.
+// The waiting heads come marked blockers first, then oldest ready first, and leave the holder out, because that is the order they take the slot in.
 #[Exclude]
 final readonly class LandingBoard
 {

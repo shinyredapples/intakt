@@ -1,0 +1,2 @@
+## Symfony components
+| RateLimiter `fixed_window` until a reset the CLI names | a spent Codex or Claude Code plan in a review job cools its account until the date in the CLI's own message, at most a day, when no measured reading gives a reset; the same anchored window as every account cooldown, no new RateLimiter feature | in progress | #5983 (part 2 of #5980), `src/Core/Ai/Infrastructure/CliPlanReset.php`, `src/Core/Ai/Infrastructure/AccountCooldownWindows.php` |

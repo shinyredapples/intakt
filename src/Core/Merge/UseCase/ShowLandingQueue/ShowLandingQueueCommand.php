@@ -13,7 +13,7 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-#[AsCommand(name: 'intakt:merge:queue', description: 'Show which head holds a project\'s landing slot and which ready heads wait for it, oldest first')]
+#[AsCommand(name: 'intakt:merge:queue', description: 'Show which head holds a project\'s landing slot and which ready heads wait for it, marked blockers first, then oldest first')]
 final readonly class ShowLandingQueueCommand
 {
     /**

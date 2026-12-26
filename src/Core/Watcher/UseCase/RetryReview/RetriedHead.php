@@ -14,13 +14,16 @@ final readonly class RetriedHead
     public function __construct(
         public string $project,
         public OpenChange $head,
-        public string $replaced,
+        // Null when the head had no round yet, because a head whose first boot failed was parked without one.
+        public ?string $replaced,
         public ?string $fresh = null,
+        // Only a head parked for a failed boot or owed a boot retry, because its ask lives in the ledger and not on the round's row.
+        public bool $bootAsked = false,
     ) {
     }
 
     public function startedAs(?string $fresh): self
     {
-        return new self($this->project, $this->head, $this->replaced, $fresh);
+        return clone ($this, ['fresh' => $fresh]);
     }
 }

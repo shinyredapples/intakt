@@ -173,6 +173,9 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
+        // Every text before the first post, although each post is checked again, because a refused later part would leave the earlier ones on the pull request.
+        OwnerOnlyWrites::refuseTexts(...$comments, ...$verdict->ownerAsks);
+
         // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
         $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
 

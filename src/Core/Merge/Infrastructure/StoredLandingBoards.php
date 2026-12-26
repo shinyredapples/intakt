@@ -19,6 +19,7 @@ final readonly class StoredLandingBoards implements LandingBoards
 {
     public function __construct(
         private LandingSlots $slots,
+        private LandingOrder $order,
     ) {
     }
 
@@ -26,7 +27,7 @@ final readonly class StoredLandingBoards implements LandingBoards
     {
         [$holder, $ready] = $this->slots->boardOf($project);
         if (!$holder instanceof LandingSlot || null === $holder->change || null === $holder->head) {
-            return [] === $ready ? LandingBoard::empty() : new LandingBoard(null, array_map($this->waitingHead(...), $ready));
+            return [] === $ready ? LandingBoard::empty() : new LandingBoard(null, $this->waitingHeads($ready));
         }
 
         $own = array_find($ready, static fn (ReadyHead $head): bool => $head->change === $holder->change);
@@ -34,12 +35,17 @@ final readonly class StoredLandingBoards implements LandingBoards
 
         return new LandingBoard(
             new LandingHead(new ChangeId($holder->change), new CommitId($holder->head), $own->readyAt ?? $holder->takenAt ?? new DateTimeImmutable('@0'), $holder->takenAt, null === $merge ? null : new CommitId($merge)),
-            array_map($this->waitingHead(...), array_values(array_filter($ready, static fn (ReadyHead $head): bool => $head->change !== $holder->change))),
+            $this->waitingHeads(array_values(array_filter($ready, static fn (ReadyHead $head): bool => $head->change !== $holder->change))),
         );
     }
 
-    private function waitingHead(ReadyHead $ready): LandingHead
+    /**
+     * @param list<ReadyHead> $oldestFirst
+     *
+     * @return list<LandingHead>
+     */
+    private function waitingHeads(array $oldestFirst): array
     {
-        return new LandingHead(new ChangeId($ready->change), new CommitId($ready->head), $ready->readyAt);
+        return array_map(static fn (ReadyHead $ready): LandingHead => new LandingHead(new ChangeId($ready->change), new CommitId($ready->head), $ready->readyAt), $this->order->blockersFirst($oldestFirst));
     }
 }

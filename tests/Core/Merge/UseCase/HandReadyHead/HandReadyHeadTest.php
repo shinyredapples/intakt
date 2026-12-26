@@ -117,6 +117,35 @@ final class HandReadyHeadTest extends KernelTestCase
         self::assertEquals(new Land('alpha', '9', LandingRig::THIRD, 2), array_last($this->rig->queued));
     }
 
+    // Marked after the hand-over, because the order is read when the slot frees, so a late mark still counts.
+    public function testABlockerWaitsForTheHolderAndThenGoesBeforeAnOlderReadyHead(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->clock->sleep(1);
+        $this->rig->hand('alpha', '9', LandingRig::THIRD);
+        $this->rig->markBlocker('alpha', '9', LandingRig::THIRD);
+        $whileSevenLands = $this->rig->holderOf('alpha');
+
+        $this->rig->queue()->release('alpha', new ChangeId('7'), LandingRelease::Merged);
+
+        self::assertSame(['7', '9', ['8']], [$whileSevenLands, $this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+    }
+
+    public function testAReplacementOfAMarkedHeadWaitsInTheOrdinaryOrder(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '9', LandingRig::THIRD);
+        $this->rig->markBlocker('alpha', '9', LandingRig::THIRD);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->clock->sleep(1);
+        $this->rig->hand('alpha', '9', self::MERGED);
+
+        $this->rig->queue()->release('alpha', new ChangeId('7'), LandingRelease::Merged);
+
+        self::assertSame(['8', ['9']], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
+    }
+
     public function testAReleaseWhoseLedgerLineIsRefusedFailsAsLandingNotChangedAndLeavesTheHolder(): void
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);

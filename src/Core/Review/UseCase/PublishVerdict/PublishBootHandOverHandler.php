@@ -60,10 +60,10 @@ final readonly class PublishBootHandOverHandler
         $change = new ChangeId($command->change);
 
         try {
-            $this->forge->publishVerdict($command->project, $change, $this->answer->of($command, $handedBack->reason));
+            $this->forge->publishVerdict($command->project, $change, $this->answer->of($command, $handedBack));
         } catch (ReviewTextHoldsSecret) {
             $this->logger->warning('The reason {head} of {project} did not boot trips the secret scan, so its hand-over is published without it.', ['head' => $command->head, 'project' => $command->project]);
-            $this->forge->publishVerdict($command->project, $change, $this->answer->withoutReason($command));
+            $this->forge->publishVerdict($command->project, $change, $this->answer->withoutReason($command, $handedBack));
         }
     }
 }

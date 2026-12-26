@@ -19,6 +19,7 @@ use Intakt\Plugin\GitHubForge\Domain\WorkflowRisk;
 use Intakt\Plugin\GitHubForge\Domain\WorkflowSide;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -159,6 +160,22 @@ final class GitHubIssueCommentsTest extends TestCase
         $issue->comments()->post(ScriptedIssue::task(), $request);
 
         self::assertSame([$request], $issue->posted());
+    }
+
+    #[TestWith(['approve '])]
+    #[TestWith(['changes '])]
+    public function testACommentThatIsAnOwnersDecisionIsNeverSent(string $command): void
+    {
+        $issue = new ScriptedIssue();
+
+        try {
+            $issue->comments()->post(ScriptedIssue::task(), $command.str_repeat('a', 40));
+            self::fail('An owner\'s decision must not be posted.');
+        } catch (ForgeWriteFailed $refused) {
+            self::assertStringStartsWith('The text is an owner\'s decision on a head', $refused->getMessage());
+        }
+
+        self::assertSame([], $issue->requests);
     }
 
     public function testACommentThatCannotBeReadForReferencesIsNotPosted(): void
