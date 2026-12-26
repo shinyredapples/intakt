@@ -299,7 +299,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame([[], [], 1], [$this->payloadsOf(LedgerEventKind::AccountHandedOff), $this->payloadsOf(LedgerEventKind::ChangeOpened), $this->rowsIn('memory_hand_off_note')]);
 
         $this->storeWeeklyUse('team', 10.0, $this->in('+3 days'));
-        new Filesystem()->remove($this->folder.'/clone');
+        new Filesystem()->remove($this->folder.'/clone-42');
         $later = $this->build();
 
         self::assertSame(Command::SUCCESS, $later->getStatusCode(), $later->getDisplay());
