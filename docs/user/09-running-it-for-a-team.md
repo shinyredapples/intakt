@@ -68,7 +68,7 @@ accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call, and each build once Intakt [stops refusing builds](07-keys-providers-and-costs.md#running-on-a-subscription), it looks at how much room each subscription account has left, from its last measured usage. An account that a recent reading shows at a ceiling (see `intakt:budget:override`), or that is cooling down, is left out, and the work starts on the account whose window resets soonest.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call and each build, Intakt looks at how much room each subscription account has left, from its last measured usage. An account that a recent reading shows at a ceiling (see `intakt:budget:override`), or that is cooling down, is left out, and the work starts on the account whose window resets soonest.
 
 An account without a reading from the last 30 minutes comes after every account with one, even if its old reading showed a ceiling, and an API-key account after every subscription account with room. Your order breaks a tie.
 

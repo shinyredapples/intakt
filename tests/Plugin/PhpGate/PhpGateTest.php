@@ -34,14 +34,14 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(EgressHosts::class)]
 final class PhpGateTest extends TestCase
 {
-    public function testWithoutAConfiguredCommandTheDependenciesAreInstalledAndTheFastCheckRuns(): void
+    public function testWithoutAConfiguredCommandTheDependenciesAreInstalledAndTheFastCheckRunsWithoutTheTests(): void
     {
-        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], [...new PhpGate()->checkSteps(null)]);
+        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast --skip=tests'], [...new PhpGate()->checkSteps(null)]);
     }
 
     public function testAnEmptyConfiguredCommandCountsAsNone(): void
     {
-        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], [...new PhpGate()->checkSteps(' ')]);
+        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast --skip=tests'], [...new PhpGate()->checkSteps(' ')]);
     }
 
     public function testAConfiguredCommandIsTheOnlyStep(): void
