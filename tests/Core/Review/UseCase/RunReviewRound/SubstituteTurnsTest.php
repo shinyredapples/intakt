@@ -37,6 +37,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
 
@@ -247,6 +248,62 @@ final class SubstituteTurnsTest extends KernelTestCase
         self::assertSame([ReviewerState::Verdict, ReviewerState::Queued, ReviewerState::Blocked], $this->states());
     }
 
+    // The verdict step drops a finding that quotes only code outside the change, and the round would then end blocked with nothing sent to the builder.
+    public function testAP2ThatQuotesOnlyCodeOutsideTheChangeKeepsTheSubstitute(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => self::quoting(Severity::P2, 'Missing::guard()')]);
+        $this->waitOf(1, $vendor);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        self::assertSame([self::SECOND], $vendor->substituted);
+    }
+
+    public function testAP1ThatQuotesOnlyCodeOutsideTheChangeKeepsTheSubstituteAMajorityNeeds(): void
+    {
+        $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => self::quoting(Severity::P1, 'Missing::guard()')]);
+        $this->waitOf(2, $vendor);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+        $this->deliver(2, $vendor);
+
+        self::assertSame([self::THIRD], $vendor->substituted);
+    }
+
+    // The head may refute the claim, and the P2 left beside it is one a majority outvotes.
+    public function testAP1ClaimOfAMissingNameBesideAP2KeepsTheSubstituteAMajorityNeeds(): void
+    {
+        $claim = new Finding('B', Severity::P1, 'src/Thing.php', 3, null, 'Thing::run() does not exist.', FixableBy::Developer, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, 'Thing::run'));
+        $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => new Verdict(Decision::Changes, [$claim, ...self::changes(Severity::P2)->findings], [], [])]);
+        $this->waitOf(2, $vendor);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+        $this->deliver(2, $vendor);
+
+        self::assertSame([self::THIRD], $vendor->substituted);
+    }
+
+    #[TestWith(['new'], 'in the diff')]
+    #[TestWith(['dispatch()'], 'only in a file the diff touches')]
+    public function testAP2ThatQuotesCodeOfTheChangeSkipsTheSubstitute(string $quoted): void
+    {
+        $this->fixture->startWithDiffAtHead(RoundFixture::CHANGE, SampleIdentity::HEAD, RoundFixture::DIFF_OF_RECORDING_BUS);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => self::quoting(Severity::P2, $quoted)]);
+        $this->waitOf(1, $vendor);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame(ReviewerState::Blocked, $this->reviewer(1)->state());
+    }
+
     public function testALoneProvenP2RejectionOnTheSecondHeadKeepsTheSubstituteWhoseApprovalConverges(): void
     {
         $this->judgeAFirstHead();
@@ -347,6 +404,11 @@ final class SubstituteTurnsTest extends KernelTestCase
     private static function changes(Severity $severity, FindingTag ...$tags): Verdict
     {
         return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null, tags: array_values($tags))], [], []);
+    }
+
+    private static function quoting(Severity $severity, string $code): Verdict
+    {
+        return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, sprintf('`%s` skips the guard.', $code), FixableBy::Developer, false, 'The task asks for the guard.', null)], [], []);
     }
 
     /**

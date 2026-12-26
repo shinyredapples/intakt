@@ -6,7 +6,7 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Symfony\Component\Messenger\Exception\RecoverableMessageHandlingException;
 
-// Recoverable, so Messenger never counts the wait against the retry limit; with a fixed delay, because nothing tells when another reviewer answers.
+// Recoverable, so Messenger brings the message back whatever its retry limit, although each wait still raises the count in the RedeliveryStamp (see LockedBriefs); with a fixed delay, because nothing tells when another reviewer answers.
 final class AwaitingReviewerAnswers extends RecoverableMessageHandlingException
 {
     private const int LOOK_AGAIN_SECONDS = 30;
