@@ -12,4 +12,11 @@ interface ChangeAuthorship
      * @throws ForgeRateLimited
      */
     public function isCreatedByIntakt(ChangeId $change): bool;
+
+    // False for every change while no Maintainer identity is configured.
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function isCreatedByMaintainer(ChangeId $change): bool;
 }
