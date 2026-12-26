@@ -39,7 +39,7 @@ How a task (its issue on the forge) becomes a build. Every step is cheap and run
 
    A build starts only while both limits admit it, with three exceptions. One `priority:urgent` build may start past the review cap, as above. A rework or a merge of main of an open pull request replaces a head already counted, so it starts at the in-flight limit: otherwise a limit filled with heads that need work would hold the very builds that let them merge. Only a fresh build is held by the in-flight limit.
 
-   A fresh build may still start past the in-flight limit while the pool has expiring room to spare ([Budget and model planner](06-budget-and-model-planner.md), "The pool has expiring room"). Until that room is measured (#4539) it counts as unknown, and the limit holds.
+   A fresh build may still start past the in-flight limit while the pool has expiring room to spare ([Budget and model planner](06-budget-and-model-planner.md), "The pool has expiring room"). Without the readings that measure that room it counts as unknown, and the limit holds.
 
    Reason: the review cap once counted heads waiting for CI and stopped the builders while the review worker had nothing to review; counting only reviewable heads fixes that, and leaves the heads waiting for CI or landing unbounded. Those heads still conflict with each other on merge and each needs a CI run, so the second limit bounds them without stopping builders while reviews are due.
 

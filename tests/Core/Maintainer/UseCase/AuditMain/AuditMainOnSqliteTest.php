@@ -18,7 +18,6 @@ use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
 use Intakt\Core\Lanes\Infrastructure\LedgerOpenPullRequestCounts;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
-use Intakt\Core\Lanes\Infrastructure\UnmeasuredExpiringRoom;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
 use Intakt\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightCheck;
@@ -59,6 +58,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\Infrastructure\PublishedLiveEvents;
+use Intakt\Tests\Core\Lanes\UnknownExpiringRoom;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
@@ -516,7 +516,7 @@ final class AuditMainOnSqliteTest extends KernelTestCase
         $source->method('queue')->willReturn(WorkQueue::listed([], []));
         $source->method('nextWork')->willReturn(WorkPick::picked(new Task(1, 'Update twig/twig', null, null)));
         $source->method('openPullRequestCount')->willReturn(1);
-        $limit = new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, $slots, $logger, ['widget' => 1], 1), $logger, new UnmeasuredExpiringRoom(), $ledger, $slots);
+        $limit = new HeadsInFlightCheck($source, new LedgerOpenPullRequestCounts($ledger, $slots, $logger, ['widget' => 1], 1), $logger, new UnknownExpiringRoom(), $ledger, $slots);
 
         new FillBuildSlotHandler($source, $slots, new LaneTasks($manager), new BuildStarts($manager), $manager, $container->get('state_machine.lane_task'), 1, ['widget' => 100], $container->get(ClockInterface::class), new ReviewCapAdmission(new ReviewLaneHeads($manager), 2, $logger), $limit, $builds, new RolledBackClaim($container->get('doctrine')), NoHolds::forBuilds())(new FillBuildSlot('widget', 1));
 

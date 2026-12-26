@@ -9,9 +9,11 @@
 - `Contract/JobRunner::run(JobSpec, ?JobWatcher): JobResult`, implemented by `Infrastructure/ContainerJobRunner`. The optional `JobWatcher` is asked while the job runs ([A watched job](#a-watched-job)); only the build job passes one.
 - `Contract/JobMountProbe::probeEveryFolder(): list<JobMountProbeResult>`, implemented by `Infrastructure/DockerJobMountProbe` ([Mount probe](#mount-probe)). Each `JobMountProbeResult` holds the folder's absolute path and a failure, `null` when a container saw the folder. `intakt:doctor` calls it through `Server/Infrastructure/JobMountsCheck` when an engine is configured ([Doctor](doctor.md)).
 - `JobSpec`: a `JobId`, the image, the command (a `JobCommand`: the program and its arguments, in order), a list of `JobInput` (a host path mounted read-only at a container path), `JobLimits` (memory in bytes, CPUs, run time in seconds), a `JobEgress` and, optionally, a `JobKeptFolder`. It has no environment field, so nothing the orchestrator holds (forge token, signing key, API keys) can be passed to a job.
-- `HeldLogin` (`JobSpec::$heldLogin`, optional): the secret values of the login the job signs in with. It is never handed to the job; the runner uses it to keep the login out of the [recorded refusals](#refused-requests). A review job, which gets its login as an input, and a build job, whose login only its proxy holds, set it.
+- `HeldLogin` (`JobSpec::$heldLogin`, optional): the secret values of the login the job signs in with. It is never handed to the job; the runner uses it to keep the login out of the [recorded refusals](#refused-requests). A Codex review job, which gets its login as an input, and a build or Claude Code review job, whose login only its proxy holds, set it.
 - `JobKeptFolder` (`JobSpec::$kept`): an absolute host folder, mounted writable at `/kept`, so a job can hand back more than its output directory may hold. The caller makes and removes it, never the runner. Two jobs use one: the dependency install job (`DependencyJobs`) and a check job with a gates cache (`CheckGatesCache`).
-- `JobEgress`: `JobEgress::none()` (no network at all, for probe jobs and a check job whose gate names no registry) or `JobEgress::to(EgressHosts)`, the exact host names the job may reach (each kept once). A check job passes its gate's registry hosts ([Check job](check-job.md)), a build job its vendor's API and the gate's registry hosts ([Build job](build-job.md)), with the login for its proxy when it has one ([The login gateway](#the-login-gateway)), and a review job its vendor's host alone ([Review job](review-job.md)).
+- `JobEgress`: `JobEgress::none()` (no network at all, for probe jobs and a check job whose gate names no registry) or `JobEgress::to(EgressHosts)`, the exact host names the job may reach (each kept once).
+
+  A check job passes its gate's registry hosts ([Check job](check-job.md)), a build job its vendor's API and the gate's registry hosts ([Build job](build-job.md)), with the login for its proxy when it has one ([The login gateway](#the-login-gateway)), and a review job its vendor's host alone, for Claude Code with the login for its proxy too ([Review job](review-job.md)).
 - `JobResult`: a `JobEnd` (the `JobCause` and the exit code) and the `JobOutput` (the files the job left in its output directory, each a `JobOutputFile` with its name and contents; `files()` lists them, one per name with the last contents winning, and `contents()` reads one by name), the start checks that failed (`failedStartChecks`, see [Start check](#start-check)) and the requests the egress proxy refused (`egressRefusals`, see [Egress](#egress)); the ledger records both too.
 - Refusals: `JobRefused` for a job id that is not 1 to 63 of `a-z`, `0-9`, `.`, `_`, `-` starting with a letter or digit, for a limit of zero or less, for an input whose host path is relative or whose container path is relative, `/`, or on or under `/work`, `/output` or `/kept` (after `..` is resolved), for a kept folder whose host path is relative, for an empty allowlist, for an allowlisted host that is not a lowercase host name of at most 253 characters with labels of 1 to 63 of `a-z`, `0-9`, `-` (not starting or ending with `-`) and a top-level domain of 2 to 63 letters (so no address, wildcard, leading or trailing dot, port, space or line break), for a job id that is already running, and for an image that declares volumes. `DockerEngineFailed` when the socket is missing, the engine does not answer, refuses a call (with the engine's message) or answers a body this client cannot read (a proxy log whose frames do not add up included). `JobOutputRefused` for an output entry that is a link, a folder or anything else but a plain file, or that cannot be read, for an output of more than 1000 entries, and for an output of more than 16 MiB in total (`JobOutputDirectories::MAX_FILES`, `MAX_BYTES`). `JobEventNotRecorded` when the ledger refuses the job's end.
 
@@ -22,7 +24,7 @@
 | Setting | Value | Why |
 |---|---|---|
 | `ReadonlyRootfs` | `true` | nothing outside the work area, the output directory and a kept folder can be written |
-| `Tmpfs` | `/work` (`rw,nosuid,nodev,uid=<uid>,gid=<gid>,mode=0700`, the ids of `User`) | the work area, gone with the container, and only the job's own: Docker otherwise gives the tmpfs the mode of the folder it creates for `WorkingDir` in an image without `/work`, root's 755, and the job could not write (#4700) |
+| `Tmpfs` | `/work` (`rw,exec,nosuid,nodev,uid=<uid>,gid=<gid>,mode=0700`, the ids of `User`) | `exec`, because Docker otherwise mounts a tmpfs `noexec` and no job could run a script of the project, such as `bin/check` (exit code 126, #6011); the job runs code it is given anyway, so `noexec` would protect nothing. The work area, gone with the container, and only the job's own: Docker otherwise gives the tmpfs the mode of the folder it creates for `WorkingDir` in an image without `/work`, root's 755, and the job could not write (#4700) |
 | `Entrypoint` | `/bin/sh -c <docker/job/start-check.sh> intakt-start-check <mark>`, the script's text read from the project folder for each job, and a mark of 32 hex digits from `random_bytes()`, new for every run | the [start check](#start-check) runs before the job's command in any image with a POSIX shell; the image's own entrypoint is not used |
 | `Cmd` | the inputs' container paths, `--`, then the job's command | the start check checks each input, then runs the command with `exec` |
 | `Env` | `HOME=/work`, `TMPDIR=/work`, `INTAKT_JOB_ID=<id>`, `INTAKT_JOB_OUTPUT=/output` only, with a kept folder `INTAKT_JOB_KEPT=/kept`, and with an allowlist `INTAKT_JOB_EGRESS=<hosts, space-separated>` and `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` set to `http://egress-proxy:3128` | a wiped home and own caches per job, no credential |
@@ -107,23 +109,33 @@ The proxy is the job's only way out. `Infrastructure/EgressProxyDefinition::squi
 
 ### The login gateway
 
-A job whose `JobEgress` holds an `EgressLogin` (a build with a login; `JobEgress::signedInWith()` refuses a host outside the allowlist) gets a second listener in the same proxy container: `docker/egress-proxy/login-gateway.mjs`, run by `node` on port 3129. `EgressProxyDefinition` passes the port, the vendor's `https://` origin, the job's pass and the login in the proxy's environment. The entrypoint pipes the pass and the login to the gateway's standard input and unsets the login.
+A job whose `JobEgress` holds an `EgressLogin` (a build or a Claude Code review with a login; `JobEgress::signedInWith()` refuses a host outside the allowlist) gets a second listener in the same proxy container: `docker/egress-proxy/login-gateway.mjs`, run by `node` on port 3129. `EgressProxyDefinition` passes the port, the vendor's `https://` origin, the job's pass and the login in the proxy's environment. The entrypoint pipes the pass and the login to the gateway's standard input and unsets the login.
 
 The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names.
 
-It refuses `TRACE` and a target that does not start with `/` (400), and answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
+With the pass, it forwards two operations and answers every other request with 403, before it opens a connection to the vendor:
+
+- `POST /v1/messages`: a turn of the model, also for the CLI's sub-agents and its web search;
+- `POST /v1/messages/count_tokens`: the size of a text, which the CLI asks for before it takes a large file into the session.
+
+The list is `OPERATIONS` in the gateway, and no setting changes it. The method and the path must match exactly as sent: another letter case, an encoded letter, a slash more or a `..` is refused. A query such as the CLI's `?beta=true` is forwarded and not judged. Neither is the body.
+
+The two come from Claude Code 2.1.354, the version of the job image, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login. A review session of the same version, through `review.sh`, sent `POST /v1/messages` alone.
+
+The gateway answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 
 #### The owner's check
 
-No real login has been tried through the gateway, and no engine has run the image with it. Only the owner can check both, before #5877 lets builds start:
+No real login has been tried through the gateway, no engine has run the image with it, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these, before #5877 lets builds start and before an install that reviews in jobs takes the version that signs Claude Code reviews in here (#5975):
 
 1. Build the image: `docker build -t intakt-egress-proxy docker/egress-proxy`.
 2. Write a file with two lines: any pass, then the real login. Start the gateway with it: `docker run --rm -i --entrypoint node -p 127.0.0.1:3129:3129 intakt-egress-proxy /usr/local/lib/intakt/login-gateway.mjs 3129 https://api.anthropic.com < <file>`.
-3. In another shell, set `ANTHROPIC_BASE_URL` to `http://127.0.0.1:3129` and `CLAUDE_CODE_OAUTH_TOKEN` to the pass, then run `claude -p "say ok"`.
-4. Expect an answer, and `login gateway: listens on port 3129` as the gateway's only output. An answer 502 means that the gateway got no trusted connection to the vendor. Then stop the container and delete the file.
-5. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
+3. In another shell, set `ANTHROPIC_BASE_URL` to `http://127.0.0.1:3129`, `CLAUDE_CODE_OAUTH_TOKEN` to the pass and, as the job does, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to `1`, then run `claude -p "Run the command date and tell me its output" --allowedTools Bash`.
+4. Expect an answer with the date, and `login gateway: listens on port 3129` as the gateway's only output. A 502 means that the gateway got no trusted connection to the vendor, a 403 with `the gateway does not forward this operation` that the CLI needs an operation the list lacks.
+5. Run `curl -i -H "Authorization: Bearer <pass>" http://127.0.0.1:3129/v1/models` and expect that 403. Then stop the container and delete the file.
+6. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
 
 ### Refused requests
 
@@ -135,7 +147,7 @@ Only refused requests are logged (`access_log none` for the allowed tunnels and 
 
 Each distinct refusal (method and target, a target of printable ASCII, cut to 255 bytes) becomes one `job_egress_refused` event (`job`, `method`, `target`) before `job_ended`, at most 20 per job (`EgressLog::MAX_REFUSALS`).
 
-A review job can put its login in an address it asks for, and the ledger is append-only. A build job cannot read its login, so for it this is a second fence. So `HeldLogin::redactedIn()` replaces the login in the whole target with `[redacted]` first; only then are equal refusals dropped and the target cut, so a cut inside the login leaves no part of it.
+A Codex review job can put its login in an address it asks for, and the ledger is append-only. A build or Claude Code review job cannot read its login, so for it this is a second fence. So `HeldLogin::redactedIn()` replaces the login in the whole target with `[redacted]` first; only then are equal refusals dropped and the target cut, so a cut inside the login leaves no part of it.
 
 The login is found in any letter case, because Squid logs a host in lower case, and percent-encoded. A login the job split or encoded in another way is not found.
 
@@ -244,6 +256,10 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid` and installs `ca-certificates`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
-`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the refusals, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
+`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.
+
+The need for the work area's `exec` comes from a run that issue #6011 records, made on a real engine before the option was in this code: release v0.5.39 without `exec` ended `bin/check` with `Permission denied` and exit code 126, and with `exec` added and nothing else changed `bin/check --fast` ran all its gates.
+
+The definition as it is now has not run on a real engine yet. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.

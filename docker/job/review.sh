@@ -1,7 +1,10 @@
 #!/bin/sh
 # The review job's command: one reviewer reads a read-only checkout of the exact head and reaches only its vendor through the job's proxy.
-# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder>]]]]
-# Refuses with exit 1, before the CLI runs, a login that cannot be read, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
+# Usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder> [<login gateway> <pass>]]]]]
+# With a login gateway (claude_code only; the four slots before it may then be empty), the CLI sends its requests to that address in the job's proxy (docker/egress-proxy/login-gateway.mjs)
+# with the pass as CLAUDE_CODE_OAUTH_TOKEN; the account's login itself is nowhere in this job, because whatever the CLI can read, a command it starts can read too.
+# The login file is codex's alone: the gateway signs in to Claude Code's vendor only, so codex still gets its login in the job.
+# Refuses with exit 1, before the CLI runs, a login that cannot be read, a login file for claude_code, a login gateway for codex or without its pass, a git older than 2.40, a checkout that is a link or writable, carries a repository setting a clone does not write,
 # is not at <head> or differs from it, a job without the proxy, HOME or the CLI, and an answer file or a checkout it cannot open; otherwise runs the provider's CLI (claude_code or codex) in the checkout.
 # The one exception to "differs from it": with a diff file name (the login slot may then be empty), the checkout's root holds that one plain,
 # regular, untracked file with the whole diff of a review whose prompt cut it; any other name, a link, a folder or a path the head holds is refused.
@@ -64,8 +67,8 @@ refuse() {
     exit 1
 }
 
-if [ "$#" -lt 5 ] || [ "$#" -gt 9 ]; then
-    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder>]]]]'
+if [ "$#" -lt 5 ] || [ "$#" -gt 11 ]; then
+    refuse 'usage: review.sh <checkout> <head> <prompt file> <provider> <model> [<login file> [<diff file name> [<diff reader> [<probe folder> [<login gateway> <pass>]]]]]'
 fi
 
 arguments="$#"
@@ -78,6 +81,8 @@ login="${6:-}"
 diff_file="${7:-}"
 reader="${8:-}"
 probes="${9:-}"
+gateway="${10:-}"
+pass="${11:-}"
 index="${TMPDIR:-/work}/review-index"
 hooks="${TMPDIR:-/work}/review-hooks"
 attributes="${TMPDIR:-/work}/review-attributes"
@@ -97,6 +102,9 @@ harden_environment() {
     GIT_CONFIG_NOSYSTEM=1
     GIT_ATTR_NOSYSTEM=1
     export GIT_CONFIG_GLOBAL GIT_CONFIG_NOSYSTEM GIT_ATTR_NOSYSTEM
+    # Whatever the image sets, because Codex names a spent plan's reset in local time without its zone, and Intakt reads it as UTC.
+    TZ=UTC
+    export TZ
 }
 
 # The job's internal network has no other way out, and with no bypass list every request of the CLI goes through the proxy.
@@ -291,6 +299,28 @@ require_the_diff_file() {
     fi
 }
 
+# Each way of signing in with its own provider alone, so a login file can never put the account's login back where Claude Code's commands could read it.
+# A gateway without its pass would refuse every request of the CLI, so the job says so before it starts one.
+require_the_providers_own_way_to_sign_in() {
+    if [ "$provider" = claude_code ] && [ -n "$login" ]; then
+        refuse 'a login file is given to codex alone'
+    fi
+    if [ -z "$gateway" ] && [ -z "$pass" ] && [ "$arguments" -lt 10 ]; then
+        return
+    fi
+    if [ "$provider" != claude_code ]; then
+        refuse 'a login gateway is given to claude_code alone'
+    fi
+    if [ -z "$gateway" ]; then
+        refuse 'the login gateway has no address'
+    fi
+    if [ -z "$pass" ]; then
+        refuse 'the login gateway has no pass'
+    fi
+    gateway_host="${gateway#*://}"
+    gateway_host="${gateway_host%%:*}"
+}
+
 # Read before the CLI starts, so a failed or empty read refuses the job instead of letting the CLI fall back to another login.
 # Kept unexported, and unset first, because a variable the image exports under this name would stay exported with the login in it.
 read_the_login() {
@@ -301,9 +331,9 @@ read_the_login() {
     fi
 }
 
-# An API key or another address of the image would win over the login.
+# An API key, another login or another address of the image would win over the gateway.
 drop_the_images_logins() {
-    if [ -n "$login" ]; then
+    if [ -n "$gateway" ]; then
         unset ANTHROPIC_API_KEY ANTHROPIC_AUTH_TOKEN ANTHROPIC_BASE_URL CLAUDE_CODE_OAUTH_TOKEN
     fi
 }
@@ -317,29 +347,31 @@ place_the_codex_login() {
 
 # Only reads of the checkout for Claude Code, and no settings, so neither the head's settings nor a hook can give it more. dontAsk refuses whatever the
 # allow rule does not name, a committed link out of the checkout included, because the CLI checks the place a link leads to as well; the deny rules
-# name where the login is (its file, the CLI's environment) and what else the job holds, so no read of them works whatever another rule allows.
+# name where codex's login is mounted, the CLI's environment and what else the job holds, so no read of them works whatever another rule allows.
+# They are the second fence: the CLI enforces them on itself, so the login is kept out of the job instead of behind them.
 # In a rule, // starts an absolute path.
 run_claude_code() {
     set -- -p --model "$model" --output-format stream-json --verbose --tools Read,Grep,Glob --permission-mode dontAsk \
         --allowedTools "Read(/$checkout/**)" \
-        --disallowedTools "Read(/${login:-/input/login})" "Read(/$prompt)" "Read(/$output/**)" "Read(/$HOME/**)" 'Read(//proc/**)' 'Read(//dev/**)' 'Read(//sys/**)' \
+        --disallowedTools 'Read(//input/login)' "Read(/$prompt)" "Read(/$output/**)" "Read(/$HOME/**)" 'Read(//proc/**)' 'Read(//dev/**)' 'Read(//sys/**)' \
         --setting-sources '' --strict-mcp-config --no-session-persistence
     # The probe tool is its one MCP server, allowed by its own rule, because dontAsk refuses a tool no rule names; --strict-mcp-config keeps every other server out.
     if [ -n "$probes" ]; then
         set -- "$@" --mcp-config "{\"mcpServers\":{\"intakt_probe\":{\"type\":\"stdio\",\"command\":$probe_command,\"args\":[$probe_arguments]}}}" \
             --allowedTools 'mcp__intakt_probe__run_probe'
     fi
-    # Into the CLI's environment alone, never on a command line and in no other command's environment.
-    if [ -n "$login" ]; then
-        CLAUDE_CODE_OAUTH_TOKEN="$token" claude "$@"
+    # The job's proxy stands for every other host, and the gateway's alone is reached without it, because Squid opens tunnels to the allowlist only.
+    if [ -n "$gateway" ]; then
+        ANTHROPIC_BASE_URL="$gateway" CLAUDE_CODE_OAUTH_TOKEN="$pass" NO_PROXY="$gateway_host" no_proxy="$gateway_host" claude "$@"
     else
         claude "$@"
     fi
 }
 
 # Codex enables its shell and other tools by default, so each is switched off by name, as for the in-process Codex reviewer.
+# Its login is in the job, so these switches and the two MCP servers, which take no path, are all that keeps the model from it: a tool switched back on could read auth.json.
 run_codex() {
-    # Into the CLI's environment alone, as for Claude Code; a key of the image is dropped before, because it would win over the login.
+    # Into the CLI's environment alone; a key of the image is dropped before, because it would win over the login.
     if [ -n "$login" ]; then
         CODEX_HOME="$codex_home" run_codex_cli
     else
@@ -460,6 +492,7 @@ fi
 if { [ "$#" -eq 6 ] || [ -n "$login" ]; } && { [ ! -f "$login" ] || [ ! -r "$login" ] || [ ! -s "$login" ]; }; then
     refuse 'the login cannot be read'
 fi
+require_the_providers_own_way_to_sign_in
 # With a probe folder the diff file name and the reader may be empty, but a reader still needs a diff file.
 if [ "$#" -ge 7 ] && { [ "$#" -lt 9 ] || [ -n "$diff_file" ]; }; then
     require_a_diff_file_name
@@ -467,7 +500,8 @@ if [ "$#" -ge 7 ] && { [ "$#" -lt 9 ] || [ -n "$diff_file" ]; }; then
 elif [ -n "$reader" ]; then
     refuse 'a diff reader needs a diff file'
 fi
-if [ "$#" -eq 9 ]; then
+# With a login gateway behind it the probe folder's slot may be empty too.
+if [ "$#" -eq 9 ] || [ -n "$probes" ]; then
     require_the_probe_tool
 fi
 require_a_recent_git
@@ -478,9 +512,7 @@ require_the_head
 require_no_change
 if [ -n "$login" ]; then
     read_the_login
-    if [ "$provider" = codex ]; then
-        place_the_codex_login
-    fi
+    place_the_codex_login
 fi
 
 prepare_the_cli

@@ -26,7 +26,7 @@ final readonly class LedgerMarkedBlockers implements MarkedBlockers
     ) {
     }
 
-    // Logged, never thrown, because the labels are written already and the head's admission must go on; only the stall check misses such a head.
+    // Logged, never thrown, because the labels are written already and the head's admission must go on; only the stall check and the landing order miss such a head.
     public function record(MarkedBlocker $blocker): void
     {
         $payload = json_encode([
@@ -39,7 +39,7 @@ final readonly class LedgerMarkedBlockers implements MarkedBlockers
         $appended = $this->ledger->append(new LedgerEvent(LedgerEventKind::BlockerMarked, $payload));
 
         if (!$appended->succeeded()) {
-            $this->logger->error('Could not record a marked blocker, so its stall check does not see this head.', ['project' => $blocker->project, 'change' => $blocker->change, 'head' => $blocker->head, 'reason' => $appended->failure]);
+            $this->logger->error('Could not record a marked blocker, so the stall check and the landing order do not see this head.', ['project' => $blocker->project, 'change' => $blocker->change, 'head' => $blocker->head, 'reason' => $appended->failure]);
         }
     }
 

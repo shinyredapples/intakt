@@ -16,6 +16,7 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerTaskEvents;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerTaskReport;
 use Intakt\Core\ReviewerForLoop\Infrastructure\RecordedMoment;
 use Intakt\Core\ReviewerForLoop\Infrastructure\TaskEvent;
+use Intakt\Core\ReviewerForLoop\UseCase\TaskReport\FiguresInWords;
 use Intakt\Core\ReviewerForLoop\UseCase\TaskReport\LoopSection;
 use Intakt\Core\ReviewerForLoop\UseCase\TaskReport\TaskReportCommand;
 use Intakt\Core\ReviewerForLoop\UseCase\TaskReport\TaskReportInput;
@@ -44,6 +45,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 #[CoversClass(TaskReportCommand::class)]
 #[CoversClass(TaskReportInput::class)]
 #[CoversClass(LoopSection::class)]
+#[CoversClass(FiguresInWords::class)]
 #[UsesClass(LedgerTaskReport::class)]
 #[UsesClass(LedgerTaskEvents::class)]
 #[UsesClass(TaskEvent::class)]
@@ -191,7 +193,11 @@ final class TaskReportOnSqliteTest extends KernelTestCase
         $this->step(['task' => '42', 'run' => 'run-1', 'step' => 'pull_request', 'change' => self::CHANGE]);
         $this->round('a1', 'changes');
         $this->row(LedgerEventKind::HeadRed, ['change' => self::LOOP_CHANGE, 'head' => 'a1', 'reason' => 'usage limit reached, resets at 18:00']);
+        $this->call('call-1', ['round' => 'round-a1'], ['prompt' => 3000, 'completion' => 200, 'remaining' => 98765, 'remaining_minute' => 4321]);
         $this->round('b2', 'approve');
+        $this->call('call-2', ['round' => 'round-b2'], ['prompt' => 900, 'completion' => 100]);
+        $this->row(LedgerEventKind::ReviewCyclesHandedOver, ['change' => self::LOOP_CHANGE, 'head' => 'b2', 'cause' => 'review_cycles', 'cycles' => 5, 'limit' => 5]);
+        $this->row(LedgerEventKind::HeadSplitRequested, ['change' => 'https://github.com/acme/alpha/pull/12', 'head' => 'c3', 'characters' => 700001, 'limit' => 600000]);
 
         $tester = $this->report(['--until' => '2026-12-21T00:00:00Z', '--loop' => 'Loop[bot]']);
 
@@ -210,39 +216,66 @@ final class TaskReportOnSqliteTest extends KernelTestCase
             merged tasks: 1; cycles to merge per merged task: 1.0; tokens per merged task: 500
 
             Tasks of the other loop, same week
-             ------ ------------ -------------- -----------------
-              task   builds       send-backs     cycles to merge
-             ------ ------------ -------------- -----------------
-              #81    at least 2   1              2
-              #83    at least 1   not recorded   -
-             ------ ------------ -------------- -----------------
+             ------ ------------ -------------- -------------------------- ----------------- ---------------
+              task   builds       send-backs     hand-overs by cause        cycles to merge   tokens
+             ------ ------------ -------------- -------------------------- ----------------- ---------------
+              #81    at least 2   1              at least review_cycles 1   2                 at least 4200
+              #83    at least 1   not recorded   at least split_tier 1      -                 -
+             ------ ------------ -------------- -------------------------- ----------------- ---------------
 
             Intakt and the other loop
-             --------------------------------- -------- ------------
+             --------------------------------- -------- ----------------------------------------
               measure                           Intakt   other loop
-             --------------------------------- -------- ------------
+             --------------------------------- -------- ----------------------------------------
               tasks                             1        2
               builds                            1        at least 3
               send-backs                        0        at least 1
+              hand-overs by cause               none     at least review_cycles 1, split_tier 1
               merged tasks                      1        1
               cycles to merge per merged task   1.0      2.0
-             --------------------------------- -------- ------------
+              tokens per merged task            500      at least 4200
+             --------------------------------- -------- ----------------------------------------
 
-            The other loop's send-backs are the heads Intakt's review or a failed CI run sent back and a newer head followed. "not recorded" means that neither the ledger nor GitHub holds the figure.
+            The other loop's send-backs are the heads Intakt's review or a failed CI run sent back and a newer head followed.
+            Its hand-overs are those Intakt recorded on its pull requests, and its tokens those of Intakt's reviews that counted for it. What the loop itself handed over or used is not in them.
+            "not recorded" means that this report finds the figure neither in the ledger nor in GitHub's list of pull requests.
             pull requests of the other loop that close no issue, left out: 1
 
             TEXT, implode("\n", array_map(rtrim(...), explode("\n", $tester->getDisplay()))));
     }
 
-    public function testAnIncompleteListingPrintsTheMergedTasksAndCyclesAsNotRecorded(): void
+    public function testALoopWithoutARecordedHandOverOrReviewCallShowsBothAsNotRecorded(): void
+    {
+        $this->history($this->pastPull(9, new IssueNumbers(81), ['merged' => '2026-12-17T10:00:00Z']));
+
+        $lines = $this->linesOfTheLoopReport();
+
+        self::assertContains('#81 at least 1 not recorded not recorded at least 1 not recorded', $lines);
+        self::assertContains('hand-overs by cause none not recorded', $lines);
+        self::assertContains('tokens per merged task - not recorded', $lines);
+    }
+
+    public function testAnAverageOfTokensThatIsOnlyAMinimumIsRoundedDown(): void
+    {
+        $merged = ['merged' => '2026-12-17T10:00:00Z'];
+        $this->history($this->pastPull(10, new IssueNumbers(82), $merged), $this->pastPull(9, new IssueNumbers(81), $merged));
+        $this->at('2026-12-15T10:00:00Z');
+        $this->round('a1', 'approve');
+        $this->call('call-1', ['round' => 'round-a1'], ['prompt' => 2, 'completion' => 1]);
+
+        self::assertContains('tokens per merged task - at least 1', $this->linesOfTheLoopReport());
+    }
+
+    public function testAnIncompleteListingPrintsTheMergedTasksCyclesAndTokensAsNotRecorded(): void
     {
         $this->listing(new PastPullRequests([$this->pastPull(9, new IssueNumbers(81), ['merged' => '2026-12-17T10:00:00Z'])], false));
 
         $lines = $this->linesOfTheLoopReport();
 
-        self::assertContains('#81 at least 1 not recorded not recorded', $lines);
+        self::assertContains('#81 at least 1 not recorded not recorded not recorded not recorded', $lines);
         self::assertContains('merged tasks 0 not recorded', $lines);
         self::assertContains('cycles to merge per merged task - not recorded', $lines);
+        self::assertContains('tokens per merged task - not recorded', $lines);
         self::assertContains('GitHub lists more pull requests than this report reads, so the oldest ones are missing and the merged tasks cannot be told.', $lines);
     }
 
@@ -252,12 +285,13 @@ final class TaskReportOnSqliteTest extends KernelTestCase
 
         $lines = $this->linesOfTheLoopReport();
 
-        self::assertContains('No pull request of a task was opened, sent back or merged in this week.', $lines);
+        self::assertContains('No pull request of a task was opened, sent back, handed over or merged in this week.', $lines);
         self::assertContains('tasks 0 0', $lines);
         self::assertContains('builds 0 not recorded', $lines);
         self::assertContains('send-backs 0 0', $lines);
         self::assertContains('merged tasks 0 0', $lines);
         self::assertContains('cycles to merge per merged task - -', $lines);
+        self::assertContains('tokens per merged task - -', $lines);
     }
 
     public function testAnAverageOfCyclesThatIsOnlyAMinimumIsRoundedDown(): void

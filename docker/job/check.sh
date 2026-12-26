@@ -1,6 +1,6 @@
 #!/bin/sh
 # The check job's command, so the builder's own run of the checks is never what lets a change through.
-# Usage: check.sh <mirror> <bundle> <branch> [--no-gates-cache | --gates-cache <variable> <gate step> <static gates command> [--warm-from <saved cache> <commit of main> <age in minutes>]] [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
+# Usage: check.sh <mirror> <bundle> <branch> [--no-gates-cache | --gates-cache <variable> <gate step> [--warm-from <saved cache> <commit of main> <age in minutes>]] [--dependencies <snapshot> <platform> <platform probe> <install step> <generate step> <lock file> <blob> [<lock file> <blob> ...]] -- <step> [step ...]
 #    or: check.sh <mirror> --main <commit> [--gates-cache ...] [--dependencies ...] -- <step> [step ...], for main's head, which no bundle brings
 # The result goes to files in INTAKT_JOB_OUTPUT, the job's only way to hand its result back.
 set -u
@@ -11,7 +11,6 @@ branch="$3"
 shift 3
 cache_variable=''
 gate_step=''
-static_gates=''
 names_cache=0
 warm_from=''
 warm_commit=''
@@ -23,8 +22,7 @@ elif [ "${1-}" = '--gates-cache' ]; then
     names_cache=1
     cache_variable="$2"
     gate_step="$3"
-    static_gates="$4"
-    shift 4
+    shift 3
     if [ "${1-}" = '--warm-from' ]; then
         warm_from="$2"
         warm_commit="$3"
@@ -65,9 +63,6 @@ output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
 log="$output/check.log"
 kept="${INTAKT_JOB_KEPT:-/kept}"
-# Must stay the limits of JobOutputDirectories (all files of a job's output) and FinishedGates (the list of static gates), in bytes.
-output_limit=16777216
-static_gates_limit=65536
 main=''
 merged=''
 
@@ -134,7 +129,6 @@ merge_main() {
 }
 
 result() {
-    drop_static_gates_without_room
     printf '%s\n' "$1" > "$output/check-result"
 }
 
@@ -152,26 +146,6 @@ forget_step_start() {
     rm -f -- "$output/check-step" 2> /dev/null || printf '' 2> /dev/null > "$output/check-step"
 }
 
-# The gates the checked tree calls static, written before they run, so a check stopped during or after them still names what had to finish.
-# A list that fails or is too long leaves no file and changes nothing else, because it only decides whether the cache is kept.
-# Made outside the output and cut one byte past its limit, because the runner refuses the whole result of a job whose output is too large.
-list_static_gates() {
-    listing="${TMPDIR:-/work}/static-gates"
-    {
-        { sh -c "$static_gates" < /dev/null || : > "$listing.failed"; } | head -c "$((static_gates_limit + 1))" > "$listing"
-        if [ ! -e "$listing.failed" ] && [ "$(wc -c < "$listing")" -le "$static_gates_limit" ]; then
-            cp -- "$listing" "$output/static-gates" || rm -f -- "$output/static-gates"
-        fi
-    } 2> /dev/null
-}
-
-# The log goes first, because a log that fits the runner's limit only without the list would otherwise lose the check its result; 1024 bytes are left for the small files beside it.
-drop_static_gates_without_room() {
-    if [ -n "$cache_variable" ] && [ "$(wc -c < "$log")" -gt "$((output_limit - static_gates_limit - 1024))" ]; then
-        rm -f -- "$output/static-gates"
-    fi
-}
-
 # Copied and never used where it is mounted, because the analysers write into the cache they read.
 # Into the kept folder and not the work area, because that is memory, and because the analysers' settings then hold the path they had in main's check.
 warm_the_cache() {
@@ -184,7 +158,7 @@ warm_the_cache() {
         return
     fi
     printf "the gates cache of main's head %s could not be copied, so the analysers start from an empty one\n" "$warm_commit"
-    # Without the variable when a part stays, because half a cache can fail an analyser, and no list of static gates is then left to save it by.
+    # Without the variable when a part stays, because half a cache can fail an analyser, and the mark that lets the folder be saved is then never left.
     if ! empty_the_cache; then
         printf 'the partial copy of the gates cache could not be removed, so the check runs without its folder\n'
         cache_variable=''
@@ -198,8 +172,10 @@ empty_the_cache() {
 }
 
 # The cache variable for the gate step only, because no other step keeps results there.
+# The mark goes first, so a check stopped during the step still leaves it, and it is empty, so it takes no room from the log; one that cannot be written costs only the save.
 run_step() {
     if [ -n "$cache_variable" ] && [ "$1" = "$gate_step" ]; then
+        printf '' 2> /dev/null > "$output/gates-cache-used"
         env "$cache_variable=$kept" sh -c "$1"
     else
         sh -c "$1"
@@ -343,10 +319,6 @@ for step in "$@"; do
     # The gate's own install only, because the copied snapshot already holds what it installs and the generate step makes the files that depend on this tree.
     if [ "$copied" -eq 1 ] && [ "$step" = "$install_step" ]; then
         step="$generate_step"
-    fi
-    # Main's check only, because no other check's cache is ever saved, so nothing reads its list.
-    if [ "$bundle" = '--main' ] && [ -n "$cache_variable" ] && [ "$step" = "$gate_step" ]; then
-        list_static_gates
     fi
     printf '$ %s\n' "$step" >> "$log"
     # Where the step's output starts in the log, because a header line in it is text any step can print too.

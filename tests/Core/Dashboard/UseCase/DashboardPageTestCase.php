@@ -23,6 +23,7 @@ use Intakt\Core\Server\Contract\ServerReading;
 use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Core\Watcher\Contract\GreenHeads;
 use Intakt\Core\Watcher\Infrastructure\StoredGreenHeads;
+use Intakt\Tests\Core\Merge\LedgerLandingOrder;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\NoStoredReviewers;
@@ -175,6 +176,6 @@ abstract class DashboardPageTestCase extends WebTestCase
         $slots->executeStatement('CREATE TABLE landing_slot (project TEXT PRIMARY KEY, change_id TEXT, head TEXT, taken_at TEXT, job_started_at TEXT, turn INTEGER NOT NULL DEFAULT 0, merged TEXT, merged_turn INTEGER, merge_shown_at TEXT, content_before_push TEXT, merged_main TEXT)');
         $slots->executeStatement('CREATE TABLE landing_head (project TEXT, change_id TEXT, head TEXT, ready_at TEXT, PRIMARY KEY (project, change_id))');
         $this->landing = new LandingSlots($slots);
-        $container->set(StoredLandingBoards::class, new StoredLandingBoards($this->landing));
+        $container->set(StoredLandingBoards::class, new StoredLandingBoards($this->landing, LedgerLandingOrder::over($this->ledger)));
     }
 }

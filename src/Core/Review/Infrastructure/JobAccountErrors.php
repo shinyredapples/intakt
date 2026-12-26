@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Psr\Log\LoggerInterface;
@@ -19,6 +20,7 @@ final readonly class JobAccountErrors
 {
     public function __construct(
         private CodexAccountErrors $accountErrors,
+        private AccountCooldowns $cooldowns,
         private LoggerInterface $logger,
     ) {
     }
@@ -49,6 +51,20 @@ final readonly class JobAccountErrors
         $account = $expired->login->account;
 
         return $this->carrying($account, $expired->failure, fn () => $this->accountErrors->rejectionOfTakenOut($account));
+    }
+
+    // Typed and cooled down as a platform's limit on a plan without a reset. Read back, because the store logs a window it could not save instead of throwing, and a reviewer that starts again would then meet the same account at once.
+    /**
+     * @return ($failure is ReviewJobFailure ? ReviewJobFailure : ReviewJobFailure|UnreadableJobAnswer)
+     */
+    public function afterASpentClaudeCodePlan(Account $account, #[SensitiveParameter] ?string $message, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
+    {
+        return $this->carrying($account, $failure, function () use ($account, $message): ?RateLimitExceededException {
+            new ReviewJobWarnings($this->logger)->ofASpentPlan($account);
+            $this->cooldowns->coolDownUntilPlanResets($account, $message);
+
+            return $this->cooldowns->isCoolingDown($account) ? new RateLimitExceededException(errorMessage: 'The Claude Code plan reached its usage limit.') : null;
+        });
     }
 
     // A cooldown that cannot be written is logged and not thrown, because its exception would replace the job's failure and with it the usage and stage that settle the call; the account's next call meets the same error again.

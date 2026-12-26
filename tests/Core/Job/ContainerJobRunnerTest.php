@@ -156,10 +156,23 @@ final class ContainerJobRunnerTest extends TestCase
         $host = $this->engine->definitionOf('build-1')['HostConfig'];
         self::assertIsArray($host);
         self::assertTrue($host['ReadonlyRootfs']);
-        self::assertSame(['/work' => sprintf('rw,nosuid,nodev,uid=%d,gid=%d,mode=0700', posix_getuid(), posix_getgid())], $host['Tmpfs']);
+        self::assertSame(['/work' => sprintf('rw,exec,nosuid,nodev,uid=%d,gid=%d,mode=0700', posix_getuid(), posix_getgid())], $host['Tmpfs']);
         self::assertSame(['ALL'], $host['CapDrop']);
         self::assertSame(['no-new-privileges'], $host['SecurityOpt']);
         self::assertSame('none', $host['NetworkMode']);
+    }
+
+    // Tested by name, because Docker mounts a tmpfs noexec unless its options say exec, and the fake engine mounts nothing that would show it.
+    public function testTheWorkAreaLetsAJobRunTheProjectsOwnScripts(): void
+    {
+        $this->whenJobRuns($this->spec('build-1'));
+
+        $host = $this->engine->definitionOf('build-1')['HostConfig'];
+        self::assertIsArray($host);
+        self::assertIsArray($host['Tmpfs']);
+        self::assertIsString($host['Tmpfs']['/work']);
+        self::assertContains('exec', explode(',', $host['Tmpfs']['/work']));
+        self::assertNotContains('noexec', explode(',', $host['Tmpfs']['/work']));
     }
 
     public function testAJobLogsToAReadableDriverInBlockingModeWhateverTheDaemonDefaultIs(): void

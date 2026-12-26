@@ -390,7 +390,7 @@ It decides through `JobVerdict::counted()`, by the answering provider: for a `co
 
 When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the job ends in `ReviewJobFailure::tokenExpired()` and no new job is tried on that login. It carries the rejected login as its account error when the account's cooldown was stored.
 
-**A job that ended on an account error does not fail its reviewer at once** (#5982). When a `codex` job's failure carries an account error (`ReviewJobFailed::accountError()`), the vendor throws that error typed, after the usage is settled. A spent plan moves the reviewer to another account or the tier's substitute in the same round, or lets it wait; a rejected login takes the path of a rejected key ([Account errors of a Codex job](review-job.md#account-errors-of-a-codex-job)).
+**A job that ended on an account error does not fail its reviewer at once** (#5982, #5990). When a job's failure carries an account error (`ReviewJobFailed::accountError()`), the vendor throws that error typed, after the usage is settled. A spent `codex` or `claude_code` plan moves the reviewer to another account or the tier's substitute in the same round, or lets it wait; a rejected `codex` login takes the path of a rejected key ([Account errors of a job](review-job.md#account-errors-of-a-job)).
 
 **Any other failed job fails its reviewer.** `ReviewJobFailure` implements `Review/Contract/ReviewJobFailed`, which without an account error passes through the vendor unchanged and is never retried there. `ReviewWithReviewerHandler` catches it and calls `ReviewerLeases::recordFailure()` with `keySafeInWords()`: fixed words for each way a job ends, such as `the review job ran out of time`, never the job's log. It does not ask `Connectivity`, so a job that timed out fails also while offline (`FailedReviewJobTest`).
 
@@ -1011,7 +1011,7 @@ The success path is unchanged: the `judge` transition queues `PublishVerdict` (`
 
 **Retrying an unpublished verdict** (issue #5351, part 1 of #5193). The same listener also calls `ReviewRound::armPublicationRetry()` in the judging transaction, so the round stores `publication_retry_at` (the clock plus 5 minutes) and `publication_retries` (0) with its judgement; migration `Version20261220110000` adds both columns, and a round judged before it has no deadline and reads as due.
 
-Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the two hand-over recoveries, so one failure stops none of the others).
+Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the three hand-over recoveries, so one failure stops none of the others).
 
 `RecoverVerdictPublication` acts only in `reviewer-for-loop` mode. It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and a round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
 
@@ -1133,7 +1133,7 @@ A withdrawal Review refuses stays owed and is sent again on the next try, and th
 
 One transaction stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. The round start took the head's entry, so a head without one gets a new parked entry with the reason (issue #5419).
 
-It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head.
+It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head, and `intakt:review:retry` [boots the same head again](boot-step.md#a-boot-someone-asks-for).
 
 Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a refused package download up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
 
@@ -1215,7 +1215,7 @@ An `Error` status is still published but carries no verdict, so it is never reco
 
 That holds when the blocked `Error` comes with the comment that names each reviewer's reason (every vote `blocked`, issue #5192): the comment has no verdict block, so the round stays unpublished and its retry applies.
 
-The `Error` of a head handed over at its [cycle limit](lanes.md#the-published-hand-over) or for its [size](lanes.md#the-published-size-hand-over) belongs to no round, so it records nothing either.
+The `Error` of a head handed over at its [cycle limit](lanes.md#the-published-hand-over), for its [size](lanes.md#the-published-size-hand-over) or for a [failed boot](boot-step.md#the-published-boot-hand-over) belongs to no round, so it records nothing either.
 
 The record sets the round's `published_status` column to the `HeadStatus` the forge took (`success`, `failure` or `pending`), its `published_status_at` column to the clock's moment (one microsecond later when the clock reads a whole second, see below), and its `published_at` column to the marker `1970-01-01 00:00:00`, under the round's row lock (`KeptPublication::taken()`; migrations `Version20261125100000` and `Version20261212110000`, all nullable, with no backfill). `ReviewRound::publishedAt()` gives the moment itself.
 

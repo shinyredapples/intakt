@@ -9,7 +9,7 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:review:retry', description: 'Start a fresh review round on the current head of an open watched pull request that has no published verdict or one with status error; it approves nothing and skips no check')]
+#[AsCommand(name: 'intakt:review:retry', description: 'Start a fresh review round on the current head of an open watched pull request that has no published verdict or one with status error, or that is parked for a failed boot and boots now; it approves nothing and skips no check')]
 final readonly class RetryReviewCommand
 {
     public function __construct(private RetryReview $retry)

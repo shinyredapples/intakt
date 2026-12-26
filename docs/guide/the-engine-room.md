@@ -7,10 +7,10 @@ The dashboard and the logs use a handful of words for the loop's machinery: lane
 Think of a workshop: each bench does one job at a time.
 
 - A **build slot** is a bench where a Developer works on one task. A project can have one or more.
-- The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits until a review ends.
-- The **landing step** lets approved work through one at a time per project. It merges main in, waits up to 20 minutes for CI, then moves main to exactly that version.
+- The **review lane** is where finished work is reviewed, then handed to the landing step. Each review takes a **review slot** (as many as build slots unless set otherwise); when all are busy, work waits.
+- The **landing step** lets approved work through one at a time per project, marked [blockers](the-journey-of-a-task.md#when-things-go-wrong) first, then the oldest. It merges main in, waits up to 20 minutes for CI, then moves main to exactly that version.
 
-The benches work **independently**: while one task is reviewed, the next is being built.
+The benches work **independently**: one task is reviewed while another is built.
 
 ```mermaid
 flowchart LR
@@ -74,7 +74,7 @@ Only work waiting for a reviewer, or being read by one, counts (work being read 
 
 By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. It keeps the pile of unmerged work small: every piece may clash with the others when merged and needs its checks run.
 
-Model time expiring unused lifts the limit while above one typical build per new task started past it and still running, plus one. Until #4539 measures it, the limit holds.
+Model time expiring unused, counted in typical builds, lifts the limit while above one per new task started past it and running, plus one. Unmeasured, as today, the limit holds.
 
 ## Ticks, events and deadlines: what makes things move
 

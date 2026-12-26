@@ -57,9 +57,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 {
     private const string INSTALLED = "\$ composer install\n";
 
-    private const string STATIC_GATES = "{\"static\":[\"cs\",\"rector\"],\"order\":[\"cs\",\"phpstan\",\"rector\",\"tests\"]}\n";
-
-    private const string STATIC_GATES_ENDED = "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n";
+    private const string EVERY_GATE_ENDED = "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n{\"gate\":\"phpstan\",\"ok\":true}\n";
 
     private BuildHistory $history;
 
@@ -71,17 +69,16 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     /**
      * @return iterable<string, array{JobResult, CheckVerdict}>
      */
-    public static function checksWhoseStaticGatesEnded(): iterable
+    public static function checksWhoseGatesEnded(): iterable
     {
-        yield 'passed' => [self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED."{\"gate\":\"tests\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n", ['check-result' => "passed\n"]), CheckVerdict::Passed];
-        yield 'failed in its tests' => [self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED."{\"gate\":\"tests\",\"ok\":false}\n{\"result\":\"fail\",\"failed\":[\"tests\"]}\n", ['check-result' => "failed 1\n"]), CheckVerdict::Failed];
-        yield 'failed in a static gate' => [self::endedWith(JobCause::Exited, "{\"gate\":\"cs\",\"ok\":false}\n{\"gate\":\"rector\",\"ok\":true}\n{\"result\":\"fail\",\"failed\":[\"cs\"]}\n", ['check-result' => "failed 1\n"]), CheckVerdict::Failed];
-        yield 'timed out in its tests' => [self::endedWith(JobCause::TimedOut, self::STATIC_GATES_ENDED), CheckVerdict::TimedOut];
-        yield 'killed for memory in its tests' => [self::endedWith(JobCause::MemoryKilled, self::STATIC_GATES_ENDED), CheckVerdict::MemoryKilled];
+        yield 'passed' => [self::endedWith(JobCause::Exited, self::EVERY_GATE_ENDED."{\"result\":\"pass\",\"failed\":[]}\n", ['check-result' => "passed\n"]), CheckVerdict::Passed];
+        yield 'failed in phpstan' => [self::endedWith(JobCause::Exited, "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n{\"gate\":\"phpstan\",\"ok\":false}\n{\"result\":\"fail\",\"failed\":[\"phpstan\"]}\n", ['check-result' => "failed 1\n"]), CheckVerdict::Failed];
+        yield 'timed out after its last gate line' => [self::endedWith(JobCause::TimedOut, self::EVERY_GATE_ENDED), CheckVerdict::TimedOut];
+        yield 'killed for memory after its last gate line' => [self::endedWith(JobCause::MemoryKilled, self::EVERY_GATE_ENDED), CheckVerdict::MemoryKilled];
     }
 
-    #[DataProvider('checksWhoseStaticGatesEnded')]
-    public function testACheckOfMainWhoseStaticGatesEndedSavesItsCacheWhateverItsVerdict(JobResult $left, CheckVerdict $verdict): void
+    #[DataProvider('checksWhoseGatesEnded')]
+    public function testACheckOfMainWhoseGatesEndedSavesItsCacheWhateverItsVerdict(JobResult $left, CheckVerdict $verdict): void
     {
         $main = $this->givenMainLocks();
 
@@ -89,23 +86,23 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame($verdict, $seen);
         $entry = $this->onlyEntry();
-        self::assertStringEqualsFile($entry.'/cache/phpstan/resultCache.php', "<?php return [];\n");
+        self::assertStringEqualsFile($entry.'/cache/phpstan-0a1b/resultCache.php', "<?php return [];\n");
         self::assertJsonStringEqualsJsonFile($entry.'/entry.json', (string) json_encode(['commit' => $main, 'saved_at' => '2026-11-20T10:00:00.000000Z']));
     }
 
     /**
      * @return iterable<string, array{JobResult}>
      */
-    public static function checksStoppedBeforeTheStaticGatesEnded(): iterable
+    public static function checksStoppedBeforeTheGatesEnded(): iterable
     {
-        yield 'timed out during a static gate' => [self::endedWith(JobCause::TimedOut, "{\"gate\":\"cs\",\"ok\":true}\n")];
-        yield 'timed out while a gate line was written' => [self::endedWith(JobCause::TimedOut, "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"o")];
+        yield 'timed out during phpstan' => [self::endedWith(JobCause::TimedOut, "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n")];
+        yield 'timed out while a gate line was written' => [self::endedWith(JobCause::TimedOut, "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n{\"gate\":\"phpstan\",\"o")];
         yield 'killed for memory before any gate ended' => [self::endedWith(JobCause::MemoryKilled, '')];
         yield 'missing tools' => [self::endedWith(JobCause::Exited, "{\"error\":\"missing tools\",\"missing\":[\"gitleaks\"]}\n", ['check-result' => "failed 2\n"])];
     }
 
-    #[DataProvider('checksStoppedBeforeTheStaticGatesEnded')]
-    public function testACheckOfMainStoppedBeforeEveryStaticGateEndedSavesNothing(JobResult $left): void
+    #[DataProvider('checksStoppedBeforeTheGatesEnded')]
+    public function testACheckOfMainStoppedBeforeEveryGateEndedSavesNothing(JobResult $left): void
     {
         $this->givenMainLocks();
 
@@ -115,21 +112,59 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         self::assertDirectoryDoesNotExist($this->ranCheck()->kept->hostPath ?? '');
     }
 
-    public function testACheckWithoutAListOfStaticGatesSavesNothing(): void
+    // Without the script's mark, because the gates then ran without the folder and what it holds can be half a copy.
+    public function testACheckWhoseGatesRanWithoutTheFolderSavesNothing(): void
     {
         $this->givenMainLocks();
+        $left = new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([
+            'check.log' => self::INSTALLED.self::EVERY_GATE_ENDED,
+            'check-step' => strlen(self::INSTALLED)."\n",
+            'check-result' => "passed\n",
+        ]));
 
-        $this->whenMainIsChecked($this->runnerLeaving(self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED, ['check-result' => "passed\n", 'static-gates' => ''])));
+        $this->whenMainIsChecked($this->runnerLeaving($left));
 
         self::assertSame([], $this->entries());
     }
 
-    public function testAGateThatWritesNothingIntoTheFolderSavesNoEmptyCache(): void
+    /**
+     * @return iterable<string, array{list<string>}>
+     */
+    public static function foldersWithoutAnAnalyserResult(): iterable
+    {
+        yield 'nothing' => [[]];
+        yield 'only the test times' => [['tests/durations.json']];
+        yield 'only what the analysers keep beside their results' => [['rector-paths/0a1b.json', 'phpstan-0a1b/resultCache-analysisTimes.dat', 'phpstan-0a1b/cache/PHPStan/0a/1b.php']];
+    }
+
+    /**
+     * @param list<string> $files
+     */
+    #[DataProvider('foldersWithoutAnAnalyserResult')]
+    public function testAFolderWithoutAnAnalyserResultIsNeverSaved(array $files): void
     {
         $this->givenMainLocks();
 
-        $this->whenMainIsChecked($this->passingRunner(static function (): void {}));
+        $this->whenMainIsChecked($this->passingRunner(static function (string $folder) use ($files): void {
+            foreach ($files as $file) {
+                new Filesystem()->dumpFile($folder.'/'.$file, "no result\n");
+            }
+        }));
 
+        self::assertSame([], $this->entries());
+        self::assertSame([], $this->warnings());
+    }
+
+    public function testARunFolderThatIsGoneAfterTheJobLeavesTheVerdictAndIsLogged(): void
+    {
+        $this->givenMainLocks();
+
+        $verdict = $this->whenMainIsChecked($this->passingRunner(static function (string $folder): void {
+            new Filesystem()->remove($folder);
+        }));
+
+        self::assertSame(CheckVerdict::Passed, $verdict);
+        self::assertSame(['Saving the gates cache of a check of main failed.'], $this->warnings());
         self::assertSame([], $this->entries());
     }
 
@@ -142,7 +177,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         $check = $this->ranCheck();
         self::assertSame($this->history->folder.'/gates-cache-runs/'.$main, $check->kept?->hostPath);
         self::assertSame(
-            ['--main', $main, '--gates-cache', 'INTAKT_GATES_CACHE', 'bin/check --fast', 'bin/check --static-gates', '--', 'composer install --no-interaction --no-progress', 'bin/check --fast'],
+            ['--main', $main, '--gates-cache', 'INTAKT_GATES_CACHE', 'bin/check --only=cs,phpstan,rector', '--', 'composer install --no-interaction --no-progress', 'bin/check --only=cs,phpstan,rector'],
             array_slice([...$check->command], 5),
         );
         foreach ($check->inputs as $input) {
@@ -346,6 +381,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Passed, $verdict);
         self::assertNull($this->ranCheck()->kept);
+        self::assertSame('bin/check --only=cs,phpstan,rector', array_last([...$this->ranCheck()->command]));
         self::assertSame([], $this->entries());
         self::assertSame(['The container engine refused a check. Its gates cache may be the cause, so the check runs again without one.'], $this->warnings());
     }
@@ -402,16 +438,17 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     }
 
     // The real script in the place of the container, so what it writes and what the orchestrator reads are proven to fit.
-    public function testACheckScriptWhoseTestsFailLeavesACacheTheStoreKeeps(): void
+    public function testACheckScriptWhoseGateFailsLeavesACacheTheStoreKeeps(): void
     {
         $this->givenMainLocks();
         $this->history->commitFile('bin/check', <<<'SH'
             #!/bin/sh
-            if [ "$1" = --static-gates ]; then echo '{"static":["cs"],"order":["cs","tests"]}'; exit 0; fi
-            echo results > "$INTAKT_GATES_CACHE/cs.cache"
+            if [ "$*" != --only=cs,phpstan,rector ]; then echo "started with $*"; exit 2; fi
+            echo results > "$INTAKT_GATES_CACHE/php-cs-fixer-0a1b.cache"
             echo '{"gate":"cs","ok":true}'
-            echo '{"gate":"tests","ok":false}'
-            echo '{"result":"fail","failed":["tests"]}'
+            echo '{"gate":"rector","ok":false}'
+            echo '{"gate":"phpstan","ok":true}'
+            echo '{"result":"fail","failed":["rector"]}'
             exit 1
             SH."\n", 'Add the check');
         new Filesystem()->chmod($this->history->work.'/bin/check', 0o755);
@@ -421,7 +458,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
 
         self::assertSame(CheckVerdict::Failed, $this->whenMainIsChecked($this->runnerOfTheRealScript()));
 
-        self::assertStringEqualsFile($this->onlyEntry().'/cache/cs.cache', "results\n");
+        self::assertStringEqualsFile($this->onlyEntry().'/cache/php-cs-fixer-0a1b.cache', "results\n");
     }
 
     protected function setUp(): void
@@ -445,7 +482,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         return new JobResult(new JobEnd($cause, 0), OutputFiles::of([
             'check.log' => self::INSTALLED.$gateOutput,
             'check-step' => strlen(self::INSTALLED)."\n",
-            'static-gates' => self::STATIC_GATES,
+            'gates-cache-used' => '',
             ...$files,
         ]));
     }
@@ -465,7 +502,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
     private function runnerLeaving(JobResult $left, ?callable $fillsTheFolder = null): JobRunner
     {
         $fillsTheFolder ??= static function (string $folder): void {
-            new Filesystem()->dumpFile($folder.'/phpstan/resultCache.php', "<?php return [];\n");
+            new Filesystem()->dumpFile($folder.'/phpstan-0a1b/resultCache.php', "<?php return [];\n");
         };
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($left, $fillsTheFolder): JobResult {
@@ -533,7 +570,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
      */
     private function passingRunner(?callable $fillsTheFolder = null): JobRunner
     {
-        return $this->runnerLeaving(self::endedWith(JobCause::Exited, self::STATIC_GATES_ENDED, ['check-result' => "passed\n"]), $fillsTheFolder);
+        return $this->runnerLeaving(self::endedWith(JobCause::Exited, self::EVERY_GATE_ENDED, ['check-result' => "passed\n"]), $fillsTheFolder);
     }
 
     private function keyOfMain(): GatesCacheKey
@@ -608,7 +645,7 @@ final class CheckMainHeadGatesCacheTest extends TestCase
             $run->run();
             $files = [];
 
-            foreach (['check.log', 'check-step', 'check-result', 'static-gates'] as $name) {
+            foreach (['check.log', 'check-step', 'check-result', 'gates-cache-used'] as $name) {
                 $files[$name] = new Filesystem()->readFile($output.'/'.$name);
             }
 

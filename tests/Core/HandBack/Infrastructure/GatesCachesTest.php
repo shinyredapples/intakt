@@ -257,6 +257,64 @@ final class GatesCachesTest extends TestCase
         (void) $this->caches()->leaseOfTheKey(self::PROJECT, $this->key());
     }
 
+    public function testTheStoreIsCurrentWithTheCommitItsNewestEntryCameFrom(): void
+    {
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'older'));
+
+        $this->save('older');
+        $this->saveOneMinuteApart('newer');
+
+        self::assertTrue($this->caches()->areCurrentWith(self::PROJECT, 'newer'));
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'older'));
+        self::assertFalse($this->caches()->areCurrentWith('/mirrors/other.git', 'newer'));
+    }
+
+    #[DataProvider('damagedRecords')]
+    public function testADamagedNewestEntryLeavesTheStoreBehindMain(string $record): void
+    {
+        $this->save('first');
+        new Filesystem()->dumpFile($this->entriesOf(self::PROJECT)[0].'/entry.json', $record);
+
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+    }
+
+    public function testACommitWhoseCheckEndedCountsAsCurrentUntilTheNextCheckStarts(): void
+    {
+        $this->caches()->startCheckOf(self::PROJECT);
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+
+        $this->caches()->endCheckOf(self::PROJECT, 'first');
+        self::assertTrue($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'second'));
+
+        $this->caches()->startCheckOf(self::PROJECT);
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'first'));
+    }
+
+    public function testTheMarkOfAnEndedCheckIsNoEntryAndASaveKeepsIt(): void
+    {
+        $this->caches()->endCheckOf(self::PROJECT, 'checked');
+        self::assertNull($this->caches()->leaseOfTheKeyOrTheNewest(self::PROJECT, $this->key()));
+
+        $this->saveOneMinuteApart('one', 'two', 'three', 'four');
+
+        self::assertSame(['two', 'three', 'four'], $this->commitsOf(self::PROJECT));
+        self::assertTrue($this->caches()->areCurrentWith(self::PROJECT, 'checked'));
+    }
+
+    // Both reads without a key, because a new key alone would leave them on what the first version saved.
+    public function testWhatTheFirstVersionLeftIsNeitherCurrentNorLeased(): void
+    {
+        $old = $this->store().'/'.hash('sha256', self::PROJECT);
+        $entry = $old.'/20261120T090000.000000Z-'.str_repeat('a', 64);
+        new Filesystem()->dumpFile($entry.'/cache/tests/durations.json', "{}\n");
+        new Filesystem()->dumpFile($entry.'/entry.json', "{\"commit\":\"head\",\"saved_at\":\"2026-11-20T09:00:00.000000Z\"}\n");
+        new Filesystem()->dumpFile($old.'/.ended-check', 'head');
+
+        self::assertFalse($this->caches()->areCurrentWith(self::PROJECT, 'head'));
+        self::assertNull($this->caches()->leaseOfTheKeyOrTheNewest(self::PROJECT, $this->key()));
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-gates-caches-'.bin2hex(random_bytes(6));
@@ -332,6 +390,6 @@ final class GatesCachesTest extends TestCase
 
     private function projectFolder(string $repository): string
     {
-        return $this->store().'/'.hash('sha256', $repository);
+        return $this->store().'/v2-'.hash('sha256', $repository);
     }
 }
