@@ -272,6 +272,8 @@ So a head parked by an older release is caught up as well. `PublishBootHandOverH
 
 The head's code can word the reason. `BootHandOverAnswer` therefore redacts it, cuts it from the middle to 10,000 characters and quotes it in a code block without backticks or comment openers. The status never holds it. A reason the secret scan refuses is left out, and the comment names `intakt:lanes:handed-over` instead.
 
+A comment without a reason answers only the hand-back it was posted for (issue #6027). Its marker names that hand-back by the time of its first `head_red` line, never by the reason, because the marker is public. A head that only fails again in other words keeps that time and gets no second comment. After red CI, a round, a promised retry or another hand-over, the next hand-back of the head is a new one: a comment that left an earlier reason out does not count for it, so the next pass queues its own answer.
+
 Tests: `PublishBootHandOverTest`, `RecoverBootHandOverTest`, `HandedBackBootsTest` and, for the three hand-overs together over several passes, `NewestHandOverTest`. `WatchTickWithFailedBootTest` follows a refused download and a definite install failure from the tick to the published comment and status, with the project in `reviewer-for-loop` mode and a recording forge. With `WATCH_TASK_EVIDENCE` set, it writes both to files ending in `-on-the-pull-request.txt`.
 
 ## How a commit boots
