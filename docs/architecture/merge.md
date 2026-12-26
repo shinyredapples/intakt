@@ -12,14 +12,14 @@ Two kinds of head do not land yet: one that touches a protected path (T64), and 
 
 ## The owner's rule
 
-The oldest ready head takes the next turn. The holder gives way after landing, failed CI on the merged head, loss of readiness, the wait ceiling or a dead job. A budget back-off leaves approved heads eligible.
+A marked blocker takes the next turn, otherwise the oldest ready head ([Blockers first](#blockers-first)). The holder gives way after landing, failed CI on the merged head, loss of readiness, the wait ceiling or a dead job. A budget back-off leaves approved heads eligible.
 
 ## The tables
 
 Migration `Version20261219200000` maps two tables.
 
 - `landing_slot` (`Domain\LandingSlot`) has one row per project, opened on first use. A free row has no `change_id`, `head`, `taken_at`, `job_started_at` or `merged`. Its `turn` increases on every take.
-- `landing_head` (`Domain\ReadyHead`) keeps one row per project and change, including the holder. Waiters sort by `ready_at` in UTC, then by change ID within a second.
+- `landing_head` (`Domain\ReadyHead`) keeps one row per project and change, including the holder. `LandingSlots` reads the waiters by `ready_at` in UTC, then by change ID within a second; `LandingOrder` then moves blockers to the front.
 
 Migration `Version20261221110000` adds `landing_slot.merged`, the clean merge of main a turn prepared, and `merged_turn`, the turn that prepared it. Every take and release clears `merged`. `LandingSlot::mergeOfThisTurn()` reads `merged` only while `merged_turn` equals `turn`, so a merge an older release left behind after a rollback (it takes and frees without clearing `merged`) never counts for a later turn.
 
@@ -42,7 +42,7 @@ A new turn on an open attempt also renews `recorded_at` and queues one more fini
 `UseCase\HandReadyHead\HandReadyHead` implements `Contract\LandingQueue`.
 
 - `handReadyHead(project, change, head)` preserves a repeated head's place. A replacement gets a new ready time. If the previous head held the slot it releases first.
-- `release(project, change, reason)` removes a waiter or frees a holder and promotes the oldest waiter. It returns false for an absent change.
+- `release(project, change, reason)` removes a waiter or frees a holder and promotes the next waiter. It returns false for an absent change.
 - `receivePush(PushedCommit, review)` decides a push under the slot lock. For the holder's prepared merge it does nothing. Otherwise it runs `review` (the review lane's queueing) and then releases a different commit as `no_longer_ready`. A repeated push of the same commit keeps its place.
 - `releaseClosed(project, open)` releases, waiting heads first, every head the listing does not name open at that commit, and returns the listed heads that are the holder's prepared merge.
 
@@ -51,6 +51,16 @@ One predicate, `LandingSlot::isPreparedMerge(change, commit)`, recognizes the pr
 `LandingSlots::inTurnOf` locks the project row before reading so a release sees any preceding arrival. Server databases use `SELECT ... FOR UPDATE`. An empty write takes SQLite's write lock.
 
 The slot, its ledger events (`LandingSlotTaken`, `LandingSlotReleased` with reason) and the next `Land` job commit on one connection via Doctrine. A refused entry throws `LandingNotRecorded` and rolls back. Database, queue and ledger errors reach callers as `Contract\LandingNotChanged`.
+
+## Blockers first
+
+`Infrastructure\LandingOrder::blockersFirst()` (#5147) moves the marked [blockers](../design/05-architecture/08-merge.md#blockers) among the waiting heads to the front; each group keeps its order. `LandingTurns::giveToTheNext()` takes the first of them, and `StoredLandingBoards` lists them the same way, so `intakt:merge:queue` and the project page show the order heads land in.
+
+The mark comes from `Lanes\Contract\MarkedBlockers`, the `blocker_marked` ledger lines the review lane wrote ([Lanes](lanes.md#the-review-lanes-queue)), never from the forge's label. It counts for the same project, the same pull request (`ChangeAddress::sameChange()`) and exactly the waiting commit, so a replacement of a marked head waits in the ordinary order.
+
+Nothing is stored with the queue: the marks are read each time a slot frees or the queue is shown, and only when at least two heads wait. So a mark recorded after the hand-over still counts, and an `urgent` label orders nothing here.
+
+A blocker waits for a head that already holds the slot. The landing step below never reads the mark, so each of its checks applies to a blocker in full. A refused one gives the slot back and the next head takes it.
 
 ## Who calls it
 
@@ -238,6 +248,8 @@ It also runs the protected-path check with real git on a mirror behind main, on 
 `LandingPublicationTest` pushes for real. Two heads ready at once take their turns after green CI and after failed CI on the first merged head, with one merge of main each. The second runs the job its promotion queued. A job delivered again while CI is pending, after the landing or after failed CI changes no branch.
 
 `MainPushTest` lands on the same real remote. It moves main between the checks and the push, also to an ancestor of the head, loses the push's answer, lets an earlier push arrive during the second one, and kills the job right after the push. It lets a push never run, with and without an unresolved one before it, and renames both branches between two turns. It verifies main's signature with `git verify-commit`.
+
+It also lands a marked blocker before an urgent head that was ready first, and lands the urgent head alone when the blocker has failed CI, moved to another head or a task a person took over. `LandingOrderTest` covers which marks count, and `HandReadyHeadTest` a blocker that waits for the holder and one that was replaced.
 
 `LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build.
 
