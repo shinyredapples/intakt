@@ -55,8 +55,6 @@ What the guide covers today, feature by feature; the parts marked planned arrive
   A worker with no room for new work will ask GitHub nothing, so routine reads do not use up GitHub's hourly allowance (see the [design](../design/05-architecture/03-choosing-work.md)).
 - Running builds on their own (the build lane) is partly in place: a new task that takes a build slot is built, and its slot takes the next task when that build ends; reworks get no build yet. Its review cap is in use: a build slot stays free while the finished work with green CI waiting for a reviewer, across all projects, reaches the cap (2 by default, the `intakt.lanes.review_cap` parameter in `config/services.yaml`).
 
-  For now every build stops at its build job step ([Building one task](#building-one-task)).
-
   Work that waits for CI, whose CI failed, that did not start, that waits for a CI runner or to be merged does not count, so Developers will not wait while no review is due. Work whose pull request closed or merged leaves the queue at the next listing. Work being reviewed leaves the queue when its review starts and does not count yet, and one urgent build at a time still starts past a full cap ([The build lane](../architecture/lanes.md)).
 
   An urgent task starts there also when it waits behind a project's normal work, such as a fix to an open pull request, or when a pull request of another of the project's tasks could not be read; the normal work it passes keeps its place.
@@ -1789,7 +1787,7 @@ accounts:
     anthropic: [default, team]
 ```
 
-Before each model call Intakt ranks the provider's accounts by measured room. A build job ranks your `claude_code` accounts the same way before it starts, once builds are [no longer refused](#building-one-task). An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out.
+Before each model call Intakt ranks the provider's accounts by measured room. A build job ranks your `claude_code` accounts the same way before it starts. An account that a reading from the last 30 minutes shows at its five-hour or weekly ceiling (or that is cooling down) is left out.
 
 The others rank by the window that resets soonest. An account whose last reading is older than 30 minutes or missing (even one that showed a ceiling) comes after every account with a recent reading, and a paid account (an API key) after every subscription account; your order breaks a tie.
 
@@ -1807,7 +1805,7 @@ With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes t
 
 `resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
 
-A build start writes one such row, also when every account is left out and no job starts; a build Intakt [refuses](#building-one-task) picks no account and writes none.
+A build start writes one such row, also when every account is left out and no job starts.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -2421,7 +2419,9 @@ When the list of open issues comes back incomplete, or a read of comments, miles
 
 ### Closing finished umbrellas
 
-The task a split leaves open as the umbrella of its parts ([Sizing a new task](#sizing-a-new-task)) closes once every part is closed. The code that picks the next task does this in each round, but nothing runs that pick yet, so run `php bin/console intakt:umbrellas:close <project>`. It reads the open issues once, like `intakt:queue:show`, and closes each umbrella of a finished split that is still open while none of its parts is: first one comment `All parts are closed (#a, #b), so this umbrella is closed.`, then the close as completed (the installation's `issues:write` permission). It prints `Closed umbrella #<issue>: all parts are closed (#a, #b).` for each, or `No umbrella has every part closed.`
+The task a split leaves open as the umbrella of its parts ([Sizing a new task](#sizing-a-new-task)) closes once every part is closed. A worker does this when it picks a task for a free build slot ([Running a build](#running-a-build)). To do it yourself, run `php bin/console intakt:umbrellas:close <project>`.
+
+The command reads the open issues once, like `intakt:queue:show`, and closes each umbrella of a finished split that is still open while none of its parts is: first one comment `All parts are closed (#a, #b), so this umbrella is closed.`, then the close as completed (the installation's `issues:write` permission). It prints `Closed umbrella #<issue>: all parts are closed (#a, #b).` for each, or `No umbrella has every part closed.`
 
 The parts are the ones the split recorded in the project's current repository, never issues the umbrella's text or comments name. A split that stopped before its end closes nothing. Before it closes an umbrella, the command asks GitHub for each part on its own: a part that is still open, or was moved to another repository, keeps the umbrella open. When the list of open issues comes back incomplete, nothing is closed and the command exits with an error. A part GitHub cannot read or a close GitHub refuses is named with its reason, the command exits with an error, and the next run tries again without a second comment. When two runs close the same umbrella at once, one of them leaves it to the other. An umbrella you reopen after Intakt's closing comment is left open. One you had reopened before that comment is closed like any other.
 
@@ -2513,7 +2513,7 @@ The `owner_asked` event also records the cause `protected_paths`.
 
 ## Job containers
 
-Intakt runs a build job and the check before a push ([below](#the-check-before-a-push)) in a container of its own; so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)). Intakt refuses every automated build for now ([why](#building-one-task)).
+Intakt runs a build job and the check before a push ([below](#the-check-before-a-push)) in a container of its own; so do the `claude_code` reviews of an install that sets `INTAKT_CONTAINER_ENGINE` (see [Job images](#job-images)).
 
 Each job gets a fresh container that is thrown away afterwards: its system files cannot be changed, it works in a scratch area that is gone when it ends (its home folder and caches live there too, so every job starts clean), the inputs it is given are read-only, and the only thing it can hand back is what it leaves in its own output folder, which no other job can see.
 
@@ -2537,7 +2537,7 @@ The proxy comes from its own image, which you build once on the machine that run
 docker build -t intakt-egress-proxy docker/egress-proxy
 ```
 
-Build it again after an update that changes `docker/egress-proxy/`. A Claude Code review job signs in through this proxy, so with an image built before the proxy could do that, its proxy never gets ready and the reviewer fails. No real login has been tried there yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
+Build it again after an update that changes `docker/egress-proxy/`. An automated build and a Claude Code review job sign in through this proxy. With an image built before the proxy could do that, the proxy never gets ready, and the build or the reviewer fails. No real login has been tried there yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) before the first build or Claude Code review job. Intakt does not wait for it.
 
 Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
 
@@ -3783,11 +3783,11 @@ Right before the build job, after the mirror and the clone, Intakt checks the fo
 
 Nothing posts the question to the issue yet. A complete bug task's Developer prompt tells the Developer to write the failing regression test first, commit it on its own and only then fix the bug; a bug that no test can reproduce belongs in an issue without the `bug` label, which keeps the usual Evidence rules, because a labeled head with no new test fails the pre-push check.
 
-The build job signs in with your Claude subscription. It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's proxy, and the job itself gets no key or token.
+The build job signs in with your Claude subscription. It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's [proxy](#job-containers); the job itself gets no key or token, only a random pass for that proxy, which ends with the job.
+
+So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the two kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way. No real login has been tried yet, so do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
 With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`; `intakt:team` shows why each account was left out and until when.
-
-**This command starts no build yet**, and neither do `intakt:build:rework` and the build lane, which run the same steps. The build job step fails and says why, because the commands the model runs in the job could still use your Claude account while it runs. They cannot read the login: it stays in the job's [proxy](#running-intakt-in-docker-with-job-containers). The rest of the protection is [#5877](https://github.com/shinyredapples/intakt/issues/5877).
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
@@ -3884,8 +3884,6 @@ The mirror refresh before the job, the regression tests of a bug and the pull re
 ### Reworking a sent-back pull request
 
 `php bin/console intakt:build:rework <project> <pull request number> --remote=<remote> --directory=<folder> --image=<image>` decides whether a pull request may be reworked, and records the decision in the ledger. When it may, the command builds again on the pull request's own branch and pushes the new head to it, so the same pull request shows it. Nothing runs it on its own yet. It opens no pull request and merges and reviews nothing; at the run limit it hands the task over (below).
-
-For now that build stops at its build job step ([Building one task](#building-one-task)), so nothing is pushed.
 
 The three options mean what they mean for [`intakt:build:task`](#building-one-task), and all three are required: without one, the command says so and records no decision (only a stopped hand-over it finishes first, below, may add its rows). A remote that is not the project's configured GitHub repository is refused the same way, with `rework not built: <reason>`, before anything is decided or counted.
 
