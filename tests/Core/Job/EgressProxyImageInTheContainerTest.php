@@ -23,7 +23,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 
-// The container's own services on an engine that holds only an image built by hand for an earlier release, as an updated install finds it.
+// On an engine that holds only an image built by hand for an earlier release, because that is what an updated install finds.
 #[CoversClass(EgressProxyImage::class)]
 #[UsesClass(EgressProxy::class)]
 #[UsesClass(DockerJobMountProbe::class)]

@@ -31,7 +31,6 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(JobInstall::class)]
 final class EgressProxyImageTest extends TestCase
 {
-    // The name an owner built by hand before the image was tied to the release.
     private const string BUILT_BY_HAND = 'intakt-egress-proxy';
 
     private FakeDockerEngine $engine;
@@ -136,7 +135,7 @@ final class EgressProxyImageTest extends TestCase
         self::assertTrue($this->engine->images->holds($this->readyFrom($release)));
     }
 
-    // The other process is played by the clock: the first pause of the waiting one is when that build ends.
+    // The clock ends the other build at the first pause, because that forces the order without a second process.
     public function testAJobWaitsForTheBuildOfAnotherProcessAndUsesItsImage(): void
     {
         $release = $this->release('one');

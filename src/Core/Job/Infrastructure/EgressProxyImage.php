@@ -29,7 +29,6 @@ final readonly class EgressProxyImage
     ) {
     }
 
-    // The image to create a container from, on the engine once this returns.
     public function ready(): string
     {
         $sources = EgressProxySources::in($this->directory);

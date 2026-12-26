@@ -33,7 +33,7 @@ final class FakeImages
         return null === $this->held || in_array($image, $this->held, true);
     }
 
-    // The engine answers a failed step as an error line after a 200, behind the output up to that step.
+    // A 200 with an error line, because that is how the engine reports a failed step.
     public function failBuildsWith(string $error, string ...$output): void
     {
         $this->failingLines = [...array_map(static fn (string $line): string => json_encode(['stream' => $line."\n"], JSON_THROW_ON_ERROR), array_values($output)), json_encode(['error' => $error], JSON_THROW_ON_ERROR)];
@@ -58,7 +58,6 @@ final class FakeImages
         return array_column($this->builds, 'image');
     }
 
-    // The tar the engine was sent for its last build.
     public function lastContext(): string
     {
         return array_last($this->builds)['context'] ?? '';
@@ -68,7 +67,7 @@ final class FakeImages
      * @param array<string, mixed>     $options
      * @param array<int|string, mixed> $query
      */
-    // Null lets the fake engine answer, for an image it holds and for every call that is not about images.
+    // Null for an image it holds, because the fake engine then answers itself.
     public function answer(string $path, array $options, array $query): ?MockResponse
     {
         if ('build' === $path) {

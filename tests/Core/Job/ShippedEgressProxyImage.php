@@ -10,7 +10,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
-// The proxy image of the sources this checkout ships, for a test whose subject is not the image.
+// Kept here, because five tests need a proxy image without being about it.
 final readonly class ShippedEgressProxyImage
 {
     public const string SOURCES = __DIR__.'/../../../docker/egress-proxy';
