@@ -22,6 +22,8 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHandOffs;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHeadOutcome;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -42,6 +44,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 // Scripted verdicts, the command a person hands a head over with and the real landing job on one database, so the send-back is read from what an install stores.
 #[Group('persistence')]
 #[CoversClass(StoredChangeRequests::class)]
+#[CoversClass(BudgetHandOffs::class)]
 #[UsesClass(HandToLandingCommand::class)]
 #[UsesClass(LandingBoard::class)]
 #[UsesClass(LandingHead::class)]
@@ -55,20 +58,32 @@ final class BudgetHeadInLandingTest extends KernelTestCase
 
     private RoundFixture $review;
 
-    public function testABudgetHeadNobodyHandedToLandingIsSentBack(): void
+    public function testABudgetHeadLeftOutOfLandingIsSentBack(): void
     {
-        $this->rejectedAtTheBudget();
+        $this->settledAtTheBudget(BudgetHeadOutcome::OwnerFindingOpen);
 
         self::assertTrue($this->isSentBack(LandingRig::THIRD));
     }
 
-    public function testABudgetHeadIsNotSentBackWhileItWaitsForAndHoldsTheLandingSlotAndIsAgainOnceLandingRefusesIt(): void
+    public function testABudgetHeadWhoseHandOffIsOpenIsSentBackOnlyAnHourAfterItsPublication(): void
     {
         $this->rejectedAtTheBudget();
+        $this->review->clock->modify("+59 minutes +59 seconds");
+        $decisions = [$this->isSentBack(LandingRig::THIRD)];
+
+        $this->review->clock->modify("+1 second");
+
+        self::assertSame([false, true], [...$decisions, $this->isSentBack(LandingRig::THIRD)]);
+    }
+
+    public function testABudgetHeadIsNotSentBackWhileItWaitsForAndHoldsTheLandingSlotAndIsAgainOnceLandingRefusesIt(): void
+    {
+        $round = $this->rejectedAtTheBudget();
         $this->land(self::OTHER_PULL, LandingRig::FIRST);
         $decisions = ['before the hand-over' => $this->isSentBack(LandingRig::THIRD)];
 
         $this->land(self::PULL, LandingRig::THIRD);
+        $this->review->budgetHandOffs()->settle($this->review->round($round), BudgetHeadOutcome::HandedToLanding);
         self::assertSame([self::PULL], $this->rig->waitingIn('alpha'));
         $decisions['waiting'] = $this->isSentBack(LandingRig::THIRD);
 
@@ -81,12 +96,12 @@ final class BudgetHeadInLandingTest extends KernelTestCase
         self::assertContains('landing_refused alpha '.self::PULL.' ci_not_green', $this->rig->lines());
         $decisions['refused'] = $this->isSentBack(LandingRig::THIRD);
 
-        self::assertSame(['before the hand-over' => true, 'waiting' => false, 'holding' => false, 'refused' => true], $decisions);
+        self::assertSame(['before the hand-over' => false, 'waiting' => false, 'holding' => false, 'refused' => true], $decisions);
     }
 
     public function testABudgetHeadTakenOutOfTheQueueIsSentBackAgain(): void
     {
-        $this->rejectedAtTheBudget();
+        $this->settledAtTheBudget(BudgetHeadOutcome::HandedToLanding);
         $this->land(self::OTHER_PULL, LandingRig::FIRST);
         $this->land(self::PULL, LandingRig::THIRD);
 
@@ -97,7 +112,7 @@ final class BudgetHeadInLandingTest extends KernelTestCase
 
     public function testABudgetHeadHandedOverUnderAnotherSpellingOfItsAddressIsNotSentBack(): void
     {
-        $this->rejectedAtTheBudget();
+        $this->settledAtTheBudget(BudgetHeadOutcome::HandedToLanding);
 
         $this->land('https://GitHub.com/Acme/Widgets/pull/7/', LandingRig::THIRD);
 
@@ -125,7 +140,7 @@ final class BudgetHeadInLandingTest extends KernelTestCase
 
     public function testABudgetHeadIsSentBackWhileLandingHoldsAnotherChangeAtTheSameCommit(): void
     {
-        $this->rejectedAtTheBudget();
+        $this->settledAtTheBudget(BudgetHeadOutcome::HandedToLanding);
 
         $this->land(self::OTHER_PULL, LandingRig::THIRD);
 
@@ -134,7 +149,7 @@ final class BudgetHeadInLandingTest extends KernelTestCase
 
     public function testABudgetHeadIsSentBackWhileLandingHoldsAnotherCommitOfTheChange(): void
     {
-        $this->rejectedAtTheBudget();
+        $this->settledAtTheBudget(BudgetHeadOutcome::HandedToLanding);
 
         $this->land(self::PULL, LandingRig::SECOND);
 
@@ -147,11 +162,19 @@ final class BudgetHeadInLandingTest extends KernelTestCase
         $this->review = new RoundFixture(self::getContainer());
     }
 
-    private function rejectedAtTheBudget(): void
+    // As the hand-off records it, so only the landing queue decides from here on.
+    private function settledAtTheBudget(BudgetHeadOutcome $outcome): void
+    {
+        $this->review->budgetHandOffs()->settle($this->review->round($this->rejectedAtTheBudget()), $outcome);
+    }
+
+    private function rejectedAtTheBudget(): string
     {
         $rounds = array_map(fn (int $head): string => $this->rejected($head), [1, 2, 3]);
 
         self::assertSame(BudgetOutcome::Merge, $this->budgetOf($rounds[2]));
+
+        return $rounds[2];
     }
 
     // The second reviewer rejects with a proven read, because a blind rejection counts as blocked; the finding sits in a file of its own on each head, so no P1 recurs.

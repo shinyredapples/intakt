@@ -1,0 +1,20 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\UseCase\HandBudgetHeadToLanding;
+
+// Recorded for a head left out too, because its review sends it back as soon as it is known that landing does not get it.
+enum BudgetHeadOutcome: string
+{
+    case HandedToLanding = 'handed_to_landing';
+    // Another loop builds and merges the changes of a project Intakt only reviews.
+    case OnlyReviewed = 'only_reviewed';
+    case VerdictsWithdrawn = 'verdicts_withdrawn';
+    // Also by a newer round of the same head, because that round's own outcome then decides.
+    case Replaced = 'replaced';
+    case OwnerFindingOpen = 'owner_finding_open';
+    case WithTheMaintainer = 'with_the_maintainer';
+    // An escalation without an answer in time may still hold the head, so landing never gets it on a guess.
+    case EscalationPending = 'escalation_pending';
+}

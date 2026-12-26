@@ -48,6 +48,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\SettledCode;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHeadSettled;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Symfony\Component\DependencyInjection\Attribute\Target;
@@ -228,6 +229,12 @@ final readonly class RoundLedger
         $this->append(LedgerEventKind::EscalationFailed, $failed);
     }
 
+    // About its round, because every read of a budget head's review asks for this one row.
+    public function budgetHeadSettled(BudgetHeadSettled $settled): void
+    {
+        $this->append(LedgerEventKind::BudgetHeadSettled, $settled, $settled->round);
+    }
+
     // An act entry is recorded as the act list holds it (highest severity, merged ids), so the review page shows it the way the console does; the merged findings stay recorded for their ids, each with its own judge's note, because the act list read back (StoredFindings::actListOf()) gives an entry its own note or else the first of a finding it merged.
     /**
      * @param list<string> $act
@@ -337,7 +344,7 @@ final readonly class RoundLedger
         return $reviewer->round()->id()->toRfc4122();
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished|BudgetHeadSettled $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

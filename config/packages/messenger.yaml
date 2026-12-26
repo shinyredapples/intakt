@@ -72,3 +72,5 @@ framework:
             Intakt\Core\Merge\Contract\MergeLeftUnlanded: async
             # Queued in the transaction that records the landing, so a review's follow-up task is filed for every change that landed and for no other.
             Intakt\Core\Merge\Contract\ChangeLanded: async
+            # Queued in the judging's transaction, so a worker killed right after it still leaves the head to be handed to landing once.
+            Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLanding: async

@@ -118,4 +118,5 @@ enum LedgerEventKind: string
     case MainAudited = 'main_audited';
     case AdvisoryBlockerFiled = 'advisory_blocker_filed';
     case AdvisoryBlockerClosed = 'advisory_blocker_closed';
+    case BudgetHeadSettled = 'budget_head_settled';
 }

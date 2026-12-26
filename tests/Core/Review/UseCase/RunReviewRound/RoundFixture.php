@@ -26,6 +26,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Memory\Contract\MemoryIndex;
+use Intakt\Core\Merge\Contract\LandingQueue;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Outage\Contract\OutageStatus;
@@ -83,8 +84,13 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationRequests;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\HolderReReviews;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\StandingHandOvers;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHandOffs;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLanding;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHandler;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\LandingExclusions;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindings;
 use Intakt\Core\Review\UseCase\IndexResolvedFindings\IndexResolvedFindingsHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
@@ -115,13 +121,19 @@ use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\ReplacedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Vendor\Contract\EscalationReviews;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -422,7 +434,7 @@ final readonly class RoundFixture
     {
         $rejected = $this->rejectedFindingsOn($settlements);
 
-        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision(), $this->reviewSlots()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
+        return new DecideRoundHandler(new DecidedRounds($this->rounds($this->entities), $this->storedFindingsOn($this->entities), $this->roundLedger($this->ledger), new ChangeText(new DiffPaths()), new DiffHunks(new DiffPaths()), new AddedLinesInCheckout(new DiffAddedLines(new DiffPaths()), $this->container->get(Redactor::class)), new DiffPaths(), new StoredVerdicts($this->serializer), $this->noFailedJudgings(), $this->recordRecurringP1s($this->ledger), $rejected, new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision(), $this->reviewSlots(), $this->budgetHandOffs()), $vendor, $this->events, $this->container->get(Redactor::class), $rejected);
     }
 
     public function rejectedFindings(): RejectedFindings
@@ -605,7 +617,48 @@ final readonly class RoundFixture
         $ledger ??= $this->ledger;
         $judged = new RoundLedgerReading($ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
 
-        return new StoredChangeRequests($this->transactions(), new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), $judged, new ChangeDecision()), $ledger, $this->ledgerPayloads(), $this->findingStore(), $judged, $this->landingBoards());
+        return new StoredChangeRequests($this->transactions(), new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), $judged, new ChangeDecision()), $ledger, $this->ledgerPayloads(), $this->findingStore(), $judged, $this->landingBoards(), $this->budgetHandOffs($ledger));
+    }
+
+    public function budgetHandOffs(?Ledger $ledger = null): BudgetHandOffs
+    {
+        return new BudgetHandOffs($ledger ?? $this->ledger, $this->roundLedger($ledger ?? $this->ledger), $this->container->get('command.bus'), $this->clock);
+    }
+
+    // The hand-offs the judgings queued on the application's queue, because the test delivers them as a worker would.
+    /**
+     * @return list<HandBudgetHeadToLanding>
+     */
+    public function queuedHandOffs(): array
+    {
+        $queue = $this->container->get('messenger.transport.async');
+        assert($queue instanceof InMemoryTransport);
+
+        return array_values(array_filter(array_map(static fn (Envelope $sent): object => $sent->getMessage(), $queue->getSent()), static fn (object $message): bool => $message instanceof HandBudgetHeadToLanding));
+    }
+
+    // A new handler on every delivery, as a restarted worker has, on the landing queue the test looks at.
+    public function handOff(HandBudgetHeadToLanding $message, LandingQueue $landing): void
+    {
+        $judged = new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
+        $verdicts = new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), $judged, new ChangeDecision());
+        $exclusions = new LandingExclusions($this->modes, $this->transactions(), $verdicts, new WatchedHeads($this->ledger), $this->escalationsOfChange());
+
+        new HandBudgetHeadToLandingHandler($this->transactions(), new ChangePublications($this->locks), new PublishedReviews($this->modes, new HandedOverChanges($this->ledger)), new ListedHeads($this->entities), $exclusions, $this->budgetHandOffs(), $landing, $this->clock)($message);
+    }
+
+    // As the watcher's listing stores it, with the address as the forge spells it.
+    public function list(string $change, string $head): void
+    {
+        $this->entities->clear();
+        $seen = $this->entities->find(SeenChange::class, ['project' => 'alpha', 'change' => $change]);
+        if ($seen instanceof SeenChange) {
+            $this->entities->remove($seen);
+            $this->entities->flush();
+        }
+
+        $this->entities->persist(new SeenChange('alpha', $change, new OpenChange(new ChangeId($change), new CommitId($head), $this->clock->now())));
+        $this->entities->flush();
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.
