@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Merge\Infrastructure;
 
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
 use Intakt\Core\Lanes\Contract\MarkedBlockers;
 use Intakt\Core\Lanes\Contract\MarkedHeads;
 use Intakt\Core\Merge\Domain\ReadyHead;
@@ -43,6 +44,6 @@ final readonly class LandingOrder
     {
         return array_any($marked, static fn (MarkedHeads $heads): bool => $heads->project === $ready->project
             && ChangeAddress::sameChange($heads->change, $ready->change)
-            && null !== $heads->markOf($ready->head));
+            && $heads->markOf($ready->head) instanceof MarkedBlocker);
     }
 }

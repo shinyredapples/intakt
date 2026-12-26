@@ -72,17 +72,17 @@ final class LandingOrderTest extends TestCase
         self::assertSame(['7'], $this->ordered(new LandingOrder($marks), '7'));
     }
 
+    private function marked(string $project, string $change, string ...$heads): MarkedHeads
+    {
+        return new MarkedHeads($project, $change, array_values(array_map(static fn (string $head): MarkedBlocker => new MarkedBlocker($project, 12, $change, $head, new DateTimeImmutable('2026-12-19 09:00:00')), $heads)));
+    }
+
     private function orderOver(MarkedHeads ...$marked): LandingOrder
     {
         $marks = self::createStub(MarkedBlockers::class);
         $marks->method('headsOfEachChange')->willReturn(array_values($marked));
 
         return new LandingOrder($marks);
-    }
-
-    private function marked(string $project, string $change, string ...$heads): MarkedHeads
-    {
-        return new MarkedHeads($project, $change, array_values(array_map(static fn (string $head): MarkedBlocker => new MarkedBlocker($project, 12, $change, $head, new DateTimeImmutable('2026-12-19 09:00:00')), $heads)));
     }
 
     /**

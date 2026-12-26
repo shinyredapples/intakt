@@ -142,7 +142,7 @@ final class LandingRig implements MessageBusInterface
         return LedgerLandingOrder::over($this->ledger);
     }
 
-    // As the review lane records it once the forge took both labels.
+    // Through the review lane's own writer, because landing must read exactly the line that lane records.
     public function markBlocker(string $project, string $change, string $head): void
     {
         new LedgerMarkedBlockers($this->ledger, new NullLogger())->record(new MarkedBlocker($project, 12, $change, $head, $this->clock->now()));

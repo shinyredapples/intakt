@@ -520,7 +520,7 @@ final class MainPushTest extends KernelTestCase
         return [$urgent, $blocker];
     }
 
-    // A landing that merges main in comes back once for the CI of that merge, which is green here.
+    // Delivered a second time when held, because a landing that merges main in waits for the CI of that merge.
     private function landTheWaitingHeads(): void
     {
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
