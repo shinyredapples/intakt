@@ -18,6 +18,10 @@ final class LoopHeads
     /** @var list<DateTimeImmutable> */
     private array $reworks = [];
     private ?DateTimeImmutable $reviewedAt = null;
+    /** @var array<string, array<string, DateTimeImmutable>> */
+    private array $handOvers = [];
+    /** @var array<string, DateTimeImmutable> */
+    private array $countedRounds = [];
 
     // Only a head's first row, because a later row of an earlier head is no push of the loop.
     public function saw(string $head, DateTimeImmutable $at): void
@@ -46,6 +50,40 @@ final class LoopHeads
         if ($head === $this->newest) {
             $this->sentBack = $head;
         }
+    }
+
+    // Once per head and cause, because a head put back and handed over again for the same reason is one outcome, and only a new head makes a new one.
+    public function wasHandedOver(string $head, string $cause, DateTimeImmutable $at): void
+    {
+        $this->handOvers[$head][$cause] ??= $at;
+    }
+
+    // From its first verdict that counted for the loop, because only that tells whose review it was.
+    public function countedRound(string $round, DateTimeImmutable $at): void
+    {
+        $this->countedRounds[$round] ??= $at;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function causesHandedOverIn(Week $week): array
+    {
+        $causes = [];
+
+        foreach ($this->handOvers as $momentOfCause) {
+            array_push($causes, ...array_keys(array_filter($momentOfCause, $week->holds(...))));
+        }
+
+        return $causes;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function roundsCountedBefore(Week $end): array
+    {
+        return array_map(strval(...), array_keys(array_filter($this->countedRounds, $end->endsAfter(...))));
     }
 
     /**
