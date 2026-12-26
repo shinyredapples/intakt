@@ -279,7 +279,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @param array{string, int}|null                                         $start    the reset of the reading before the build and its age in seconds
+     * @param array{resets: string, age: int}|null                                $start
      * @param list<array{after: int, account: string, used: int, resets: string}> $readings
      */
     #[DataProvider('buildsWithoutAMeasuredShare')]
@@ -288,8 +288,8 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         $clock = $this->pinTheClock();
 
         if (null !== $start) {
-            $this->storeWeeklyUse(Account::DEFAULT, 20.0, $this->in($start[0]));
-            $clock->sleep($start[1]);
+            $this->storeWeeklyUse(Account::DEFAULT, 20.0, $this->in($start['resets']));
+            $clock->sleep($start['age']);
         }
 
         $this->buildWhileRead(42, $readings);
@@ -315,16 +315,16 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{array{string, int}|null, list<array{after: int, account: string, used: int, resets: string}>}>
+     * @return iterable<string, array{array{resets: string, age: int}|null, list<array{after: int, account: string, used: int, resets: string}>}>
      */
     public static function buildsWithoutAMeasuredShare(): iterable
     {
         yield 'no reading at the start' => [null, [self::reading(Account::DEFAULT, 25, '+2 days')]];
-        yield 'no newer reading at the end' => [['+2 days', 0], []];
-        yield 'a start reading older than 30 minutes' => [['+2 days', 1801], [self::reading(Account::DEFAULT, 25, '+2 days')]];
+        yield 'no newer reading at the end' => [['resets' => '+2 days', 'age' => 0], []];
+        yield 'a start reading older than 30 minutes' => [['resets' => '+2 days', 'age' => 1801], [self::reading(Account::DEFAULT, 25, '+2 days')]];
         // The other account's later reading only moves the clock on, so the build ends 1801 seconds after its own account was read.
-        yield 'an end reading older than 30 minutes' => [['+2 days', 0], [self::reading(Account::DEFAULT, 25, '+2 days'), [...self::reading('team', 5, '+3 days'), 'after' => 1801]]];
-        yield 'a weekly reset inside the build' => [['+1 hour', 0], [[...self::reading(Account::DEFAULT, 25, '+6 days'), 'after' => 3601]]];
+        yield 'an end reading older than 30 minutes' => [['resets' => '+2 days', 'age' => 0], [self::reading(Account::DEFAULT, 25, '+2 days'), [...self::reading('team', 5, '+3 days'), 'after' => 1801]]];
+        yield 'a weekly reset inside the build' => [['resets' => '+1 hour', 'age' => 0], [[...self::reading(Account::DEFAULT, 25, '+6 days'), 'after' => 3601]]];
     }
 
     public static function tearDownAfterClass(): void
