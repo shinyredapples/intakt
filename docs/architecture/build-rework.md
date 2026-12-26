@@ -33,7 +33,7 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
 
    - A push that stopped after `POST /pulls` and before its `change_opened` row leaves no `created` row, and its retry records `updated_own`, so that pull request is refused here. The operator can rework that pull request by hand, or close it so the next build of the task opens a new one.
    - A release before `updated_own` recorded `created` for such a `PATCH` too. A `created` row of that time stays ambiguous: on an install that shared its App with another one then, it can name a pull request the other install opened.
-3. **Sent back on this head:** `SentBackHead::failedChecksOf()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. Without a failed check `SentBackHead::isAskedToChange()` asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. Neither: `nothing_to_rework`, decided under the lock of Counting after the round budget's check. The CI is read once per decision: an accepted `ReworkDecision` carries these failed checks into the builder input.
+3. **Sent back on this head:** `SentBackHead::failedChecksOf()` asks `HeadChecks::ciStateOf(<project>, <head>)` for the CI of the listed head; an answer about another head fails with `ForgeReadFailed`. Without a failed check, the [owner's send-back](#the-owners-send-back) of this head counts, and `SentBackHead::isAskedToChange()` asks the Review contract `ChangeRequests::areAskedOn(<project>, <change>, <head>)`. None of them: `nothing_to_rework`, decided under the lock of Counting after the round budget's check. The CI is read once per decision: an accepted `ReworkDecision` carries these failed checks into the builder input.
 
    Which runs count as this pull request's CI:
 
@@ -56,6 +56,16 @@ Two exceptions send nothing back:
 
 A round still queued for publication asks for nothing yet and hides no round published before it on the same head: a published send-back keeps asking until a later round of the head is published. A round whose text the publication refused, which publishes an error status and records no publication, counts as little. A `failure` without a comment is the withdrawn review of a head that no longer boots, which asks for none.
 
+### The owner's send-back
+
+A comment `changes <sha>` by the owner's account, or its review requesting changes on that head, sends a task's head back also with green CI and approving reviews (issue #6024, [design](../design/05-architecture/08-merge.md)).
+
+- **Read from the watcher's record:** `SentBackHead::ownerNoteOn()` asks `Watcher\Contract\WatchedHeads::ownerDecisionOn()` for the standing decision on exactly the listed head ([Owner approvals and send-backs](review-flow.md#owner-approvals)). It reads no forge, so a decision counts from the watcher pass that records it. Null means no send-back; an empty note is one without words.
+- **One rule for both:** the pick (`SentBackHead::reworkOwedOn()`) and the decision ask the same method. `DecideRework::runOwedOn()` reads the note once, under the decision lock, so an approval recorded after the pick refuses the rework, and one recorded after the decision changes nothing.
+- **With whichever run starts:** `ReworkDecision::answering()` carries the note also into a rework for red CI and into the [merge of main after a blocker](#after-a-blocker). Each of these pushes a new head, and the send-back counts for the old one only.
+- **What still comes first:** the split tier, the review budget and a standing hold refuse an owner's send-back like any other, and an accepted one counts toward the run limit.
+- **Task heads only:** a pull request this install did not open is refused before this check. The Maintainer's own pull requests are issue #6025.
+
 ## The builder input
 
 After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInput`: the task, the pull request's branch, a `Rework` that holds what #4395 D2 names, and `sentBack`, a `Build/Contract/PullRequestHead` of the decided pull request's `ChangeId` and head `CommitId`. It reads and records only; [the rework run](#the-rework-run) builds and pushes.
@@ -70,12 +80,13 @@ After the accepted line, `AssembleReworkInput::assemble()` returns a `ReworkInpu
   - A check that cannot answer (`TrustNotChecked`) leaves that author out for the whole read and logs one warning: the author is not asked again, so a later answer never lets part of their text in.
   - A review whose author is Intakt's own App (`SteeringTrust::OwnIdentity`) and that carries Intakt's hidden review or verdict marker is left out, with the line comments Intakt's own App wrote on it. A trusted writer's line comment on such a review stays and is read alone, under the writer. Any other account's review that quotes a marker stays, fenced like the rest.
   - Both listings page by 100 through `PullRequestReads::listed()` and end where the `Link` header names no next page (`NextLinks`); a tenth page that still names one fails the read. Each review is an author and a text, both untrusted.
+- **Owner's note:** the decision's `ReworkDecision::$ownerNote`, the text the watcher recorded with secrets removed. `DeveloperPrompt` puts it before the act list, fenced under `UntrustedSource::OwnerNote` through `PromptCut::fenced()`; for an empty note one literal sentence says that the owner left none. The counts below do not include it.
 - **Failed checks:** the decision's `ReworkDecision::$failedChecks`, from `SentBackHead::failedChecksOf()`: the names of the failed runs among the runs `SentBackHead` counts (the newest of each workflow, this pull request's), each name once. A rerun that passes after the decision does not empty them.
 - **Published text:** `Forge/Contract/ChangeTexts::publishedOf()`, the title and body as the forge shows them now.
 - **Failed jobs:** the `failed_jobs` and `cause` of the newest `red_ci_sent_back` row of the project whose head is the listed head and whose change is this pull request under any spelling (read as `RedCiSentBack` through `LedgerPayloads`, matched by `RedCiSentBack::isOfHead()`) ([Sending red CI back](lanes.md#sending-red-ci-back)); null when the review lane recorded none for this head.
 - **CI excerpt:** the `excerpt` of that same row, as "Failed step: <step>", a blank line and the redacted lines; null when the row has none, which the review lane records whenever the forge's workflow scan did not clear the head, and for rows written before #4788. A newer count-only row of the head thus withholds an older excerpt.
 
-`Rework` carries the act list, the published text, `failedChecks`, `otherReviews`, `failedJobs`, `redCiCause`, `ciExcerpt` and `mergeMain` ([Red CI behind main](#red-ci-behind-main)). The excerpt adds one part, "The excerpt of the failed CI log:", fenced under `UntrustedSource::CiLog` through `PromptCut::fenced()`; the step name stays inside that fence, since the workflow names it.
+`Rework` carries the act list, the published text, `failedChecks`, `otherReviews`, `failedJobs`, `redCiCause`, `ciExcerpt`, `ownerNote` and `mergeMain` ([Red CI behind main](#red-ci-behind-main)). The excerpt adds one part, "The excerpt of the failed CI log:", fenced under `UntrustedSource::CiLog` through `PromptCut::fenced()`; the step name stays inside that fence, since the workflow names it.
 
 A `failedJobs` count adds one part, "The review lane sent this head back for red CI before any review; the number of CI jobs that failed:", with the number fenced under `UntrustedSource::CheckResult`, since a prompt lead stays Intakt's own literal. `DeveloperPrompt` fences the reviews under `UntrustedSource::OtherReviews` and the check names under `CheckNames`, through `PromptCut::fenced()`, beside the act list and the published text.
 
@@ -122,7 +133,7 @@ A rework that changes nothing while a finding needs something outside the pull r
 
 ### After a blocker
 
-A [held head](lanes.md#holding-red-heads-for-an-open-blocker) gets one merge of main. Its red audit alone starts no other rework. Any other failure (`SentBackHead::failsUnexcused()`, with `CiGateEvidence::soleFailedGateOf()`) goes first, as a counted run that leaves the hand-over unspent. A change request waits until the merge is spent.
+A [held head](lanes.md#holding-red-heads-for-an-open-blocker) gets one merge of main. Its red audit alone starts no other rework. Any other failure (`SentBackHead::failsUnexcused()`, with `CiGateEvidence::soleFailedGateOf()`) goes first, as a counted run that leaves the hand-over unspent. A change request waits until the merge is spent; an [owner's note](#the-owners-send-back) goes into the merge run itself.
 
 Its decision line is `rework accepted: a merge of main ..., counted as no run`. The `rework_accepted` row spends the hand-over (`release`) and names the commit (`blocker_merge`). Without a push, hand over for `blocker_merge` and exit 1; the lane hands over a killed run.
 
@@ -150,7 +161,7 @@ When such a head lacks main's newest commit, its rework merges main first, becau
 
 `DecideRework::MAX_RUNS` is 3. Under the Symfony Lock named by `ReworkRuns::subjectOf(<pull request>)`, taken without waiting, `DecideRework` first lists the open pull requests again: when the pull request is gone or its head is not the checked head, a push or a close came during the checks, and the decision ends as not decided.
 
-Next `ChangeEscalations::handedOverAtReviewBudget()` reads the round budget for the checked head: a hand-over refuses with `review_budget_reached` whatever the CI and reviews say, and a budget that cannot be read ends the decision as not decided. Then a held head is refused with `held` ([Holds](#holds)). Only then does a head without red CI or a request for changes get `nothing_to_rework`.
+Next `ChangeEscalations::handedOverAtReviewBudget()` reads the round budget for the checked head: a hand-over refuses with `review_budget_reached` whatever the CI and reviews say, and a budget that cannot be read ends the decision as not decided. Then a held head is refused with `held` ([Holds](#holds)). Only then does a head without red CI, a request for changes or an owner's send-back get `nothing_to_rework`.
 
 Then `ReworkRuns::countOf()` counts the `rework_accepted` rows of this pull request without a `blocker_merge`. Below 3 it records the next run; at 3 `ReworkRuns::recordLimitReached()` records the refusal. A held lock answers `rework not decided` and records nothing.
 
@@ -181,7 +192,7 @@ The rework run then appends the rows of a build run: one `build_step_ended` per 
 
 The rework run's build job gets `ScriptedCliJobRunner` and its check jobs get `ScriptedJobRunner`. Both serve the folder `BUILD_JOB_OUTPUT` names, except that the build job runs the scripted CLI when `BUILD_JOB_CLI` is set, as for `intakt:build:task` ([Build task](build-task.md#the-door)).
 
-Tests, the first two in the `persistence` group:
+Tests, those of `UseCase/ReworkPullRequest` that use SQLite in the `persistence` group:
 
 - `tests/Core/Build/UseCase/ReworkPullRequest/ReworkPullRequestCommandTest.php`: each refusal with its reason; an opening that is missing, `updated`, `updated_own` or of another project, and a `created` one followed by `updated_own` accepted; red CI and a review asking for changes accepted; a passed rerun; a failed run of another pull request on the same commit; the fourth run refused with one `task_needs_person`, a fifth with no second.
 - The same file's red-CI cases: a recorded excerpt reaches the prompt once inside the `ci log` fence beside the fenced count; an excerpt of an older head, or one a newer count-only row of the head replaced, does not; a row written before #4788 gives the fenced count alone.
@@ -196,6 +207,9 @@ Tests, the first two in the `persistence` group:
 - The same file, the run: an accepted rework cloning and pushing the pull request's branch with no pull request step, the job's prompt with the reviews fenced, the `-v` preview of a `bug` task equal to the job's prompt, a refused push, a refused decision or an unassembled input starting no build.
 - The same file, the run's input: the newest opening naming the branch, one without a branch (also after an older one that names one), each missing option and a remote outside the configured repository refused before any decision is recorded (and the configured one going on), the clone asked for the decision's head, and the job briefed with the assembled task though the issue was edited after it.
 - The same file: the issue read once, and a branch name holding console tags printed as its text.
+- The same file, the owner's send-back: an approval recorded between the pick and the decision, one recorded after the decision, a red head that gets both its failed checks and the note, the note in the merge of main after a blocker, and the run limit.
+- `tests/Core/Build/UseCase/ReworkPullRequest/OwnerSendBackOnSqliteTest.php`: recorded GitHub answers through the watcher's record to the command on a green head: a comment and a review as send-back, a forged closing marker, another account or head, a later approval of the owner, and approvals by helpers.
+- `ReworkPushesOnTheContainerTest.php` beside it takes such a head to a new head on a temporary remote.
 - `tests/Core/Build/UseCase/HandOverTask/UnfinishedHandOversTest.php`: the ledger read and the rows it skips (a row without `build_step` included).
 - `tests/Core/Build/UseCase/HandOverTask/NewestBuildStepTest.php`: the newest build step row of the project's task, none for a task without one.
 - `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`; a rework that asks storing its question with the decided pull request and head, and a later rework whose build job built clearing it.
