@@ -2436,7 +2436,7 @@ Run `php bin/console intakt:maintainer:sent-back <project>` to print the Maintai
 
 A pull request is the Maintainer's when the App named in `GITHUB_MAINTAINER_APP_SLUG` opened it, so while that is empty none is printed. A send-back counts from the watcher pass that records it.
 
-Standard output holds the input only, with a note's control characters written as `\x1B` or `\u{9B}`. With nothing to print, `No open pull request of the Maintainer is sent back.` goes to standard error and the command succeeds. For a project that is not configured, or when a GitHub read fails or is rate limited, it prints the reason to standard error, no input, and fails.
+Standard output holds the input only, with a note's control characters, other than line breaks and tabs, written as `\x1B` or `\u{9B}`. With nothing to print, `No open pull request of the Maintainer is sent back.` goes to standard error and the command succeeds. For a project that is not configured, or when a GitHub read fails or is rate limited, it prints the reason to standard error, no input, and fails.
 
 ### Closing finished umbrellas
 
