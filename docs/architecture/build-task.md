@@ -207,7 +207,9 @@ A run records one `build_job` row, with the last session's verdict and the usage
 
 A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes.
 
-Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account: both sessions' commits on the branch, the recorded hand-off, the fences, no free account and a later run, refused work, no commit, and a limit in a finished build. `BuildTaskTest` covers a rework, the most hand-offs and no weekly share for a build that moved; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
+Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account: both sessions' commits on the branch, the recorded hand-off, the fences, no free account and a later run, refused work, no commit, and a limit in a finished build.
+
+`BuildTaskTest` covers a rework, the most hand-offs and no weekly share for a build that moved; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
 
 ## The push step
 

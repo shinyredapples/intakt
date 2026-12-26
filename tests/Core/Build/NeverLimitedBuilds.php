@@ -34,7 +34,6 @@ use Symfony\Component\Clock\MockClock;
 // The build job step of a test whose vendor limits no account, because the hand-off has its own tests on the container's parts (BuildLoginOnSqliteTest).
 trait NeverLimitedBuilds
 {
-    // Null for a test that does not look at the shares.
     private ?WeeklyShareOfBuild $weeklyShares = null;
 
     private function neverLimited(RunBuildJob $builds, BuildCheckout $checkout, HandBackFile $files): ContinuedBuildJob

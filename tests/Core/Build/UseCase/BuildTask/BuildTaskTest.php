@@ -2613,6 +2613,11 @@ final class BuildTaskTest extends TestCase
         return $this->runnerOfSessions($limited, $next);
     }
 
+    private function limitedWithoutWork(): JobResult
+    {
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]), vendorLimit: new VendorLimit(null));
+    }
+
     private function runnerOfSessions(JobRunner ...$sessions): JobRunner
     {
         $runner = self::createStub(JobRunner::class);
@@ -2623,15 +2628,10 @@ final class BuildTaskTest extends TestCase
         return $runner;
     }
 
-    private function limitedWithoutWork(): JobResult
-    {
-        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]), vendorLimit: new VendorLimit(null));
-    }
-
     private function loginsOf(string ...$accounts): AccountLogins
     {
         $logins = self::createStub(AccountLogins::class);
-        $logins->method('claudeCode')->willReturnOnConsecutiveCalls(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), $accounts));
+        $logins->method('claudeCode')->willReturnOnConsecutiveCalls(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), array_values($accounts)));
 
         return $logins;
     }
