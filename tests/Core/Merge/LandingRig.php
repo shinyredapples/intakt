@@ -85,6 +85,9 @@ final class LandingRig implements MessageBusInterface
 
     private readonly Connection $connection;
 
+    /** @var list<object> */
+    public array $dispatched = [];
+
     public function __construct(TestContainer $container)
     {
         EmptyDatabase::in($container);
@@ -119,9 +122,6 @@ final class LandingRig implements MessageBusInterface
 
         return new Envelope($message);
     }
-
-    /** @var list<object> */
-    public array $dispatched = [];
 
     // For a test that writes rows as another release of Intakt would.
     public function connection(): Connection

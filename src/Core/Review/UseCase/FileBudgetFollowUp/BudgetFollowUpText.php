@@ -49,7 +49,7 @@ final readonly class BudgetFollowUpText
         ]);
     }
 
-    // The most severe first; a finding two reviewers reported in the same words is listed once.
+    // The most severe first, so a reader meets what matters most; once per wording, because two reviewers can report a finding in the same words.
     /**
      * @param list<Finding> $open
      *

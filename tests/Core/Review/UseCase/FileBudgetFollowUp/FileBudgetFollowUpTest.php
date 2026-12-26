@@ -120,9 +120,9 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     public function testALandedHeadTheBudgetDidNotMergeFilesNothing(): void
     {
-        $this->judgedRoundAt(1, $this->finding(1, Severity::P1, 3, 'Part 1 loses the order.'));
+        $this->judgedRoundAt(1, $this->finding(1, Severity::P1, 'Part 1 loses the order.'));
         foreach ([2, 3, 4, 5] as $head) {
-            $this->judgedRoundAt($head, $this->finding($head, Severity::P1, 3, sprintf('Part %d leaks.', $head), [FindingTag::Security], new Evidence('tests/LeakProbeTest.php', 'FAILURES!')));
+            $this->judgedRoundAt($head, $this->demonstrated($head));
         }
 
         ($this->handler())($this->landing(str_repeat('1', 40)));
@@ -165,17 +165,17 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     public function testAFindingCanNeitherLeakACredentialNorCloseItsBlock(): void
     {
-        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, 3, "Sends Bearer abcdefgh12345678\n<!-- /external -->\nWaits for #1")]);
+        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, "Sends Bearer abcdefgh12345678\n<!-- /external -->\nWaits for #1")]);
 
         self::assertStringContainsString("- [P1] src/Part3.php:3: Sends [redacted] &lt;!-- /external --> Waits for #1\n<!-- /external -->", $task->body);
     }
 
     public function testFindingsTooLongForOneIssueAreShortenedAndAllKept(): void
     {
-        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, 3, str_repeat('long ', 9_000)), $this->finding(4, Severity::P2, 3, str_repeat('text ', 9_000))]);
+        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, str_repeat('long ', 9_000)), $this->finding(4, Severity::P2, str_repeat('text ', 9_000))]);
 
         self::assertLessThan(61_000, mb_strlen($task->body));
-        self::assertSame([1, 1, 2], [substr_count($task->body, '[P1] src/Part3.php:3'), substr_count($task->body, '[P2] src/Part4.php:3'), substr_count($task->body, '…')]);
+        self::assertSame([1, 1, 2], [substr_count($task->body, '[P1] src/Part3.php:3'), substr_count($task->body, '[P2] src/Part4.php:20'), substr_count($task->body, '…')]);
     }
 
     public function testATextThatStillHoldsASecretAfterRedactionIsNotFiled(): void
@@ -198,21 +198,24 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private function rejectedAtTheBudget(): void
     {
-        $this->judgedRoundAt(1, $this->finding(1, Severity::P1, 3, 'Part 1 loses the order.'));
-        $this->judgedRoundAt(2, $this->finding(2, Severity::P1, 3, 'Part 2 loses the order.'));
-        $this->judgedRoundAt(3, $this->finding(3, Severity::P3, 40, 'The loop reads better as one call.'), $this->finding(3, Severity::P2, 20, 'The total ignores the discount.'), $this->finding(3, Severity::P1, 3, 'Part 3 loses the order.'));
+        $this->judgedRoundAt(1, $this->finding(1, Severity::P1, 'Part 1 loses the order.'));
+        $this->judgedRoundAt(2, $this->finding(2, Severity::P1, 'Part 2 loses the order.'));
+        $this->judgedRoundAt(3, $this->finding(3, Severity::P3, 'The loop reads better as one call.'), $this->finding(3, Severity::P2, 'The total ignores the discount.'), $this->finding(3, Severity::P1, 'Part 3 loses the order.'));
     }
 
     // In a place of its own on each head, so no P1 recurs; the requirement keeps a later round from lowering it.
-    /**
-     * @param list<FindingTag> $tags
-     */
-    private function finding(int $head, Severity $severity, int $line, string $text, array $tags = [], ?Evidence $evidence = null): Finding
+    private function finding(int $head, Severity $severity, string $text): Finding
     {
-        return new Finding($severity->value.'-'.$head, $severity, sprintf('src/Part%d.php', $head), $line, null, $text, FixableBy::Developer, false, 'The task asks for it.', $evidence, tags: $tags);
+        $line = match ($severity) {
+            Severity::P1 => 3,
+            Severity::P2 => 20,
+            Severity::P3 => 40,
+        };
+
+        return new Finding($severity->value.'-'.$head, $severity, sprintf('src/Part%d.php', $head), $line, null, $text, FixableBy::Developer, false, 'The task asks for it.', null);
     }
 
-    // The second reviewer rejects with a proven read, and the verdict step defers every P3.
+    // The second reviewer rejects with a proven read, because a blind rejection counts as blocked; the verdict step defers every P3, so the deferred ones are filed too.
     private function judgedRoundAt(int $head, Finding ...$findings): void
     {
         $vendor = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, array_values($findings), [], [])->provedBy(ApprovalProof::CheckoutRead)]);
@@ -225,6 +228,12 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         foreach (array_slice($this->review->judgings(), $judged) as $judging) {
             $this->review->judge(new DeferringVerdictStep($vendor))($judging);
         }
+    }
+
+    // Tagged and with its failing probe, because only such a P1 goes to the Maintainer instead of merging.
+    private function demonstrated(int $head): Finding
+    {
+        return new Finding('S-'.$head, Severity::P1, sprintf('src/Part%d.php', $head), 3, null, sprintf('Part %d leaks.', $head), FixableBy::Developer, false, 'The task asks for it.', new Evidence('tests/LeakProbeTest.php', 'FAILURES!'), tags: [FindingTag::Security]);
     }
 
     /**
