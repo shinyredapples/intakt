@@ -8,6 +8,8 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\Persistence\ManagerRegistry;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -16,6 +18,11 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\Usage;
+use Intakt\Core\Budget\Contract\WeeklyBuildShares;
+use Intakt\Core\Budget\Contract\WeeklyUseMeter;
+use Intakt\Core\Budget\Contract\WeeklyUseStart;
+use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -79,6 +86,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\BuildTask\TaskNotParked;
 use Intakt\Core\Build\UseCase\BuildTask\TaskRunMarker;
+use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
@@ -361,6 +369,12 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
 #[UsesClass(BuildLogin::class)]
+#[UsesClass(WeeklyShareOfBuild::class)]
+#[UsesClass(WeeklyUseStart::class)]
+#[UsesClass(WindowUse::class)]
+#[UsesClass(Usage::class)]
+#[UsesClass(Account::class)]
+#[UsesClass(AccountLogin::class)]
 #[UsesClass(BuildLoginUnprotected::class)]
 #[UsesClass(OneLogin::class)]
 #[UsesClass(DeveloperNotOnClaudeCode::class)]
@@ -486,6 +500,43 @@ final class BuildTaskTest extends TestCase
     private string $jobStartedAt = '';
 
     private string $jobPrompt = '';
+
+    private ?WeeklyShareOfBuild $weeklyShares = null;
+
+    /** @var list<string> */
+    private array $weekEvents = [];
+
+    // Only the output files that differ from a built job's, so null stands for a file the job does not hand back.
+    /**
+     * @param array<string, ?string> $handedBack
+     */
+    #[TestWith([[], BuildStep::HandBackCheck, false], 'a job that built')]
+    #[TestWith([[RunBuildJob::QUESTION => '{"question":"Which name?","choices":["a","b"],"recommendation":"a"}'], BuildStep::BuildJob, true], 'a job that asked')]
+    #[TestWith([[RunBuildJob::BUNDLE => null], BuildStep::BuildJob, false], 'a job that failed')]
+    public function testABuildJobThatEndedRecordsOneShareForTheAccountOfItsLogin(array $handedBack, BuildStep $last, bool $parked): void
+    {
+        foreach ($handedBack as $name => $content) {
+            null === $content ? new Filesystem()->remove($this->output.'/'.$name) : new Filesystem()->dumpFile($this->output.'/'.$name, $content);
+        }
+
+        $this->measureWeeks();
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([$last, $parked], [$outcome->last, $outcome->parked()]);
+        self::assertSame(['start claude_code.team', 'job', 'record claude_code.team 0.05'], $this->weekEvents);
+    }
+
+    public function testABuildJobWhoseEndFailedRecordsNoShare(): void
+    {
+        $this->runner = $this->runnerThatStopsAndFails(null, JobEventNotRecorded::for('job_ended', 'the database is locked'));
+        $this->measureWeeks();
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::BuildJob, $outcome->last);
+        self::assertSame(['start claude_code.team'], $this->weekEvents);
+    }
 
     public function testARemoteNamingAnotherGitHubRepositoryThanTheConfiguredOneIsRefusedBeforeAnythingIsRecordedPushedOrAskedOfTheForge(): void
     {
@@ -2280,6 +2331,31 @@ final class BuildTaskTest extends TestCase
         $this->remote->remove();
     }
 
+    // The start, the job and the record in one list, because a start read after the job ran would measure nothing.
+    private function measureWeeks(): void
+    {
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, 'team'), 'dummy'));
+        $this->logins = $logins;
+        $meter = self::createStub(WeeklyUseMeter::class);
+        $meter->method('startOf')->willReturnCallback(function (Account $account): WeeklyUseStart {
+            $this->weekEvents[] = 'start '.$account->key();
+
+            $now = new DateTimeImmutable('2026-12-08T10:00:00Z');
+
+            return new WeeklyUseStart($account, $now, new WindowUse(new Usage(20.0, null), $now, 0));
+        });
+        $meter->method('shareSince')->willReturn(0.05);
+        $shares = self::createStub(WeeklyBuildShares::class);
+        $shares->method('record')->willReturnCallback(function (Account $account, float $share): void {
+            $this->weekEvents[] = 'record '.$account->key().' '.$share;
+        });
+        $this->weeklyShares = new WeeklyShareOfBuild($meter, $shares, self::createStub(ManagerRegistry::class), new NullLogger());
+        $this->runner = $this->runnerAfterWhich($this->runner, function (): void {
+            $this->weekEvents[] = 'job';
+        });
+    }
+
     /**
      * @param list<ListedIssue> $issues
      */
@@ -2571,7 +2647,7 @@ final class BuildTaskTest extends TestCase
         $steps = new ReadBackLedger($ledger);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $this->openChanges()));
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->automatedBuilds));
+        return new BuildTask($admission, $checkout, $this->routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK)), new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), new BuildLogin($this->logins, $this->automatedBuilds), $this->weeklyShares ?? new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger()));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

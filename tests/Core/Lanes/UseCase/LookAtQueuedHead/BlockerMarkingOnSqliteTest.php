@@ -246,7 +246,7 @@ final class BlockerMarkingOnSqliteTest extends KernelTestCase
         self::assertNotNull($looked->firstGreenAt);
         self::assertSame(self::WRITES, $this->writes);
         self::assertSame([true, true], [$looked->blocker, $this->queuedFix()->blocker]);
-        self::assertLoggedError('error', 'Could not record a marked blocker, so its stall check does not see this head.');
+        self::assertLoggedError('error', 'Could not record a marked blocker, so the stall check and the landing order do not see this head.');
         $admission = self::getContainer()->get(AdmitToReviewLane::class);
         self::assertInstanceOf(AdmitToReviewLane::class, $admission);
         self::assertSame([self::PULL_4871], array_map(static fn (AdmittedHead $admitted): string => $admitted->change()->value, $admission(3)));

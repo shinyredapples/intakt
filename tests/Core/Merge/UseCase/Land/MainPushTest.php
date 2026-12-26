@@ -16,6 +16,7 @@ use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\UseCase\PushBranch\AdvanceMain;
 use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
+use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Domain\LandingIdentity;
@@ -30,12 +31,15 @@ use Intakt\Core\Merge\UseCase\Land\MainPush;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Merge\UseCase\Land\TurnPush;
+use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Merge\LandedForge;
 use Intakt\Tests\Core\Merge\LandingRig;
+use Intakt\Tests\Core\Merge\LandingWorld;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -428,6 +432,42 @@ final class MainPushTest extends KernelTestCase
         self::assertSame('landing_slot_released alpha 7 merged', array_last($this->rig->lines()));
     }
 
+    // Main's own history shows the order: the urgent head came second, because its landing had to merge the main that holds the blocker.
+    public function testAMarkedBlockerLandsBeforeAnUrgentHeadThatWasReadyFirst(): void
+    {
+        [$urgent, $blocker] = $this->anUrgentHeadReadyBeforeABlocker();
+
+        $this->landTheWaitingHeads();
+
+        self::assertSame([$urgent, $blocker], $this->scenario->parentsOf('main'));
+        self::assertSame(['head_landed alpha 8', 'head_landed alpha 7'], $this->outcomes());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LandingWorld, string): void, string}>
+     */
+    public static function checksABlockerFails(): iterable
+    {
+        yield 'failed CI on its head' => [static function (LandingWorld $world, string $blocker): void { $world->ciOfHead[$blocker] = [CiRunState::Failed]; }, 'ci_not_green'];
+        yield 'a pull request that moved to another head' => [static function (LandingWorld $world): void { $world->pullHeads['8'] = LandingRig::FIRST; }, 'head_moved'];
+        yield 'a task a person took over' => [static function (LandingWorld $world): void { $world->labelsOfTask[13] = new Labels('ready', 'blocker', 'hands-off'); }, 'task_hands_off'];
+    }
+
+    /**
+     * @param Closure(LandingWorld, string): void $fail
+     */
+    #[DataProvider('checksABlockerFails')]
+    public function testAMarkedBlockerThatFailsACheckIsNotMergedAndTheUrgentHeadLands(Closure $fail, string $cause): void
+    {
+        [$urgent, $blocker] = $this->anUrgentHeadReadyBeforeABlocker();
+        $fail($this->rig->world, $blocker);
+
+        $this->landTheWaitingHeads();
+
+        self::assertSame($urgent, $this->scenario->tipOf('main'));
+        self::assertSame(['landing_refused alpha 8 '.$cause, 'head_landed alpha 7'], $this->outcomes());
+    }
+
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
@@ -457,6 +497,48 @@ final class MainPushTest extends KernelTestCase
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
 
         return $job;
+    }
+
+    // Another head holds the slot until both wait, because the first head handed to a free slot takes it whatever its mark.
+    /**
+     * @return array{string, string}
+     */
+    private function anUrgentHeadReadyBeforeABlocker(): array
+    {
+        $this->rig->hand('alpha', '6', LandingRig::THIRD);
+        $urgent = $this->scenario->branch('intakt/urgent', 'b.txt', "two\n");
+        $blocker = $this->scenario->branch('intakt/blocker', 'c.txt', "three\n");
+        $this->rig->world->pullBranches = ['7' => 'intakt/urgent', '8' => 'intakt/blocker'];
+        $this->rig->world->issues = ['7' => 12, '8' => 13];
+        $this->rig->world->labelsOfTask = [12 => new Labels('ready', 'urgent'), 13 => new Labels('ready', 'blocker')];
+        $this->rig->hand('alpha', '7', $urgent);
+        $this->rig->clock->sleep(1);
+        $this->rig->hand('alpha', '8', $blocker);
+        $this->rig->markBlocker('alpha', '8', $blocker);
+        $this->rig->queue()->release('alpha', new ChangeId('6'), LandingRelease::NoLongerReady);
+
+        return [$urgent, $blocker];
+    }
+
+    // Delivered a second time when held, because a landing that merges main in waits for the CI of that merge.
+    private function landTheWaitingHeads(): void
+    {
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+
+        while ([] !== $this->rig->queued) {
+            $job = array_shift($this->rig->queued);
+            if ($this->rig->deliver($job) instanceof LandingHeld) {
+                self::assertNull($this->rig->deliver($job));
+            }
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function outcomes(): array
+    {
+        return array_values(array_filter($this->rig->lines(), static fn (string $line): bool => str_starts_with($line, 'head_landed') || str_starts_with($line, 'landing_refused')));
     }
 
     // The old main stays on the remote, because a landing that still named it would then move the wrong branch instead of failing.

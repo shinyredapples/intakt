@@ -100,7 +100,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Under the counts, one line (`p.open-pulls`) shows the project's open pull requests against its in-flight limit from `ProjectCard::$openPullRequests`, which `ProjectCards` takes from the Lanes contract `OpenPullRequestCounts::of()`: the newest `heads_in_flight_counted` a fill recorded and the limit configured now, with no forge read (#4460, see [The build lane](lanes.md#in-flight-limit)). A new count shows on the next load or push, because a count publishes nothing itself.
 
-  Under it, one line (`p.landing`) shows the project's landing slot from `ProjectCard::$landing`, which `ProjectCards` takes from the Merge contract `LandingBoards::of()` with no forge read: `Landing: #<change> at <first 12 characters of the head>, since <HH:MM> UTC` while a head holds the slot, else `Landing: nothing`, followed by `; waiting to land: #<change>, ...` for the heads in the queue, oldest ready first (#5313, see [Merge](merge.md)).
+  Under it, one line (`p.landing`) shows the project's landing slot from `ProjectCard::$landing`, which `ProjectCards` takes from the Merge contract `LandingBoards::of()` with no forge read: `Landing: #<change> at <first 12 characters of the head>, since <HH:MM> UTC` while a head holds the slot, else `Landing: nothing`, followed by `; waiting to land: #<change>, ...` for the queued heads, marked blockers first, then oldest ready first (#5313, see [Merge](merge.md)).
 
   A change in the slot shows on the next load or push, because a hand-off publishes nothing itself.
 
