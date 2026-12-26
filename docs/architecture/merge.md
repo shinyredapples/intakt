@@ -64,7 +64,8 @@ A blocker waits for a head that already holds the slot. The landing step below n
 
 ## Who calls it
 
-- `intakt:lanes:land <project> <change> <head>` hands over a manually verified head. It requires a configured project, nonempty change and full lowercase hash. Automatic hand-off awaits the readiness check in part 2.
+- `intakt:lanes:land <project> <change> <head>` hands over a manually verified head. It requires a configured project, nonempty change and full lowercase hash. Automatic hand-off of approved heads awaits the readiness check in part 2.
+- A head merged at the review's round budget is handed over by `Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHandler` ([The round budget](review-flow.md#the-round-budget)).
 - A listing calls `releaseClosed()` through `ReviewLaneQueue` before it queues pushes, so a closed or replaced head never takes the slot. It leaves the returned prepared merges out of the watcher's pending heads, so they start no round and mark no verdicts stale. On a failure it queues nothing and the next listing tries again.
 - A push reaches `QueuePushedHead::queue()`, which calls `receivePush()` with the review lane's queueing as `review`. Recognition, queueing and release share one transaction under the slot lock, so a merge the landing job records meanwhile waits for it and then finds the turn gone: the commit is reviewed or kept, never both. A prepared merge gets no review lane entry. It logs and rethrows a failure. The watcher continues with other heads and retries this one next tick.
 - `intakt:merge:release <project> <change> <reason>` requires a configured project, nonempty change and exact `Contract\LandingRelease` value.

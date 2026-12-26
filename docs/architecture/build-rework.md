@@ -52,7 +52,7 @@ A head past it is refused with `past_split_tier`: no run is spent, no job starts
 Two exceptions send nothing back:
 
 - `Review/Domain/BuilderFeedback::waitsOnlyOnTheOwner()` finds the round's act list holds no entry for the builder and an owner P1 or P2. That round waits on the owner as a Needs-you card ([Rework feedback](review-flow.md#rework-feedback)).
-- The round's recorded budget is `merge` and landing has the head, waiting or holding the slot ([The round budget](review-flow.md#the-round-budget)). Once landing gives the head up without landing it, the round asks for changes again.
+- The round's recorded budget is `merge` and its hand-off to landing is still open, or landing has the head, waiting or holding the slot ([The round budget](review-flow.md#the-round-budget)). Once the head is left out, or landing gives it up without landing it, the round asks for changes again.
 
 A round still queued for publication asks for nothing yet and hides no round published before it on the same head: a published send-back keeps asking until a later round of the head is published. A round whose text the publication refused, which publishes an error status and records no publication, counts as little. A `failure` without a comment is the withdrawn review of a head that no longer boots, which asks for none.
 
@@ -215,5 +215,5 @@ Tests, the first two in the `persistence` group:
 - `ReworkOnTheContainerTest.php`: the container's command on `change_opened` rows, the recorded CI runs and the SQLite ledger, and the prompt `tests/Core/Build/ScriptedJobRunner` receives as a build job's `/input/prompt.md` input when given the brief the container assembled, holding another reviewer's text only inside its fence. The same file: the container's command starting the rework run of the task the pull request step's row names.
 - The same file's rows carry hosted addresses: the local opener (`tests/Core/Build/LocalChangeOpening`) writes `project:branch` ids, which have no number, so an install on the local git forge can never resolve a pull request number and every request there ends as `not_open`.
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php`, also a round still queued for publication asking for nothing, a published send-back that still asks while a later approval of the head awaits publication, a round asking only for evidence the owner provides asking for nothing, and one that also holds a builder's finding still asking.
-- `tests/Core/Review/Infrastructure/BudgetHeadInLandingTest.php`: a budget head asking before the hand-over, for nothing while it waits for the slot and holds it, and again once landing refuses it; heads without that outcome still asking while landing has them.
+- `tests/Core/Review/Infrastructure/BudgetHeadInLandingTest.php`: a budget head asking once it is left out or an hour after its publication, for nothing while its hand-off is open, it waits for the slot or holds it, and again once landing refuses it; heads without that outcome still asking while landing has them.
 - `tests/Plugin/Forge/Contract/CiRunOriginTest.php`: which events make a run without a pull request an unnamed pull request run.

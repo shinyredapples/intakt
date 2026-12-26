@@ -259,7 +259,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
     }
 
-    // A message can be hours late (no worker, or retried from the failure transport), and by then the builder may be reworking the head.
+    // Because a message can be hours late (no worker, or retried from the failure transport), when the builder may be reworking the head.
     #[TestWith(['+55 minutes'])]
     #[TestWith(['+1 hour'])]
     #[TestWith(['+3 days'])]
