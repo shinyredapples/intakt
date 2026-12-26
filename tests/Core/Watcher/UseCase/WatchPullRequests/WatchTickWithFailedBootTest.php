@@ -943,7 +943,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
-    // Asked again while the first ask waits, as an answer without a started round invites; the head never had a round.
+    // Asked twice, because an answer without a started round invites running the command again; the head never had a round.
     public function testAskingAgainWhileTheAskedBootWaitsIsAnsweredAsAsked(): void
     {
         $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
