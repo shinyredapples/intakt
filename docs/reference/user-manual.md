@@ -1799,7 +1799,7 @@ A build does not wait: with every account left out, no build job starts and the 
 
 A five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, the expiry of another account's override of its weekly ceiling (which changes the pool's pace), a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling above its use. The wait is the earliest of these moments across the accounts.
 
-A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
+A reviewer tier with substitutes moves to its first substitute with room instead of waiting for the account, once the round's other reviewers have answered or need a substitute too (see [Substitutes](#substitutes)). A call refused after it started still moves on to the next ranked account.
 
 With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes the configured one's place in this ranking, and the expiry of an override that lowered a ceiling is also a moment the account can start again.
 
@@ -1851,7 +1851,11 @@ Once the account answers a call sent after that report, its next error is report
 
 A key the provider rejects (revoked or wrong) puts its account into cooldown for a minute like a limit, so the call moves on to the next account of the provider; the reviewer ends `failed` when every account of the provider rejected its key (now or in a cooldown still running, also for a review that starts during that cooldown, without sending a call), and waits when another account is only cooling down from a limit.
 
-**Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
+<a id="substitutes"></a>**Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
+
+A substitute is asked only after the round's other reviewers have answered or need a substitute too. When one of them already asked for changes that send the head back whatever a substitute would answer, none is asked: the reviewer ends `blocked` with `its own model could not be served, and no substitute was asked because another reviewer already asked for changes`, and owes no catch-up review.
+
+A request for changes that may still come to nothing does not skip the substitute: one with only P3s, claims that something is missing, or findings that quote only code outside the change ([Sorting findings](#sorting-findings-in-the-code-reviewers-verdict-step)), or one the round's other votes may still outweigh.
 
 A substitute on the tier's own provider is a fallback for its model only when it is the same model on another router provider (`moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`): it reviews as soon as the first router provider is paused, before any other provider (also one listed earlier), owes no catch-up review and is not recorded as a substitute.
 
@@ -3804,6 +3808,8 @@ If the database does not store the question, the step fails with `Issue <n> of p
 A question that breaks the question rule fails the step. So does one that holds the login the job signed in with, in its text or a choice: the step fails with `the question holds the value of a credential mounted into the build job`, and Intakt neither stores nor prints the question.
 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
+
+When the account the build ran on reached its usage limit before the Developer finished, the step fails with `the build stopped at a usage limit of the account it ran on`. Nothing of that build is pushed. Carrying it on with another account is planned.
 
 Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
 

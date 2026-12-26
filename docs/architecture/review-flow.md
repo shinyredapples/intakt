@@ -161,7 +161,7 @@ The other tests:
 
 **A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
 
-The position (`ReviewRounds::reviewedHeadPosition()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
+The position (`ReviewedHeads::positionOf()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
 
 From position 2, exactly one Code vote short of approval becomes `approve`: a `changes` whose findings are all P2 or P3 and none tagged (`Finding::isTagged()`: a `tags` entry or the `security` kind). It needs a Code reviewer whose own verdict is `approve`, every Code reviewer voting and no P1 or tagged finding on the act list.
 
@@ -177,7 +177,7 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 <a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.
 
-Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
+Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`ReviewedHeads::codeReviewerVoted()`).
 
 For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when an open finding of the round is tagged: one on `DecidedFindings::$actList` or wrapped in `$followUps` (the deferred ones), with the tags a repeat inherits. A P3 the verdict step marked `reject` or left unmarked is on neither list, so its tag does not extend the budget.
 

@@ -23,6 +23,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMovesToAnotherAccount;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
+use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AccountLimitedVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiVendor;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
@@ -49,6 +50,7 @@ use Symfony\AI\Platform\PlatformInterface;
 #[UsesClass(ReviewerLeases::class)]
 #[UsesClass(ReviewerMoves::class)]
 #[UsesClass(ReviewerMovesToAnotherAccount::class)]
+#[UsesClass(SubstituteTurns::class)]
 #[UsesClass(VendorAccountLimit::class)]
 #[UsesClass(VendorAccountOut::class)]
 #[UsesClass(ProviderRateLimited::class)]
@@ -75,7 +77,7 @@ final class QuotaExhaustedMidRoundTest extends KernelTestCase
         self::assertCount(2, $review->reasons);
 
         foreach ($review->reasons as $reason) {
-            self::assertMatchesRegularExpression('/^role-[23] reviewer blocked, Every provider of the tier is out: anthropic for \d+ s, openai for \d+ s\.$/', $reason);
+            self::assertMatchesRegularExpression('/^role-[23] reviewer blocked, '.preg_quote(SubstituteTurns::SKIPPED, '/').'$/', $reason);
         }
     }
 
@@ -134,7 +136,8 @@ final class QuotaExhaustedMidRoundTest extends KernelTestCase
     {
         $this->quotaRunsOutAfterAnAnswer();
 
-        self::assertSame(['anthropic.default', 'openai.default'], $this->run->payloadValues(LedgerEventKind::AccountCooledDown, 'account'));
+        // The substitute's provider is never asked beside the rejection, so it meets no quota.
+        self::assertSame(['anthropic.default'], $this->run->payloadValues(LedgerEventKind::AccountCooledDown, 'account'));
     }
 
     protected function setUp(): void
