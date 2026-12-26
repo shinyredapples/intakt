@@ -1066,7 +1066,9 @@ When main's own download was refused, a head that waits for a retry keeps it and
 
 Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
-In a `reviewer-for-loop` project, or on a pull request handed to Intakt, the pull request shows it too: the status `intakt/review` becomes `error` with `This head failed to boot; handed over to the Maintainer`, and one comment quotes the boot's reason. A reason that looks like it holds a secret is left out of the comment. If the same head then gets red CI and later fails to boot for another reason, a new comment shows that reason, under the same rule.
+In a `reviewer-for-loop` project, or on a pull request handed to Intakt, the pull request shows it too: the status `intakt/review` becomes `error` with `This head failed to boot; handed over to the Maintainer`, and one comment quotes the boot's reason. A reason that looks like it holds a secret is left out of the comment.
+
+If the same head then gets red CI and later fails to boot for another reason, a new comment shows that reason, under the same rule.
 
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
 
