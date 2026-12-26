@@ -461,9 +461,11 @@ The round runs in the workers; the new round's page shows its progress live, and
 
 Intakt removes the snapshot once the round is judged, or once every Code reviewer of a round ended by a newer push is done. Any other round that is never judged keeps it, and `git worktree remove --force <path>` removes it.
 
-The dashboard has no login: anyone who can reach the dashboard's address on the computer can press the button. Each reviewer that is still running in a round that is neither judged nor blocked has a "Stop this reviewer" button in its row. Pressing it records a stop request in the ledger (`reviewer_stop_requested`, naming the round and the reviewer) and returns to the page with a line saying so.
+The dashboard has no login: anyone who can reach the dashboard's address on the computer can press the button. Each reviewer that is still running in a round that is neither judged nor ended has a "Stop this reviewer" button in its row. Pressing it records a stop request in the ledger (`reviewer_stop_requested`, naming the round and the reviewer) and returns to the page with a line saying so.
 
-A reviewer that has already answered, failed or been blocked, or a round that is judged or has ended, has no button and a post for it is refused with `404`, except that a post while no reviewer of the round runs returns to the page with the line "No reviewer runs in this round right now, so nothing was stopped.".
+A round that ended because a newer push replaced its head keeps that button on the Full record for a reviewer whose call is still running, because nobody will use its verdict.
+
+A reviewer that has already answered, failed or been blocked, or a round that is judged or has ended in another way, has no button, and a post for it is refused with `404`. A post while no reviewer runs in a round that is in review, or that a newer push ended, returns to the page with the line "No reviewer runs in this round right now, so nothing was stopped.".
 
 The worker running that reviewer looks for the request each time the reviewer reports progress (a call to the model, a tool call, a piece of streamed text) and stops it at the next one. A stop pressed while the reviewer waits to be tried again, or before its call to the model starts, still lands at its next progress update.
 
@@ -579,7 +581,9 @@ The checks Intakt runs on a verdict it could read (a malformed tool call, a find
 
 The reviewer is then asked once more (the second try's text replaces it, as below) or, on a second refused answer, fails, and the refused verdict never counts.
 
-The review page of a round that is not judged yet and has not ended (blocked with no outcome in time, or because its judging failed) shows them without a reload: the round's "N of M reviewers finished" line and its "N of M reviewers started" line under Reviewers, and the same count in the current state block.
+The review page of a round that is not judged yet and has not ended (blocked with no outcome in time or because a newer push replaced its head, or failed because its judging failed) shows them without a reload: the round's "N of M reviewers finished" line and its "N of M reviewers started" line under Reviewers, and the same count in the current state block.
+
+A round ended by a newer push still changes by itself while one of its reviewers runs.
 
 The block goes once the Code reviewers' verdict step decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
 
@@ -655,7 +659,15 @@ It answers `GET` (and `HEAD`, which returns the headers and no body); any other 
   - `guard_decisions`: the pull requests the watcher holds back: `pending` (CI still runs, with when it reads again), `red` (CI failed), `waiting_for_head` (the clone could not fetch the head yet, or could not bring the base current from its origin, with when it tries again) or `failed` (the head could not be read, with the cause, the failures in a row and the next try).
   - `waiting_for_owner`: the changes on the board's Waiting on you column: the pull requests whose status is waiting on the owner (`status:waiting-on-you`, [The status label of a pull request](#the-status-label-of-a-pull-request)).
   - `needs_you`: the pull requests handed over after repeated failures, with the cause and the failures, and the tasks handed over to you, with the task number and the cause.
-  - `last_outcomes`: the last ended round of each change, newest first by when it was judged or ended (a judging parked in the failure transport without a ledger record still counts as failed when it is among the 500 parked messages Intakt reads there, with `end` `judging_failed`, and sorts by when its round started), at most ten. `end` says how it ended: `judged`, `judging_failed` (the judging failed for good, after the worker's retries; the dashboard shows such a round as **Failed**) or `no_outcome_in_time` (neither judged nor failed in its judging within its upper wait). A judged round has its outcome (`approve`, `changes`, `blocked`, or `null` for a round started before Intakt recorded its quorum policy) and when it was judged; a round that ended without the judge has `null` for both and is placed by when it ended (when its failed judging was recorded, or when its upper wait ran out). Such a round is no longer in `lanes.review`, and it stays the change's outcome while a next round of the change runs. A judging that failed for good is read from the ledger (event `judging_failed`), not from the `failed` queue, which no longer holds it.
+  - `last_outcomes`: the last ended round of each change, newest first by when it was judged or ended, at most ten.
+
+    A judging parked in the failure transport without a ledger record still counts as failed when it is among the 500 parked messages Intakt reads there, with `end` `judging_failed`, and sorts by when its round started.
+
+    `end` says how it ended: `judged`, `judging_failed` (the judging failed for good, after the worker's retries; the dashboard shows such a round as **Failed**), `no_outcome_in_time` (neither judged nor failed in its judging within its upper wait) or `head_replaced` (a newer push ended it).
+
+    A judged round has its outcome (`approve`, `changes`, `blocked`, or `null` for a round started before Intakt recorded its quorum policy) and when it was judged; a round that ended without the judge has `null` for both and is placed by when it ended (when its failed judging was recorded, or when its upper wait ran out; for `head_replaced` by when it started).
+
+    Such a round is no longer in `lanes.review`, and it stays the change's outcome while a next round of the change runs. A judging that failed for good is read from the ledger (event `judging_failed`), not from the `failed` queue, which no longer holds it.
   - `main_checks`: how long the `check` job of `.github/workflows/ci.yml` ran on the project's base branch, one entry per recorded attempt of a finished run (`push`, nightly `schedule` or manual `workflow_dispatch`; a rerun is another attempt of the same run, so `run` alone does not identify an entry), newest first by when the job completed, at most ten.
     - Each has `run` (GitHub's run id), `attempt`, `completed_at` and `seconds` (whole seconds from the job's start to its end, also for a job that failed or hit its time limit).
     - Each watcher tick lists the ten newest finished runs and records any attempt it has not recorded yet, in the ledger as `main_check_measured`.
@@ -1958,6 +1970,8 @@ A head gets one round, however often it is seen, also when two ticks run at once
 When a pull request gets a new head while an earlier round's verdicts exist, the ledger records `verdicts_stale` for that round once, also when a round was still starting as the head moved, unless the change cannot affect them (for example documentation only); when the ledger cannot take that line, a later tick checks the round again and records it.
 
 A Code reviewer of such a round that has not started yet, or whose worker stopped, then makes no model call. It ends as blocked with the reason `a newer push replaced the head under review`, and the round publishes no comment and no status. A call already running goes on. A round whose reviewers had all finished before the push is still judged and published.
+
+The dashboard shows a round that ended this way as **Blocked** with that reason, on the board and on its review page, and no longer as in progress. A reviewer whose call is still running keeps its "Stop this reviewer" button on the Full record. `intakt:status` lists it under `last_outcomes` with `end` `head_replaced`, until a later round of the change ends.
 
 That check also reads the new head from the local repository and fetches it as described above when it is missing: a head with running or failed CI is still recorded as such, and while the fetch cannot bring its commit in, the head waits for it a minute at a time, with no failure counted.
 

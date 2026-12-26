@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\ReviewChange;
 
+use Intakt\Core\Review\Domain\RoundReviewer;
+
 // The plain words of a blocked end, in one place, because the command and the tool print the same reason.
 final readonly class RoundEndReasons
 {
@@ -26,6 +28,12 @@ final readonly class RoundEndReasons
     public function replay(): string
     {
         return self::REPLAY;
+    }
+
+    // The reviewer's own words, so the round and the reviewer that ended it never give two reasons for one push.
+    public function headReplaced(): string
+    {
+        return RoundReviewer::HEAD_REPLACED;
     }
 
     public function noOutcomeInTime(int $seconds): string

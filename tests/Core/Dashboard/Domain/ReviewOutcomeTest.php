@@ -78,6 +78,13 @@ final class ReviewOutcomeTest extends TestCase
         self::assertSame(ReviewOutcome::Blocked, ReviewOutcome::of($ended));
     }
 
+    public function testARoundThatEndedWithItsReplacedHeadIsBlocked(): void
+    {
+        $ended = $this->round()->endedAs(new RoundEnding(RoundEnds::HeadReplaced, 'A newer push replaced the head.'));
+
+        self::assertSame(ReviewOutcome::Blocked, ReviewOutcome::of($ended));
+    }
+
     public function testARoundEndedAsJudgedShowsItsQuorumOutcomeNotBlocked(): void
     {
         $ended = $this->judged()->decidedAs(Decision::Approve)->endedAs(new RoundEnding(RoundEnds::Judged, 'Judged.'));

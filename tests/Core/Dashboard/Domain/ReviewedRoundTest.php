@@ -19,6 +19,7 @@ use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
@@ -74,6 +75,41 @@ final class ReviewedRoundTest extends TestCase
         $ended = $this->round()->endedAs(new RoundEnding(RoundEnds::JudgingFailed, 'The judge gave no call.'));
 
         self::assertSame(ReviewOutcome::Failed, $ended->reviewOutcome());
+    }
+
+    public function testARunningReviewerOfARoundEndedByAReplacedHeadCanBeStopped(): void
+    {
+        $round = $this->round()->withOutcomes([$this->started('a'), $this->started('b')->blocked('a newer push')])->endedAs(new RoundEnding(RoundEnds::HeadReplaced, 'A newer push.'));
+
+        self::assertTrue($round->mayHaveRunningReviewers());
+        self::assertSame(['a'], $round->stoppableReviewers());
+    }
+
+    public function testARoundEndedByAReplacedHeadWithoutARunningReviewerHasNoneToStop(): void
+    {
+        $round = $this->round()->withOutcomes([$this->answered('a', Decision::Approve), $this->started('b')->blocked('a newer push')])->endedAs(new RoundEnding(RoundEnds::HeadReplaced, 'A newer push.'));
+
+        self::assertSame([], $round->stoppableReviewers());
+    }
+
+    public function testARunningReviewerOfARoundInReviewCanBeStopped(): void
+    {
+        self::assertSame(['a'], $this->round()->withOutcomes([$this->started('a')])->stoppableReviewers());
+    }
+
+    #[TestWith([RoundEnds::JudgingFailed])]
+    #[TestWith([RoundEnds::NoOutcomeInTime])]
+    public function testAReviewerStillMarkedRunningInARoundThatEndedOtherwiseCannotBeStopped(RoundEnds $end): void
+    {
+        $round = $this->round()->withOutcomes([$this->started('a')])->endedAs(new RoundEnding($end, 'It ended.'));
+
+        self::assertFalse($round->mayHaveRunningReviewers());
+        self::assertSame([], $round->stoppableReviewers());
+    }
+
+    public function testAReviewerStillMarkedRunningInAJudgedRoundCannotBeStopped(): void
+    {
+        self::assertSame([], $this->judged()->withOutcomes([$this->started('a')])->stoppableReviewers());
     }
 
     public function testTheRoundAndItsSummaryGiveTheSameOutcome(): void

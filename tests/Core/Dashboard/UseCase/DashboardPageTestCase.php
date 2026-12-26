@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Closure;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Dashboard\Infrastructure\CurrentBuildTasks;
 use Intakt\Core\Dashboard\Infrastructure\ReplayMarks;
 use Intakt\Core\Dashboard\Infrastructure\RoundLock;
@@ -17,12 +18,14 @@ use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Server\Contract\ServerReading;
 use Intakt\Core\Server\Contract\ServerStatus;
 use Intakt\Core\Watcher\Contract\GreenHeads;
 use Intakt\Core\Watcher\Infrastructure\StoredGreenHeads;
 use Intakt\Tests\Core\Server\RecordedAdminApi;
 use Intakt\Tests\Support\BehindLedgerProjections;
+use Intakt\Tests\Support\NoStoredReviewers;
 use Intakt\Tests\Support\PinnableClock;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
@@ -155,6 +158,8 @@ abstract class DashboardPageTestCase extends WebTestCase
         $statuses = self::createStub(LatestRoundStatus::class);
         $statuses->method('ofRound')->willReturnCallback(fn (): ?ReviewStatus => $this->publishedStatusRead instanceof Closure ? ($this->publishedStatusRead)() : $this->publishedStatus);
         $container->set(StoredLatestRoundStatus::class, $statuses);
+        // No stored reviewer, because every page with an unjudged round reads the ended ones from a table and a page test creates no schema.
+        $container->set(ReviewerPanels::class, NoStoredReviewers::panels($container->get(EntityManagerInterface::class)));
         // No green head, because the project cards read them from a table and a page test creates no schema.
         $container->set(StoredGreenHeads::class, self::createStub(GreenHeads::class));
         // Recorded answers, because the board reads the server status on every load and no test may reach a live admin API; read through a stub, because the container refuses a second replacement.

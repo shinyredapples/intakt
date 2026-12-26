@@ -1071,7 +1071,7 @@ After that transaction commits, `RecordFailedVerdictStepHandler` publishes the r
 
 The deadline is set from `ClockInterface::now()` before the first read of the round, and the last read happens at the deadline, so a round judged by then counts. A round that is neither judged nor failed in its verdict step by then, whatever held it up (no worker, a provider that keeps limiting the calls, a reviewer redelivered again and again), ends as `blocked` through `ChangeReview::blockedFor()`.
 
-Its reason is `no outcome in time` (`RoundEndReasons::NO_OUTCOME_IN_TIME`) and its end `RoundEnds::NoOutcomeInTime` (`ChangeReview::$end`). `RoundEnds`, in the Review contract, is the one set of ends: `judged`, `judging_failed`, `no_outcome_in_time`, and `ReviewChange` words the blocked ones through `RoundEndReasons`.
+Its reason is `no outcome in time` (`RoundEndReasons::NO_OUTCOME_IN_TIME`) and its end `RoundEnds::NoOutcomeInTime` (`ChangeReview::$end`). `RoundEnds`, in the Review contract, is the one set of ends: `judged`, `judging_failed`, `no_outcome_in_time` and `head_replaced`, worded through `RoundEndReasons`. `ReviewChange` returns the first three; `head_replaced` is read only from a stored round (below).
 
 The reason is followed by `: the round did not end within <seconds> seconds; if no worker runs, start one with "messenger:consume async", then review again`, and the act list is empty, so the command always ends, with exit code 11. Tests: `ReviewChangeTest` (a round that never reports ends at the upper wait with the reason; one the workers finish at the last poll is judged) and `UpperWaitTest` (the sum for a panel).
 
@@ -1081,9 +1081,15 @@ That record is `judging_failed`, which `RecordFailedVerdictStepHandler` writes w
 
 Without a record, the round is `JudgingFailed` when `FailedVerdictSteps::parked()` finds it parked in the failure transport: a verdict step parked before that stamp, or one whose failure message could not be dispatched, so it still counts after an upgrade. The lookup lists the transport once, on the first round the ledger holds no record of, and only `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) parked messages, so with more such a round can show `NoOutcomeInTime` instead.
 
-A round is `NoOutcomeInTime` once its start plus `UpperWait::secondsForReviewers()` has passed, with the same `RoundEndReasons` words (see [Dashboard](dashboard.md)). The `RoundEnding` carries `endedAt`: the record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`), `null` for a parked verdict step without a record, or the end of the upper wait. The status lists such a round under `last_outcomes` with its `end` (see [Status read model](status.md)).
+A round whose verdict step did not fail is `HeadReplaced` when one of its reviewers ended with its replaced head (#5958, [Review rounds](review-rounds.md), On the dashboard). The lookup reads those rounds once, on the first round that needs them.
+
+Any other round is `NoOutcomeInTime` once its start plus `UpperWait::secondsForReviewers()` has passed, with the same `RoundEndReasons` words (see [Dashboard](dashboard.md)).
+
+The `RoundEnding` carries `endedAt`: the record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`), the end of the upper wait, or `null` for a parked verdict step without a record and for a replaced head, whose time is not stored. The status lists such a round under `last_outcomes` with its `end` (see [Status read model](status.md)).
 
 Tests: `StoredRoundEndingsTest` (a recorded failure and its time, one of another round, a parked verdict step without a record, the time of no outcome in time, one ledger read for a recorded and for a parked-only failure, one ledger read and one transport listing for many unjudged rounds, no transport listing when the ledger records every failure).
+
+For a replaced head it covers the end within and past the upper wait, a reviewer that is running, failed or blocked for another reason, another round's replaced head, and one read for many rounds.
 
 ## A replay
 
