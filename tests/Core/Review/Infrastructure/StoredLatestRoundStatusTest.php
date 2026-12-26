@@ -849,7 +849,7 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         return $roundId;
     }
 
-    // As a release before the owner's decision was recorded for the whole head wrote it, naming the round.
+    // Naming the round, because an earlier release wrote it so and its lines stay in the ledger.
     private function ownerApproved(string $head, string $roundId): void
     {
         $this->watcherLine(LedgerEventKind::OwnerApprovedHead, self::PULL, ['head' => $head, 'round' => $roundId]);

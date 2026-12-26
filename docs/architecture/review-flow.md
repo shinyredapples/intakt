@@ -1351,7 +1351,7 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 
 The same test covers parked questions (#5178): one on the listed head waits before the first judged round and over red CI, one of a first build, another head, pull request 70, another project or an unlisted pull request does not, and clearing it, a replacement head or a replacement naming no head or another head ends the wait while a same-head replacement keeps it.
 
-The same test covers a protected ask at the listed head (waiting on you, approved by the owner's approval of its round and not by one of another head or round, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
+The same test covers a protected ask at the listed head (waiting on you, with the builder once the owner sent the head back and approved once they approve it later, an earlier release's approval that settles only its own round and head, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
 
 The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
 

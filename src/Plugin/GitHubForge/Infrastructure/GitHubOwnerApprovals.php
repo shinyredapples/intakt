@@ -106,7 +106,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
      */
     private function newestOf(array $decisions): ?OwnerHeadDecision
     {
-        return array_reduce($decisions, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $decision): OwnerHeadDecision => null === $newest || $decision->overrides($newest) ? $decision : $newest);
+        return array_reduce($decisions, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $decision): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $decision->overrides($newest) ? $decision : $newest);
     }
 
     // GitHub no longer says what a dismissed review decided, and an account other than the owner's can dismiss it, so it may have been the send-back that replaced this approval; the owner approves again.

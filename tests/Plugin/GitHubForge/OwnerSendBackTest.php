@@ -39,18 +39,39 @@ final class OwnerSendBackTest extends TestCase
 
     public function testAnEditedCommandOfTheOwnerStillSendsTheHeadBack(): void
     {
-        self::assertSame('Fixed a typo.', new OwnerSendBack()->noteIn(new IssueComment('Owner', byPerson: true, edited: true, byThisApp: false, body: 'changes '.self::HEAD.' Fixed a typo.', postedAt: '2026-11-25T09:00:00Z'), 'owner', self::HEAD));
+        self::assertSame('Fixed a typo.', new OwnerSendBack()->noteIn(new IssueComment(
+            'Owner',
+            byPerson: true,
+            edited: true,
+            byThisApp: false,
+            body: 'changes '.self::HEAD.' Fixed a typo.',
+            postedAt: '2026-11-25T09:00:00Z',
+        ), 'owner', self::HEAD));
     }
 
     public function testAnAppsCommentAndAnotherAccountsSendNothingBack(): void
     {
-        $app = new IssueComment('owner', byPerson: false, edited: false, byThisApp: true, body: 'changes '.self::HEAD, postedAt: '2026-11-25T09:00:00Z');
+        $app = new IssueComment(
+            'owner',
+            byPerson: false,
+            edited: false,
+            byThisApp: true,
+            body: 'changes '.self::HEAD,
+            postedAt: '2026-11-25T09:00:00Z',
+        );
 
         self::assertSame([null, null], [new OwnerSendBack()->noteIn($app, 'owner', self::HEAD), new OwnerSendBack()->noteIn($this->comment('changes '.self::HEAD), 'someone', self::HEAD)]);
     }
 
     private function comment(string $body): IssueComment
     {
-        return new IssueComment('owner', byPerson: true, edited: false, byThisApp: false, body: $body, postedAt: '2026-11-25T09:00:00Z');
+        return new IssueComment(
+            'owner',
+            byPerson: true,
+            edited: false,
+            byThisApp: false,
+            body: $body,
+            postedAt: '2026-11-25T09:00:00Z',
+        );
     }
 }

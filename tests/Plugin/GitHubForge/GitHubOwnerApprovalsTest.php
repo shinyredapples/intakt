@@ -123,7 +123,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
     }
 
     /**
-     * @param list<array{string, string}> $words each a comment's command or a review's state, with its time
+     * @param list<array{string, string}> $words
      */
     #[DataProvider('decisionsInTurn')]
     public function testTheOwnersNewestDecisionWinsAcrossCommentsAndReviews(array $words, ?string $newest): void

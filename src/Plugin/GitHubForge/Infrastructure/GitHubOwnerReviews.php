@@ -20,7 +20,7 @@ final readonly class GitHubOwnerReviews
     private const string APPROVED = 'APPROVED';
     private const string CHANGES_REQUESTED = 'CHANGES_REQUESTED';
     private const string DISMISSED = 'DISMISSED';
-    // Neither decides: a comment says nothing of the head, and a pending review is not submitted yet.
+    // Neither decides, because a comment approves nothing and a pending review is not submitted yet.
     private const array UNDECIDED = ['COMMENTED', 'PENDING'];
 
     public function __construct(
@@ -62,7 +62,7 @@ final readonly class GitHubOwnerReviews
         return ['decisions' => $decisions, 'dismissed' => $dismissed];
     }
 
-    // A deleted account leaves a review without a user, which is nobody's decision; GitHub names no commit for a review whose commit is gone.
+    // A null user or commit is skipped and not refused, because GitHub answers so for a deleted account or a commit that is gone, and neither is the owner's word on this head.
     /**
      * @param array<mixed> $review
      *

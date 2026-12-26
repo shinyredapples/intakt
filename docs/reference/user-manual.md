@@ -2104,7 +2104,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A review published by a release before this record existed has none stored. After upgrading, run `php bin/console intakt:review:recover-owner-findings` once: it works the record out from the findings each such review published, by the same rule, stores it, and prints how many reviews it filled.
 
-  It also records, for each review an earlier release published with an owner finding open, the entry that makes the pull request wait for your `approve <sha>`, unless a later review of the same version was published, and prints how many it recorded. If a verdict of the same pull request is being published at that moment, it stops with `Another verdict of <pull request> is being published.`; run it again, and it fills the reviews it has not filled yet.
+  It also records, for each review an earlier release published with an owner finding open, the entry that makes the pull request wait for your `approve <sha>`, unless a later review of the same version was published, and prints how many it recorded. If a verdict of the same pull request is being published at that moment, it stops with `Another verdict of <pull request> is being published.`; run it again, and it fills the rest.
 
   You decide about one exact version of a pull request, at any time, also before its CI and reviews end. Intakt reads your newest decision there in the watcher pass and records it once in the ledger. Only your account (`GITHUB_OWNER_LOGIN`) counts:
 
