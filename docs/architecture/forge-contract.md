@@ -119,7 +119,7 @@ Tests: `OwnerDecisionTest` for the texts, `OwnerOnlyWritesTest` for the requests
 | a verdict comment and each part of an owner ask | `PostedComments::bodiesNotYetPosted()` |
 | the open findings section of a pull request's text | `PullRequestOpenFindings` |
 | a comment on an issue or a pull request | `GitHubIssueComments::post()` |
-| the body of a split part, a slow-check alert or an advisory blocker | `GitHubTaskParts`, `GitHubMainCheckAlerts`, `GitHubAdvisoryBlockers` |
+| the body of a split part or a review budget's follow-up, a slow-check alert or an advisory blocker | `GitHubTaskParts`, `GitHubMainCheckAlerts`, `GitHubAdvisoryBlockers` |
 
 - **Order:** where the forge scans a text for secrets, it scans it before the repair. The forge's own markers are appended to the repaired text; the key marker of `GitHubTaskComments` is an HTML comment, which the repair leaves alone.
 - **Compared with GitHub's copy:** `GitHubIssueComments`, `GitHubMainCheckAlerts` and `PullRequestOpenFindings` check the stored text against the repaired one, so a repair never looks like a failed write.

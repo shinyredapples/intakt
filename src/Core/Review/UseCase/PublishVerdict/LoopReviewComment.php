@@ -58,7 +58,7 @@ final readonly class LoopReviewComment
         $lines = [self::headingOf($this->head), ''];
         if ([] !== $this->findings) {
             // Filed as follow-ups under an approval, because the loop reads a P2 above that line as changes.
-            $listed = array_map($this->lineOf(...), $this->findings);
+            $listed = array_map(self::lineOf(...), $this->findings);
             $lines = [...$lines, ...(Decision::Approve === $verdict ? [self::FOLLOW_UPS, ...$listed] : $listed), ''];
         }
 
@@ -75,7 +75,7 @@ final readonly class LoopReviewComment
             return null;
         }
 
-        $listed = array_map(fn (Finding $finding): string => '- '.$this->lineOf($finding), $open);
+        $listed = array_map(static fn (Finding $finding): string => '- '.self::lineOf($finding), $open);
 
         return implode("\n", [sprintf(self::OPEN_P2S_HEADING, substr($this->head->hash, 0, self::SHORT_HEAD)), '', self::OPEN_P2S_INTRO, '', ...$listed]);
     }
@@ -99,14 +99,14 @@ final readonly class LoopReviewComment
         return implode("\n", [self::headingOf($head), '', self::NO_VERDICT, ...([] === $listed ? [] : ['', ...$listed])]);
     }
 
-    // On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.
-    private function lineOf(Finding $finding): string
+    // Shared with the follow-up task of a merge at the round budget, so a finding is protected the same way wherever Intakt posts it. On one line, because a line break in a model's text could open a fence or a finding line of its own; the line redacted whole and alone, because a header can start in the place and end in the text, and a redaction that runs to the end of its text must end with its line, not take the verdict block with it.
+    public static function lineOf(Finding $finding): string
     {
-        return new Redaction()->redact(sprintf('[%s] %s: %s', $finding->severity->value, self::oneLine($this->placeOf($finding)), self::oneLine($finding->text)))
+        return new Redaction()->redact(sprintf('[%s] %s: %s', $finding->severity->value, self::oneLine(self::placeOf($finding)), self::oneLine($finding->text)))
             |> self::withoutCommentOpener(...);
     }
 
-    private function placeOf(Finding $finding): string
+    private static function placeOf(Finding $finding): string
     {
         if (null === $finding->file) {
             return '(no file)';

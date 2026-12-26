@@ -6,13 +6,17 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Core\Platform\Contract\PlatformServices;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\OutgoingTextScan;
 use NoDiscard;
+use Override;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Process;
 
 // gitleaks with its built-in rules, because redaction knows only the values a job held and a credential of a known shape can still slip through.
-final readonly class SecretScan
+#[AsAlias(OutgoingTextScan::class)]
+final readonly class SecretScan implements OutgoingTextScan
 {
     private const int FOUND = 3;
     private const int TIMEOUT_SECONDS = 60;
@@ -27,6 +31,7 @@ final readonly class SecretScan
     ) {
     }
 
+    #[Override]
     #[NoDiscard]
     public function findsSecretIn(string $text): bool
     {

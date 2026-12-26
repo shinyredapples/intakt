@@ -163,6 +163,8 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
     {
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturn(AppendResult::appended(Uuid::v7()));
+        // The real read, because a settling turn looks up the reviewed head and a stub cannot make up a list of recorded events.
+        $ledger->method('readOfKindsMentioning')->willReturnCallback($this->rig->ledger->readOfKindsMentioning(...));
 
         return new LandingTurns($this->secondSlots(), $this->rig->order(), $ledger, $this->rig, $this->rig->clock, new LandingJobLocks($this->rig->lockFactory));
     }

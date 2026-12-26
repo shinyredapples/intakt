@@ -7,6 +7,7 @@ namespace Intakt\Core\Merge\Infrastructure;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Merge\Domain\AttemptOpening;
 use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Domain\LandingIdentity;
@@ -45,10 +46,15 @@ final readonly class AttemptRecords
         return AttemptOpening::Started === $opening;
     }
 
+    // Announced by the job that settled the attempt and only by it, because the landing job and the finishing job can both read that main landed.
     public function settle(LandingAttempt $attempt, MainStanding $outcome): void
     {
-        if ($this->attempts->settle($attempt, $outcome, $this->clock->now()) && MainStanding::Landed === $outcome) {
-            $this->turns->record(LedgerEventKind::HeadLanded, $attempt->project, ['change' => $attempt->change, 'head' => $attempt->head, 'main' => $attempt->main, 'identity' => $attempt->identity->value]);
+        $at = $this->clock->now();
+        if (!$this->attempts->settle($attempt, $outcome, $at) || MainStanding::Landed !== $outcome) {
+            return;
         }
+
+        $this->turns->record(LedgerEventKind::HeadLanded, $attempt->project, ['change' => $attempt->change, 'head' => $attempt->head, 'main' => $attempt->main, 'identity' => $attempt->identity->value]);
+        $this->commands->dispatch(new ChangeLanded($attempt->project, $attempt->change, $this->turns->reviewedHeadOf($attempt), $at));
     }
 }

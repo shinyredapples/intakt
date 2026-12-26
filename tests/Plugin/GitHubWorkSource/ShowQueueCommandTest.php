@@ -19,6 +19,7 @@ use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
 use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use Intakt\Plugin\GitHubForge\Contract\MilestoneReads;
+use Intakt\Plugin\GitHubForge\Contract\OutgoingTextScan;
 use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
 use Intakt\Plugin\GitHubForge\Contract\TaskParts;
 use Intakt\Plugin\GitHubWorkSource\Domain\HeldIssue;
@@ -36,6 +37,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\SyncState;
 use Intakt\Plugin\GitHubWorkSource\Domain\TaskBranchName;
 use Intakt\Plugin\GitHubWorkSource\Domain\Vouching;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\FollowUpFiling;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\GitHubWorkSource;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\OpenWorkOfPlan;
@@ -356,7 +358,7 @@ final class ShowQueueCommandTest extends KernelTestCase
         $pullRequests = new PullRequestsOfTasks(new RecordedPullRequestBranches($this->reads), $histories, $accounts, $references);
         $openWork = new OpenWorkOfPlan($histories, $accounts, $references, self::createStub(IssueCommentReads::class), self::createStub(MilestoneReads::class), $umbrellas, self::createStub(ConfiguredRepositories::class), $pullRequests);
 
-        return new GitHubWorkSource($listing, new SteeringCheck($histories, $accounts, $references), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), ChangesOfRecordedBranches::kindsOf());
+        return new GitHubWorkSource($listing, new SteeringCheck($histories, $accounts, $references), $this->store, $pullRequests, $openWork, $this->logger, new UmbrellaClosing($umbrellas, $parts, $this->closes, $this->logger), ChangesOfRecordedBranches::kindsOf(), new FollowUpFiling($parts, self::createStub(OutgoingTextScan::class)));
     }
 
     /**
