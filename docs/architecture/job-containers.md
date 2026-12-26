@@ -126,7 +126,7 @@ The gateway answers 502 when the vendor cannot be reached or its certificate is 
 
 **A vendor limit (#4169).** The gateway sees the vendor's real answer, which the job cannot forge. When `POST /v1/messages` gets a 429, it writes `login gateway: the vendor limits the account until <seconds since 1970>` to standard output, or `with no end named`. The end comes from `retry-after` in seconds, else from `anthropic-ratelimit-unified-reset`.
 
-A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, and at most 20 limits do, so a job cannot flood the log. `EgressLog::limitIn()` takes the last of these lines, and `JobResult::$vendorLimit` holds a `VendorLimit` (its `resetsAt`, or null) only while a limit still stood when the job ended.
+A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 limit lines are written, so a job cannot flood the log. `EgressLog::limitIn()` takes the last of these lines, and `JobResult::$vendorLimit` holds a `VendorLimit` (its `resetsAt`, or null) only while a limit still stood when the job ended.
 
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 

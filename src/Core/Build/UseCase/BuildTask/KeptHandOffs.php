@@ -4,6 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
+use Closure;
+use Doctrine\DBAL\Exception;
 use Intakt\Core\Build\Contract\HandOff;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -11,6 +13,7 @@ use Intakt\Core\Memory\Contract\HandOffNote;
 use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Finding;
+use Psr\Log\LoggerInterface;
 use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
 use Symfony\AI\Platform\Message\AssistantMessage;
 use Symfony\AI\Platform\Message\Content\Text;
@@ -24,33 +27,72 @@ final readonly class KeptHandOffs
         private HandOffNotes $notes,
         private MessageStoreInterface $conversations,
         private Redactor $redactor,
+        private LoggerInterface $logger,
     ) {
     }
 
     public function of(BuildRun $run): ?HandOff
     {
-        $note = $this->notes->of($run->project, $run->task);
+        return $this->unlessTheDatabaseFails($run, function () use ($run): ?HandOff {
+            $note = $this->notes->of($run->project, $run->task);
 
-        return $note instanceof HandOffNote ? new HandOff($note->text, $this->saidIn($note->conversation)) : null;
+            return $note instanceof HandOffNote ? new HandOff($note->text, $this->saidIn($note->conversation)) : null;
+        });
     }
 
-    public function keep(BuildRun $run, string $branch, BuildJobOutcome $stopped): void
+    // Returned and never read back, because the next account of this run can go on with it also when it could not be stored.
+    public function keep(BuildRun $run, string $branch, BuildJobOutcome $stopped): HandOff
     {
-        $conversation = new UuidV7();
         // Redacted like every stored text, because the session could repeat what it read in a file.
-        $said = $this->redactor->redact($stopped->limit->conversation ?? '');
+        $handOff = new HandOff($this->noteOf($run, $branch, $stopped), $this->redactor->redact($stopped->limit->conversation ?? ''));
 
-        if ('' !== $said) {
-            $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($said))));
-        }
+        $this->unlessTheDatabaseFails($run, function () use ($run, $handOff): null {
+            $this->store($run, $handOff);
 
-        $this->notes->keep(new HandOffNote($run->project, $run->task, $this->noteOf($run, $branch, $stopped), $conversation));
+            return null;
+        });
+
+        return $handOff;
     }
 
     // Once a build finished its work, because the note then no longer says where the task stands.
     public function drop(BuildRun $run): void
     {
-        $this->notes->drop($run->project, $run->task);
+        $this->unlessTheDatabaseFails($run, function () use ($run): null {
+            $this->notes->drop($run->project, $run->task);
+
+            return null;
+        });
+    }
+
+    // Logged and not thrown, because the note only helps the next session while a build that already ran must not be lost for it.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $step
+     *
+     * @return T|null
+     */
+    private function unlessTheDatabaseFails(BuildRun $run, Closure $step): mixed
+    {
+        try {
+            return $step();
+        } catch (Exception $failure) {
+            $this->logger->error('The hand-off note of task {task} of project {project} could not be read or written, so its build goes on without it.', ['task' => $run->task, 'project' => $run->project, 'exception' => $failure]);
+
+            return null;
+        }
+    }
+
+    private function store(BuildRun $run, HandOff $handOff): void
+    {
+        $conversation = new UuidV7();
+
+        if ('' !== $handOff->conversation) {
+            $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($handOff->conversation))));
+        }
+
+        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation));
     }
 
     private function saidIn(UuidV7 $conversation): string

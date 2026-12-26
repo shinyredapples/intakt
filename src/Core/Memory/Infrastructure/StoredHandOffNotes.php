@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Core\Memory\Infrastructure;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Exception;
 use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Memory\Contract\HandOffNote;
 use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Memory\Domain\HandOffNoteRecord;
+use Intakt\Core\Platform\Contract\RefusedCommit;
 use Override;
 use Symfony\Component\Uid\UuidV7;
 
@@ -22,14 +24,22 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     #[Override]
     public function keep(HandOffNote $note): void
     {
-        $this->connection->transactional(function () use ($note): void {
-            $this->drop($note->project, $note->task);
-            $this->connection->insert(
-                HandOffNoteRecord::TABLE,
-                ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122()],
-                ['task' => Types::INTEGER, 'note' => Types::JSON],
-            );
-        });
+        $outer = $this->connection->getTransactionNestingLevel();
+
+        try {
+            $this->connection->transactional(function () use ($note): void {
+                $this->drop($note->project, $note->task);
+                $this->connection->insert(
+                    HandOffNoteRecord::TABLE,
+                    ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122()],
+                    ['task' => Types::INTEGER, 'note' => Types::JSON],
+                );
+            });
+        } catch (Exception $refused) {
+            RefusedCommit::rollBackWhatItLeftOpen($this->connection, $outer);
+
+            throw $refused;
+        }
     }
 
     #[Override]

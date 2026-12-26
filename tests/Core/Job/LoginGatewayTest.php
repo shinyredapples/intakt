@@ -159,6 +159,32 @@ final class LoginGatewayTest extends TestCase
     }
 
     /**
+     * @param array<string, string> $first
+     */
+    #[TestWith([['retry-after' => '5']], 'after a short limit')]
+    #[TestWith([[]], 'after a limit without an end')]
+    public function testAClearlyLaterEndOfAStandingLimitIsWrittenToo(array $first): void
+    {
+        foreach ([$first, ['anthropic-ratelimit-unified-reset' => '4102444800'], ['anthropic-ratelimit-unified-reset' => '4102444860'], []] as $headers) {
+            $this->limitTheAccount($headers);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        }
+
+        self::assertSame(4102444800, new EgressLog()->limitIn($this->proxy->standardOutput())?->resetsAt?->getTimestamp());
+        self::assertSame(2, substr_count($this->proxy->output(), 'the vendor limits the account'));
+    }
+
+    public function testEndsThatMoveOverAndOverCannotFloodTheLog(): void
+    {
+        foreach (range(1, 25) as $day) {
+            $this->limitTheAccount(['anthropic-ratelimit-unified-reset' => (string) (4102444800 + 86400 * $day)]);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        }
+
+        self::assertSame(20, substr_count($this->proxy->output(), 'the vendor limits the account'));
+    }
+
+    /**
      * @param array<string, string> $headers
      */
     #[TestWith([[]], 'none')]

@@ -5,10 +5,15 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Build\Contract\HandOff;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Job\Contract\JobRefused;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Filesystem\Exception\IOException;
 
 // The one build job step of a run, on as many accounts as it takes, because a limit is the account's and not the task's: docs/design/05-architecture/06-budget-and-model-planner.md#a-limit-never-loses-work
 final readonly class ContinuedBuildJob
@@ -31,23 +36,33 @@ final readonly class ContinuedBuildJob
     {
         $job = $job->continuing($this->handOffs->of($run));
         $week = $this->weeklyShares->startOf($job);
-        $spent = null;
+        $startedAt = $this->clock->now()->getTimestamp();
+        $session = $this->session($request, $run, $job);
+        $outcome = $session;
 
-        for ($handOffs = 0;; ++$handOffs) {
-            $startedAt = $this->clock->now()->getTimestamp();
-            $outcome = $this->session($request, $run, $job);
-            $next = $handOffs < self::MOST_HAND_OFFS ? $this->nextAfter($outcome) : null;
+        for ($handOffs = 1;; ++$handOffs) {
+            $handOff = $this->keptOf($request, $run, $session);
+            $next = $handOffs <= self::MOST_HAND_OFFS ? $this->nextAfter($session) : null;
 
             if (!$next instanceof AccountLogin) {
                 $this->weeklyShares->record($week, $outcome);
 
-                return $outcome->includingUsage($spent);
+                return $outcome;
             }
 
             // No sample of a build that moved, because each account spent only a part of it and the median must say what a whole build takes.
             $week = null;
-            $spent = $outcome->includingUsage($spent)->usage;
-            $job = $job->after($outcome, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($next, $this->handOffs->of($run));
+            $job = $job->after($session, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($next, $handOff);
+            $startedAt = $this->clock->now()->getTimestamp();
+
+            // The stopped sessions' outcome when the next one cannot run, because their commits are pushed and what they spent must still reach the ledger.
+            try {
+                $session = $this->session($request, $run, $job);
+            } catch (BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure) {
+                return $outcome->notHandedOn($failure->getMessage());
+            }
+
+            $outcome = $session->includingUsage($outcome->usage);
         }
     }
 
@@ -60,14 +75,12 @@ final readonly class ContinuedBuildJob
             $this->handOffs->drop($run);
         }
 
-        if (!$outcome->stoppedAtALimit()) {
-            return $outcome;
-        }
+        return $outcome->stoppedAtALimit() ? $this->work->pushedOf($request, $outcome) : $outcome;
+    }
 
-        $stopped = $this->work->pushedOf($request, $outcome);
-        $this->handOffs->keep($run, $request->branch, $stopped);
-
-        return $stopped;
+    private function keptOf(BuildTaskRequest $request, BuildRun $run, BuildJobOutcome $ended): ?HandOff
+    {
+        return $ended->stoppedAtALimit() ? $this->handOffs->keep($run, $request->branch, $ended) : null;
     }
 
     private function nextAfter(BuildJobOutcome $ended): ?AccountLogin

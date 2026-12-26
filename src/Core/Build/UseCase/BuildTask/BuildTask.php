@@ -206,7 +206,7 @@ final readonly class BuildTask
             $this->record($run, $ended);
 
             if (null !== $ended->failure) {
-                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result));
+                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result), $run->pullRequestHeadAfter($result));
             }
         }
 

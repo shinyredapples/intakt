@@ -93,10 +93,12 @@ final readonly class BuildRun
         return json_encode(['project' => $this->project, 'task' => (string) $this->task, 'run' => $this->id], JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE);
     }
 
-    // The head a session of this run pushed when a limit stopped it, because the pull request shows that one since and a question on the older head would belong to none.
-    public function pullRequestHeadAfter(?BuildJobOutcome $job): ?PullRequestHead
+    // The head a session of this run pushed when a limit stopped it, because the pull request shows that one since and a question or a hold on the older head would belong to none.
+    public function pullRequestHeadAfter(object|string|null $result): ?PullRequestHead
     {
-        return $this->pullRequestHead instanceof PullRequestHead && null !== $job?->pushedHead ? new PullRequestHead($this->pullRequestHead->change, new CommitId($job->pushedHead)) : $this->pullRequestHead;
+        $pushed = $result instanceof BuildJobOutcome ? $result->pushedHead : null;
+
+        return $this->pullRequestHead instanceof PullRequestHead && null !== $pushed ? new PullRequestHead($this->pullRequestHead->change, new CommitId($pushed)) : $this->pullRequestHead;
     }
 
     // Only in a rework, because a first build has no head that could wait; the build job's row stays failed, so an older release reads it as before.

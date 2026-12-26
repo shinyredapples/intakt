@@ -24,7 +24,10 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[Group('persistence')]
 #[CoversClass(KeptHandOffs::class)]
@@ -101,6 +104,22 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertNull($this->handOffs->of($this->buildRun()));
     }
 
+    public function testAStoreThatFailsIsLoggedAndTheHandOffStillGoesToTheNextSession(): void
+    {
+        $this->connection->executeStatement('DROP TABLE '.HandOffNoteRecord::TABLE);
+        $logger = new BufferingLogger();
+        $handOffs = $this->loggingTo($logger);
+
+        $kept = $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.')->pushedAt(self::HEAD));
+        $handOffs->drop($this->buildRun());
+
+        self::assertSame('Next: the test.', $kept->conversation);
+        self::assertStringContainsString('the branch feat/42 is at '.self::HEAD, $kept->note);
+        self::assertNull($handOffs->of($this->buildRun()));
+        self::assertSame(['error', 'error', 'error'], array_column($logger->cleanLogs(), 0));
+        self::assertFalse($this->connection->isTransactionActive());
+    }
+
     protected function setUp(): void
     {
         self::bootKernel();
@@ -109,9 +128,15 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Connection::class, $connection);
         $this->connection = $connection;
         $this->conversations = new InMemoryMessageStore();
+        $this->handOffs = $this->loggingTo(new NullLogger());
+    }
+
+    private function loggingTo(LoggerInterface $logger): KeptHandOffs
+    {
         $redactor = self::createStub(Redactor::class);
         $redactor->method('redact')->willReturnCallback(static fn (string $text): string => new Redaction()->redact($text));
-        $this->handOffs = new KeptHandOffs(new StoredHandOffNotes($connection), $this->conversations, $redactor);
+
+        return new KeptHandOffs(new StoredHandOffNotes($this->connection), $this->conversations, $redactor, $logger);
     }
 
     private function buildRun(string $project = 'acme', int $task = 42): BuildRun

@@ -6,7 +6,9 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Driver\PDO\Exception;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountLogin;
@@ -47,6 +49,7 @@ use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\GatesByDefault;
+use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\Domain\ModelRouting;
 use Intakt\Core\Build\Domain\ParkedTaskRecord;
 use Intakt\Core\Build\Domain\QuestionRefused;
@@ -196,6 +199,7 @@ use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PathGlob;
@@ -239,6 +243,7 @@ use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use InvalidArgumentException;
+use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -2210,6 +2215,57 @@ final class BuildTaskTest extends TestCase
         self::assertSame([$this->jobStartedAt, $sentBack], explode("\n", trim($this->git(['rev-parse', 'feat/task^', 'feat/task^^'], $this->remote->path))));
         self::assertSame(['three', 'unfinished'], [$this->git(['show', 'feat/task:c.txt'], $this->remote->path), $this->git(['show', 'feat/task:e.txt'], $this->remote->path)]);
         self::assertCount(7, array_slice($this->stepsIn($ledger), $before));
+    }
+
+    public function testAReworkThatNeedsAnOutsideChangeAfterAHandOffHoldsTheHeadItPushed(): void
+    {
+        $ledger = new InMemoryLedger();
+        $sentBack = $this->sentBack($ledger);
+        $this->logins = $this->loginsOf('default', 'team');
+        $unchanged = self::createStub(JobRunner::class);
+        $unchanged->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([RunBuildJob::PULL_REQUEST_TEXT => "feat: task 7\n\nNeeds outside change: a release of the tool\n"])));
+        $this->runner = $this->limitedBefore($unchanged);
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::BuildJob, HoldReason::RedCi], [$outcome->last, $outcome->hold]);
+        self::assertNotSame($sentBack, $this->remoteTip());
+        self::assertSame($this->remoteTip(), $outcome->pullRequestHead?->head->hash);
+    }
+
+    public function testABuildWhoseNextSessionCannotRunFailsWithWhatTheStoppedOneSpentAndPushed(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $this->logins = $this->loginsOf('default', 'team');
+        $refused = self::createStub(JobRunner::class);
+        $refused->method('run')->willThrowException(JobRefused::forLimits());
+        $this->runner = $this->limitedBefore($refused);
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::BuildJob, BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: '.JobRefused::forLimits()->getMessage()], [$outcome->last, $outcome->failure]);
+        self::assertSame('unfinished', $this->git(['show', 'feat/task:e.txt'], $this->remote->path));
+        self::assertNotNull(array_last($this->stepsIn($ledger))['usage'] ?? null);
+    }
+
+    public function testABuildIsPushedAlsoWhenTheHandOffNotesCannotBeReadOrWritten(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $this->logins = $this->loginsOf('default', 'team');
+        $this->handOffNotes = self::createStub(HandOffNotes::class);
+
+        foreach (['of', 'keep', 'drop'] as $method) {
+            $this->handOffNotes->method($method)->willThrowException(new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null));
+        }
+
+        $this->runner = $this->limitedBefore($this->reworkingRunner());
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Push, null], [$outcome->last, $outcome->failure]);
+        self::assertStringContainsString('stopped at a usage limit', $this->jobPrompt);
     }
 
     public function testABuildLimitedOnEveryAccountItGetsEndsAfterTheMostHandOffs(): void
