@@ -194,7 +194,8 @@ final class ReviewJobInContainerTest extends TestCase
         );
 
         self::assertNotNull($this->ran);
-        $container = json_encode($this->engine->definitionOf($this->ran->id->value), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $job = $this->ran->id->value;
+        $container = json_encode($this->engine->definitionOf($job), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         // Named first, so the search below is known to read a definition with an environment, a command and the inputs.
         foreach (['"HTTPS_PROXY=http://egress-proxy:3128"', '"intakt-review"', '"'.ReviewJob::PROMPT.'"', '"'.ProbeFolder::MOUNTED_AT.'"', '"'.EgressLogin::GATEWAY.'"'] as $part) {
             self::assertStringContainsString($part, $container);
@@ -203,7 +204,7 @@ final class ReviewJobInContainerTest extends TestCase
         $mounts = $this->hostConfig()['Mounts'];
         self::assertIsArray($mounts);
         self::assertNotContains(ReviewJob::LOGIN, array_column($mounts, 'Target'));
-        self::assertContains('INTAKT_EGRESS_LOGIN_TOKEN=PLANT-login', (array) $this->engine->proxyDefinitionOf($this->ran->id->value)['Env']);
+        self::assertContains('INTAKT_EGRESS_LOGIN_TOKEN=PLANT-login', (array) $this->engine->proxyDefinitionOf($job)['Env']);
     }
 
     public function testAReviewWithProbesKeepsItsVendorAsTheOnlyHostAndGetsItsProbeFolderReadOnly(): void

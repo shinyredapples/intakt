@@ -1212,7 +1212,7 @@ final class ReviewJobTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$filesWhileItRan): JobResult {
             $this->ran = $spec;
-            $filesWhileItRan = implode("\n", array_map(static fn (string $file): string => $file.file_get_contents($file), glob($this->folder.'/prompts/*') ?: []));
+            $filesWhileItRan = implode("\n", array_map(static fn (string $file): string => $file.file_get_contents($file), array_filter((array) glob($this->folder.'/prompts/*'), is_string(...))));
 
             return $this->answered(self::CLAUDE_ANSWER);
         });

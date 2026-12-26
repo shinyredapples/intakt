@@ -6,7 +6,6 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use DateTimeInterface;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
-use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Build\Contract\BuildLoginFiles;
@@ -147,7 +146,7 @@ final readonly class ReviewJob
     // Claude Code's login stays in the job's proxy, because whatever its CLI can read, a command it starts can read too; the gateway there speaks to that vendor alone, so Codex has none.
     private function gatewayLoginOf(#[SensitiveParameter] ReviewJobRequest $request): ?EgressLogin
     {
-        return $request->login instanceof AccountLogin && !$this->mountsTheLogin($request) ? new EgressLogin(self::CLAUDE_CODE_HOST, $request->login->token()) : null;
+        return Provider::ClaudeCode === $request->login?->account->provider ? new EgressLogin(self::CLAUDE_CODE_HOST, $request->login->token()) : null;
     }
 
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
