@@ -203,6 +203,12 @@ final readonly class MergeScenario
         $this->interceptGit(sprintf("if [ \"\$step\" = push ]; then exit 128; fi\nexec %s \"\$@\"\n", escapeshellarg($this->realGit)));
     }
 
+    // Ends any of the failures above, because a later delivery of the landing job finds the remote back.
+    public function answerAgain(): void
+    {
+        $this->usePath($this->path);
+    }
+
     // Fetched as a landing before this one did, because a mirror that lacks the commit answers without comparing it to main.
     public function fetchIntoTheMirror(string $branch): void
     {

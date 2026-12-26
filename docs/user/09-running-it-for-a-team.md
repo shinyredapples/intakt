@@ -68,19 +68,19 @@ accounts:
     anthropic: [default, team]
 ```
 
-The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call Intakt looks at how much room each subscription account has left, from the usage it last measured for that account. An account that a recent reading shows at a ceiling (see `intakt:budget:override`), or that is cooling down, is left out, and the call goes to the account whose window resets soonest.
+The `team` account reads `ANTHROPIC_API_KEY_TEAM`. Before each model call, and each build once Intakt [stops refusing builds](07-keys-providers-and-costs.md#running-on-a-subscription), it looks at how much room each subscription account has left, from its last measured usage. An account that a recent reading shows at a ceiling (see `intakt:budget:override`), or that is cooling down, is left out, and the work starts on the account whose window resets soonest.
 
 An account without a reading from the last 30 minutes comes after every account with one, even if its old reading showed a ceiling, and an API-key account after every subscription account with room. Your order breaks a tie.
 
-When every account is left out, no call starts: the reviewer moves to a substitute you listed for its tier, or waits until the first account can start again, at its reset or the end of its cooldown; with both, at the first moment after the cooldown that its ceiling allows.
+When every account is left out, nothing starts: a build fails, and a reviewer moves to a substitute you listed for its tier, or waits until the first account can start again, at its reset or the end of its cooldown; with both, at the first moment after the cooldown that its ceiling allows.
 
 The weekly pace looks at all your accounts together, counting readings taken by the decision. A five-hour window held back only by that pace is free at the first moment Intakt would let it start.
 
-To see the order Intakt would pick on a day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, say by a rate limit, the reviewer moves to the next account as before.
+To see the order Intakt would pick on a day, add `rank` steps to a day replay (`intakt:budget:replay`, see the user manual). When a call is refused after it started, say by a rate limit, the reviewer moves to the next account.
 
 Open **Team** in the dashboard's menu (in the bottom bar on a phone) to see each account once with its state and the roles it serves, as Developer or reviewer. Each measured window shows as a bar; an API key shows its estimated cost today and this week, or "unknown".
 
-`php bin/console intakt:team` prints the accounts, states and roles. Below them, one line per provider shows which account the last call started on and why each other was left out, until when; when no account could start, it names the earliest reset. A last line shows the newest call that moved off one of its accounts, why, and which account took it.
+`php bin/console intakt:team` prints the accounts, states and roles. Below them, one line per provider shows which account the last call or build started on and why each other was left out, until when; when no account could start, it names the earliest reset. A last line shows the newest call that moved off one of its accounts, why, and which account took it.
 
 ## Who can open the dashboard
 
@@ -102,7 +102,7 @@ You can first [give Intakt a share of the tasks](11-giving-intakt-a-labelled-sha
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds only new builds (merge holds planned). `intakt:resume`, `intakt:undrain` end each. A deploy (planned) refuses `intakt:drain` and `intakt:undrain` and, once idle, holds reviews ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds new builds and merges. `intakt:resume`, `intakt:undrain` end each. A deploy (planned) refuses `intakt:drain` and `intakt:undrain` and, once idle, holds reviews ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 

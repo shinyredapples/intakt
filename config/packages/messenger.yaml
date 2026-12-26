@@ -50,6 +50,8 @@ framework:
             Intakt\Core\Review\Contract\PublishReviewCyclesHandOver: async
             # Queued in the hand-over's transaction too, so a split request the ledger refused publishes nothing and the watcher's tick never waits on the forge write.
             Intakt\Core\Review\Contract\PublishSizeHandOver: async
+            # Queued by the watcher's pass over the open pull requests, so the tick never waits on the forge write and a refused one is retried.
+            Intakt\Core\Review\Contract\PublishBootHandOver: async
             # A replay sleeps at the recorded pace for minutes, so it runs in a queue worker and never in a web worker.
             Intakt\Core\Dashboard\UseCase\PlayDemo\PlayDemoRun: async
             # A push waits for the hub, so a queue worker takes the turns past a caller's own.
@@ -60,6 +62,8 @@ framework:
             Intakt\Core\Build\Contract\BuildClaimedTask: async
             # Queued on the same transport as its fill because the release and its fill commit together, so a killed consumer leaves both or neither, and a release handed out again after its commit leaves the slot alone.
             Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async
+            # A check of main runs for minutes, so a queue worker runs it, never the scheduler's process, which watches the pull requests.
+            Intakt\Core\HandBack\UseCase\CheckMovedMains\CheckMovedMains: async
             # Queued in the transaction that gave its head the landing slot, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.
             Intakt\Core\Merge\UseCase\Land\Land: async
             # Queued in the transaction that records the push to main, so a worker killed during the push leaves a job that reads main back.

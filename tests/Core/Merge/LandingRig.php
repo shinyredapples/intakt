@@ -10,6 +10,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\BranchCleanup\Infrastructure\CleanupPolicies;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -18,6 +20,7 @@ use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\AttemptRecords;
 use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingOrder;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
@@ -33,7 +36,10 @@ use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
+use Intakt\Core\Merge\UseCase\Land\MainPush;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
+use Intakt\Core\Merge\UseCase\Land\TurnEnd;
+use Intakt\Core\Merge\UseCase\Land\TurnPush;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -128,7 +134,18 @@ final class LandingRig implements MessageBusInterface
 
     public function turns(?Ledger $ledger = null): LandingTurns
     {
-        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock, new LandingJobLocks($this->lockFactory));
+        return new LandingTurns($this->slots(), $this->order(), $ledger ?? $this->ledger, $this, $this->clock, new LandingJobLocks($this->lockFactory));
+    }
+
+    public function order(): LandingOrder
+    {
+        return LedgerLandingOrder::over($this->ledger);
+    }
+
+    // Through the review lane's own writer, because landing must read exactly the line that lane records.
+    public function markBlocker(string $project, string $change, string $head): void
+    {
+        new LedgerMarkedBlockers($this->ledger, new NullLogger())->record(new MarkedBlocker($project, 12, $change, $head, $this->clock->now()));
     }
 
     public function queue(): HandReadyHead
@@ -145,13 +162,18 @@ final class LandingRig implements MessageBusInterface
     public function landOn(Connection $connection, LandingTurns $turns, ?StartGuard $guard = null): LandHandler
     {
         $slots = new LandingSlots($connection);
+        $attempts = new LandingAttempts($connection);
+        $locks = new LandingJobLocks($this->lockFactory);
+        $ends = new TurnEnd($slots, $turns);
+        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $turns, $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends);
+        $lastMerge = new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns);
 
-        return new LandHandler($slots, $turns, new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns), $this->mergedHead($slots));
+        return new LandHandler($slots, $locks, $this->clock, $guard ?? $this->world, $lastMerge, $this->mergedHead($slots), $mainPush, $ends);
     }
 
     public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead
     {
-        return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new LandingJobLocks($locks ?? $this->lockFactory));
+        return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new TurnPush($slots, new LandingJobLocks($locks ?? $this->lockFactory)));
     }
 
     public function attempts(): LandingAttempts
@@ -221,7 +243,7 @@ final class LandingRig implements MessageBusInterface
 
     public function boards(): StoredLandingBoards
     {
-        return new StoredLandingBoards($this->slots());
+        return new StoredLandingBoards($this->slots(), $this->order());
     }
 
     // Otherwise the re-read sees a moved head, because the checks were confirmed on the handed one.

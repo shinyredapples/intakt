@@ -164,6 +164,6 @@ final class LandingTurnsInterleavingTest extends KernelTestCase
         $ledger = self::createStub(Ledger::class);
         $ledger->method('append')->willReturn(AppendResult::appended(Uuid::v7()));
 
-        return new LandingTurns($this->secondSlots(), $ledger, $this->rig, $this->rig->clock, new LandingJobLocks($this->rig->lockFactory));
+        return new LandingTurns($this->secondSlots(), $this->rig->order(), $ledger, $this->rig, $this->rig->clock, new LandingJobLocks($this->rig->lockFactory));
     }
 }

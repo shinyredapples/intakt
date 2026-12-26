@@ -93,9 +93,9 @@ final readonly class RoundStarts
         }
     }
 
-    public function isFreshHead(WatchedProject $project, OpenChange $change): bool
+    public function canWaitForAdmission(WatchedProject $project, OpenChange $change): bool
     {
-        return $this->rounds->isFreshHead($project->name, $change);
+        return $this->rounds->canWaitForAdmission($project->name, $change);
     }
 
     // Every round of the project still owing its line, so a line whose append failed is written by a later tick even when no head is due.

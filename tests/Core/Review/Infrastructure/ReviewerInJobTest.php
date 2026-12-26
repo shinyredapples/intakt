@@ -7,15 +7,22 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Closure;
 use FilesystemIterator;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
+use Intakt\Core\Ai\Infrastructure\CodexCliAccountErrors;
 use Intakt\Core\Ai\Infrastructure\CodexLogin;
 use Intakt\Core\Ai\Infrastructure\CodexLogins;
 use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
+use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
+use Intakt\Core\Ai\Infrastructure\LoginPick;
 use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -58,6 +65,7 @@ use Intakt\Core\Review\Infrastructure\CodexTokenExpired;
 use Intakt\Core\Review\Infrastructure\DiffAddedLines;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\HeadClones;
+use Intakt\Core\Review\Infrastructure\JobAccountErrors;
 use Intakt\Core\Review\Infrastructure\JobPrompt;
 use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\Infrastructure\ProbeFolder;
@@ -75,16 +83,21 @@ use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
 use Intakt\Core\Review\Infrastructure\VerdictInText;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Tests\Core\Ai\Infrastructure\AccountWindowsOnAClock;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use RecursiveDirectoryIterator;
 use RecursiveIteratorIterator;
 use RuntimeException;
 use stdClass;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\StructuredOutput\ResponseFormatFactory;
 use Symfony\Component\Clock\MockClock;
@@ -140,10 +153,16 @@ use Throwable;
 #[UsesClass(DiffAddedLines::class)]
 #[UsesClass(DiffPaths::class)]
 #[UsesClass(CodexTokenExpired::class)]
+#[UsesClass(JobAccountErrors::class)]
 #[UsesClass(CodexLogins::class)]
 #[UsesClass(CodexLogin::class)]
 #[UsesClass(CodexTokenRefresh::class)]
 #[UsesClass(CodexAccountFailure::class)]
+#[UsesClass(CodexCliAccountErrors::class)]
+#[UsesClass(EnvironmentAccountLogins::class)]
+#[UsesClass(LoginPick::class)]
+#[UsesClass(KeyRejected::class)]
+#[UsesClass(EveryAccountCoolingDown::class)]
 final class ReviewerInJobTest extends TestCase
 {
     // The diff file's random name is unknown to a scripted stream, so this stands for it until the job's checkout holds the file.
@@ -535,7 +554,7 @@ final class ReviewerInJobTest extends TestCase
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
         $this->accountErrors->method('refreshTarget')->willReturn(CodexTokenRefresh::connectTarget());
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), self::REFRESH_NOT_REACHED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), self::REFRESH_NOT_REACHED)->willReturn(new AuthenticationException('rejected'));
         $runner = $this->refusingTheRefreshInTurn($this->refreshRefusedAsCodex(), $this->refreshRefusedAsCodex());
 
         $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
@@ -551,7 +570,7 @@ final class ReviewerInJobTest extends TestCase
     {
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(new AuthenticationException('rejected'));
         $runner = $this->answeringInTurn($this->expiredAsCodex(), $this->expiredAsCodex());
 
         $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
@@ -569,7 +588,7 @@ final class ReviewerInJobTest extends TestCase
     {
         $endpoint = new MockHttpClient(new JsonMockResponse(['access_token' => 'PLANT-codex-access-2']));
         $this->accountErrors = $this->createMock(CodexAccountErrors::class);
-        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(true);
+        $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, 'team'), ReviewJobAnswerTest::EXPIRED)->willReturn(new AuthenticationException('rejected'));
         $runner = $this->answeringInTurnAndExitingCleanly($this->expiredAsCodex(), $this->expiredAsCodex());
 
         $answer = $this->codexVerdictWithAKeptLogin($runner, $endpoint);
@@ -605,9 +624,52 @@ final class ReviewerInJobTest extends TestCase
 
         self::assertSame([1, 1], [$endpoint->getRequestsCount(), count($this->jobIds)]);
         self::assertSame([], array_values(array_diff((array) scandir($this->folder.'/clones'), ['.', '..'])));
-        $this->expectException(ReviewJobFailure::class);
 
-        $answer->verdict();
+        try {
+            $answer->verdict();
+            self::fail('A job whose login could not be refreshed was taken as a verdict.');
+        } catch (ReviewJobFailure $failure) {
+            self::assertSame('The reviewer\'s CLI codex exited with 1.', $failure->getMessage());
+        }
+    }
+
+    /**
+     * @return iterable<string, array{AccountCooldowns, class-string<Throwable>|null}>
+     */
+    public static function refusedRefreshes(): iterable
+    {
+        $accounts = [Provider::Codex->value => ['team', 'spare']];
+        yield 'beside a free account' => [new AccountWindowsOnAClock(new MockClock('2026-12-03 02:00:00'), $accounts), KeyRejected::class];
+
+        $cooling = new AccountWindowsOnAClock(new MockClock('2026-12-03 02:00:00'), $accounts);
+        $cooling->coolDownLimited(new Account(Provider::Codex, 'spare'), 30);
+        yield 'beside a cooling account' => [$cooling, EveryAccountCoolingDown::class];
+
+        yield 'with a cooldown that is not stored' => [new NoCooldowns(), null];
+    }
+
+    // The real logins and account errors, because the refresh takes the account out in one and the failure names it by what the other reads back.
+    /**
+     * @param class-string<Throwable>|null $named
+     */
+    #[DataProvider('refusedRefreshes')]
+    public function testACodexReviewerWhoseRefreshIsRefusedCarriesTheRejectionALostLoginWouldCarry(AccountCooldowns $cooldowns, ?string $named): void
+    {
+        $this->accountErrors = new CodexCliAccountErrors($cooldowns, new NullLogger());
+        $endpoint = new MockHttpClient(new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
+        $enabled = self::createStub(EnabledAccounts::class);
+        $enabled->method('of')->willReturn([new Account(Provider::Codex, 'team')]);
+        $logins = new EnvironmentAccountLogins([], $cooldowns, new OwnersOrderRanking(), new MockClock('2026-12-03 02:00:00'), $enabled, $this->keptCodexLogins($endpoint));
+
+        $answer = $this->reviewer($this->answeringInTurn($this->expiredAsCodex()), logins: $logins)->review($this->requestIn(ReviewLane::Code), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel(Provider::Codex, 'gpt-5.5'));
+
+        try {
+            $answer->verdict();
+            self::fail('A job whose login could not be refreshed was taken as a verdict.');
+        } catch (ReviewJobFailure $failure) {
+            $error = $failure->accountError();
+            self::assertSame($named, $error instanceof Throwable ? $error::class : null);
+        }
     }
 
     // The job's Codex has no tool that reads a file, so its events show no read and only a cited changed line can count its approval (#3401).
@@ -1248,14 +1310,21 @@ final class ReviewerInJobTest extends TestCase
     // The kept login is fifty hours old, so the seven-day rule would not refresh it, and only the expiry asks the mocked endpoint for new tokens.
     private function keptCodexLogin(MockHttpClient $endpoint): AccountLogins
     {
-        $kept = new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($endpoint, new MockClock('2026-12-03 02:00:00', 'UTC')), new LockFactory(new InMemoryStore()));
-        new Filesystem()->dumpFile($kept->loginFile('team'), self::CODEX_LOGIN);
+        $kept = $this->keptCodexLogins($endpoint);
         $account = new Account(Provider::Codex, 'team');
         $logins = self::createStub(AccountLogins::class);
         $logins->method('codex')->willReturnCallback(static fn (): AccountLogin => new AccountLogin($account, $kept->handedOver('team')));
         $logins->method('codexRefreshed')->willReturnCallback(static fn (AccountLogin $expired): AccountLogin => new AccountLogin($account, $kept->handedOverAfterExpiry('team', $expired->token())));
 
         return $logins;
+    }
+
+    private function keptCodexLogins(MockHttpClient $endpoint): CodexLogins
+    {
+        $kept = new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($endpoint, new MockClock('2026-12-03 02:00:00', 'UTC')), new LockFactory(new InMemoryStore()));
+        new Filesystem()->dumpFile($kept->loginFile('team'), self::CODEX_LOGIN);
+
+        return $kept;
     }
 
     /**
@@ -1422,7 +1491,7 @@ final class ReviewerInJobTest extends TestCase
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones($clones, $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-11-25 10:00:00'), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::createStub(AccountCooldowns::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
             $logins ?? $this->loggedIn(),
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),

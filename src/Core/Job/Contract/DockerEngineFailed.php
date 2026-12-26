@@ -6,18 +6,18 @@ namespace Intakt\Core\Job\Contract;
 
 use Intakt\Core\Platform\Contract\ReportableFailure;
 use RuntimeException;
-use Throwable;
 
 final class DockerEngineFailed extends RuntimeException implements ReportableFailure
 {
-    private function __construct(string $message, private readonly string $refusedCall = '', ?Throwable $previous = null)
+    private function __construct(string $message, private readonly string $refusedCall = '')
     {
-        parent::__construct($message, previous: $previous);
+        parent::__construct($message);
     }
 
-    public static function unreachable(string $socket, Throwable $previous): self
+    // Takes the client's words and not its exception, because the trace of that one holds the whole request, and a request that creates a proxy may hold a login.
+    public static function unreachable(string $socket, string $reason): self
     {
-        return new self(sprintf('The Docker Engine is not reachable at %s: %s', $socket, $previous->getMessage()), previous: $previous);
+        return new self(sprintf('The Docker Engine is not reachable at %s: %s', $socket, $reason));
     }
 
     public static function noSocket(string $socket): self

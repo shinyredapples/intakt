@@ -125,8 +125,24 @@ final class GitHubTaskCommentsTest extends TestCase
         self::assertSame([], $issue->requests);
     }
 
-    private function postOnce(ScriptedIssue $issue, string $key): void
+    #[TestWith(['approve '])]
+    #[TestWith(['changes '])]
+    public function testTheHiddenKeyMarkerDoesNotDisguiseAnOwnersDecision(string $command): void
     {
-        new GitHubTaskComments($issue->comments())->postOnce(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER, new KeyedComment(self::TEXT, $key));
+        $issue = new ScriptedIssue();
+
+        try {
+            $this->postOnce($issue, 'sizing-abc123', $command.str_repeat('a', 40));
+            self::fail('An owner\'s decision must not be posted.');
+        } catch (ForgeWriteFailed $refused) {
+            self::assertStringStartsWith('The text is an owner\'s decision on a head', $refused->getMessage());
+        }
+
+        self::assertSame([], $issue->posted());
+    }
+
+    private function postOnce(ScriptedIssue $issue, string $key, string $text = self::TEXT): void
+    {
+        new GitHubTaskComments($issue->comments())->postOnce(ScriptedIssue::PROJECT, ScriptedIssue::NUMBER, new KeyedComment($text, $key));
     }
 }

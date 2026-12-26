@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobServices;
 use Intakt\Core\Job\Contract\JobSpec;
@@ -12,7 +13,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 // The whole Squid config travels in the proxy's environment, so the image holds no policy that could drift from this one.
 final readonly class EgressProxyDefinition
 {
-    public const string ALIAS = 'egress-proxy';
+    public const string ALIAS = EgressLogin::PROXY;
     public const int PORT = 3128;
 
     // The engine's default network, so the proxy, and only the proxy, has a route out of the job's internal network.
@@ -40,11 +41,11 @@ final readonly class EgressProxyDefinition
     {
         return [
             'Image' => $this->image,
-            'Env' => ['INTAKT_EGRESS_SQUID_CONF='.$this->squidConfigOf($spec->egress)],
+            'Env' => ['INTAKT_EGRESS_SQUID_CONF='.$this->squidConfigOf($spec->egress), ...$this->gatewayEnvironmentOf($spec->egress->login)],
             'Labels' => [JobServices::JOB_LABEL => $spec->id->value],
-            // Healthy once Squid accepts a connection on its port, checked with bash's /dev/tcp because the image has no HTTP client; the start interval needs Engine API 1.44.
+            // Healthy once Squid, and the login gateway of a job that has one, accept a connection on their ports, checked with bash's /dev/tcp because the image has no HTTP client; the start interval needs Engine API 1.44.
             'Healthcheck' => [
-                'Test' => ['CMD', 'bash', '-c', sprintf('exec 3<>/dev/tcp/127.0.0.1/%d', self::PORT)],
+                'Test' => ['CMD', 'bash', '-c', $this->healthCheckOf($spec->egress->login)],
                 'Interval' => 30 * self::SECOND_NS,
                 'Timeout' => self::SECOND_NS,
                 'Retries' => 3,
@@ -84,5 +85,30 @@ final readonly class EgressProxyDefinition
             'coredump_dir '.self::CONFIG_DIRECTORY,
             'visible_hostname '.self::ALIAS,
         ]).PHP_EOL;
+    }
+
+    // In this container's environment and in no other's, because it runs nothing of the job.
+    /**
+     * @return list<string>
+     */
+    private function gatewayEnvironmentOf(?EgressLogin $login): array
+    {
+        if (!$login instanceof EgressLogin) {
+            return [];
+        }
+
+        return [
+            'INTAKT_EGRESS_LOGIN_PORT='.EgressLogin::PORT,
+            'INTAKT_EGRESS_LOGIN_UPSTREAM=https://'.$login->host,
+            'INTAKT_EGRESS_LOGIN_PASS='.$login->pass,
+            'INTAKT_EGRESS_LOGIN_TOKEN='.$login->token(),
+        ];
+    }
+
+    private function healthCheckOf(?EgressLogin $login): string
+    {
+        $ports = $login instanceof EgressLogin ? [self::PORT, EgressLogin::PORT] : [self::PORT];
+
+        return implode(' && ', array_map(static fn (int $port): string => sprintf('exec 3<>/dev/tcp/127.0.0.1/%d', $port), $ports));
     }
 }

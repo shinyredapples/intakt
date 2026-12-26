@@ -70,6 +70,8 @@ Nothing is counted against the review, nobody is asked, and Intakt keeps the rev
 
 A reviewer working in a review job, its own container, is different when that job fails or runs out of time. Intakt saw the job end, so the reviewer is **Failed** with a short fixed reason, such as "the review job ran out of time", even while the network is down. Intakt does not try that job again.
 
+A Claude or Codex plan that is used up is no such failure: a substitute or another account of the same company takes over in the same round, or the reviewer waits until an account has room again.
+
 A job whose tool ends normally but leaves no answer Intakt can read is different: it gets one more try in a new job.
 
 While the network is down, Intakt holds three kinds of start: a review you start, a queued reviewer and the watcher's review of a new pull request head. A reviewer that is already working carries on.

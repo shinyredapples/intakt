@@ -12,7 +12,7 @@ A boot that timed out with an empty log gets one [retry](#the-boot-retries), one
 
 The boot step boots one commit of a project once with `bin/instance` ([Instance and probes](instance-and-probes.md)) and reports the outcome (plan task T58, part 1). It is the harness side of the boot gate in [Reviews](../design/05-architecture/07-reviews.md). `BootGate` ([below](#the-gate-decision)) decides from it whether a head goes back.
 
-The watcher passes every head whose CI is green, and a pending head the review lane admitted by age, through `BootGate` before that head's round starts, and boots the head only when its pull request author is trusted ([In the watcher](#in-the-watcher)). One exception: a fresh green head the lane has not admitted yet is not booted while it waits for a slot, only at its admission.
+The watcher passes every head whose CI is green, and a pending head the review lane admitted by age, through `BootGate` before that head's round starts, and boots the head only when its pull request author is trusted ([In the watcher](#in-the-watcher)). One exception: a fresh green head, or one that waits for a retry, is not booted while the lane has not admitted it, only at its admission.
 
 ## Contract
 
@@ -180,13 +180,16 @@ Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both s
 
 `SettleHead` (plan task T58, part 2) passes every head whose CI is green, and every pending head the review lane admitted by age, through its `HeadGate` before anything else, after the withdrawals the head owes.
 
-The one exception is a green head with no matching admission this tick (`SettleHead::waitsForAdmission()`) and no stored round at all for its project, change and commit (stale and replaceable rounds count as stored), with no withdrawal owed for the pull request: it is not booted, because it holds no approval to lose, and the gate runs once when the lane admits it, before its round starts.
+The one exception is a green head with no matching admission this tick (`SettleHead::waitsForAdmission()`). It is not booted when it holds no approval to lose; the gate then runs once the lane admits it, before its round starts. `StartedRounds::canWaitForAdmission()` says so when the pull request owes no withdrawal and one of these holds for the project, change and commit:
 
-A green head that is owed a [retry](#the-boot-retries) waits for its admission the same way, also over a withdrawn round. When its boot passes but no round can start (the slots filled meanwhile), the retry stays owed and the head boots again at its next admission.
+- **No stored round.** A stale or ended round counts as stored.
+- **A requested [review retry](forge-contract.md#retrying-a-review)** on a stored round that is over, ended or stale (`StartedRound::waitsToBeRetried()`, issue #6003). A retry is refused while a published verdict stands, so no approval waits with it. The request stays stored until the lane admits the head, for example while it conflicts with main.
+
+A green head that is owed a [boot retry](#the-boot-retries) waits for its admission the same way, also over a withdrawn round. When its boot passes but no round can start (the slots filled meanwhile), the retry stays owed and the head boots again at its next admission.
 
 The promise of a retry is stored before the withdrawal of the head's round. So every settling of a head that is owed one first owes and sends that withdrawal if an earlier settling stopped between the two (`SettleHead::withdrawBeforeTheRetry()`). The head's own owed `round_queued` line is written before that (`RoundStarts::recordQueuedAt()`), so the line of an older round never counts as the retry's.
 
-A failed boot at admission still sends it back and starts no round. A head with a stored round, an admission by age, or an admission of its own is booted as before, so a previously approved head that stops booting loses its approval without waiting for a slot. The cost is deferred feedback: a fresh head that waits for a slot shows its boot result only at admission.
+A failed boot at admission still sends it back and starts no round. A head with any other stored round, an owed withdrawal, an admission by age, or an admission of its own is booted as before, so a previously approved head that stops booting loses its approval without waiting for a slot. The cost is deferred feedback: a head that waits for a slot shows its boot result only at admission.
 
 In the install that gate is `BootGate` (`#[AsAlias(HeadGate::class)]`), which boots a head only when its pull request author is trusted ([above](#the-gate-decision)); any other author's head goes to review unbooted, with a `head_boot_skipped` line.
 
@@ -194,13 +197,15 @@ A trusted author's head runs `composer install` (with the plugins the commit all
 
 `tests/Core/Watcher/UseCase/WatchPullRequests/WatchTickWithFailedBootTest.php` runs one whole tick of the installed watcher (the container's `WatchPullRequestsHandler`, its `BootGate` and `BootResults`, the boot query handlers and the SQLite ledger) over a `WATCHER_RECORDING` pull request.
 
-Only the job runner, the image lookup, the panel and the forge's labels and authorship are scripted, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
+Every test scripts the job runner, the image lookup, the panel and the forge's labels and authorship, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
 
 It also scripts main's install log with a 429 from `codeload.github.com`: main boots once within the back-off and passes after it, the next head boots before its round, and a head with an owed retry keeps it until both boot. With `WATCH_TASK_EVIDENCE` set, it writes main's row and the ledger lines to `main-refused.txt`, `main-recovered.txt`, `main-definite.txt`, `owed-retry-kept.txt` and `owed-retry-recovered.txt`.
 
 After the failed boot, the same test runs the installed `intakt:lanes:handed-over` on that SQLite database. It lists the head with its full commit and reason; the head's lane entry has no finished mark and is due a year later, and the head was booted once. With `WATCH_TASK_EVIDENCE` set, the test writes both to `hand-back.txt`.
 
-The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A pending or red head is not booted. A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals. The boot runs inside the tick, while the head's lock is held.
+The rest of this section is what `SettleHead` does with `BootGate` as its gate, as `WatchPullRequestsHandlerTest` wires it, for a trusted author's head. A head boots before its round starts and no reviewer runs on a head that fails while main boots. A pending or red head is not booted.
+
+A head that already has a round is booted again whenever the listing names it again, because a head that stopped booting must lose that round's approvals; only a requested retry waits for its admission (above). The boot runs inside the tick, while the head's lock is held.
 
 A `FailedBoot` decision goes back like red CI (`HeadDecision::goesBack()` is true for red CI, cancelled CI and a failed boot), but unlike red or cancelled CI it carries no read-again time (`HeadDecision::isReadAgain()` is false), because a CI rerun can turn red CI green on the same head while it does not change whether the head boots. Only a boot that is retried has one, the time of its next look ([retries](#the-boot-retries)):
 
@@ -241,6 +246,8 @@ Also there: a head without a round that fails to boot is handed back with its re
 
 A hand-back the lane refuses leaves the head pending until the next tick hands it back (a reviewed head's withdrawal is not sent twice). Red CI and a rewritten text withdraw a reviewed head's round without a hand-back.
 
+A retried head that conflicts with main is not booted over several ticks and keeps its retry; once the lane admits it, it boots once and starts one round. A head that owes a withdrawal boots without an admission.
+
 For a reviewed head without a lane entry: it is withdrawn, handed back once and not booted again; an insert the lane refuses leaves it pending until the next tick; a pull request closed while the head boots gets no hand-back.
 
 `WatchTickWithFailedBootTest` forces the order of issue #5418 on the installed SQLite watcher: a round opened on head A, A queued again and relisted, its boot failing with a log. The round is marked stale (`failed_check`) and `intakt:lanes:handed-over` lists A once with its reason.
@@ -252,6 +259,24 @@ For the completion, the test judges the round with every reviewer approving and 
 It also forces the order of issue #5419: the same, but A has no lane entry when it is relisted and its boot gives no answer within 30 seconds with a server log. The receipt, the withdrawal and what a later passing status and the old round leave are the same, and A is not booted again.
 
 Also in that order: a withdrawal Review refuses stays owed beside the one receipt and is taken on the next try. Red CI and a rewritten text create no receipt. A head B listed while A boots leaves A without a receipt. A push of B after the hand-back removes the receipt, and B gets its own round. With `WATCH_TASK_EVIDENCE` set, each order writes its own file.
+
+### The published boot hand-over
+
+Where Intakt publishes its reviews (`Watcher/Contract/PublishedReviews`), the pull request shows the hand-back too (issue #5969). After each pass has settled its heads, `RecoverBootHandOver` asks `HandedBackBoots` for every open pull request: is the newest `head_red` line a failed boot of this head without a `read_again_at`, and has no round of the head been queued since? When the forge does not show the answer yet, it queues `PublishBootHandOver`.
+
+A head that still waits for a retry shows nothing, also while [main waits for a refused download](#the-boot-retries), because its line names the time of that retry.
+
+Only the newest hand-over of a head stands, so no two answers overwrite each other's status. A later hand-over by the review lane ([cycle limit](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) or a missed CI start) ends the hand-back, and a later hand-back ends the lane's. Red CI after a hand-back brings no older answer back.
+
+So a head parked by an older release is caught up as well. `PublishBootHandOverHandler` decides again under the change's publication lock. It then posts one comment with the recorded reason and the `intakt/review` status `error`, `This head failed to boot; handed over to the Maintainer`. A verdict of the head published after the hand-back, unless withdrawn, keeps both from being posted.
+
+The head's code can word the reason. `BootHandOverAnswer` therefore redacts it, cuts it from the middle to 10,000 characters and quotes it in a code block without backticks or comment openers. The status never holds it. A reason the secret scan refuses is left out, and the comment names `intakt:lanes:handed-over` instead.
+
+A comment without a reason answers only the hand-back it was posted for (issue #6027). Its marker names that hand-back by the time of its first `head_red` line, never by the reason, because the marker is public. A head that only fails again in other words keeps that time and gets no second comment.
+
+After red CI, a round, a promised retry or another hand-over, the next hand-back of the head is a new one. A comment that left an earlier reason out does not count for it, so the next pass queues its own answer.
+
+Tests: `PublishBootHandOverTest`, `RecoverBootHandOverTest`, `HandedBackBootsTest` and, for the three hand-overs together over several passes, `NewestHandOverTest`. `WatchTickWithFailedBootTest` follows a refused download and a definite install failure from the tick to the published comment and status, with the project in `reviewer-for-loop` mode and a recording forge. With `WATCH_TASK_EVIDENCE` set, it writes both to files ending in `-on-the-pull-request.txt`.
 
 ## How a commit boots
 

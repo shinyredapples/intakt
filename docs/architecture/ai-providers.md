@@ -83,6 +83,10 @@ Otherwise another caller refreshed it already, and the kept login is copied as i
 
 The same read rule applies to a `codex` `changes` whose findings are each a P3 or a search target (`name`, `file` or `test`), which `Verdict::mayCountAsApproval()` also accepts, because a refuted claim can let it count as approval.
 
+**The same errors in a review job** (#5982). No platform sees a job's CLI, so `CodexCliAccountErrors` matches its messages against `CodexAccountFailure`, stores the same cooldown and returns the same typed error. The reviewer then goes to a substitute or another account, or waits, as after a call in the app's own process ([Review job](review-job.md#account-errors-of-a-job)).
+
+A `claude_code` job whose result names a spent plan in its own `api_error` value cools its account down the same way, through `coolDownUntilPlanResets()` (#5990, `JobAccountErrors`).
+
 **Files read for a cut diff** (#5191). `CompletedCodexTurn` also implements `Contract\ReviewFileReads`: `filesReadThrough(access, tool)` lists, each once, the `path` argument of every call of the named tool that counts as a read by the rule above (a refused, failed, unfinished or other-server call names none).
 
 `TierRoutedPlatform::readEveryFileOf()` (the vendor's `Review\Contract\CheckoutReads`) asks it for `read_file` on the call's own `ReviewServerAccess::OPTION` across the call's rounds, and answers true only when every path it was given is among them; no paths, or no access, is false. `AnsweringRawResult` forwards it to the account that answered, so a limited account's reads never count. `ReviewerAgent` uses it to lift the cut-diff refusal ([Reviewer agent](reviewer-agent.md)). Tests: `CodexReviewerTest`, `TierRoutedPlatformTest`, `AccountFailoverPlatformHandOffTest`.

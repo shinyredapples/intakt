@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\DriverManager;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Dashboard\Domain\ProjectCard;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviewPages;
 use Intakt\Core\Dashboard\Infrastructure\ProjectCards;
@@ -22,8 +23,10 @@ use Intakt\Core\Merge\Contract\LandingBoards;
 use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Watcher\Contract\GreenHeads;
 use Intakt\Core\Watcher\Infrastructure\StoredGreenHeads;
+use Intakt\Tests\Support\NoStoredReviewers;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -64,6 +67,8 @@ final class ProjectCardsWorkingOrderTest extends WebTestCase
         $container->set(StoredLandingBoards::class, self::createConfiguredStub(LandingBoards::class, ['of' => LandingBoard::empty()]));
         // No green head, because the card reads them from a table this test does not create.
         $container->set(StoredGreenHeads::class, self::createStub(GreenHeads::class));
+        // No stored reviewer, because the end of an unjudged round is read from a table this test does not create.
+        $container->set(ReviewerPanels::class, NoStoredReviewers::panels($container->get(EntityManagerInterface::class)));
         $cards = $container->get(ProjectCards::class);
         self::assertInstanceOf(ProjectCards::class, $cards);
         $pages = $container->get(LedgerReviewPages::class);

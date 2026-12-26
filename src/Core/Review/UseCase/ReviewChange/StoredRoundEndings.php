@@ -7,12 +7,14 @@ namespace Intakt\Core\Review\UseCase\ReviewChange;
 use Intakt\Core\Review\Contract\RoundEndingLookup;
 use Intakt\Core\Review\Contract\RoundEndings;
 use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Symfony\Component\Clock\ClockInterface;
 
 final readonly class StoredRoundEndings implements RoundEndings
 {
     public function __construct(
         private FailedVerdictSteps $failedJudgings,
+        private ReviewerPanels $panels,
         private ClockInterface $clock,
         private UpperWait $upperWait = new UpperWait(),
         private RoundEndReasons $reasons = new RoundEndReasons(),
@@ -25,6 +27,7 @@ final readonly class StoredRoundEndings implements RoundEndings
         return new StoredRoundEndingLookup(
             $this->failedJudgings->recordedTimes(),
             $this->failedJudgings,
+            $this->panels,
             $this->clock,
             $this->upperWait,
             $this->reasons,

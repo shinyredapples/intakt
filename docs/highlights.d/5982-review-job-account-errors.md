@@ -1,0 +1,2 @@
+## Symfony AI Platform
+| `RateLimitExceededException` and `AuthenticationException` for a review job's CLI | a Codex review job that ended on a spent plan or a rejected login hands the vendor the same typed exception a platform call throws, so its reviewer goes to a substitute or another account, or waits, by the rules that exist already; no new Symfony AI feature | in progress | #5982 (part of #5980), `src/Core/Ai/Infrastructure/CodexCliAccountErrors.php`, `src/Plugin/SymfonyAiVendor/Infrastructure/TypedProviderFailure.php` |

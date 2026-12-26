@@ -55,8 +55,10 @@ use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\AdmitToReviewLane;
 use Intakt\Core\Lanes\UseCase\AdmitToReviewLane\ReviewCycles;
 use Intakt\Core\Lanes\UseCase\ForgetClosedHeads\ForgetClosedHeads;
 use Intakt\Core\Lanes\UseCase\HandleMissedCiStart\HandleMissedCiStart;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\ConflictingFiles;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\LookAtQueuedHead;
 use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\SendBackRedCi;
+use Intakt\Core\Lanes\UseCase\LookAtQueuedHead\TakeConflictPath;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\SizePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -86,6 +88,7 @@ use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\ChangeSource;
+use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\MainCommit;
@@ -97,6 +100,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
+use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Review\Contract\ReviewSizeLimits;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\ReviewTerms;
@@ -168,6 +172,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Plugin\Forge\Contract\ChangedFilesBetween;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
@@ -183,6 +188,7 @@ use Intakt\Plugin\Forge\Contract\ForgeBranch;
 use Intakt\Plugin\Forge\Contract\ForgeBranches;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\HeadConflicts;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
@@ -195,16 +201,17 @@ use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
+use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
-use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainConflicts;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainToHold;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead\QueuedSizeHandOvers;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
+use Intakt\Tests\Core\Merge\LedgerLandingOrder;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -381,6 +388,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ReviewLaneAdmission $admission = null;
     private RecordingReviewCycleRecovery $recovery;
     private RecordingSizeHandOverRecovery $sizeRecovery;
+    private RecordingBootHandOverRecovery $bootRecovery;
 
     private RecordingVerdictPublicationRecovery $publication;
     private RecordingReviewRoundRecovery $roundRecovery;
@@ -391,6 +399,8 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     private ?ClosedChangeCleanup $closedHeads = null;
     // Enough for every round a test starts, unless the test is about a full lane.
     private int $reviewSlots = 10;
+    // Read on every look, so a test can clear the conflict between two ticks.
+    private bool $conflictsWithMain = false;
     // The rounds a test lets stall at their wait ceiling, because the recorded starts carry ids without a start time.
     private StalledRounds $stalledRounds;
     private RecordingForgeWrites $forgeWrites;
@@ -1430,6 +1440,37 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->tickFailingWith('The hand-over of 7 could not be read.');
 
         self::assertSame(['alpha#7'], $this->sizeRecovery->asked);
+    }
+
+    public function testEveryOpenPullRequestOnEveryPassIsAskedForItsFailedBootAlsoWhenItsListingDidNotChange(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+        $this->tick();
+
+        self::assertSame(['alpha#7', 'alpha#8', 'alpha#7', 'alpha#8'], $this->bootRecovery->asked);
+    }
+
+    public function testWhenTheFailedBootReadOfTheFirstPullRequestFailsItsOtherRetriesAndTheSecondAreStillAskedAndTheTickReportsTheFailure(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->bootRecovery->failing = ['7'];
+
+        $this->tickFailingWith('The failed boot hand-over of 7 could not be read.');
+
+        $logged = array_find($this->logger->logged, static fn (array $line): bool => 'The failed boot hand-over of {change} of {project} was not looked at: {reason}' === $line[0]);
+        self::assertSame([['alpha#7', 'alpha#8'], ['alpha#7', 'alpha#8'], '7'], [$this->bootRecovery->asked, $this->publication->asked, $logged[1]['change'] ?? null]);
+    }
+
+    public function testAFailedReadOfASizeHandOverLeavesTheFailedBootOfTheSamePullRequestAsked(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->sizeRecovery->failing = ['7'];
+
+        $this->tickFailingWith('The size hand-over of 7 could not be read.');
+
+        self::assertSame(['alpha#7'], $this->bootRecovery->asked);
     }
 
     public function testWhenTheLabelsReadOfAPullRequestFailsItsApprovalIsStillRecordedAndTheTickReportsTheLabelFailure(): void
@@ -2542,7 +2583,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $holder = $slots->holderOf('alpha');
         self::assertNotNull($holder);
 
-        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+        self::assertTrue(new LandingTurns($slots, LedgerLandingOrder::over($this->sqliteLedger()), $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
         $this->tick();
 
         self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
@@ -3412,6 +3453,44 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(str_repeat(self::GREEN, 40), $this->queries->bootedHeads[1]->head->commit->hash);
     }
 
+    public function testARetriedHeadThatConflictsWithMainIsNotBootedAndKeepsItsRetryUntilTheLaneAdmitsIt(): void
+    {
+        $this->retryTheEndedRoundOfAHeadThatConflictsWithMain();
+
+        $this->tickEvery('+61 seconds', 5);
+
+        self::assertCount(1, $this->queries->bootedHeads, 'Only the round that ended was booted for.');
+        self::assertCount(1, $this->commands->started);
+        self::assertNull($this->reviewLaneHeads()->queued('alpha', new ChangeId('7')), 'The conflict took the head off the lane.');
+        self::assertSame([true, 1], [$this->roundOfTheGreenHead()->retryWasRequested(), $this->entities->getRepository(PendingHead::class)->count([])]);
+    }
+
+    public function testARetriedHeadBootsOnceAndStartsOneRoundOnceTheLaneAdmitsIt(): void
+    {
+        $this->retryTheEndedRoundOfAHeadThatConflictsWithMain();
+        $this->tickEvery('+61 seconds', 5);
+        $this->conflictsWithMain = false;
+
+        $this->tickEvery('+61 seconds', 3);
+
+        self::assertSame([2, 2], [count($this->queries->bootedHeads), count($this->commands->started)]);
+        self::assertSame(['round-2', false], [$this->roundOfTheGreenHead()->roundId(), $this->roundOfTheGreenHead()->retryWasRequested()]);
+    }
+
+    public function testAHeadThatOwesAWithdrawalBootsWithoutAnAdmission(): void
+    {
+        $this->failToWithdrawOnARefusedHead();
+        $this->queries->headBoot = BootOutcome::booted();
+        $bootedBefore = count($this->queries->bootedHeads);
+        $this->clock->modify('+61 seconds');
+
+        $this->tickWhileTheLaneLockIsHeld();
+
+        self::assertSame(['round-1', 'round-1'], $this->commands->markedStale);
+        self::assertCount($bootedBefore + 1, $this->queries->bootedHeads);
+        self::assertCount(1, $this->commands->started, 'The lane admitted nothing.');
+    }
+
     public function testATickThatAdmitsAnotherChangeLeavesAFreshGreenHeadUnbootedAndDue(): void
     {
         $this->reviewSlots = 1;
@@ -4264,6 +4343,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->sizing = new WithinTheSizeLimit();
         $this->recovery = new RecordingReviewCycleRecovery();
         $this->sizeRecovery = new RecordingSizeHandOverRecovery();
+        $this->bootRecovery = new RecordingBootHandOverRecovery();
         $this->publication = new RecordingVerdictPublicationRecovery();
         $this->roundRecovery = new RecordingReviewRoundRecovery();
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
@@ -4366,6 +4446,32 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:05:00Z'));
         $this->clock->modify('+61 seconds');
         $this->tick();
+    }
+
+    // Made due again as intakt:review:retry does, because otherwise no tick would look at the head and nothing would try to boot it.
+    private function retryTheEndedRoundOfAHeadThatConflictsWithMain(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
+        $this->startedRounds()->requestRetry($this->roundOfTheGreenHead());
+        new PendingHeads($this->entities, $this->clock)->enqueue('alpha', [RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z')]);
+        $this->conflictsWithMain = true;
+    }
+
+    private function roundOfTheGreenHead(): StartedRound
+    {
+        $round = $this->startedRounds()->roundAt('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        self::assertInstanceOf(StartedRound::class, $round);
+
+        return $round;
+    }
+
+    private function startedRounds(): StartedRounds
+    {
+        $retries = self::createStub(ReviewRetries::class);
+        $retries->method('verdictAt')->willReturn(HeadVerdict::unpublished());
+
+        return new StartedRounds($this->entities, new PendingHeads($this->entities, $this->clock), new DiscardedRounds($this->commands, $this->logger), $retries);
     }
 
     private function hasStartedRound(string $change): bool
@@ -4548,13 +4654,24 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     // Built like the tick's own admission step, so a test that admits by hand chooses exactly what the tick would with the container's lane lock.
     private function reviewLaneAdmission(): AdmitToReviewLane
     {
-        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger, NoTransientRetries::create($this->entities), NoMainToHold::create()), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->reviewLaneHeads()));
+        $look = new LookAtQueuedHead($this->laneReads, $this->reviewLaneHeads(), $this->clock, $this->logger, new HandleMissedCiStart(self::createStub(CiStartNudges::class), $this->reviewLaneHeads(), self::createStub(Ledger::class), $this->logger), new SendBackRedCi(new UncountedFailedJobs(), $this->reviewLaneHeads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), $this->logger, NoTransientRetries::create($this->entities), NoMainToHold::create()), self::createStub(ChangeHeads::class), NoBlockerDetection::create(), NoBlockerDetection::holding(), $this->conflictPath());
 
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('completedCycles')->willReturnCallback(fn (): int => $this->completedCycles);
         $cycles = new ReviewCycles($requests, self::getContainer()->get(PublicationHolds::class), $this->reviewLaneHeads(), $this->ledger, new QueuedCycleHandOvers(), $this->logger, self::CYCLE_LIMIT);
 
         return new AdmitToReviewLane($look, $this->reviewLaneHeads(), new ReviewAdmission(), $cycles, self::getContainer()->get(LockFactory::class), $this->clock);
+    }
+
+    // Every change has an issue, so a conflict sends the head back for a merge of main and needs no notice on the forge.
+    private function conflictPath(): TakeConflictPath
+    {
+        $conflicts = self::createStub(HeadConflicts::class);
+        $conflicts->method('conflictsAtHead')->willReturnCallback(fn (): bool => $this->conflictsWithMain);
+        $issues = self::createStub(IssueOfChange::class);
+        $issues->method('issueOf')->willReturn(6);
+
+        return new TakeConflictPath($conflicts, $issues, new ConflictingFiles([], self::createStub(ChangedFilesBetween::class)), self::createStub(TaskComments::class), $this->reviewLaneHeads(), new InMemoryLedger(), new NullLogger());
     }
 
     // Queued by a tick whose CI read the forge pause refused, so the head stays pending and the next tick reads it again.
@@ -4772,7 +4889,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $ledger = new WatcherLedger($this->ledger);
         $logger = $this->logger;
         $pending = new PendingHeads($this->entities, $this->clock);
-        $rounds = new StartedRounds($this->entities, $pending, new DiscardedRounds($this->commands, $logger));
+        $rounds = $this->startedRounds();
         $find = new FindChangedPullRequests($this->listing, new SeenListings($this->entities, $locks), $logger);
         $doctrine = self::getContainer()->get('doctrine');
         self::assertInstanceOf(ManagerRegistry::class, $doctrine);
@@ -4798,7 +4915,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         // Without opening records the recognition writes to a ledger of its own, because those tests read only the lines of the heads.
         $recognition = $this->openings instanceof Ledger ? new ChangesHandedToIntakt($this->openings, $ledger, $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands) : new ChangesHandedToIntakt(new InMemoryLedger(), new WatcherLedger(new InMemoryLedger()), $this->authorship ?? self::createStub(ChangeAuthorship::class), $logger, $this->commands);
 
-        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->sizeRecovery, $this->publication, $this->roundRecovery, $logger);
+        $statuses = new StatusMirrors($find, new StartedRounds($this->roundLookups(), $pending, new DiscardedRounds($this->commands, $logger)), new RoundStatusMirror($this->latest, new LockFactory(new InMemoryStore()), $logger, $this->statusLabels), new OwnerApprovedHeads(new WatchedHeads($this->ledger), $this->ownerApprovals, self::getContainer()->get(PublicationHolds::class), $ledger), $this->recovery, $this->sizeRecovery, $this->bootRecovery, $this->publication, $this->roundRecovery, $logger);
 
         $slowChecks = new SlowCheckLedger($this->ledger);
         $slowCheckIssue = new SlowCheckIssue(self::createStub(MainCheckAlerts::class), $slowChecks, new LockFactory(new InMemoryStore()), $logger);
@@ -4831,7 +4948,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $slots = new LandingSlots($this->entities->getConnection());
         // A bus without handlers, because the landing job itself is not under test here.
-        $landing = new HandReadyHead($slots, new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks()), $this->clock);
+        $landing = new HandReadyHead($slots, new LandingTurns($slots, LedgerLandingOrder::over($this->sqliteLedger()), $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks()), $this->clock);
         $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
         $this->reviewLane = $this->pushedHeads($landing);
         $this->handler = $this->handler();
@@ -4859,7 +4976,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $holder = $slots->holderOf('alpha');
         self::assertNotNull($holder);
-        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+        self::assertTrue(new LandingTurns($slots, LedgerLandingOrder::over($this->sqliteLedger()), $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
     }
 
     private function deliverTheUnlandedMerge(string $merge = self::NEXT_GREEN): void
