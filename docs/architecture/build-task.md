@@ -44,7 +44,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    Any other such question parks the task: `run()` calls `ParkedTasks::park(<the run>, <question>, <the job's outcome>)` (a `BuildRun` with the project, the issue and the run id, and in a rework its `PullRequestHead`), which records this step as `asked` (see [The parked-task record](#the-parked-task-record)), and the run ends there without a failure and runs no later step.
 
-   A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`). A job that ended unfinished at its account's limit fails it with `BuildJobOutcome::AT_A_LIMIT` instead ([Build job](build-job.md)).
+   A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`). A job that ended unfinished at its account's limit goes on with another account first ([A build at its account's limit](#a-build-at-its-accounts-limit)).
 
    A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or is not on `claude_code` (`TierResolutionFailure`, `DeveloperNotOnClaudeCode`), no Claude Code account to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
 
@@ -183,6 +183,26 @@ The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stay
 
 `LoginPick` decides again after it wrote the row, so an account that another worker's limit, reading or rejected key closes during the write is not used; the row then still names the earlier pick.
 
+## A build at its account's limit
+
+Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a session ends unfinished at its account's limit (`BuildJobOutcome::stoppedAtALimit()`, [Build job](build-job.md)), another account goes on with the same step at once, in the same clone:
+
+1. **Cooldown:** `NextBuildAccount::coolDown()` cools the account down until the reset the vendor named (`coolDownLimited()`), or as its plan's readings say when it named none or one that has passed (`coolDownUntilPlanResets()`). A job that finished at a limit cools its account down too.
+2. **Commits:** `StoppedWork` takes the session's bundle through the same `HandBackCheck` and signed `PushStep` as a finished build's, without the pre-push check and without a pull request. Then it refreshes the mirror and moves the clone to the pushed head. A session without a commit pushes nothing; uncommitted work is lost.
+3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said.
+4. **Next account:** `NextBuildAccount::after()` asks `BuildLogin::pick()` again, which records its `account_picked` row, and then records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)).
+5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
+
+The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick gives the limited account again, or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task starts there with the note.
+
+A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. Only commits that pass the hand-back check reach the branch.
+
+A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks. It is a push like any other, so a rework's pull request shows it while the next session works.
+
+A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes.
+
+Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account: both sessions' commits on the branch, the recorded hand-off, the fences, no free account and a later run, refused work, no commit, and a limit in a finished build. `BuildTaskTest` covers a rework and the most hand-offs; `NextBuildAccountTest` the cooldown and the pick.
+
 ## The push step
 
 The push step files the build's remainder first (#5411). When the build job's outcome carries a `BuildRemainder`, `UseCase/BuildTask/FileBuildRemainder::filed(<project>, <task>, <remainder>)` calls `GitHubForge\Contract\TaskParts::fileOnce()` with a `PartIssue`: the remainder's title, its body under a line naming the task's issue, the label `ready` (`FileBuildRemainder::LABEL`, fixed in code), a marker and the task's `updatedAt` as the search bound of the first attempt.
@@ -307,7 +327,7 @@ The request carries them as `pullRequest` (`BuildTaskRequest::$pullRequest`, #51
 - **Build job:** the tier comes from the routing rules as in step 4 (the task's labels, no paths, setback or escalation). Unlike the brief of `run()`, the brief carries the `Rework`, so `DeveloperPrompt` adds the fenced act list, other reviews, failed check names and published text.
 - **End:** `BuildRun::stepsAfterTheTask()` leaves out `pull_request`, so the run ends at a passed `push` (`BuildTaskOutcome::$last` is `push`) and opens or updates no pull request. The forge shows the new head on the open pull request; its title and text stay as they are.
 
-The hand-back check requires the sent-back head as its base: when the base it read is not exactly `<head>` (the branch moved, or was deleted and a mirror refresh pruned it), the step fails with `the branch <branch> is not on the sent-back head the rework was accepted for, so nothing is pushed` (`BuildTaskTest::testAReworkWhoseBranchWasDeletedAndPrunedFromTheMirrorBeforeTheHandBackCheckPushesNothingAndDoesNotRecreateTheBranch`).
+The hand-back check requires the sent-back head as its base (after a [hand-off at a limit](#a-build-at-its-accounts-limit), the head this run pushed): when the base it read is not exactly `<head>` (the branch moved, or was deleted and a mirror refresh pruned it), the step fails with `the branch <branch> is not on the sent-back head the rework was accepted for, so nothing is pushed` (`BuildTaskTest::testAReworkWhoseBranchWasDeletedAndPrunedFromTheMirrorBeforeTheHandBackCheckPushesNothingAndDoesNotRecreateTheBranch`).
 
 The push is then leased on the remote tip it read, which must be that head, and refused when the new head does not build on it (`git merge-base --is-ancestor`), so a moved or deleted branch is neither overwritten nor recreated, as [Branch push](branch-push.md) says.
 
@@ -329,7 +349,7 @@ After every failed parking `park()` calls `ManagerRegistry::resetManager()`, so 
 
 `ParkedTasks::clear(BuildRun)` (#2674) deletes the task's row on the connection when the given run or a run that started before it parked it; a question of a run that started later stays, and a task without a row is no failure. `BuildTask` calls it when a later run's build job built (the question it parked with no longer says where the task stands), before that step's `build_step_ended` is appended, and writes no event of its own: the `passed` build job step records it. A delete the database refuses throws `UseCase/BuildTask/ParkedTaskNotCleared` with fixed words and no cause (`Issue <n> of project "<project>" is still parked: the database did not remove its question`), which fails the build job step.
 
-The pull request and head come from the accepted rework decision, never from a later forge read, so the question belongs to the head the run was told to fix. A replacing parking writes the whole row, so a newer run's question on the same head keeps the pair, one on another head names that head, and one of a first build leaves both columns null.
+The pull request and head come from the accepted rework decision, never from a later forge read, so the question belongs to the head the run was told to fix, or to the one it pushed itself at a limit (`BuildRun::pullRequestHeadAfter()`). A replacing parking writes the whole row, so a newer run's question on the same head keeps the pair, one on another head names that head, and one of a first build leaves both columns null.
 
 A question stays associated until it is gone: cleared by a later run whose build job built (before its hand-back check and push), or replaced by a newer run's question that names no head or another head.
 

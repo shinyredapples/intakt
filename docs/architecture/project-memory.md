@@ -2,7 +2,7 @@
 
 ### In short
 
-Project memory keeps short notes about a project's files and the findings a judge or an escalation review rejected. A reviewer is briefed on both for the files of its diff, inside one byte cap; a rejected finding is given only while the file it was judged on is unchanged in the head under review.
+Project memory keeps short notes about a project's files and the findings a judge or an escalation review rejected. A reviewer is briefed on both for the files of its diff, inside one byte cap; a rejected finding is given only while the file it was judged on is unchanged in the head under review. Beside it, a hand-off note says where one task's build stopped at a usage limit; only that task reads it.
 
 ### Details
 
@@ -21,6 +21,11 @@ Project memory keeps short notes about a project's files and the findings a judg
 - **Settled and stale:** `settledOn(SettledQuery)` takes the project and the current snapshot of each file and symbol the caller asks about; the caller supplies the snapshots, and the reviewer's briefing takes them from the head under review. `SettledMemory` holds `settled` (the stored hash equals the current one) and `stale` (it differs: that code changed, so the entry is flagged and is not given as settled).
 
   An entry about a file and symbol not in the query is in neither list. With no snapshots the result is empty. Deleting is `MemoryIndex::forget()` through the Store's `remove()`; a deleted entry is not returned. A settled document missing its reason, file, symbol or hash throws `StoredMemoryIsMalformed`. `OptionalProjectMemory::settledOn()` turns a failed read into no settled entries, as for `relevantTo()`.
+- <a id="hand-off-notes"></a>**Hand-off notes (#4169):** `HandOffNotes` keeps one `HandOffNote` per project and task, apart from the index because it needs no embedding model and no other task may read it. `StoredHandOffNotes` writes it with DBAL to `memory_hand_off_note` (`Domain/HandOffNoteRecord`, mapping `Memory`, migration `Version20261226100000`). A new note replaces the task's earlier one.
+
+  `Build\UseCase\BuildTask\KeptHandOffs` is the only writer. The note holds Intakt's own facts: the issue number, the branch and its pushed head, what is left, and the open findings of a rework. What the stopped session's model said goes through the `Redactor` into the Agent's message store as one assistant message; the note holds only its id.
+
+  Every build of the task reads both. The note is dropped once a build job of the task finishes its work. The conversation expires with [the reviewers' conversations](reviewer-agent.md), and a note whose conversation is gone is read alone. Tests: `KeptHandOffsOnSqliteTest`.
 - **Projects kept apart:** one install serves several projects from one store, so every `MemoryQuery` names its project and `StoreProjectMemory` hands the `Retriever` the store's `filter` option with `MemoryDocuments::ofProject()`: only documents whose metadata names that project are ranked at all. A document without a project (written before entries had one) belongs to no project and is never retrieved.
 - **Retrieval:** `StoreProjectMemory` asks the Store's `Retriever` with the file paths as the query, double quotes replaced by spaces: the SQLite store puts each term in an FTS5 phrase without escaping a quote, so a path such as `src/Quote"d.php` would make the query fail (`upstream/ai-sqlite-store-unescaped-fts-quote/`); FTS5 drops quotes when it indexes anyway. The store only ranks (a hybrid query, as the Retriever picks for a store with vectors), it does not decide relevance: plain code keeps the entries that describe at least one of the queried files. With no files the result is empty.
 - **Cap:** `RelevantMemory::within()` takes the entries most relevant first and keeps them until the next one would pass `MemoryQuery::maxBytes`, counted in bytes of the entry text. It stops there, so a less relevant entry never fills the room a more relevant one did not fit. The most relevant entry is kept whole even when it alone passes the cap, so the caller can shorten it instead of getting nothing. The cap is applied by this code, not by the store's `maxItems`.
