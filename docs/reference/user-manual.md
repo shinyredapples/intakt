@@ -2111,7 +2111,11 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   - **Approve:** an approving review of that version, or a comment whose whole text is `approve <full commit id of the head>`, written after the push and never edited. Recorded as `owner_approved_head`.
   - **Send back:** a review requesting changes on that version, or a comment that starts with `changes <full commit id of the head>`, with your note after it. Recorded as `owner_sent_back_head` with the note, secrets removed.
 
-  The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one. If one of your reviews there was dismissed, approve again. On a fork Intakt cannot read, approve with a review.
+  The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one. On a fork Intakt cannot read, approve with a review.
+
+  You can edit a `changes` comment, to correct your note or to turn an older comment into a send-back: it counts from the edit. After it, only a new approval approves the version.
+
+  If one of your reviews of that version is dismissed, every approval you gave there up to that review no longer counts, also one Intakt already recorded, and the pull request waits on you again if it did before. Approve again. Recorded as `owner_approvals_voided`. A recorded send-back stays until you approve.
 
   The label and the board stop waiting on you in the pass that records your decision. A send-back is only recorded for now: no builder gets your note yet.
 

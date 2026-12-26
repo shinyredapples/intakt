@@ -1247,15 +1247,19 @@ It then tries `PublicationHolds::tryToHold()` without waiting, the lock every pu
 
 `WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text: no model reads it yet, and a reader that hands it to one must fence it ([Prompt assembly](prompt-assembly.md)).
 
-The head's newest such line stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays when the owner deletes its comment; a later one replaces it.
+The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays when the owner deletes its comment; a later one replaces it.
 
-`WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose owner findings are open at that head, or null. The newest `owner_findings_published` line decides, so a later round or a withdrawal replaces the round before. A standing approval settles them all, also those published later; a send-back leaves them open.
+A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
-Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+A send-back recorded before a voided approval stands again. An approval line of an earlier release names no time, so any void takes it too; when the owner's comment still counts, the watcher records it anew.
+
+`WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose owner findings are open at that head, or null. The newest `owner_findings_published` line decides, so a later round or a withdrawal replaces the round before. A standing approval settles them all, also those published later; a send-back or a voided approval leaves them open.
+
+Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed, and wait again when the approval is voided ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
 Nothing acts on a send-back yet: no Developer or Maintainer gets the note, and a head without open owner findings or an owner ask keeps its status.
 
-Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, and an earlier release's line.
+Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
 
 They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the owner's approval), which changes neither. `OwnerDecisionReadsTest` covers when a head is read again.
 

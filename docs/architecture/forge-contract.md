@@ -110,19 +110,21 @@ Tests: `OwnerDecisionTest` for the texts, `OwnerOnlyWritesTest` for the requests
 
 ### Owner decisions are read per head
 
-`Plugin/Forge/Contract/OwnerApprovals::newestDecisionOn(project, change, head)` (issue #6023) gives the owner's newest decision on exactly that head as an `OwnerHeadDecision` (approval or changes, the forge's time of it, the note of a send-back), or null. `GitHubOwnerApprovals` reads the pull request's comments and reviews. Only the account in `GITHUB_OWNER_LOGIN` counts, as a person and with no App named; with no login set it reads nothing.
+`Plugin/Forge/Contract/OwnerApprovals::newestDecisionOn(project, change, head)` (issue #6023) gives a `NewestOwnerDecision`: the owner's newest decision on exactly that head that still counts, as an `OwnerHeadDecision` (approval or changes, the forge's time of it, the note of a send-back) or null, and the time up to which approvals are void, or null. `GitHubOwnerApprovals` reads the pull request's comments and reviews. Only the account in `GITHUB_OWNER_LOGIN` counts, as a person and with no App named; with no login set it reads nothing.
 
 - **Approval by comment:** the whole text is `approve <full commit id>` (the `PushApproval` rule), never edited, and written in a later second than the newest push of the branch to that head.
-- **Send-back by comment:** the text starts with `changes <full commit id>`; the rest is the note (`OwnerSendBack`). An edited one counts and no push time is asked, because a send-back can only stop a head.
-- **By review:** an approving review, or one requesting changes, whose `commit_id` is the head (`GitHubOwnerReviews`). The review's text is the note. A comment review and a pending one decide nothing.
+- **Send-back by comment:** the text starts with `changes <full commit id>`; the rest is the note (`OwnerSendBack`). No push time is asked, because a send-back can only stop a head. An edited one counts too, from its last edit (`IssueComment::$editedAt`): a corrected note is a newer send-back, and an old comment edited into one stops an approval given before the edit.
+- **By review:** an approving review, or one requesting changes, whose `commit_id` is the head (`GitHubOwnerReviews`). The review's text is the note; GitHub names no edit time for a review, so the note first recorded stays. A comment review and a pending one decide nothing.
 
 The latest time wins across both sources. In one second a send-back wins, because nothing proves the approval came later (`OwnerHeadDecision::overrides()`).
 
-GitHub does not say what a dismissed review decided. So a dismissed review of the owner on that head voids every approval up to its time, and the owner approves again. A send-back stays.
+GitHub does not say what a dismissed review decided. So a dismissed review of the owner on that head voids every approval up to the time it was submitted (`OwnerHeadDecision::isVoidedBy()`), and the owner approves again. A send-back is never voided: one written before a voided approval is the newest decision again.
+
+The void is part of the answer, apart from "no decision", so the watcher also takes back an approval it recorded before the dismissal ([Review flow](review-flow.md#owner-approvals)).
 
 `GitHubHeadPushes` reads the push time from the activity of the head's own repository, never from commit dates, and only when an approve comment exists. When GitHub shows no push of the head (the branch moved on, a deleted or hidden fork, a push not listed yet), such a comment counts for nothing; an approving review still does.
 
-A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an approval. Tests: `GitHubOwnerApprovalsTest`, `OwnerSendBackTest` and `OwnerHeadDecisionTest`.
+A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an approval. Tests: `GitHubOwnerApprovalsTest`, `OwnerSendBackTest` and `OwnerHeadDecisionTest`, and `OwnerDecisionsRecordedOverGitHubTest` from the recorded answers to the ledger lines.
 
 ### References to other projects
 
@@ -863,7 +865,7 @@ A failure of one is logged (`The owner decision on {change} of {project} was not
 
 A head costs its comment and review reads only when `OwnerDecisionReads` says it is due. A comment or review moves the pull request's update time, so a head read at its listed time is read again only when that time moves, or after `SETTLED_SECONDS` (600 seconds).
 
-A head updated less than `QUIET_SECONDS` (120 seconds) ago stays due, because two decisions can share one second. So does one whose decision met a busy lock. The due times are in the cache pool `intakt.watcher.owner_decision_reads` (`cache.app`); a cleared pool only reads each head once more. The ledger is read only when the forge gives a decision.
+A head updated less than `QUIET_SECONDS` (120 seconds) ago stays due, because two decisions can share one second. So does one whose decision met a busy lock. The due times are in the cache pool `intakt.watcher.owner_decision_reads` (`cache.app`); a cleared pool only reads each head once more. The ledger is read only when the forge gives a decision or a void.
 
 A tick that starts while the network is offline skips all of this, the status pass included ([Network outages](network-outages.md#the-watcher-waits-while-offline)).
 

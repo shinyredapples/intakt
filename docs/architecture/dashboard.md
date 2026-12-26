@@ -269,7 +269,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   While a change lands, a listing at its landing turn's own merge of main counts as the approved head, so its card stays where it was ([Merge](merge.md#the-landing-step)).
 
-  Only for a change one of whose kept publications left owner findings open, each status read adds that listing read and one ledger read of the head's `owner_findings_published`, `owner_approved_head` and `owner_sent_back_head` lines, and a second one while findings are open; every other card reads neither. The status read selects the two owner-findings columns beside the status.
+  Only for a change one of whose kept publications left owner findings open, each status read adds that listing read and one ledger read of the head's `owner_findings_published`, `owner_approved_head`, `owner_sent_back_head` and `owner_approvals_voided` lines, and a second one while findings are open; every other card reads neither. The status read selects the two owner-findings columns beside the status.
 
   <a id="red-ci-in-the-shared-status"></a>**Red CI in the shared status (#4933, part 2 of #4919):** a judged round whose pull request's newest CI line is red CI is `WithBuilder` whatever its publication said, so an approval or an owner ask with red CI on the head leaves Done or Waiting on you for In review until a newer pending line or queued round replaces the red one ([Review flow](review-flow.md#red-ci-on-the-head)).
 
@@ -465,11 +465,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line; a measured check pushes the status line with its time).
 
-  Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval or send-back can end a card's wait on the owner without a state line, so `BoardWatcherUpdates` also takes `OwnerApprovedHead` and `OwnerSentBackHead` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
+  Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval or send-back can end a card's wait on the owner without a state line, and a voided approval can bring it back, so `BoardWatcherUpdates` also takes `OwnerApprovedHead`, `OwnerSentBackHead` and `OwnerApprovalsVoided` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
 
   `ChangedHeads` dispatches that event once the listing's transaction committed, before it queues the review lane, and only when a listed pull request's commit differs from the one listed before (a first listing counts; a title edit or timestamp at the same commit does not). The push still waits for the worker's end, and `LiveBoardHeadline` skips a board equal to the last one pushed.
 
-  Tests: `BoardWatcherUpdatesOnSqliteTest` (a green replacement head that writes no state line and an owner approval or send-back at an unchanged head each push once at the worker's end; a listing rolled back before its commit and a timestamp-only listing announce and push nothing).
+  Tests: `BoardWatcherUpdatesOnSqliteTest` (a green replacement head that writes no state line and an owner approval, a send-back or a voided approval at an unchanged head each push once at the worker's end; a listing rolled back before its commit and a timestamp-only listing announce and push nothing).
 
   A pushed column is rendered from `Board::pageOf(column)` (#4862, part 2 of #4857): the stream passes that page and `pushed: true` (which only keeps the start fold). The column holds the first `Board::PAGE_LIMIT` (12) across every project and each project's own first 12, deduplicated, newest first, each card with its scopes, so a quieter project keeps its cards. No diff is loaded.
 
