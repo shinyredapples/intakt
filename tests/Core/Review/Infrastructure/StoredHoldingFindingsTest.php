@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -17,8 +16,6 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\Infrastructure\StoredHoldingFindings;
-use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
-use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -240,9 +237,7 @@ final class StoredHoldingFindingsTest extends KernelTestCase
     private function findings(): StoredHoldingFindings
     {
         $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
-        $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $ledger, new ChangeDecision());
-        $requests = new StoredChangeRequests($this->fixture->transactions(), $verdicts, $this->fixture->ledger(), $this->fixture->ledgerPayloads(), $this->fixture->findingStore(), $ledger);
 
-        return new StoredHoldingFindings($this->fixture->transactions(), $this->stalls, $this->fixture->escalationsOfChange(), $requests, new WatchedHeads($this->fixture->ledger()), $this->fixture->findingStore(), $ledger);
+        return new StoredHoldingFindings($this->fixture->transactions(), $this->stalls, $this->fixture->escalationsOfChange(), $this->fixture->changeRequests(),new WatchedHeads($this->fixture->ledger()), $this->fixture->findingStore(), $ledger);
     }
 }
