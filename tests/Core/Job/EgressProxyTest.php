@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Job;
 
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\EgressRefusal;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCommand;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobId;
@@ -14,11 +16,14 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(EgressProxyDefinition::class)]
 #[CoversClass(EgressLog::class)]
+#[UsesClass(EgressLogin::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(EgressRefusal::class)]
 #[UsesClass(JobEgress::class)]
 #[UsesClass(JobId::class)]
@@ -72,6 +77,27 @@ final class EgressProxyTest extends TestCase
         ], $definition['Healthcheck']);
     }
 
+    public function testTheProxyOfAJobWithALoginGetsTheLoginAndIsHealthyOnlyOnceTheGatewayListensToo(): void
+    {
+        $login = new EgressLogin('api.vendor.example', 'dummy login');
+        $egress = JobEgress::to(new EgressHosts('api.vendor.example', 'repo.packagist.org'));
+        $config = 'INTAKT_EGRESS_SQUID_CONF='.new EgressProxyDefinition('intakt-egress-proxy')->squidConfigOf($egress);
+
+        $without = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress), 'intakt-job-build-1');
+        $with = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress->signedInWith($login)), 'intakt-job-build-1');
+
+        self::assertSame([$config], $without['Env']);
+        self::assertSame([
+            $config,
+            'INTAKT_EGRESS_LOGIN_PORT=3129',
+            'INTAKT_EGRESS_LOGIN_UPSTREAM=https://api.vendor.example',
+            'INTAKT_EGRESS_LOGIN_PASS='.$login->pass,
+            'INTAKT_EGRESS_LOGIN_TOKEN=dummy login',
+        ], $with['Env']);
+        self::assertIsArray($with['Healthcheck']);
+        self::assertSame(['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/3128 && exec 3<>/dev/tcp/127.0.0.1/3129'], $with['Healthcheck']['Test']);
+    }
+
     public function testTheProxysEntrypointIsExecutable(): void
     {
         self::assertTrue(is_executable(self::IMAGE_DIRECTORY.'/entrypoint.sh'));
@@ -80,6 +106,14 @@ final class EgressProxyTest extends TestCase
     public function testTheProxyImageKeepsItsEntrypointExecutable(): void
     {
         self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
+    }
+
+    // Named in the image, because the base image has no certificates and Debian's nodejs only recommends them.
+    public function testTheProxyImageInstallsTheCertificatesTheLoginGatewayChecksTheVendorWith(): void
+    {
+        $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
+
+        self::assertMatchesRegularExpression('/ apt-get install [^&]* ca-certificates /', $dockerfile);
     }
 
     // Docker creates a tmpfs for root with mode 755, so without these ids the proxy could not write its config there (#4659).
@@ -151,6 +185,48 @@ final class EgressProxyTest extends TestCase
         $refusals = new EgressLog()->refusalsIn(str_replace('http://outside.example/upload', $long, self::REFUSED_PLAIN_REQUEST).PHP_EOL);
 
         self::assertSame(substr($long, 0, 255), array_first($refusals)?->target);
+    }
+
+    public function testATargetThatHoldsTheJobsLoginIsReadWithTheLoginRedacted(): void
+    {
+        $refusals = new EgressLog()->refusalsIn($this->refusedRequestTo('http://outside.example/PLANT-login/upload'), new HeldLogin('PLANT-login'));
+
+        self::assertEquals([new EgressRefusal('GET', 'http://outside.example/[redacted]/upload')], $refusals);
+    }
+
+    // In lower case, because the proxy logs a host so whatever the job asked for.
+    public function testALoginInTheHostOfARefusedTunnelIsRedactedInTheLowerCaseOfTheLog(): void
+    {
+        $refusals = new EgressLog()->refusalsIn(str_replace('outside', 'plant-login', self::REFUSED_TUNNEL).PHP_EOL, new HeldLogin('PLANT-Login'));
+
+        self::assertEquals([new EgressRefusal('CONNECT', '[redacted].example:443')], $refusals);
+    }
+
+    // Right after the login, after its last but one, a middle and its first byte, and right before it, because a cut inside it would leave its start.
+    #[TestWith([244])]
+    #[TestWith([245])]
+    #[TestWith([250])]
+    #[TestWith([254])]
+    #[TestWith([255])]
+    public function testALoginAtTheLengthCutLeavesNoPartOfItsValue(int $before): void
+    {
+        $start = str_pad('http://outside.example/', $before, 'a');
+
+        $refusals = new EgressLog()->refusalsIn($this->refusedRequestTo($start.'PLANT-login/upload'), new HeldLogin('PLANT-login'));
+
+        self::assertSame(substr($start.'[redacted]/upload', 0, 255), array_first($refusals)?->target);
+    }
+
+    public function testTargetsThatDifferOnlyInTheSpellingOfTheLoginAreReadOnce(): void
+    {
+        $refusals = new EgressLog()->refusalsIn($this->refusedRequestTo('http://outside.example/PLANT-login').$this->refusedRequestTo('http://outside.example/PLANT%2Dlogin'), new HeldLogin('PLANT-login'));
+
+        self::assertEquals([new EgressRefusal('GET', 'http://outside.example/[redacted]')], $refusals);
+    }
+
+    private function refusedRequestTo(string $address): string
+    {
+        return str_replace('http://outside.example/upload', $address, self::REFUSED_PLAIN_REQUEST).PHP_EOL;
     }
 
     /**

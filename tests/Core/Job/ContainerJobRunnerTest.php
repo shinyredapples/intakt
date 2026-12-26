@@ -26,6 +26,7 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\EgressRefusal;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\ImageVolumes;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobCommand;
@@ -100,6 +101,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(EgressProxyDefinition::class)]
 #[UsesClass(EgressLog::class)]
 #[UsesClass(EgressRefusal::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(JobEgress::class)]
 #[UsesClass(JobNetwork::class)]
 #[UsesClass(ContainerState::class)]
@@ -723,6 +725,20 @@ final class ContainerJobRunnerTest extends TestCase
             self::fail('An unreachable engine must fail the job.');
         } catch (DockerEngineFailed $failure) {
             self::assertStringStartsWith('The Docker Engine is not reachable at '.FakeDockerEngine::SOCKET.': ', $failure->getMessage());
+            self::assertFalse($failure->refusedTheContainer());
+        }
+    }
+
+    public function testAMountTheEngineCannotSeeFailsTheJobAsARefusedContainerThatNeverRan(): void
+    {
+        $this->engine->mountProbes->refuse($this->root.'/unseen');
+
+        try {
+            $this->whenJobRuns($this->spec('build-1', [new JobInput($this->root.'/unseen', '/input/unseen')]));
+            self::fail('A mount the engine cannot see must fail the job.');
+        } catch (DockerEngineFailed $failure) {
+            self::assertTrue($failure->refusedTheContainer());
+            self::assertFalse($this->engine->hasCreated('build-1'));
         }
     }
 
@@ -1044,6 +1060,18 @@ final class ContainerJobRunnerTest extends TestCase
         $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
 
         self::assertEquals([new EgressRefusal('CONNECT', 'outside.example:443')], $result->egressRefusals);
+    }
+
+    public function testARefusedAddressThatHoldsTheJobsLoginReachesTheLedgerAndTheResultWithoutIt(): void
+    {
+        $this->engine->proxyLogs('build-1', str_replace('outside', 'plant-login', self::REFUSED_TUNNEL));
+
+        $spec = $this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example')));
+
+        $result = $this->whenJobRuns(new JobSpec($spec->id, $spec->image, $spec->command, $spec->inputs, $spec->limits, $spec->egress, heldLogin: new HeldLogin('PLANT-login')));
+
+        self::assertSame(['job' => 'build-1', 'method' => 'CONNECT', 'target' => '[redacted].example:443'], $this->ledger->payloads()[0]);
+        self::assertEquals([new EgressRefusal('CONNECT', '[redacted].example:443')], $result->egressRefusals);
     }
 
     public function testAJobWithoutEgressHasNoRefusalsInItsResult(): void

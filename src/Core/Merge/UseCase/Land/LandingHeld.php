@@ -27,6 +27,12 @@ final class LandingHeld extends RecoverableMessageHandlingException
         return new self(sprintf('The merged head of project %s waits for its CI.', $project), 0, null, self::RETRY_AFTER_MILLISECONDS);
     }
 
+    // Main may still move, because a push whose answer was lost can arrive late, so the head keeps the slot and main is read again.
+    public static function untilMainAnswers(string $project): self
+    {
+        return new self(sprintf('The push to main of project %s has no answer yet.', $project), 0, null, self::RETRY_AFTER_MILLISECONDS);
+    }
+
     // At the reset the forge named, because no read of the same pool can be answered before it (docs/design/05-architecture/08-merge.md, rate-limit aware).
     public static function untilReset(ForgeRateLimited $limit, string $project, DateTimeImmutable $now): self
     {

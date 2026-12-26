@@ -15,6 +15,7 @@ use Intakt\Core\Git\Contract\BranchNotPushed;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingRefusal;
@@ -29,7 +30,10 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
+use Intakt\Core\Merge\UseCase\Land\MainPush;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
+use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\BranchTip;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -48,6 +52,10 @@ use Symfony\Component\Clock\ClockInterface;
 
 #[Group('persistence')]
 #[CoversClass(LandHandler::class)]
+#[CoversClass(LastMergeOfMain::class)]
+#[CoversClass(TurnEnd::class)]
+#[UsesClass(MainPush::class)]
+#[UsesClass(ProtectedChanges::class)]
 #[CoversClass(LandingJobLocks::class)]
 #[CoversClass(LandingJobBusy::class)]
 #[CoversClass(LandingReadiness::class)]
@@ -85,7 +93,7 @@ final class LandHandlerTest extends KernelTestCase
 
         $this->rig->land()($job);
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
     // Within the same second, because MySQL then reports no changed rows.
@@ -96,7 +104,7 @@ final class LandHandlerTest extends KernelTestCase
 
         $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
     public function testALandingJobHandedOutAgainAfterTheNextHeadTookTheSlotLeavesThatHeadHoldingIt(): void
@@ -109,7 +117,7 @@ final class LandHandlerTest extends KernelTestCase
         $this->rig->land()($job);
 
         self::assertSame('8', $this->rig->holderOf('alpha'));
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged', 'landing_slot_taken alpha 8'], $this->rig->lines());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
     public function testALandingJobOfAHeadAPushReplacedRecordsNothing(): void
@@ -191,7 +199,42 @@ final class LandHandlerTest extends KernelTestCase
         yield 'a failed rerun after green CI' => [static function (LandingWorld $world): void { $world->ci = [CiRunState::Succeeded, CiRunState::Failed]; }, 'ci_not_green'];
         yield 'green CI of another head' => [static function (LandingWorld $world): void { $world->ciHead = LandingRig::THIRD; }, 'ci_not_green'];
         yield 'an unreadable forge answer' => [static function (LandingWorld $world): void { $world->unreachable = true; }, 'unreadable'];
+        yield 'a pull request somebody else opened' => [static function (LandingWorld $world): void { $world->pullOpenedByIntakt = false; }, 'not_opened_by_intakt'];
         yield 'a pull request from another repository' => [static function (LandingWorld $world): void { $world->pullBranch = null; }, 'branch_unavailable'];
+        yield 'a pull request that already was a draft at the hand-over' => [static function (LandingWorld $world): void { $world->pullDraft = true; }, 'pull_request_draft'];
+    }
+
+    /**
+     * @return iterable<string, array{Closure(LandingWorld): void, string}>
+     */
+    public static function changesDuringTheProtectedPathCheck(): iterable
+    {
+        yield 'a task a person took over' => [static function (LandingWorld $world): void { $world->taskLabels = new Labels('ready', 'hands-off'); }, 'task_hands_off'];
+        yield 'a pull request a person took over' => [static function (LandingWorld $world): void { $world->pullLabels = new Labels('hands-off'); }, 'pull_request_hands_off'];
+        yield 'a pull request turned into a draft' => [static function (LandingWorld $world): void { $world->pullDraft = true; }, 'pull_request_draft'];
+        yield 'an edited task' => [static function (LandingWorld $world): void { $world->taskUpdatedAt = new DateTimeImmutable('2026-12-19T10:00:01+00:00'); }, 'task_edited'];
+        yield 'a push to main' => [static function (LandingWorld $world): void { $world->mainTip = static fn (): string => LandingRig::THIRD; }, 'main_moved'];
+        yield 'a forge that stops answering' => [static function (LandingWorld $world): void { $world->unreachable = true; }, 'unreadable'];
+    }
+
+    // The head already holds main, because such a head goes straight to the push and nothing else reads the forge again after the slow git steps.
+    /**
+     * @param Closure(LandingWorld): void $change
+     */
+    #[DataProvider('changesDuringTheProtectedPathCheck')]
+    public function testAChangeSeenAfterTheProtectedPathCheckStopsADirectPushBeforeAnAttemptIsRecorded(Closure $change, string $cause): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->protecting = function () use ($change): ProtectedChanges {
+            $change($this->rig->world);
+
+            return ProtectedChanges::touching(new Paths());
+        };
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame([], $this->rig->world->moved);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
     }
 
     /**
@@ -213,18 +256,42 @@ final class LandHandlerTest extends KernelTestCase
         yield 'a failure back-off' => [StartDecision::FailureBackedOff];
     }
 
+    /**
+     * @return iterable<string, array{ProtectedChanges}>
+     */
+    public static function protectedChanges(): iterable
+    {
+        yield 'a protected path' => [ProtectedChanges::touching(new Paths('bin/check'))];
+        yield 'a change that cannot be read' => [ProtectedChanges::unreadable('the head is not in the mirror')];
+    }
+
+    // Green and approved all the same, because no head may land a protected change before the owner's approval of it is built.
+    #[DataProvider('protectedChanges')]
+    public function testAHeadThatTouchesProtectedPathsMovesNeitherItsBranchNorMain(ProtectedChanges $changes): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->protectedChanges = $changes;
+        $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, LandingRig::THIRD);
+
+        $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
+
+        self::assertSame([0, []], [$this->rig->world->publications, $this->rig->world->moved]);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 protected_paths', 'landing_slot_released alpha 7 no_longer_ready'], $this->rig->lines());
+    }
+
     // Kept because the merge-only reference case requires green CI on exactly the handed head.
-    public function testAnApprovedHeadReadAgainUnchangedIsHandedOff(): void
+    public function testAnApprovedHeadReadAgainUnchangedMovesMainFromTheCommitRead(): void
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);
 
         $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertEquals([new BranchMerge('alpha', 'task', LandingRig::FIRST, 'main', LandingWorld::MAIN)], $this->rig->world->moved);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
-    // The merge-only reference case (test_merge_only.py): main first and last, so a push to main while the rest is read is seen.
-    public function testTheLandingReadsMainThenCiThenTheTaskAndThePullRequestThenMainAgain(): void
+    // The merge-only reference case (test_merge_only.py): main first and last, so a push to main while the rest is read is seen. All but CI once more right before the push, because git's fetches and the protected-path check take a while.
+    public function testTheLandingReadsMainThenCiThenTheTaskAndThePullRequestThenMainAndAllButCiAgainBeforeThePush(): void
     {
         $main = new TemporaryRepository();
 
@@ -238,8 +305,8 @@ final class LandHandlerTest extends KernelTestCase
             $main->remove();
         }
 
-        self::assertSame(['main', 'ci', 'task 12', 'pull request', 'main'], $this->rig->world->reads);
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame(['main', 'ci', 'task 12', 'pull request', 'main', 'task 12', 'pull request', 'main'], $this->rig->world->reads);
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
     // A rate limit says nothing about the head, so the queue of approved heads must not be refused one after another until the reset.
@@ -286,7 +353,7 @@ final class LandHandlerTest extends KernelTestCase
 
         $this->rig->land()($job);
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
     /**
@@ -378,7 +445,7 @@ final class LandHandlerTest extends KernelTestCase
 
         $this->rig->land()(new Land('alpha', '7', LandingRig::FIRST, 1));
 
-        self::assertSame([['main', 'ci', 'pull request', 'main'], 'landing_slot_released alpha 7 merged'], [$this->rig->world->reads, array_last($this->rig->lines())]);
+        self::assertSame([['main', 'ci', 'pull request', 'main', 'pull request', 'main'], 'landing_slot_released alpha 7 merged'], [$this->rig->world->reads, array_last($this->rig->lines())]);
     }
 
     // Forced between the CI answer and the last read of main, because only that order shows main moving after the checks.
@@ -449,7 +516,7 @@ final class LandHandlerTest extends KernelTestCase
         self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 wait_ceiling', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
-    public function testABudgetBackOffStillHandsOffAnApprovedHead(): void
+    public function testABudgetBackOffStillMergesAnApprovedHead(): void
     {
         $container = self::getContainer();
         $holds = $container->get(Holds::class);
@@ -459,7 +526,7 @@ final class LandHandlerTest extends KernelTestCase
         $this->rig->land($container->get(StartGuard::class))(new Land('alpha', '7', LandingRig::FIRST, 1));
 
         self::assertContains(SharedHold::BudgetBackOff, $holds->sharedInEffect());
-        self::assertSame([1, 'landing_slot_released alpha 7 merged'], [count($this->rig->world->prepared), array_last($this->rig->lines())]);
+        self::assertSame([1, 'landing_slot_released alpha 7 merged'], [count($this->rig->world->moved), array_last($this->rig->lines())]);
     }
 
     #[DataProvider('mergeHolds')]
@@ -474,7 +541,28 @@ final class LandHandlerTest extends KernelTestCase
         } catch (LandingHeld) {
         }
 
-        self::assertSame([null, [], ['landing_slot_taken alpha 7']], [$this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->rig->world->reads, $this->rig->lines()]);
+        self::assertSame([null, [], [], ['landing_slot_taken alpha 7']], [$this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->rig->world->reads, $this->rig->world->moved, $this->rig->lines()]);
+    }
+
+    // The hold starts inside the protected-path check, because that is the last slow step before the push of a head that already holds main.
+    #[DataProvider('mergeHolds')]
+    public function testAHoldThatStartsAfterTheFirstLookKeepsMainAndTheHeadLandsWhenItEnds(StartDecision $hold): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->world->protecting = function () use ($hold): ProtectedChanges {
+            $this->rig->world->merges = $hold;
+
+            return ProtectedChanges::touching(new Paths());
+        };
+
+        self::assertInstanceOf(LandingHeld::class, $this->rig->deliver(new Land('alpha', '7', LandingRig::FIRST, 1)));
+        self::assertSame([null, [], ['landing_slot_taken alpha 7']], [$this->rig->slots()->holderOf('alpha')?->jobStartedAt, $this->rig->world->moved, $this->rig->lines()]);
+
+        $this->rig->world->protecting = null;
+        $this->rig->world->merges = StartDecision::Start;
+
+        self::assertNull($this->rig->deliver(new Land('alpha', '7', LandingRig::FIRST, 1)));
+        self::assertSame([1, 'landing_slot_released alpha 7 merged'], [count($this->rig->world->moved), array_last($this->rig->lines())]);
     }
 
     public function testAHeldJobWhoseTurnEndedIsNotRetried(): void

@@ -37,7 +37,6 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginFile;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
@@ -50,6 +49,8 @@ use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
+use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobEnd;
@@ -89,7 +90,6 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(BuildJobEndFailed::class)]
 #[CoversClass(RunningBuildWatch::class)]
 #[CoversClass(BuildJobObserver::class)]
-#[UsesClass(BuildLoginFile::class)]
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(BuildStopRule::class)]
 #[UsesClass(BuildWatch::class)]
@@ -122,6 +122,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(PhpGate::class)]
 #[UsesClass(JobSpec::class)]
+#[UsesClass(HeldLogin::class)]
 #[UsesClass(JobId::class)]
 #[UsesClass(JobInput::class)]
 #[UsesClass(JobLimits::class)]
@@ -327,23 +328,23 @@ final class RunBuildJobTest extends TestCase
         self::assertCount(3, $this->ran->inputs);
     }
 
-    public function testALoginIsOneMoreInputAndTheScriptsLastArgumentAndItsValueStaysOutOfTheCommand(): void
+    public function testALoginGoesToTheJobsProxyAndTheScriptGetsTheGatewayAndItsPassOnly(): void
     {
-        $login = '';
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$login): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
             $this->ran = $spec;
-            $login = (string) file_get_contents($spec->inputs[3]->hostPath);
 
             return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]));
         });
 
         (void) $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->jobHolding($this->login()));
 
-        self::assertNotNull($this->ran);
-        self::assertSame([RunBuildJob::CLONE, RunBuildJob::PROMPT, DeveloperPrompt::PRECHECK, RunBuildJob::LOGIN], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
-        self::assertSame('PLANT-login', $login);
-        self::assertSame(['1500', RunBuildJob::LOGIN], array_slice([...$this->ran->command], 11));
+        self::assertInstanceOf(JobSpec::class, $this->ran);
+        self::assertSame([RunBuildJob::CLONE, RunBuildJob::PROMPT, DeveloperPrompt::PRECHECK], array_map(static fn (JobInput $input): string => $input->containerPath, $this->ran->inputs));
+        $login = $this->ran->egress->login;
+        self::assertInstanceOf(EgressLogin::class, $login);
+        self::assertSame(['api.anthropic.com', 'PLANT-login'], [$login->host, $login->token()]);
+        self::assertSame(['1500', 'http://egress-proxy:3129', $login->pass], array_slice([...$this->ran->command], 11));
         self::assertStringNotContainsString('PLANT-login', implode("\n", [...$this->ran->command]));
     }
 
@@ -519,6 +520,32 @@ final class RunBuildJobTest extends TestCase
         self::assertSame([BuildVerdict::RemainderNotCollected, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
         self::assertSame('the build job could not collect the work the build left out for size', $outcome->failure());
         self::assertSame("REMAINDER.json is not handed back: it could not be copied\n", $outcome->log);
+    }
+
+    public function testAJobWithoutAPassForItsGatewayEndsWithAVerdictThatNamesThePassWhateverItsOutputHolds(): void
+    {
+        $output = OutputFiles::of(['handback.bundle' => 'BUNDLE', 'pull-request.md' => "feat: x\n", 'build.log' => "the login gateway has no pass\n"]);
+
+        $outcome = $this->runBuilds($output, end: new JobEnd(JobCause::Exited, RunBuildJob::NO_GATEWAY_PASS))->run($this->jobHolding($this->login()));
+
+        self::assertSame([BuildVerdict::NoGatewayPass, null, null], [$outcome->verdict, $outcome->bundle, $outcome->pullRequestText]);
+        self::assertSame('the build job had no pass for its login gateway', $outcome->failure());
+        self::assertSame("the login gateway has no pass\n", $outcome->log);
+    }
+
+    public function testTheRunnerIsGivenTheLoginToRedactFromWhatItRecords(): void
+    {
+        (void) $this->runBuilds(OutputFiles::of([]))->run($this->jobHolding($this->login()));
+
+        self::assertSame('http://outside.example/[redacted]', $this->ran?->heldLogin?->redactedIn('http://outside.example/PLANT-login'));
+    }
+
+    public function testAJobWithoutALoginGivesTheRunnerNoneToRedact(): void
+    {
+        (void) $this->runBuilds(OutputFiles::of([]))->run($this->job());
+
+        self::assertNotNull($this->ran);
+        self::assertNull($this->ran->heldLogin);
     }
 
     public function testAJobWithoutThePullRequestTextIsNotBuilt(): void
@@ -1284,6 +1311,6 @@ final class RunBuildJobTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock), new BuildLoginFile(new Filesystem(), $this->clock, $this->folder.'/logins'));
+        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock));
     }
 }

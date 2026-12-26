@@ -8,8 +8,14 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
 use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
@@ -19,6 +25,7 @@ use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
+use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
@@ -35,6 +42,7 @@ use Psr\Log\NullLogger;
 #[Group('persistence')]
 #[CoversClass(LandHandler::class)]
 #[CoversClass(LandingReadiness::class)]
+#[CoversClass(LastMergeOfMain::class)]
 #[CoversClass(LandingRefusal::class)]
 #[CoversClass(HandReadyHead::class)]
 #[CoversClass(LandingSlots::class)]
@@ -44,21 +52,98 @@ use Psr\Log\NullLogger;
 #[UsesClass(BranchMerge::class)]
 #[UsesClass(PreparedMerge::class)]
 #[UsesClass(MainConflicts::class)]
+#[UsesClass(ProtectedHeadsOfMirrors::class)]
+#[UsesClass(ListProtectedChanges::class)]
+#[UsesClass(ChangedPaths::class)]
+#[UsesClass(ProtectedChanges::class)]
 final class LandingPreparationTest extends KernelTestCase
 {
+    private const array PROTECTED = ['landing_slot_taken alpha 7', 'landing_refused alpha 7 protected_paths', 'landing_slot_released alpha 7 no_longer_ready'];
+
     private LandingRig $rig;
 
     private MergeScenario $scenario;
 
-    public function testABranchThatAlreadyHoldsMainIsHandedOffWithoutMovingEitherBranch(): void
+    public function testABranchThatAlreadyHoldsMainLandsWithoutAPushToTheBranch(): void
     {
         $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->rig->world->movingMain = fn (BranchMerge $landing): MainStanding => $this->scenario->advances()->advance($landing, $this->scenario->remote);
+
+        $this->landTheTask($head);
+
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame([['main' => $head, 'task' => $head], 0], [$this->tips(), $this->rig->world->publications]);
+    }
+
+    // The mirror's main ref stays behind all along, because the landing fetches main without writing a ref.
+    public function testAnOrdinaryHeadThatHoldsAMainNewerThanTheMirrorsLands(): void
+    {
+        $this->checkProtectedPathsWithGit();
+        $this->scenario->commitOn('main', 'bin/check', "changed by others\n");
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+
+        $this->landTheTask($head);
+
+        self::assertSame('landing_slot_released alpha 7 merged', array_last($this->rig->lines()));
+    }
+
+    public function testAHeadWithAProtectedChangeOfItsOwnIsRefusedOnAMirrorBehindMain(): void
+    {
+        $this->checkProtectedPathsWithGit();
+        $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $head = $this->scenario->branch('task', 'bin/check', "mine\n");
+
+        $this->landTheTask($head);
+
+        self::assertSame([self::PROTECTED, []], [$this->rig->lines(), $this->rig->world->moved]);
+    }
+
+    public function testAnOrdinaryHeadBehindAProtectedChangeOfMainHasItsMergePublished(): void
+    {
+        $this->checkProtectedPathsWithGit();
+        $head = $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'bin/check', "changed by others\n");
+        $this->rig->hand('alpha', '7', $head);
+
+        self::assertNotNull($this->rig->deliver(new Land('alpha', '7', $head, 1)));
+
+        self::assertSame([['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], 1], [$this->rig->lines(), $this->rig->world->publications]);
+    }
+
+    // Main changes the protected file twice, because an earlier landing whose merged head failed CI leaves its merge of main on the branch.
+    public function testAnOrdinaryHeadThatMergedAnEarlierMainHasItsMergePublished(): void
+    {
+        $this->checkProtectedPathsWithGit();
+        $this->scenario->branch('task', 'b.txt', "two\n");
+        $this->scenario->commitOn('main', 'bin/check', "changed by others\n");
+        $this->scenario->mergeMainOn('task');
+        $head = $this->scenario->commitOn('task', 'b.txt', "three\n");
+        $this->scenario->commitOn('main', 'bin/check', "changed by others again\n");
+        $this->rig->hand('alpha', '7', $head);
+
+        self::assertNotNull($this->rig->deliver(new Land('alpha', '7', $head, 1)));
+
+        self::assertSame([['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7'], 1], [$this->rig->lines(), $this->rig->world->publications]);
+    }
+
+    // Main renamed the file the head edits into a protected folder, because git's clean merge then carries the edit there although the head itself touches no protected path.
+    public function testAnEditTheMergeCarriesIntoAProtectedPathIsRefused(): void
+    {
+        $lines = "one\ntwo\nthree\nfour\nfive\nsix\nseven\neight\n";
+        $this->scenario->commitOn('main', 'tools/check', $lines);
+        $head = $this->scenario->branch('task', 'tools/check', $lines."nine\n");
+        $this->scenario->work->removeFile('tools/check');
+        $main = $this->scenario->commitOn('main', 'bin/check', $lines);
+        $this->checkProtectedPathsWithGit();
         $tips = $this->tips();
 
         $this->landTheTask($head);
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
-        self::assertSame($tips, $this->tips());
+        $prepared = $this->scenario->merges()->prepare($this->scenario->request('task', $head), $this->scenario->remote);
+        self::assertInstanceOf(PreparedMerge::class, $prepared);
+        self::assertFalse($this->protectedHeads()->ofLanding($this->scenario->request('task', $head))->touchesProtectedPaths());
+        self::assertSame(['bin/check'], [...$this->protectedHeads()->ofLanding(new BranchMerge('alpha', 'task', $prepared->merged, 'main', $main))->paths]);
+        self::assertSame([self::PROTECTED, $tips, 0], [$this->rig->lines(), $this->tips(), $this->rig->world->publications]);
     }
 
     public function testThePreparedMergePushedAndListedKeepsTheApprovedHeadsTurnAndReadyTimeAndIsNotReviewedAgain(): void
@@ -233,12 +318,14 @@ final class LandingPreparationTest extends KernelTestCase
         parent::tearDown();
     }
 
-    /**
-     * @return array{main: string, task: string}
-     */
-    private function tips(): array
+    private function checkProtectedPathsWithGit(): void
     {
-        return ['main' => $this->scenario->tipOf('main'), 'task' => $this->scenario->tipOf('task')];
+        $this->rig->world->protecting = fn (BranchMerge $landing): ProtectedChanges => $this->protectedHeads()->ofLanding($landing);
+    }
+
+    private function protectedHeads(): ProtectedHeadsOfMirrors
+    {
+        return new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/']]);
     }
 
     private function landTheTask(string $head): void
@@ -246,6 +333,14 @@ final class LandingPreparationTest extends KernelTestCase
         $this->rig->hand('alpha', '7', $head);
 
         $this->rig->land()(new Land('alpha', '7', $head, 1));
+    }
+
+    /**
+     * @return array{main: string, task: string}
+     */
+    private function tips(): array
+    {
+        return ['main' => $this->scenario->tipOf('main'), 'task' => $this->scenario->tipOf('task')];
     }
 
     private function landACleanMergeWithChangeEightWaiting(): DateTimeImmutable
