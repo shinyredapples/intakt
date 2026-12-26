@@ -35,10 +35,10 @@ final readonly class RecoverBootHandOver implements BootHandOverRecovery
         }
     }
 
-    // The answer without the reason counts as well, because a reason the secret scan refuses is never shown and would be queued on every pass.
+    // This hand-back's answer without the reason counts as well, because a reason the secret scan refuses is never shown and would be queued on every pass; an earlier hand-back's does not, because this one's reason may be fit to show.
     private function isShown(OpenChange $change, PublishBootHandOver $handOver, HandedBackBoot $handedBack): bool
     {
-        return $this->shown->arePublished($change->id, $this->answer->of($handOver, $handedBack->reason))
-            || $this->shown->arePublished($change->id, $this->answer->withoutReason($handOver));
+        return $this->shown->arePublished($change->id, $this->answer->of($handOver, $handedBack))
+            || $this->shown->arePublished($change->id, $this->answer->withoutReason($handOver, $handedBack));
     }
 }

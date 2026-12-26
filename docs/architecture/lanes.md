@@ -630,7 +630,7 @@ After that transaction commits, still under the listing's lock, `ChangedHeads` h
 
 Before commit, `ChangedHeads` calls `ReviewLaneQueue::releaseClosed()` for closed and replaced heads. It returns the listed heads that are a landing turn's prepared merge of main, which `ChangedHeads` leaves out of the pending heads. A failure rolls back the listing and skips push queuing until the next successful tick.
 
-`UseCase\QueuePushedHead\QueuePushedHead` calls `LandingQueue::receivePush(PushedCommit, review)`, which decides under the landing slot lock: the holder's prepared merge queues nothing (#5376); any other commit runs `review`, which queues the push for now (`ClockInterface`), and then releases the change's other landing commit. `ReviewLaneHeads` inserts inside a savepoint, so a duplicate does not abort that transaction on PostgreSQL. A repeated commit keeps its place. A replaced one loses it (`no_longer_ready`). The oldest ready head takes a freed slot (#5313, see [Merge](merge.md)).
+`UseCase\QueuePushedHead\QueuePushedHead` calls `LandingQueue::receivePush(PushedCommit, review)`, which decides under the landing slot lock: the holder's prepared merge queues nothing (#5376); any other commit runs `review`, which queues the push for now (`ClockInterface`), and then releases the change's other landing commit. `ReviewLaneHeads` inserts inside a savepoint, so a duplicate does not abort that transaction on PostgreSQL. A repeated commit keeps its place. A replaced one loses it (`no_longer_ready`). The next ready head takes a freed slot (#5313, see [Merge](merge.md)).
 
 On `Merge\Contract\LandingNotChanged`, which also wraps a `Doctrine\DBAL\Exception` of the review lane's queueing (including a rethrown unique violation) and rolls back the release with it, the queue logs the project, change and head as an error and rethrows. `ChangedHeads` retries that push next tick and continues with later heads.
 
@@ -716,7 +716,7 @@ Two pull requests failing on one shared commit, and runs also listed for a pull 
 
 **Recording the mark for review priority.** Built in issue #4883 (part 2 of #4880). `MarkConfirmedBlocker` returns true only when both labels were written; `lookedAt()` then records the mark on the entry (`ReviewLaneHeads::recordBlocker()`, by id, so an entry a push replaced is untouched) and reports it on `LookedHead::$blocker`. A later look reports the recorded `review_lane_head.blocker` the same way.
 
-The entry leaves when the review starts, so `MarkConfirmedBlocker` also appends a `blocker_marked` ledger line with the green time, which the [blocker stall check](maintainer.md#the-blocker-stall-check) reads (#5473).
+The entry leaves when the review starts, so `MarkConfirmedBlocker` also appends a `blocker_marked` ledger line with the green time, which the [blocker stall check](maintainer.md#the-blocker-stall-check) (#5473) and the [landing order](merge.md#blockers-first) (#5147) read.
 
 A database error while recording is logged as an error, and the head goes in ordinary order: the first green is already written, so the look still returns and admission goes on.
 

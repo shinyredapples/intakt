@@ -49,6 +49,7 @@ use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -492,6 +493,20 @@ final class GitHubForgeTest extends TestCase
             'body' => "Two reviewers approve.\n\n<!-- intakt-review-token: ".self::TOKEN.' -->',
         ], json_decode($this->postedBody(), true, flags: JSON_THROW_ON_ERROR));
         self::assertCount(1, array_keys($this->requested, self::POST_REVIEW, true));
+    }
+
+    #[TestWith(['approve '])]
+    #[TestWith(['changes '])]
+    public function testAReviewWhoseTextIsAnOwnersDecisionIsNeverPosted(string $command): void
+    {
+        $forge = $this->forge();
+        $change = $forge->change(new ChangeId(self::PULL));
+
+        $refused = $this->failureOfPost($forge, $change, $this->comment($command.self::HEAD));
+
+        self::assertInstanceOf(ForgeWriteFailed::class, $refused);
+        self::assertStringStartsWith('The text is an owner\'s decision on a head', $refused->getMessage());
+        self::assertNotContains(self::POST_REVIEW, $this->requested);
     }
 
     public function testAPostedReviewPutsAnotherProjectsReferenceInBackticksAndKeepsItsTokenMarkerLast(): void

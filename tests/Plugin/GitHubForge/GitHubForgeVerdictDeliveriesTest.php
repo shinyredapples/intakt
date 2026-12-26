@@ -34,6 +34,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictsWhileOpen;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -235,6 +236,31 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         } catch (ReviewTextHoldsSecret) {
         }
 
+        self::assertSame([], $this->posts);
+    }
+
+    #[TestWith(['approve '])]
+    #[TestWith(['changes '])]
+    public function testAVerdictCommentThatIsAnOwnersDecisionPostsNoCommentAndNoStatus(string $command): void
+    {
+        $forge = $this->forgeWithoutComments();
+
+        $refused = $this->failureOf(fn () => $this->publish($forge, $command.self::HEAD));
+
+        self::assertStringStartsWith('The text is an owner\'s decision on a head', $refused->getMessage());
+        self::assertSame([], $this->posts);
+    }
+
+    #[TestWith(['approve '])]
+    #[TestWith(['changes '])]
+    public function testALaterAskPartThatIsAnOwnersDecisionKeepsTheVerdictAndTheFirstPartFromBeingPosted(string $command): void
+    {
+        $forge = $this->forgeWithoutComments();
+        $verdict = new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies('Ask, part 1.', $command.self::HEAD));
+
+        $refused = $this->failureOf(static fn () => $forge->publishVerdict('widgets', new ChangeId(self::PULL), $verdict));
+
+        self::assertStringStartsWith('The text is an owner\'s decision on a head', $refused->getMessage());
         self::assertSame([], $this->posts);
     }
 

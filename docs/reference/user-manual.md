@@ -1068,6 +1068,8 @@ Any other head that fails to boot goes to the Maintainer at once, also when a re
 
 In a `reviewer-for-loop` project, or on a pull request handed to Intakt, the pull request shows it too: the status `intakt/review` becomes `error` with `This head failed to boot; handed over to the Maintainer`, and one comment quotes the boot's reason. A reason that looks like it holds a secret is left out of the comment.
 
+If the same head then gets red CI and later fails to boot for another reason, a new comment shows that reason, under the same rule.
+
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
 
 A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
@@ -1917,11 +1919,11 @@ The same holds for a `changes` whose findings are each a P3 or a claim that a na
 
 A run cut before the turn completed is not `blocked` when no outside host answers right after: the reviewer then waits for the network instead (see [Background work](#background-work)).
 
-**In a review job**, a spent Codex plan does not fail the reviewer either. The account is paused the same way, and the review starts again in the same round on another free Codex account or the tier's substitute, which owes a catch-up review. With neither, the reviewer waits until an account is free, and the head gets no `error` status for it.
+**In a review job**, a spent Codex or Claude Code plan does not fail the reviewer either. The account is paused as for any plan limit without a reset time, and the review starts again in the same round on another free account of the provider or the tier's substitute, which owes a catch-up review. With neither, the reviewer waits until an account is free, and the head gets no `error` status for it.
 
-A lost login, a model outside the plan, or a refused login refresh after the job's token expired is handled there like a rejected key: the review goes to a substitute or another free account, waits when another account is only paused, and otherwise ends `failed`. When Intakt cannot store the account's pause, the reviewer ends `failed` with the job's own reason, such as `the reviewer's CLI in the review job failed`.
+For Codex, a lost login, a model outside the plan, or a refused login refresh after the job's token expired is handled there like a rejected key: the review goes to a substitute or another free account, waits when another account is only paused, and otherwise ends `failed`. When Intakt cannot store the account's pause, the reviewer ends `failed` with the job's own reason, such as `the reviewer's CLI in the review job failed`.
 
-A Claude Code reviewer in a review job is not covered yet: when its plan is spent there, it still ends `failed`.
+Any other error of the `claude` tool in a review job, a lost login too, still ends its reviewer `failed`. The time its limit message names is not read yet.
 
 ### Capability tiers per project
 
@@ -2108,6 +2110,8 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board read the recorded approval: in the pass that records it, they move on from waiting on you on the same head.
 
+  Intakt never writes that approval for you. It refuses to post a GitHub comment or review that starts with `approve <full commit id>` or `changes <full commit id>`, and any GitHub review that approves or requests changes. It can still show you the words to write.
+
   A review whose record the recovery command filled before this release is not asked about until a later publication changes its owner findings: publishing the same open findings again does not make it count.
 
   A filled record stays open the same way until the forge takes the withdrawal. One exception: if that older release already posted the withdrawal itself, its record cannot show it, so the findings are stored as open. A review published before Intakt kept the status, and a record an older release overwrote after a rollback, stay unknown.
@@ -2273,7 +2277,9 @@ Only pull requests a build of this install opened are marked, because Intakt's r
 
 Once both labels are written, the review lane admits that head first, ahead of urgent work. The mark only sets the order: the head still needs finished CI (or 30 minutes pending), a free review slot and review cycles left, and a head at its cycle limit is handed over as any other.
 
-For the review order Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes no order, and a new push of the pull request is reviewed first only once it is marked again.
+When several heads wait to land, the marked one also takes the project's [landing slot](#landing-approved-heads) first, before urgent and older ones. It waits for a head that is already landing, and no check is skipped: a blocker that fails one is not merged, and the next head goes.
+
+For both orders Intakt reads its own record of the mark, not the label, so a `blocker` label added by hand changes no order, and a new push of the pull request goes first only once it is marked again.
 
 While another open pull request of the project carries the `blocker` label, a head whose CI fails only the dependency audit is not sent back to its builder: it stays queued, takes no review place and is checked again on every watcher pass. A head with any other failure beside it (another check, another workflow, a cancel) goes back as usual. A label you add by hand holds nothing.
 
@@ -2311,7 +2317,7 @@ A CI run that Intakt read as still running counts until Intakt reads another res
 
 The check reads Intakt's own record of the mark, so a `blocker` label added by hand is never checked, and neither is a blocker marked before this check was installed. On an install from a clone, keep `php bin/console messenger:consume scheduler_blocker_stalls` running; the container image does it for you.
 
-Planned: marking for other gates, merging a blocker first (#5147), and the Security engineer's work on it.
+Planned: marking for other gates, and the Security engineer's work on a blocker.
 
 ### Project mode
 
@@ -2757,7 +2763,11 @@ The job runs the same steps as [the check before a push](#the-check-before-a-pus
 
 Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project, and longer any that a running check uses. Later checks start from a copy of them, and only a check of main ever saves one. When Intakt itself runs in a container, mount `/app/var/gates-caches` at the same path ([the folders](#running-intakt-in-docker-with-job-containers)).
 
-It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
+It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts.
+
+Intakt also runs this check on its own. Every five minutes it looks whether main moved, and checks its new head when the saved results are older, one project at a time. The check keeps one queue worker busy while it runs. This needs a `review_job` image and a GitHub repository for the project. A red main is checked too, once per head.
+
+On an install from a clone, keep `php bin/console messenger:consume scheduler_main_check` and `php bin/console messenger:consume async` running.
 
 ## Measured use of subscription windows
 
@@ -2770,6 +2780,12 @@ The one-hour comparison is against the earlier reading that would become the wee
 From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell.
 
 A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
+
+Intakt can also keep how much of its account's week each build used: the weekly use read before the job started, subtracted from the newer one read while it ran. The middle value of an account's builds is its typical build. An account without a kept share has none, and never takes another account's.
+
+A build keeps no share, rather than a zero, when one of the two readings is missing or more than 30 minutes old, or when the week reset in between. The share counts everything the account did between the two readings, also work beside the build.
+
+Nothing reads the windows from Claude or Codex yet, so no share is kept today, and nothing uses the typical build yet.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
@@ -4079,7 +4095,7 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 ## Landing approved heads
 
-Each project has one landing slot: the oldest head that is ready to land takes it, and the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). When everything below passes, Intakt moves main to exactly that head.
+Each project has one landing slot. When it is free, a head Intakt [marked as a blocker](#the-blocker-label) takes it first, otherwise the oldest head that is ready to land; the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). When everything below passes, Intakt moves main to exactly that head.
 
 Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not edited since you handed it over and still targets main at that head, and main did not move.
 
@@ -4117,7 +4133,7 @@ When the head does not land after the push to its branch, the merge stays on the
 A refused head records `landing_refused` with the cause and gives the slot back as `no_longer_ready`; the next head takes it. A forge rate limit keeps the head in the slot and retries at the reset, and a budget back-off does not stop an approved head.
 
 - `php bin/console intakt:lanes:land <project> <pull request> <head>` hands a head whose checks you confirmed to the landing queue. The head is the full commit hash.
-- `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads, oldest first (`Waiting to land: ...`). The project page shows the same line.
+- `php bin/console intakt:merge:queue <project>` prints the holder (`Landing: ...`) and the waiting heads in the order they land, marked blockers first, then oldest first (`Waiting to land: ...`). The project page shows the same line.
 - `php bin/console intakt:merge:release <project> <pull request> <reason>` takes the pull request out of the queue, and gives the slot to the next head when it held it. The reason is one of `merged`, `merged_head_ci_failed`, `no_longer_ready`, `wait_ceiling` and `job_died`. While Intakt pushes to the branch or to main, the command fails and changes nothing; run it again a moment later.
 
 Intakt also gives the slot back by itself: a push of a different commit or a closed pull request (`no_longer_ready`), a holder that took the slot 20 minutes ago (`wait_ceiling`, after a push that is still running), and a holder whose landing job started and whose worker is gone (`job_died`); the image's scheduler consumer checks every minute (`scheduler_landing`).

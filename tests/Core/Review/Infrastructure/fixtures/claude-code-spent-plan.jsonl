@@ -1,0 +1,1 @@
+{"type":"result","subtype":"success","is_error":true,"api_error_status":429,"api_error_type":"rate_limit_error","api_error_origin":"first_party","api_error":"usage_limit_reached","terminal_reason":"api_error","stop_reason":"stop_sequence","result":"You've hit your 5-hour limit · resets <time> (<zone>)"}
