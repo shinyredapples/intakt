@@ -4247,6 +4247,8 @@ The push signs every new commit with Intakt's own SSH key (the file `/app/var/da
 
 Before anything is pushed, main is merged into the branch in the repository's object store only; a real conflict pushes nothing. `intakt:build:task` records the push as failed with the number of conflicting files (never their names, which the Developer chose) and ends the run; it does not send the branch back to the Developer yet.
 
+Unfinished work that a [usage limit](#a-build-at-a-limit) stopped is pushed also when it conflicts with main, so none of its commits is lost.
+
 The push and the pull request go only against the remote's current default branch: when the remote names another default branch than the mirror's main (or none), nothing is pushed and the push fails with `the remote's default branch is not the main of the repository ...`. Run `intakt:mirror:update`, or the build again, which updates the mirror first.
 
 With a local git forge, the branch checked out in its work tree counts as the default branch, so a person working on another branch there makes every push fail until they switch back.

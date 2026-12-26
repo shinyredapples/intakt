@@ -2217,6 +2217,21 @@ final class BuildTaskTest extends TestCase
         self::assertCount(7, array_slice($this->stepsIn($ledger), $before));
     }
 
+    public function testAReworkStoppedBeforeItMergedAConflictingMainGoesOnAndOnlyItsFinishedHeadIsRefused(): void
+    {
+        $ledger = new InMemoryLedger();
+        $this->sentBack($ledger);
+        $this->remote->commitFile('e.txt', 'of main');
+        $this->logins = $this->loginsOf('default', 'team');
+        $this->runner = $this->limitedBefore($this->reworkingRunner());
+
+        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
+
+        self::assertSame([BuildStep::Push, 'the branch conflicts with main, so nothing was pushed (conflicting paths: 1)'], [$outcome->last, $outcome->failure]);
+        self::assertSame($this->jobStartedAt, $this->remoteTip());
+        self::assertSame('unfinished', $this->git(['show', 'feat/task:e.txt'], $this->remote->path));
+    }
+
     public function testAReworkThatNeedsAnOutsideChangeAfterAHandOffHoldsTheHeadItPushed(): void
     {
         $ledger = new InMemoryLedger();

@@ -19,6 +19,8 @@ final readonly class BranchPushRequest
         public ChangeText $text,
         // Set only for the merge of main after a blocker merged, because that head must descend from the blocker's fix.
         public ?string $mustContain = null,
+        // Only for the work a usage limit stopped, because it must reach the branch as it is; the session that goes on can still merge main.
+        public bool $unfinished = false,
     ) {
     }
 }

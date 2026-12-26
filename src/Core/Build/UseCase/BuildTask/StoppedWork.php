@@ -39,7 +39,7 @@ final readonly class StoppedWork
             return $stopped->notHandedOn($this->reasonIn($accepted));
         }
 
-        $pushed = $this->pushes->outcomeOf($request->beforeItsRequiredCommit(), new AcceptedChange($accepted, new ChangeText(self::TITLE, '')));
+        $pushed = $this->pushes->outcomeOf($request->ofUnfinishedWork(), new AcceptedChange($accepted, new ChangeText(self::TITLE, '')));
 
         return $pushed instanceof PushedBranch ? $this->takenIntoTheClone($request, $stopped, $pushed->head) : $stopped->notHandedOn($this->reasonIn($pushed));
     }
