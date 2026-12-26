@@ -12,7 +12,7 @@ final readonly class OwnerSendBack
 
     public function noteIn(IssueComment $comment, string $owner, string $head): ?string
     {
-        if (!$comment->byPerson || null !== $comment->editedAt || 0!== strcasecmp($comment->author, $owner)) {
+        if (!$comment->byPerson || null !== $comment->editedAt || 0 !== strcasecmp($comment->author, $owner)) {
             return null;
         }
 
