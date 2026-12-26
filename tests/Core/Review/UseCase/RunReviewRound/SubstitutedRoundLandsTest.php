@@ -179,21 +179,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     }
 
     /**
-     * @return list<array<mixed>>
-     */
-    private function payloads(LedgerEventKind $kind): array
-    {
-        $payloads = [];
-        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
-            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
-            self::assertIsArray($payload);
-            $payloads[] = $payload;
-        }
-
-        return $payloads;
-    }
-
-    /**
      * @return list<string>
      */
     private function reviewerIds(): array
@@ -218,6 +203,21 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertCount(1, $this->rig->queued);
 
         self::assertNull($this->rig->deliver($this->rig->queued[0]));
+    }
+
+    /**
+     * @return list<array<mixed>>
+     */
+    private function payloads(LedgerEventKind $kind): array
+    {
+        $payloads = [];
+        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            self::assertIsArray($payload);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
     }
 
     private function assertOneCatchUpIsOwedFor(string $round): void
