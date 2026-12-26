@@ -11,7 +11,6 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Budget\Contract\WeeklyBuildShares;
 use Intakt\Core\Budget\Contract\WeeklyUseMeter;
-use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\SplitUmbrellas;
 use Intakt\Core\Build\Contract\TierChoice;
@@ -22,7 +21,6 @@ use Intakt\Core\Build\Domain\BuildStopRule;
 use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
-use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\ClaimRunLock;
 use Intakt\Core\Build\UseCase\BuildTask\EarlierBuildJobs;
@@ -171,7 +169,7 @@ trait ScriptedBuildTask
         $issues->method('readOpen')->willReturnCallback(fn (): ListedIssue => 1 === ++$this->reads && $this->firstReadFails ? throw new RuntimeException('Transient local read failure') : $this->issue);
         $admission = new TaskAdmission($issues, $umbrellas, new OpenPullRequestOfTask($steps, $forge));
 
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($checkedAgainst), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps), new FileBuildRemainder(self::createStub(TaskParts::class)), new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin), new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger()));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($mirror, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($checkedAgainst), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($steps), new FileBuildRemainder(self::createStub(TaskParts::class)), new OneLogin(), new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger()));
     }
 
     private function recordingCheckout(): BuildCheckout
