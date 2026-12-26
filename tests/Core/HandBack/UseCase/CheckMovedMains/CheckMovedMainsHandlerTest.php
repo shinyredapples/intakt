@@ -60,10 +60,10 @@ final class CheckMovedMainsHandlerTest extends TestCase
 
     private BufferingLogger $logger;
 
-    /** @var array<string, string> */
+    /** @var array<array-key, string> */
     private array $images = ['alpha' => 'job-image'];
 
-    /** @var array<string, string> */
+    /** @var array<array-key, string> */
     private array $repositories = ['alpha' => 'acme/alpha', 'beta' => 'acme/beta'];
 
     /** @var list<string> */
@@ -258,6 +258,19 @@ final class CheckMovedMainsHandlerTest extends TestCase
         self::assertIsArray($logs[0][2]);
         self::assertSame(['alpha', $failure->getMessage()], [$logs[0][2]['project'], $logs[0][2]['reason']]);
         self::assertCount(2, $logs);
+    }
+
+    // Tested, because PHP keeps an all-digit array key as an integer, which a string parameter refuses under strict types.
+    public function testAProjectWithAnAllDigitNameIsCheckedAndTheNextOneIsLookedAt(): void
+    {
+        $main = $this->givenMainLocks();
+        $this->images = ['2048' => 'job-image', 'beta' => 'job-image'];
+        $this->repositories['2048'] = 'acme/numbers';
+
+        $this->look($this->passing());
+
+        self::assertSame([$main], $this->checked);
+        self::assertSame(['2048 from https://github.com/acme/numbers', 'beta from https://github.com/acme/beta'], $this->updated);
     }
 
     public function testAStoreThatTakesNoWriteStartsNoCheckBecauseItCouldNotKeepTheCacheEither(): void

@@ -18,7 +18,7 @@ final readonly class CheckMovedMainsHandler
     private const string LOCK = 'intakt-moved-mains';
 
     /**
-     * @param array<string, string> $images
+     * @param array<array-key, string> $images
      */
     public function __construct(
         // The review job's image, because it is the project image with the job tools, and a project that names one has chosen jobs.
@@ -41,7 +41,8 @@ final readonly class CheckMovedMainsHandler
 
         try {
             foreach ($this->images as $project => $image) {
-                $this->check($project, $image);
+                // Cast, because PHP keeps the name of a project called "2048" as an integer key.
+                $this->check((string) $project, $image);
             }
         } finally {
             $lock->release();
