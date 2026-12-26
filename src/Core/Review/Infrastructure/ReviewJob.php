@@ -60,7 +60,7 @@ final readonly class ReviewJob
 
     private const string CLAUDE_CODE_HOST = 'api.anthropic.com';
 
-    // The script's slots from the login file to the probe folder, which stay, empty, in front of the gateway.
+    // The login file's slot to the probe folder's, each kept, empty, because the script reads its arguments by position.
     private const int SLOTS_BEFORE_THE_GATEWAY = 4;
 
     // A shell reports an end by a signal as more than this, so such a code is never the script's own.
@@ -150,11 +150,6 @@ final readonly class ReviewJob
         return $request->login instanceof AccountLogin && !$this->mountsTheLogin($request) ? new EgressLogin(self::CLAUDE_CODE_HOST, $request->login->token()) : null;
     }
 
-    private function mountsTheLogin(#[SensitiveParameter] ReviewJobRequest $request): bool
-    {
-        return Provider::Codex === $request->login?->account->provider;
-    }
-
     // The vendor's host alone, because the review image installs nothing and the CLI talks to no other host.
     private function egressOf(Provider $provider, ?EgressLogin $login): JobEgress
     {
@@ -235,6 +230,11 @@ final readonly class ReviewJob
         }
 
         return new IOException($reason, path: $file);
+    }
+
+    private function mountsTheLogin(#[SensitiveParameter] ReviewJobRequest $request): bool
+    {
+        return Provider::Codex === $request->login?->account->provider;
     }
 
     // A copy under the prompt folder, never the project's own file, because the engine resolves a mount's source on its own host, where only the folders the manual lists are at the same path.

@@ -223,7 +223,7 @@ final class ReviewerInJobTest extends TestCase
 
     private ?CodexAccountErrors $accountErrors = null;
 
-    // What the scripted claude does before it answers; with anything here the job runs beside a proxy of its own.
+    // Run by the scripted claude before it answers; a job with any runs beside a proxy of its own, because only then something asks the vendor.
     private string $claudeFirst = '';
 
     /** @var list<array{string, string, string}> */
@@ -891,7 +891,7 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringNotContainsString(self::TOKEN, $this->seen['command'].file_get_contents($this->folder.'/token').file_get_contents($this->folder.'/arguments'));
     }
 
-    // Whatever the CLI starts, its probe tool included, has at most what this search from the CLI's own place finds.
+    // Searched from the CLI's own place, because whatever the CLI starts, its probe tool included, can read at most what the CLI can.
     public function testNoCommandOfAClaudeCodeReviewCanReadTheLoginAndTheVendorStillGetsTheRequestSignedIn(): void
     {
         if (!LocalEgressProxy::canRun()) {
@@ -1560,15 +1560,6 @@ final class ReviewerInJobTest extends TestCase
         return $this->jobVerdictOf($runner, 'technical-writer', $this->requestIn(ReviewLane::Docs, $task));
     }
 
-    private function loggedIn(string $claudeCode = self::TOKEN, string $codex = self::CODEX_LOGIN): AccountLogins
-    {
-        $logins = self::createStub(AccountLogins::class);
-        $logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, 'team'), $claudeCode));
-        $logins->method('codex')->willReturn(new AccountLogin(new Account(Provider::Codex, 'team'), $codex));
-
-        return $logins;
-    }
-
     // Names only the kinds of places that hold the value and never what else is there, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
     private function searchFor(string $name, string $value): string
     {
@@ -1588,39 +1579,24 @@ final class ReviewerInJobTest extends TestCase
             SH;
     }
 
-    private function holdersOf(string $name): string
-    {
-        return (string) file_get_contents($this->folder.'/holders-of-'.$name);
-    }
-
     // With the variables the CLI itself reads and libcurl, which goes through the job's proxy as the CLI does unless NO_PROXY names the host.
     private function askTheVendor(): string
     {
         return escapeshellarg(PHP_BINARY).' -r '.escapeshellarg('$call = curl_init(getenv("ANTHROPIC_BASE_URL")."/v1/messages"); curl_setopt_array($call, [CURLOPT_POSTFIELDS => "{}", CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer ".getenv("CLAUDE_CODE_OAUTH_TOKEN")]]); curl_exec($call);')."\n";
     }
 
-    // The proxy the job's own spec describes, before a local stand-in for the vendor.
-    private function runTheScriptBesideItsProxy(JobSpec $spec): Process
+    private function loggedIn(string $claudeCode = self::TOKEN, string $codex = self::CODEX_LOGIN): AccountLogins
     {
-        $environment = [];
-        foreach ((array) new EgressProxyDefinition('intakt-egress-proxy')->of($spec, 'intakt-job')['Env'] as $variable) {
-            [$name, $value] = explode('=', is_string($variable) ? $variable : '', 2) + ['', ''];
-            $environment[$name] = $value;
-        }
-        $proxy = LocalEgressProxy::start($this->folder.'/proxy', $environment);
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, 'team'), $claudeCode));
+        $logins->method('codex')->willReturn(new AccountLogin(new Account(Provider::Codex, 'team'), $codex));
 
-        try {
-            $run = $this->runTheScript($spec, $proxy->address());
-            foreach ($proxy->requests() as $line) {
-                /** @var array{method: string, path: string, headers: array<string, string>} $request */
-                $request = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
-                $this->vendorRequests[] = [$request['method'], $request['path'], $request['headers']['authorization'] ?? ''];
-            }
-        } finally {
-            $proxy->stop();
-        }
+        return $logins;
+    }
 
-        return $run;
+    private function holdersOf(string $name): string
+    {
+        return (string) file_get_contents($this->folder.'/holders-of-'.$name);
     }
 
     private function givenCli(string $name, string $body): void
@@ -1657,6 +1633,30 @@ final class ReviewerInJobTest extends TestCase
         new Filesystem()->copy($prompt, $this->folder.'/prompt.md');
         $run = new Process(['/bin/sh', '-c', (string) file_get_contents(self::SCRIPT), 'intakt-review', $checkout, $this->head, $this->folder.'/prompt.md', $provider, $model, ...$last], null, $environment, timeout: 20);
         $run->run();
+
+        return $run;
+    }
+
+    // From the job's own spec, because only what ReviewJob gave the proxy may sign the request in.
+    private function runTheScriptBesideItsProxy(JobSpec $spec): Process
+    {
+        $environment = [];
+        foreach ((array) new EgressProxyDefinition('intakt-egress-proxy')->of($spec, 'intakt-job')['Env'] as $variable) {
+            [$name, $value] = explode('=', is_string($variable) ? $variable : '', 2) + ['', ''];
+            $environment[$name] = $value;
+        }
+        $proxy = LocalEgressProxy::start($this->folder.'/proxy', $environment);
+
+        try {
+            $run = $this->runTheScript($spec, $proxy->address());
+            foreach ($proxy->requests() as $line) {
+                /** @var array{method: string, path: string, headers: array<string, string>} $request */
+                $request = json_decode($line, true, flags: JSON_THROW_ON_ERROR);
+                $this->vendorRequests[] = [$request['method'], $request['path'], $request['headers']['authorization'] ?? ''];
+            }
+        } finally {
+            $proxy->stop();
+        }
 
         return $run;
     }

@@ -1212,7 +1212,7 @@ final class ReviewJobTest extends TestCase
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use (&$filesWhileItRan): JobResult {
             $this->ran = $spec;
-            $filesWhileItRan = implode("\n", array_map(static fn (string $file): string => $file.file_get_contents($file), (array) glob($this->folder.'/prompts/*')));
+            $filesWhileItRan = implode("\n", array_map(static fn (string $file): string => $file.file_get_contents($file), glob($this->folder.'/prompts/*') ?: []));
 
             return $this->answered(self::CLAUDE_ANSWER);
         });
@@ -1238,7 +1238,7 @@ final class ReviewJobTest extends TestCase
             $passes[] = $this->ran?->egress->login?->pass;
         }
 
-        self::assertCount(2, array_unique(array_filter($passes)));
+        self::assertCount(2, array_unique(array_filter($passes, is_string(...))));
     }
 
     // Its proxy signs in to Claude Code's vendor only, so a Codex job gets no gateway and its login stays an input.
