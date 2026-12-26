@@ -533,7 +533,7 @@ A refused append is logged. With the limit above 0 it holds new tasks, logged as
 
 **The lift.** At the limit a fresh build may still start on the pool's expiring room (issue #4544, decision 3 of the [budget design](../design/05-architecture/06-budget-and-model-planner.md)). `Contract\ExpiringRoom::typicalBuilds()` answers the room in typical builds, or null when unknown.
 
-The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already stores each build's share of its account's week and answers its median per account ([Weekly build shares](measured-use.md#weekly-build-shares)), but nothing records shares or reads that median yet. It also forecasts one account's room at its weekly reset ([Weekly room forecast](measured-use.md#weekly-room-forecast)), which nothing reads yet.
+The wired `Infrastructure\UnmeasuredExpiringRoom` always answers null, because the room is not measured yet (#4539 replaces it), so today the limit always holds. Budget already stores each build's share of its account's week and answers its median per account ([Weekly build shares](measured-use.md#weekly-build-shares)), but nothing reads that median yet. It also forecasts one account's room at its weekly reset ([Weekly room forecast](measured-use.md#weekly-room-forecast)), which nothing reads yet.
 
 `Domain\ExpiringRoomLift` admits a fresh build while the room is above one typical build for each fresh build started past the limit and still running, plus one; null never admits. Builds started below the limit, reworks, merges of main and open pull requests above the limit spend no room.
 
@@ -873,7 +873,9 @@ It is routed to the `async` transport (`config/packages/messenger.yaml`), so it 
 
 **The newest claim decides.** Built in issue #5292 (part 2 of #5262). Under that lock, `ReviewCycleHandOvers::claimToPublish()` reads the `review_cycles_handed_over`, `ci_start_handed_over` and, since issue #5933, `head_split_requested` rows mentioning the full head (`Ledger::readOfKindsMentioning()`). It keeps the last one, in append order, of the same project, head and change (`ChangeAddress::sameChange()`).
 
-A missed CI start or a [hand-over for the head's size](#the-published-size-hand-over) as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
+Since issue #5969 a `head_red` row that hands the head back for a failed boot (`Watcher/Contract/HandedBackBoot::isRecordedBy()`) counts as a claim too; any other `head_red` row does not.
+
+A missed CI start, a [hand-over for the head's size](#the-published-size-hand-over) or one for its [failed boot](boot-step.md#the-published-boot-hand-over) as the newest claim, or no claim, publishes nothing (logged as info). A claim on another head, project or change does not count, and neither does a configuration change.
 
 A cycle claim publishes the `limit` it recorded, not the message's, the setting now or the completed `cycles`.
 
@@ -901,11 +903,11 @@ Built in issue #5294 (part 4 of #5262). Every watcher pass over a project calls 
 
 The same pass calls `VerdictPublicationRecovery::recoverFor()` for each open change, which retries a judged round whose verdict is not published (see [Review flow](review-flow.md)).
 
-It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)), and `SizeHandOverRecovery::recoverFor()`, which catches up [a hand-over for the head's size](#the-published-size-hand-over). The rest of this section is about the cycle hand-over.
+It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)), and `SizeHandOverRecovery::recoverFor()`, which catches up [a hand-over for the head's size](#the-published-size-hand-over). `BootHandOverRecovery::recoverFor()` does so for [a failed boot](boot-step.md#the-published-boot-hand-over). The rest of this section is about the cycle hand-over.
 
 `RecoverReviewCyclesHandOver` asks `ReviewCycleHandOvers::claimToCatchUp()`, the same decision the delivery takes through `claimToPublish()`, only without the info logs, since it asks for every open change.
 
-That decision reads the newest `review_cycles_handed_over`, `ci_start_handed_over` or `head_split_requested` row of the change's current head. It returns nothing when that row is a missed CI start or a hand-over for the head's size, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`ReviewRounds::publishedSince()`).
+That decision reads the newest claim of the change's current head, as above. It returns nothing when that claim is not one at the cycle limit, when there is none, when its limit is unknown (the same warning, naming the event to confirm), or when a round of the head, under any spelling of the change, was published after the hand-over (`ReviewRounds::publishedSince()`).
 
 Otherwise it builds the answer (`ReviewCycleAnswer`, the same wording and token the delivery uses). The token hashes the project, the head and the change as the hand-over row spells it, so a listing that spells the pull request otherwise still finds the comment.
 
@@ -1264,7 +1266,7 @@ Built in issue #5933. In the transaction that hands the head over and appends `h
 - `Change over the review size limit (216370 of 200000 characters); handed over to the Maintainer`, with the recorded size and limit;
 - `Change over the review size limit (too large to read); handed over to the Maintainer`, for a row with `characters: null`.
 
-`SizeHandOvers::claimToPublish()` reads the head's newest `head_split_requested`, `head_sized`, `review_cycles_handed_over` or `ci_start_handed_over` row. It publishes only a `head_split_requested` row, and only when no round of the head was published after it. So a head put back and approved keeps its verdict's status. A row whose size or limit is missing or malformed, or whose size does not exceed its limit, is logged as a warning and not published.
+`SizeHandOvers::claimToPublish()` reads the head's newest `head_split_requested`, `head_sized`, `review_cycles_handed_over` or `ci_start_handed_over` row, or a newer `head_red` row that hands the head back for a [failed boot](boot-step.md#the-published-boot-hand-over). It publishes only a `head_split_requested` row, and only when no round of the head was published after it. So a head put back and approved keeps its verdict's status. A row whose size or limit is missing or malformed, or whose size does not exceed its limit, is logged as a warning and not published.
 
 A redelivery writes only what the head does not show yet, and a head the pull request moved from gets nothing (`withoutRepeatingItsStatus()`, `onlyWhileCurrent()`). The token is `size-hand-over-` and the SHA-256 of the JSON list of project, change and full head. A later hand-over of the head with other numbers gets a comment of its own.
 
