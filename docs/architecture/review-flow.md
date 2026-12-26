@@ -1267,7 +1267,7 @@ A send-back recorded before a voided approval stands again. An approval line of 
 
 Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed, and wait again when the approval is voided ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
-Nothing acts on a send-back yet: no Developer or Maintainer gets the note, and a head without open owner findings or an owner ask keeps its status.
+Nothing acts on a send-back yet: issue #6024 hands its note to the Developer and issue #6025 to the Maintainer. Until then a head that waited on the owner reads as in review after a send-back, until the owner approves it or a new head is pushed. A head without open owner findings or an owner ask keeps its status.
 
 Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
 
