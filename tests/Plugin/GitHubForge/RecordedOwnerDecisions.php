@@ -75,7 +75,8 @@ final class RecordedOwnerDecisions
         $this->comments[] = ['user' => ['login' => $author, 'type' => 'User'], 'body' => $body, 'created_at' => $at, 'updated_at' => $at, 'performed_via_github_app' => null];
     }
 
-    public function editedByTheOwner(string $body, string $postedAt, string $editedAt): void
+    // The owner stays the author whoever made the edit, because GitHub's answer does not name the account that edited.
+    public function editedOwnerComment(string $body, string $postedAt, string $editedAt): void
     {
         $this->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => $body, 'created_at' => $postedAt, 'updated_at' => $editedAt, 'performed_via_github_app' => null];
     }

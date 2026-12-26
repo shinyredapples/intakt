@@ -107,6 +107,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
         yield 'a send-back by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(RecordedTrust::WRITER, 'changes '.self::HEAD, $after)];
         yield 'an approval an App posted with a token of the owner' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => $after, 'performed_via_github_app' => ['id' => 12345]]; }];
         yield 'an edited approval' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => '2026-11-25T09:00:05Z', 'performed_via_github_app' => null]; }];
+        yield 'an edited send-back' => [static fn (RecordedOwnerDecisions $pull) => $pull->editedOwnerComment('changes '.self::HEAD.' Stop.', $after, '2026-11-25T09:00:05Z')];
         yield 'an approving review of another head' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => self::OTHER])];
         yield 'an approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => null])];
         yield 'an approving review by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['user' => ['login' => RecordedTrust::WRITER, 'type' => 'User']])];
@@ -160,12 +161,20 @@ final class GitHubOwnerApprovalsTest extends TestCase
         self::assertSame('09:10:00', $newest->approvalsVoidedUntil?->format('H:i:s'));
     }
 
-    public function testAnEditedSendBackCountsFromItsLastEdit(): void
+    public function testAnOlderCommentEditedIntoASendBackLeavesTheOwnersApprovalStanding(): void
     {
-        $this->pull->editedByTheOwner('changes '.self::HEAD.' Stop.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Stop.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
         $this->pull->reviewed('APPROVED', '2026-11-25T09:00:00Z');
 
-        self::assertSame('changes 09:05:00 Stop.', $this->newest());
+        self::assertSame('approval 09:00:00 ', $this->newest());
+    }
+
+    public function testASendBackTheOwnerNeverEditedCountsBesideALaterEditedOne(): void
+    {
+        $this->pull->commented(self::OWNER, 'changes '.self::HEAD.' Keep the old default.', '2026-11-25T09:00:00Z');
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Drop the tests.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
+
+        self::assertSame('changes 09:00:00 Keep the old default.', $this->newest());
     }
 
     public function testADecisionOnTheSecondPageOfTheCommentsAndOfTheReviewsIsRead(): void

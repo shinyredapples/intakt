@@ -1257,7 +1257,7 @@ It then tries `PublicationHolds::tryToHold()` without waiting, the lock every pu
 
 `WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
 
-The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays when the owner deletes its comment; a later one replaces it.
+The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays, with its note, when its comment is edited or deleted; a later one replaces it.
 
 A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 

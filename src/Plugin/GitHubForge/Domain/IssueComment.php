@@ -6,7 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Domain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The time of the last edit and not only that there was one, because an edited send-back counts from the edit; null for a comment nobody edited.
+// The edit is kept beside the author, because GitHub names only who posted a comment, so an edited text cannot be taken for its author's; null for a comment nobody edited.
 #[Exclude]
 final readonly class IssueComment
 {

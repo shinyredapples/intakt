@@ -82,7 +82,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
         return array_values(array_filter($approvals, static fn (OwnerHeadDecision $approval): bool => $approval->decidedAt > $pushed));
     }
 
-    // Whenever it was written, unlike an approval, because sending a head back early can only stop it; from its last edit, because an owner who turns an older comment into a send-back, or corrects its note, decides at that moment.
+    // Whenever it was written, unlike an approval, because sending a head back early can only stop it.
     /**
      * @param list<IssueComment> $comments
      *
@@ -98,7 +98,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
             $note = $this->sendBack->noteIn($comment, $this->owner, $head->hash);
 
             if (null !== $note) {
-                $sentBack[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moments->parse($comment->editedAt ?? $comment->postedAt), $note);
+                $sentBack[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moments->parse($comment->postedAt), $note);
             }
         }
 

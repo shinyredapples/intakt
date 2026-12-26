@@ -96,6 +96,14 @@ final class OwnerSendBackOnSqliteTest extends KernelTestCase
         self::assertSame(['rework_refused cccc'], $this->recorded());
     }
 
+    public function testACommentOfTheOwnerEditedIntoASendBackStartsNoRework(): void
+    {
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Rename the option.', '2026-11-25T09:00:00Z', '2026-11-25T09:05:00Z');
+
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $this->reworkAfterAWatcherPass());
+        self::assertSame(['rework_refused cccc'], $this->recorded());
+    }
+
     public function testALaterApprovalOfTheOwnerOverridesTheSendBack(): void
     {
         $this->pull->commented(self::OWNER, 'changes '.self::HEAD.' Rename the option.', '2026-11-25T09:00:00Z');
