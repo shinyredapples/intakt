@@ -52,7 +52,7 @@ Each reviewer names a tier. So one changed line moves every reviewer on that tie
 
 ## When a build runs long
 
-A build past its allowance may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A stopped build keeps its commits, and they are checked and pushed like any other.
+A build past its allowance may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A stopped build's commits are checked and pushed like any other.
 
 Intakt watches a running build. One over its allowance with no progress for the idle limit is stopped. Progress is a commit that changes content (not only spaces, blank lines or line breaks), or a command of the Developer's still running, such as a long test run.
 
@@ -77,9 +77,7 @@ A Claude subscription does not tell Intakt, but the build hands back `usage.log`
 
 When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools; the account does when that pause cannot be saved.
 
-Before the answer's first chunk, the call moves at once to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
-
-A build that reaches a limit keeps its commits on its branch, and your next Claude account goes on from them ([details](../reference/user-manual.md#a-build-at-a-limit)).
+Before the answer's first chunk, the call moves to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. An answer cut off later is not continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves the same way.
 
 With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
 
