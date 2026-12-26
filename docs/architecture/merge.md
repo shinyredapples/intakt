@@ -89,7 +89,7 @@ A head that touches a protected path, or whose changes cannot be read, is `prote
 
 The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
 
-One part of that approval is built: the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
+Two parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step does not read it yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
 
 A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off` or an edit in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 

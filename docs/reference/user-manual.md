@@ -2104,11 +2104,16 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A review published by a release before this record existed has none stored. After upgrading, run `php bin/console intakt:review:recover-owner-findings` once: it works the record out from the findings each such review published, by the same rule, stores it, and prints how many reviews it filled.
 
-  It also records, for each review an earlier release published with an owner finding open, the entry the watcher needs to wait for your `approve <sha>`, unless a later review of the same version was published, and prints how many it recorded. If a verdict of the same pull request is being published at that moment, it stops with `Another verdict of <pull request> is being published.`; run it again, and it fills the reviews it has not filled yet.
+  It also records, for each review an earlier release published with an owner finding open, the entry that makes the pull request wait for your `approve <sha>`, unless a later review of the same version was published, and prints how many it recorded. If a verdict of the same pull request is being published at that moment, it stops with `Another verdict of <pull request> is being published.`; run it again, and it fills the reviews it has not filled yet.
 
-  While a published review leaves an owner finding open, every watcher pass reads the pull request's comments for your approval of it: a comment whose whole text is `approve <full commit id of the head>`, written by you (`GITHUB_OWNER_LOGIN`) as a person, never edited, and posted after Intakt's own comment of that review. Intakt records it once in the ledger as `owner_approved_head`, naming the review.
+  You decide about one exact version of a pull request, at any time, also before its CI and reviews end. Intakt reads your newest decision there in the watcher pass and records it once in the ledger. Only your account (`GITHUB_OWNER_LOGIN`) counts:
 
-  An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board read the recorded approval: in the pass that records it, they move on from waiting on you on the same head.
+  - **Approve:** an approving review of that version, or a comment whose whole text is `approve <full commit id of the head>`, written after the push and never edited. Recorded as `owner_approved_head`.
+  - **Send back:** a review requesting changes on that version, or a comment that starts with `changes <full commit id of the head>`, with your note after it. Recorded as `owner_sent_back_head` with the note, secrets removed.
+
+  The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one. If one of your reviews there was dismissed, approve again. On a fork Intakt cannot read, approve with a review.
+
+  The label and the board stop waiting on you in the pass that records your decision. A send-back is only recorded for now: no builder gets your note yet.
 
   Intakt never writes that approval for you. It refuses to post a GitHub comment or review that starts with `approve <full commit id>` or `changes <full commit id>`, and any GitHub review that approves or requests changes. It can still show you the words to write.
 
@@ -2233,9 +2238,9 @@ A Code reviewer reports an Evidence item the task leaves to you (`(owner)` or `(
 
 Only removing that question (a later run of the issue whose build job passes) or a newer run's question that names no head or another head ends the wait, and the next watcher pass moves the label and the card on, on the same version. A newer rework of the same version that asks again keeps it waiting. Answering on the issue is planned.
 
-A protected head waits on you until your `approve <sha>` comment naming it, given after Intakt's review comment, is read: the watcher pass that reads it moves the label and the card on, on the same version, to `status:in-review` and Done. A newer version listed ends the wait too.
+A protected head waits on you until your decision on it is read: the watcher pass that reads your approval moves the label and the card on, on the same version, to `status:in-review` and Done, and a send-back moves the card to In review. A newer version listed ends the wait too.
 
-Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your `approve <sha>` comment naming that version, after the review's comment, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
+Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your approval of that version, given before or after the review, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
 While a pull request lands, the merge of main Intakt pushes to it is no newer version: the label and the card stay as they were.
 

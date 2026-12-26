@@ -255,7 +255,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A review read from a ledger snapshot that does not hold the stored latest round yet gets no status. Dashboard page tests answer it from memory, since they create no schema.
 
-  `Review::column()` maps it: `WithBuilder` (a published request for changes, or red CI on the pull request's head) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not approved yet, open owner findings on the listed head, or a parked question to the owner on the listed head) to Waiting on you.
+  `Review::column()` maps it: `WithBuilder` (a published request for changes, red CI on the pull request's head, or a head that waited on the owner and was sent back) to In review, `Approved` (a published approval waiting for CI or the merge) to Done, `WaitingOnYou` (an owner ask on the listed protected head the owner has not answered yet, open owner findings on the listed head, or a parked question to the owner on the listed head) to Waiting on you.
 
   The `status:` label and the column both read this one status, so Waiting on you means an owner action exists for the current head and nothing else.
 
@@ -263,13 +263,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Only clearing the question (a later run of the task whose build job built) or a replacement that names no head or another head ends the wait; a newer rework run of the same head that asks again keeps it waiting. The label and the card move on at the next reconciliation and board read, on the same head. Answers posted on the issue are planned ([Steering Intakt](../guide/steering-intakt.md)).
 
-  <a id="owner-findings-in-the-shared-status"></a>**Owner findings in the shared status (#5128, part 2 of #5041):** when the latest round is judged and `WatchedHeads::ownerFindingsOpenAt()` gives a round whose open owner findings (`OwnerFindings::Open`, an owner floor or owner-only P1 or P2) wait at the pull request's listed head, the status is `WaitingOnYou` whatever status the forge took and whichever round is the latest, unless that head has red CI since that round (`WithBuilder`) ([Review flow](review-flow.md#owner-approvals)).
+  <a id="owner-findings-in-the-shared-status"></a>**Owner findings in the shared status (#5128, part 2 of #5041):** when the latest round is judged and `WatchedHeads::ownerFindingsOpenAt()` gives a round whose open owner findings (`OwnerFindings::Open`, an owner floor or owner-only P1 or P2) wait at the pull request's listed head, the status is `WaitingOnYou` whatever status the forge took and whichever round is the latest, unless the owner sent that head back or it has red CI since that round (`WithBuilder`) ([Review flow](review-flow.md#owner-approvals)).
 
   The listed head is the `watcher_seen_change` row of the newest listing (`Watcher\Contract\ListedHeads::headOf()`, which reads the change and head columns of the project's rows and matches it canonically), not the newest CI line. A replacement head ends the wait before CI writes a line of it, and a listing back at the reviewed head brings it back even after a pending line, red CI or an approved round of the head between. A change no listing holds does not wait.
 
   While a change lands, a listing at its landing turn's own merge of main counts as the approved head, so its card stays where it was ([Merge](merge.md#the-landing-step)).
 
-  Only for a change one of whose kept publications left owner findings open, each status read adds that listing read and one ledger read of the change's `owner_findings_published` and `owner_approved_head` lines; every other card reads neither. The status read selects the two owner-findings columns beside the status.
+  Only for a change one of whose kept publications left owner findings open, each status read adds that listing read and one ledger read of the head's `owner_findings_published`, `owner_approved_head` and `owner_sent_back_head` lines, and a second one while findings are open; every other card reads neither. The status read selects the two owner-findings columns beside the status.
 
   <a id="red-ci-in-the-shared-status"></a>**Red CI in the shared status (#4933, part 2 of #4919):** a judged round whose pull request's newest CI line is red CI is `WithBuilder` whatever its publication said, so an approval or an owner ask with red CI on the head leaves Done or Waiting on you for In review until a newer pending line or queued round replaces the red one ([Review flow](review-flow.md#red-ci-on-the-head)).
 
@@ -297,7 +297,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It also parks a rework question with `ParkedTasks` on the listed head before the first round, and on the head of a published request for changes: the shared status, the label on one recording fake forge and the card wait on you, then move on together at the next reconciliation after `ParkedTasks::clear()`, on the same head. A question on a head the listing replaced leaves the card In review.
 
-  It also gives a protected head whose `owner_asked` line is on the listed head the same label and card, and the owner's approval of that head (an `owner_approved_head` line naming the ask's round) moves both on to Done at the same head, without a new head ([Review flow](review-flow.md#the-status-of-a-protected-head), `WatchTickOverRecordedGitHubTest`).
+  It also gives a protected head whose `owner_asked` line is on the listed head the same label and card, and the owner's approval of that head (an `owner_approved_head` line) moves both on to Done at the same head, without a new head ([Review flow](review-flow.md#the-status-of-a-protected-head), `WatchTickOverRecordedGitHubTest`).
 
   It also gives an owner-only finding under an approval and an owner floor finding under a request for changes, open on the listed head, `status:waiting-on-you` and a Waiting on you card; the owner's approval at the same head moves both on (Done, or In review for the request for changes). A replacement head listed without a state line ends the wait, and the reviewed head listed again after a pending line of the replacement brings it back.
 
@@ -465,7 +465,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Tests: `BoardHeadlineRoundUpdatesTest` (an owner ask published after the judged update moves the card from Done to Waiting on you, phone count included) and `BoardWatcherUpdatesTest` (no push before the tick ends, one after, none for a boot result line, after a reset, or on the next tick without a line; a measured check pushes the status line with its time).
 
-  Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval can end a card's wait on the owner without a state line, so `BoardWatcherUpdates` also takes `OwnerApprovedHead` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
+  Inputs of the owner wait (#5127, part 1 of #5041): a replacement head or the owner's approval or send-back can end a card's wait on the owner without a state line, so `BoardWatcherUpdates` also takes `OwnerApprovedHead` and `OwnerSentBackHead` (kept out of `WatcherLines::ALL`, which the other views read as current state) and `Watcher\Contract\ListedHeadsChanged`.
 
   `ChangedHeads` dispatches that event once the listing's transaction committed, before it queues the review lane, and only when a listed pull request's commit differs from the one listed before (a first listing counts; a title edit or timestamp at the same commit does not). The push still waits for the worker's end, and `LiveBoardHeadline` skips a board equal to the last one pushed.
 

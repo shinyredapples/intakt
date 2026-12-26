@@ -108,6 +108,22 @@ A command that is quoted, shown as code or named later in a text is no decision,
 
 Tests: `OwnerDecisionTest` for the texts, `OwnerOnlyWritesTest` for the requests, the test of each writer, and `OwnerDecisionWritesOnSqliteTest` for the container's writers on a migrated install, all in `tests/Plugin/GitHubForge/`.
 
+### Owner decisions are read per head
+
+`Plugin/Forge/Contract/OwnerApprovals::newestDecisionOn(project, change, head)` (issue #6023) gives the owner's newest decision on exactly that head as an `OwnerHeadDecision` (approval or changes, the forge's time of it, the note of a send-back), or null. `GitHubOwnerApprovals` reads the pull request's comments and reviews. Only the account in `GITHUB_OWNER_LOGIN` counts, as a person and with no App named; with no login set it reads nothing.
+
+- **Approval by comment:** the whole text is `approve <full commit id>` (the `PushApproval` rule), never edited, and written in a later second than the newest push of the branch to that head.
+- **Send-back by comment:** the text starts with `changes <full commit id>`; the rest is the note (`OwnerSendBack`). An edited one counts and no push time is asked, because a send-back can only stop a head.
+- **By review:** an approving review, or one requesting changes, whose `commit_id` is the head (`GitHubOwnerReviews`). The review's text is the note. A comment review and a pending one decide nothing.
+
+The latest time wins across both sources. In one second a send-back wins, because nothing proves the approval came later (`OwnerHeadDecision::overrides()`).
+
+GitHub does not say what a dismissed review decided. So a dismissed review of the owner on that head voids every approval up to its time, and the owner approves again. A send-back stays.
+
+`GitHubHeadPushes` reads the push time from the activity of the head's own repository, never from commit dates, and only when an approve comment exists. When GitHub shows no push of the head (the branch moved on, a deleted or hidden fork, a push not listed yet), such a comment counts for nothing; an approving review still does.
+
+A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an approval. Tests: `GitHubOwnerApprovalsTest`, `OwnerSendBackTest` and `OwnerHeadDecisionTest`.
+
 ### References to other projects
 
 `Plugin/GitHubForge/Domain/OtherProjectLinks` puts references to another project's issue, pull request or commit in backticks, because GitHub links a plain one and adds a lasting entry to that project's timeline. Every description, review, comment and issue body Intakt writes to GitHub goes through it before the write:
@@ -841,11 +857,13 @@ The one restoration comment (through `GitHubIssueComments`) is posted after the 
 
 The watcher's tick calls the step for every open pull request with a round (issue #3944). Two more callers run it once for one change (issue #3945): Review's `MirrorOpenedRoundStatusHandler`, from the queue after a round is opened and its transaction committed, and `PublishVerdictHandler`, after the publication is recorded; both call the non-throwing `reconcile()` and leave a failure or a busy lock to the next tick (see [Review flow](review-flow.md)). `WatchPullRequestsHandler` runs the head step (the listing and `LookAtHeads::lookAtDue()`) inside `Core/Watcher/UseCase/WatchPullRequests/StatusMirrors::reconcileAfter()`, which then goes over every open pull request of the project as the last completed listing holds them (`FindChangedPullRequests::openOf()`), changed or not and due or not, and calls `RoundStatusMirror::reconcileOrThrow()` for each one that has a round at any head, stale or not (`StartedRounds::hasRoundOf()`). The watcher never passes a status. So a write skipped on a busy lock, or a read that failed, is repaired by the next tick even when the pull request did not change, and a round queued in a tick shows in that tick. On GitHub this costs at least one labels read per open pull request with a round on every tick, with no ETag check, and an events read and the writes when the labels must change; these count against the installation's rate limit like any other request.
 
-For every open pull request, with a round or not, the same pass first records the owner's approval of a round whose owner findings are open at its head, or whose protected-head ask is (`OwnerApprovedHeads::recordFor()`, issue #5040, see [Review flow](review-flow.md#owner-approvals)), apart from the label, and then reconciles the label, so an approval moves the label on in the pass that reads it, at the same head (issue #5128).
+For every open pull request, with a round or not, the same pass first records the owner's newest decision on its head (`OwnerApprovedHeads::recordFor()`, issues #5040 and #6023, see [Review flow](review-flow.md#owner-approvals)), apart from the label, and then reconciles the label, so a decision moves the label on in the pass that reads it, at the same head (issue #5128).
 
-A failure of one is logged (`The owner approval of {change} of {project} was not read`) and costs the other nothing, and the first failure is rethrown at the end like a label's.
+A failure of one is logged (`The owner decision on {change} of {project} was not read`) and costs the other nothing, and the first failure is rethrown at the end like a label's.
 
-Every open pull request costs two ledger reads, one for its open owner findings and one for its protected ask. One with neither waiting at its head costs no forge read; each waiting round (open owner findings, or a protected ask not yet approved) costs one forge read on every tick until its approval is recorded.
+A head costs its comment and review reads only when `OwnerDecisionReads` says it is due. A comment or review moves the pull request's update time, so a head read at its listed time is read again only when that time moves, or after `SETTLED_SECONDS` (600 seconds).
+
+A head updated less than `QUIET_SECONDS` (120 seconds) ago stays due, because two decisions can share one second. So does one whose decision met a busy lock. The due times are in the cache pool `intakt.watcher.owner_decision_reads` (`cache.app`); a cleared pool only reads each head once more. The ledger is read only when the forge gives a decision.
 
 A tick that starts while the network is offline skips all of this, the status pass included ([Network outages](network-outages.md#the-watcher-waits-while-offline)).
 

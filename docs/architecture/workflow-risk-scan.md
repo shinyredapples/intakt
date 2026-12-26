@@ -90,7 +90,7 @@ Findings are sorted by line. The `secret` rule is a word match on purpose: a fal
 ## Limits
 
 - `intakt:forge:ci-scan` and `intakt:forge:push-approval` take a git directory, not a project name; no push calls them yet (T53).
-- The owner's send-back (`changes <sha>`), an approval given as a forge review, and the owner-wait cap are not read here (T64).
+- The owner's send-back (`changes <sha>`), an approval given as a forge review, and the owner-wait cap are not read here (T64); the first two count [on a pull request's head](forge-contract.md#owner-decisions-are-read-per-head).
 - Only the files directly in `.github/workflows/` are read; a workflow another one calls (`uses:`) is not followed, and the calling job is `unreadable`.
 - The hosted label list is fixed in code; a new GitHub label counts as `runner` until it is added.
 - The scan cannot tell a self-hosted runner registered with a hosted label from GitHub's own runner.

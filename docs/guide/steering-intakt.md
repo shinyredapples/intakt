@@ -77,7 +77,7 @@ A question from a rework of a sent-back pull request is stored with that pull re
 ## Changing course
 
 - **On a task in flight:** comment on the issue with the new instruction. The task restarts with it (a limited number of times, so it can't loop).
-- **Sending work back:** on the pull request, request changes in a review (or comment `changes <sha>`); your notes go to the Developer as findings, ahead of the reviewers'.
+- **Sending work back:** on the pull request, request changes in a review (or comment `changes <sha>`). Intakt records it; planned: your notes go to the Developer as findings, ahead of the reviewers'.
 - **From the dashboard:** open the task's card to **stop** the job running now, **continue** it, or **send it back with a note**.
 - **New work from the dashboard** *(planned)*: describe it in plain words in the **New task** box and pick the project; you approve the draft before it becomes an issue ([starting a task from the dashboard](a-tour-of-the-dashboard.md#starting-a-task-from-the-dashboard)).
 
@@ -87,8 +87,8 @@ When something needs you, the dashboard's "Waiting on you" column says what to d
 
 | What | How |
 |---|---|
-| merge a protected change | on the pull request, after Intakt's review: a comment `approve <sha>` naming that exact version (planned: an approving review) |
-| an owner finding | `approve <sha>` after its review's comment |
+| merge a protected change | on the pull request, at any time: an approving review, or a comment `approve <sha>` naming that exact version (recorded; planned: the merge itself) |
+| an owner finding | the same approval of that version |
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 
@@ -110,7 +110,7 @@ When two values of one family (two `model:` labels, say) are present, the one ap
 
 ### The status label of a reviewed pull request
 
-A reviewed pull request has one status label. `status:waiting-on-you` means its newest version needs you: approve a protected head or a finding only you can settle, or answer its rework's question. Your `approve <sha>` after Intakt's review moves the label and its card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass; a question waits until a newer build clears it. Otherwise it is `status:in-review`. It's read-only.
+A reviewed pull request has one status label. `status:waiting-on-you` means its newest version needs you: approve a protected head or a finding only you can settle, or answer its rework's question. Your approval of that version moves the label and its card ([board](a-tour-of-the-dashboard.md#the-board)) on at the next watcher pass; a question waits until a newer build clears it. Otherwise it is `status:in-review`. It's read-only.
 
 Intakt tries to write the label when a worker picks up the round's start message, and again right after publishing a verdict. If you change it, the first watcher pass that starts online and writes it puts it back; one that starts offline reconciles nothing.
 
