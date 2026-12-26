@@ -10,7 +10,6 @@ use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
@@ -30,28 +29,31 @@ final readonly class LastMergeOfMain
     ) {
     }
 
-    // A release when the head already holds main and is handed off as it is, and the recorded merge when CI must run on it first. Null when the turn ended during the slow reads, because the slot then belongs to the next holder.
+    // The landing itself when the head already holds main, and the recorded merge when CI must run on it first. Null when the turn ended during the slow reads, because the slot then belongs to the next holder.
     /**
      * @throws ForgeRateLimited
      */
-    public function into(Land $land, DateTimeImmutable $readyAt): string|LandingRefusal|LandingRelease|null
+    public function into(Land $land, DateTimeImmutable $readyAt): BranchMerge|string|LandingRefusal|null
     {
         $merge = $this->readiness->mergeOf($land, $readyAt);
         if ($this->slots->holderOf($land->project)?->turn !== $land->turn) {
             return null;
         }
 
-        return $merge instanceof BranchMerge ? $this->mergedInto($land, $merge) : $merge;
+        return $merge instanceof BranchMerge ? $this->mergedInto($land, $readyAt, $merge) : $merge;
     }
 
-    private function mergedInto(Land $land, BranchMerge $merge): string|LandingRefusal|LandingRelease|null
+    /**
+     * @throws ForgeRateLimited
+     */
+    private function mergedInto(Land $land, DateTimeImmutable $readyAt, BranchMerge $merge): BranchMerge|string|LandingRefusal|null
     {
         $prepared = $this->prepared($merge);
         if ($prepared instanceof LandingRefusal) {
             return $prepared;
         }
 
-        return $prepared->isNeeded() ? $this->keepTheTurnForTheMerge($land, $prepared) : LandingRelease::Merged;
+        return $prepared->isNeeded() ? $this->keepTheTurnForTheMerge($land, $prepared, $merge->main) : $this->readiness->landingOf($land, $readyAt, $merge);
     }
 
     // No registry list is configured yet, so every conflict is refused.
@@ -81,13 +83,14 @@ final readonly class LastMergeOfMain
     }
 
     // Committed against this turn before the push, so the forge showing that commit keeps the verdicts, approval and place; null when the turn ended while git merged.
-    private function keepTheTurnForTheMerge(Land $land, PreparedMerge $prepared): ?string
+    private function keepTheTurnForTheMerge(Land $land, PreparedMerge $prepared, string $main): ?string
     {
-        return $this->slots->inTurnOf($land->project, function () use ($land, $prepared): ?string {
+        return $this->slots->inTurnOf($land->project, function () use ($land, $prepared, $main): ?string {
             if (!$this->slots->keepPreparedMerge($land->project, $land->turn, $prepared->merged)) {
                 return null;
             }
 
+            $this->slots->keepMergedMain($land->project, $land->turn, $main);
             $this->turns->record(LedgerEventKind::LandingMergePrepared, $land->project, ['change' => $land->change, 'head' => $land->head, 'merged' => $prepared->merged]);
 
             return $prepared->merged;
