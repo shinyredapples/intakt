@@ -95,9 +95,10 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 {
     private const string LARGE_DIFF = "diff --git a/src/Thing.php b/src/Thing.php\n@@ -1 +1,1500 @@\n";
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
-    // Exactly the replay mark's one column, or the status read's eight, so a wildcard, the diff or another column fails.
+    // Exactly the replay mark's one column, the status read's eight or the three of the replaced heads' read (#5958), so a wildcard, the diff or another column fails.
     private const string REPLAY_READ = '/^SELECT \w+\.replay AS replay_0 FROM review_round \w+ WHERE \w+\.id = \?$/';
     private const string STATUS_READ = '/^SELECT \w+\.id AS id_0, \w+\.change_ref AS change_ref_1, \w+\.state AS state_2, \w+\.published_status AS published_status_3, \w+\.published_status_at AS published_status_at_4, \w+\.published_at AS published_at_5, \w+\.published_owner_findings AS published_owner_findings_6, \w+\.published_owner_findings_at AS published_owner_findings_at_7 FROM review_round \w+ WHERE /';
+    private const string REPLACED_HEADS_READ = '/^SELECT \w+\.id AS id_0, \w+\.state AS state_1, \w+\.failure AS failure_2 FROM round_reviewer \w+ INNER JOIN review_round \w+ ON \w+\.round_id = \w+\.id WHERE \w+\.state = \?$/';
     private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
 
@@ -111,7 +112,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
 
         self::assertSame(1, $board->countOf(BoardColumn::InReview));
         // Counted exactly, because a read repeated per card or per round would grow the board with the project's history unnoticed.
-        self::assertSame([2, 1, 3], $this->narrowReadsIn($queries));
+        self::assertSame([2, 1, 1, 4], $this->narrowReadsIn($queries));
     }
 
     // Thirteen open reviews and a column page of twelve, so the review left off the page stays on Working now and in the count but reads no replay mark.
@@ -285,7 +286,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         $board = $this->everyCardPriced($this->pages()->cardRead());
 
         self::assertSame([0, 1], [$board->countOf(BoardColumn::InReview), $board->countOf(BoardColumn::Done)]);
-        self::assertSame([1, 1, 2], $this->narrowReadsIn($queries));
+        self::assertSame([1, 1, 0, 2], $this->narrowReadsIn($queries));
     }
 
     public function testARequestForChangesWhosePullRequestClosedIsDone(): void
@@ -593,9 +594,9 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return $read->shownWith(array_merge([], ...array_map($read->board()->cardsIn(...), BoardColumn::cases())));
     }
 
-    // Replay mark reads, status reads, and every read of review_round, so a third kind or a repeated read shows in the total.
+    // Replay mark reads, status reads, reads of the replaced heads, and every read of review_round, so a fourth kind or a repeated read shows in the total.
     /**
-     * @return array{int, int, int}
+     * @return array{int, int, int, int}
      */
     private function narrowReadsIn(DebugDataHolder $queries): array
     {
@@ -604,6 +605,7 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
         return [
             count(array_filter($reads, static fn (string $sql): bool => 1 === preg_match(self::REPLAY_READ, $sql))),
             count(array_filter($reads, static fn (string $sql): bool => 1 === preg_match(self::STATUS_READ, $sql))),
+            count(array_filter($reads, static fn (string $sql): bool => 1 === preg_match(self::REPLACED_HEADS_READ, $sql))),
             count($reads),
         ];
     }

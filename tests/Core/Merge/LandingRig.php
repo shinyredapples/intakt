@@ -33,7 +33,10 @@ use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
+use Intakt\Core\Merge\UseCase\Land\MainPush;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
+use Intakt\Core\Merge\UseCase\Land\TurnEnd;
+use Intakt\Core\Merge\UseCase\Land\TurnPush;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -145,13 +148,18 @@ final class LandingRig implements MessageBusInterface
     public function landOn(Connection $connection, LandingTurns $turns, ?StartGuard $guard = null): LandHandler
     {
         $slots = new LandingSlots($connection);
+        $attempts = new LandingAttempts($connection);
+        $locks = new LandingJobLocks($this->lockFactory);
+        $ends = new TurnEnd($slots, $turns);
+        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $turns, $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends);
+        $lastMerge = new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns);
 
-        return new LandHandler($slots, $turns, new LandingJobLocks($this->lockFactory), $this->clock, $guard ?? $this->world, new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns), $this->mergedHead($slots));
+        return new LandHandler($slots, $locks, $this->clock, $guard ?? $this->world, $lastMerge, $this->mergedHead($slots), $mainPush, $ends);
     }
 
     public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead
     {
-        return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new LandingJobLocks($locks ?? $this->lockFactory));
+        return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new TurnPush($slots, new LandingJobLocks($locks ?? $this->lockFactory)));
     }
 
     public function attempts(): LandingAttempts

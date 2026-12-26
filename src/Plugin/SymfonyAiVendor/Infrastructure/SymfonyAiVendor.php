@@ -323,7 +323,7 @@ final readonly class SymfonyAiVendor implements Vendor
             $this->usage->settleReported($reservation, $answer->usage, $answer->account);
         }
 
-        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding($answer->verdict()));
+        return $this->jobReadOrRefused($answering, $answer, $this->namingAFinding(TypedProviderFailure::verdictIn($answer)));
     }
 
     // Only a subscription CLI in the app's own process is given the review server, because every other provider reaches it through the reviewer's own toolbox and a review job's CLI reads its checkout directly; the judge reads no repository.

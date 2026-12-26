@@ -9,7 +9,7 @@ enum LandingRefusal: string
 {
     // The head lives in another repository, so Intakt has no branch it may merge main into.
     case BranchUnavailable = 'branch_unavailable';
-    // A person's or another bot's pull request lands by the forge's merge call, which is not built yet, so its branch gets no push.
+    // A person's or another bot's pull request lands by the forge's merge call, which is not built yet, so neither its branch nor main gets a push.
     case NotOpenedByIntakt = 'not_opened_by_intakt';
     // Parked until the owner's approval of a protected head is built, so no such head lands before it is (docs/plan.md, T62 and T64).
     case ProtectedPaths = 'protected_paths';
@@ -29,4 +29,8 @@ enum LandingRefusal: string
     case BaseNotMain = 'base_not_main';
     case CiNotGreen = 'ci_not_green';
     case MainMoved = 'main_moved';
+    // Apart from a main that moved, because only a person can change the branch protection that usually stands behind it.
+    case MainPushRefused = 'main_push_refused';
+    case NotFastForward = 'not_fast_forward';
+    case UnsignedCommits = 'unsigned_commits';
 }

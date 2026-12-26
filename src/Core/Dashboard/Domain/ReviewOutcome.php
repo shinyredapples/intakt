@@ -71,7 +71,7 @@ enum ReviewOutcome: string
     {
         return match ($ending->end) {
             RoundEnds::JudgingFailed => self::Failed,
-            RoundEnds::NoOutcomeInTime => self::Blocked,
+            RoundEnds::NoOutcomeInTime, RoundEnds::HeadReplaced => self::Blocked,
             RoundEnds::Judged => null,
         };
     }

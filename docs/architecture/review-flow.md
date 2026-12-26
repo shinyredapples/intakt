@@ -382,9 +382,11 @@ It decides through `JobVerdict::counted()`, by the answering provider: for a `co
 
 **An empty answer is an unreadable verdict.** `ReviewJob` throws `UnreadableJobAnswer` when a CLI that exited cleanly left no answer it can read. `ReviewerInJob` keeps it as a key-safe `VerdictUnreadable` (`UnreadableJobAnswer::asUnreadableVerdict()`: Intakt's words and the provider's name, never the answer). The vendor's retry of an unreadable verdict then runs a new job while one still fits the reviewer's time, and a second one fails the reviewer with those words (`ReviewerInJobTest`, `FailedReviewJobTest`).
 
-When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the reviewer fails with `ReviewJobFailure::tokenExpired()` and no new job is tried.
+When the `codex` events of such an answer show an expired token, the job runs once more with the refreshed login first (above). If that refresh is refused or the token expires again, the job ends in `ReviewJobFailure::tokenExpired()` and no new job is tried on that login. It carries the rejected login as its account error when the account's cooldown was stored.
 
-**A failed job fails its reviewer.** `ReviewJobFailure` implements `Review/Contract/ReviewJobFailed`, which passes through the vendor unchanged and is never retried there. `ReviewWithReviewerHandler` catches it and calls `ReviewerLeases::recordFailure()` with `keySafeInWords()`: fixed words for each way a job ends, such as `the review job ran out of time`, never the job's log. It does not ask `Connectivity`, so a job that timed out fails also while offline (`FailedReviewJobTest`).
+**A job that ended on an account error does not fail its reviewer at once** (#5982). When a `codex` job's failure carries an account error (`ReviewJobFailed::accountError()`), the vendor throws that error typed, after the usage is settled. A spent plan moves the reviewer to another account or the tier's substitute in the same round, or lets it wait; a rejected login takes the path of a rejected key ([Account errors of a Codex job](review-job.md#account-errors-of-a-codex-job)).
+
+**Any other failed job fails its reviewer.** `ReviewJobFailure` implements `Review/Contract/ReviewJobFailed`, which without an account error passes through the vendor unchanged and is never retried there. `ReviewWithReviewerHandler` catches it and calls `ReviewerLeases::recordFailure()` with `keySafeInWords()`: fixed words for each way a job ends, such as `the review job ran out of time`, never the job's log. It does not ask `Connectivity`, so a job that timed out fails also while offline (`FailedReviewJobTest`).
 
 **The in-process path** is `SymfonyAiVendor::verdictOn()` after the job check: `ReviewerAgent` through a `TierRoutedPlatform`. A provider with `Provider::readsTheCheckout()` true reads the checkout through its own toolbox. `ClaudeCode` and `Codex` are given the round's review server through `serverOptions()`, and `SymfonyAiVendor::readOrRefused()` counts a verdict that `Verdict::mayCountAsApproval()` accepts only when their own call shows a read through it. Without access to the server the vendor returns `Verdict::noTools()`.
 
@@ -1069,7 +1071,7 @@ After that transaction commits, `RecordFailedVerdictStepHandler` publishes the r
 
 The deadline is set from `ClockInterface::now()` before the first read of the round, and the last read happens at the deadline, so a round judged by then counts. A round that is neither judged nor failed in its verdict step by then, whatever held it up (no worker, a provider that keeps limiting the calls, a reviewer redelivered again and again), ends as `blocked` through `ChangeReview::blockedFor()`.
 
-Its reason is `no outcome in time` (`RoundEndReasons::NO_OUTCOME_IN_TIME`) and its end `RoundEnds::NoOutcomeInTime` (`ChangeReview::$end`). `RoundEnds`, in the Review contract, is the one set of ends: `judged`, `judging_failed`, `no_outcome_in_time`, and `ReviewChange` words the blocked ones through `RoundEndReasons`.
+Its reason is `no outcome in time` (`RoundEndReasons::NO_OUTCOME_IN_TIME`) and its end `RoundEnds::NoOutcomeInTime` (`ChangeReview::$end`). `RoundEnds`, in the Review contract, is the one set of ends: `judged`, `judging_failed`, `no_outcome_in_time` and `head_replaced`, worded through `RoundEndReasons`. `ReviewChange` returns the first three; `head_replaced` is read only from a stored round (below).
 
 The reason is followed by `: the round did not end within <seconds> seconds; if no worker runs, start one with "messenger:consume async", then review again`, and the act list is empty, so the command always ends, with exit code 11. Tests: `ReviewChangeTest` (a round that never reports ends at the upper wait with the reason; one the workers finish at the last poll is judged) and `UpperWaitTest` (the sum for a panel).
 
@@ -1079,9 +1081,15 @@ That record is `judging_failed`, which `RecordFailedVerdictStepHandler` writes w
 
 Without a record, the round is `JudgingFailed` when `FailedVerdictSteps::parked()` finds it parked in the failure transport: a verdict step parked before that stamp, or one whose failure message could not be dispatched, so it still counts after an upgrade. The lookup lists the transport once, on the first round the ledger holds no record of, and only `FailedVerdictSteps::PARKED_MESSAGES_READ` (500) parked messages, so with more such a round can show `NoOutcomeInTime` instead.
 
-A round is `NoOutcomeInTime` once its start plus `UpperWait::secondsForReviewers()` has passed, with the same `RoundEndReasons` words (see [Dashboard](dashboard.md)). The `RoundEnding` carries `endedAt`: the record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`), `null` for a parked verdict step without a record, or the end of the upper wait. The status lists such a round under `last_outcomes` with its `end` (see [Status read model](status.md)).
+A round whose verdict step did not fail is `HeadReplaced` when one of its reviewers ended with its replaced head (#5958, [Review rounds](review-rounds.md), On the dashboard). The lookup reads those rounds once, on the first round that needs them.
+
+Any other round is `NoOutcomeInTime` once its start plus `UpperWait::secondsForReviewers()` has passed, with the same `RoundEndReasons` words (see [Dashboard](dashboard.md)).
+
+The `RoundEnding` carries `endedAt`: the record's time (the round's first record in `FailedVerdictSteps::recordedTimes()`), the end of the upper wait, or `null` for a parked verdict step without a record and for a replaced head, whose time is not stored. The status lists such a round under `last_outcomes` with its `end` (see [Status read model](status.md)).
 
 Tests: `StoredRoundEndingsTest` (a recorded failure and its time, one of another round, a parked verdict step without a record, the time of no outcome in time, one ledger read for a recorded and for a parked-only failure, one ledger read and one transport listing for many unjudged rounds, no transport listing when the ledger records every failure).
+
+For a replaced head it covers the end within and past the upper wait, a reviewer that is running, failed or blocked for another reason, another round's replaced head, and one read for many rounds.
 
 ## A replay
 
