@@ -1353,13 +1353,6 @@ final class SymfonyAiVendorTest extends KernelTestCase
         return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [$this->openFinding('F1'), $this->openFinding('F2')], 1), new ReviewerConversation('You review for correctness.', new UuidV7(), $round));
     }
 
-    private function withoutASubstitute(): ReviewRequest
-    {
-        $request = $this->request();
-
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, substitution: Substitution::NotYet);
-    }
-
     private function requestInRound(int $round): ReviewRequest
     {
         return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [$this->openFinding('F1'), $this->openFinding('F2')], $round), new ReviewerConversation('You review for correctness.', new UuidV7()));
@@ -1477,6 +1470,13 @@ final class SymfonyAiVendorTest extends KernelTestCase
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['strong' => ['provider' => Provider::OpenAiCompatible->value, 'model' => 'owner/primary:one']]]], []);
 
         return new SymfonyAiVendor($tiers, $resolver, $this->reviewer(), new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger(new InMemoryLedger(), new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
+    }
+
+    private function withoutASubstitute(): ReviewRequest
+    {
+        $request = $this->request();
+
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, substitution: Substitution::NotYet);
     }
 
     // The tier's own provider is the subscription CLI, which cannot read the checkout, and its one substitute reads it.

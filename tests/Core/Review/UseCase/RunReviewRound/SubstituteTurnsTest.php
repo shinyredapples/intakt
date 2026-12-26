@@ -90,6 +90,22 @@ final class SubstituteTurnsTest extends KernelTestCase
         self::assertFalse($this->reviewer(0)->hasRestarted());
     }
 
+    public function testARejectionAfterTheWaitBeganEndsTheWaitingReviewerWithoutASubstitute(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::FIRST], [self::SECOND => $this->changes(Severity::P2)]);
+        $this->waitOf(0, $vendor);
+
+        $this->deliver(1, $vendor);
+        $this->deliver(0, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame([ReviewerState::Blocked, ReviewerState::Verdict], $this->states());
+        self::assertSame(SubstituteTurns::SKIPPED, $this->reviewer(0)->failure());
+        self::assertSame(0, $this->recorded(LedgerEventKind::CatchUpOwed));
+        self::assertSame(RoundState::Complete, $this->fixture->storedRounds()[0]->state());
+    }
+
     public function testAnApprovalLetsTheWaitingReviewerGoToItsSubstituteWhichOwesACatchUp(): void
     {
         $this->fixture->start(2);
