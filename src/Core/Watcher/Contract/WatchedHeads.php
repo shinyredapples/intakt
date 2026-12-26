@@ -58,7 +58,7 @@ final readonly class WatchedHeads
         };
     }
 
-    // The owner's decision that stands for this head, or null.
+    // Null while the owner decided nothing here, because a decision counts for exactly one head.
     public function ownerDecisionOn(ListedHead $listed): ?OwnerHeadDecision
     {
         return new OwnerDecisionLines($this->headLinesOf($listed, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead))->standing();
@@ -76,7 +76,7 @@ final readonly class WatchedHeads
         return array_reduce($lines, fn (?string $open, RecordedEvent $line): ?string => $this->awaitedAfter($line, $open));
     }
 
-    // The owner's ask for this head with the owner's answer, or null when none was recorded.
+    // Null when no ask was recorded for this head, because a pending status alone proves none.
     public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
     {
         return new OwnerDecisionLines($this->headLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead))->ask();
