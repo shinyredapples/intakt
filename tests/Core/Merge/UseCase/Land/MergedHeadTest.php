@@ -12,7 +12,9 @@ use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BranchNotPushed;
+use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
@@ -531,6 +533,63 @@ final class MergedHeadTest extends KernelTestCase
 
         self::assertSame([], $this->rig->world->moved);
         self::assertSame([...self::WAITING, 'landing_refused alpha 7 main_moved', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    /**
+     * @return iterable<string, array{ProtectedChanges}>
+     */
+    public static function protectedMerges(): iterable
+    {
+        yield 'a path protected since' => [ProtectedChanges::touching(new Paths('bin/check'))];
+        yield 'a merge that can no longer be read' => [ProtectedChanges::unreadable('the head is not in the mirror')];
+    }
+
+    #[DataProvider('protectedMerges')]
+    public function testAGreenMergedHeadThatIsProtectedByThenGivesTheSlotToTheNextHead(ProtectedChanges $changes): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->protectedChanges = $changes;
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertSame([], $this->rig->world->moved);
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 protected_paths', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    public function testTheProtectedPathCheckBeforeThePushJudgesTheMergeAgainstTheMainItHolds(): void
+    {
+        $judged = [];
+        $this->rig->deliver($this->job);
+        $this->rig->world->protecting = static function (BranchMerge $landing) use (&$judged): ProtectedChanges {
+            $judged[] = $landing;
+
+            return ProtectedChanges::touching(new Paths());
+        };
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertEquals([new BranchMerge('alpha', 'task', LandingRig::THIRD, 'main', LandingWorld::MAIN)], $judged);
+        self::assertEquals($judged, $this->rig->world->moved);
+    }
+
+    // Forced inside the check, because git reads the whole change there and a person can take the item over meanwhile.
+    /**
+     * @param Closure(LandingWorld): void $change
+     */
+    #[DataProvider('changesWhileCiIsRead')]
+    public function testAChangeDuringTheProtectedPathCheckOfTheMergedHeadStopsTheLanding(Closure $change, string $cause): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->protecting = function () use ($change): ProtectedChanges {
+            $change($this->rig->world);
+
+            return ProtectedChanges::touching(new Paths());
+        };
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertSame([], $this->rig->world->moved);
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 '.$cause, 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
     // As the release before leaves it, because an update can come in while a merged head waits for its CI.
