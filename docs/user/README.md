@@ -63,7 +63,7 @@ These inputs decide a built task's tier; the first that applies wins:
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, too big, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, too big, unbootable: push a fix or run `intakt:review:retry`), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 `intakt:check:pull-request-text` checks a pull request text before pushing: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 

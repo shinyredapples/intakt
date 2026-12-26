@@ -1086,9 +1086,9 @@ The step runs inside the admission step's looks, which the watcher's tick calls 
 
 **Picking up a handed-over head.** `intakt:lanes:handed-over` (`UseCase\ReturnHandedOverHead\HandedOverHeadsCommand`) lists the rows `handedOver()` gives: every head with `handed_over_at` set, oldest hand-over first, with project, change, head and hand-over time, whichever step handed it over (a missed CI start, the [review cycle limit](#the-review-cycle-limit) or the [review size limit](#size-screening-of-a-pushed-head)); the cause is in the ledger row.
 
-Below those rows, under a line telling the Maintainer to push a fix, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
+Below those rows, under a line telling the Maintainer to push a fix, or to run `intakt:review:retry` when the change was not the cause, it lists `handedBackAfterFailedBoot()` with project, change, head and the boot's reason ([Boot step](boot-step.md#in-the-watcher)).
 
-The reason goes through `OutputFormatter::escape()`, so a tag such as `<info>` in it prints as written. It says "No head is handed over." only when both lists are empty. Putting back a head handed back after a failed boot is refused with an error saying to push a fix, and the head stays parked until a push.
+The reason goes through `OutputFormatter::escape()`, so a tag such as `<info>` in it prints as written. It says "No head is handed over." only when both lists are empty. Putting back a head handed back after a failed boot is refused with an error that names the same two ways, and the head stays parked until a push or [an asked boot](boot-step.md#a-boot-someone-asks-for).
 
 With `<project> <change>` it calls `returnHandedOver(project, change, now)`, which empties `handed_over_at`, `no_runs_since`, `ci_read_at` and `ci_nudged_at`, sets `look_again_at` to now and gives the row a new id, only while the head is handed over. The head is then due at once and gets a fresh ten minutes, one read and one nudge.
 

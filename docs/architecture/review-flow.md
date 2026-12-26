@@ -1127,7 +1127,7 @@ A withdrawal Review refuses stays owed and is sent again on the next try, and th
 
 One transaction stores the reason on the lane entry, clears its finished mark and parks it for a year, so a failed write leaves the head pending and the next tick hands it back. The round start took the head's entry, so a head without one gets a new parked entry with the reason (issue #5419).
 
-It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head.
+It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head, and `intakt:review:retry` [boots the same head again](boot-step.md#a-boot-someone-asks-for).
 
 Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a refused package download up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
 

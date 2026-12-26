@@ -6,7 +6,7 @@ The boot step boots one commit and answers `booted`, `failed` or `crashed`, neve
 
 `BootGate` runs before the round of a green head or of a pending head the review lane admitted by age: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
 
-A boot that timed out with an empty log gets one [retry](#the-boot-retries), one whose package download was refused up to three; then only a pass lets the round start.
+A boot that timed out with an empty log gets one [retry](#the-boot-retries), one whose package download was refused up to three; then only a pass lets the round start. `intakt:review:retry` [boots a parked head again](#a-boot-someone-asks-for).
 
 ## Details
 
@@ -130,6 +130,18 @@ The reason of that hand-back is the failure the last retry was promised for, the
 
 `BootGateTest` covers these answers, and `WatchTickWithFailedBootTest` runs the retries through whole ticks.
 
+### A boot someone asks for
+
+`intakt:review:retry` accepts a head that is parked for a failed boot (issue #5970). `ParkedHeads` in `src/Core/Watcher/UseCase/RetryReview/` recognizes it with `HandedBackBoots`: the newest `head_red` line is the hand-back of exactly this head.
+
+The ask is one more promise: a `head_red` line with cause `boot_failed`, the reason of the hand-back and a `read_again_at` of now. So the head is owed a retry that is due, and the rules above hold unchanged. It boots once the review lane admits it, and only `booted` starts its round.
+
+The promise counts against the same budget. A head whose retries ran out is therefore handed back at once when the asked boot fails. A head parked without a retry gets those that are left if its download is refused. After another hand-back the command may be run again.
+
+`HeadLocks::whileFree()` writes the ask under the lock a tick holds while it settles the head. Otherwise a tick that boots the head right then would write its hand-back after the ask and end it. A lock that is taken refuses the command.
+
+`WatchTickWithFailedBootTest` runs the installed command on a parked head: it boots and gets its first round, fails or crashes and stays parked, waits for a review slot, is replaced while it boots, or is being booted by a tick. With `WATCH_TASK_EVIDENCE` set, it writes files that start with `manual-retry`.
+
 ### A refused download
 
 `RefusedDownload` in `src/Plugin/LocalGitForge/UseCase/BootHead/` reads the end of Composer's log, and only when the job's exit code says that the install failed. It looks at the last exception box, which names the failure that ended the install, joined back from the 80 columns Composer cuts it to. Without a box it takes the last line.
@@ -232,7 +244,7 @@ A reviewed head usually has no lane entry left, because its round start took it 
 
 The hand-back runs inside `PendingHeads::whileStillPending()`. A pull request that a listing closed, or moved to another head, while the old head booted gets no hand-back of the old head.
 
-Red or cancelled CI and a rewritten text withdraw a round without a hand-back. A head that was handed back is not booted for a retry: it waits for a push.
+Red or cancelled CI and a rewritten text withdraw a round without a hand-back. A head that was handed back gets no automatic retry: it waits for a push or for [someone to ask for a boot](#a-boot-someone-asks-for).
 
 Since #4793, the owed withdrawal also keeps its cause. `StartedRounds::oweWithdrawalOnce()` sets `withdrawal_cause` with `withdrawal_owed` (migration `Version20261215161000`, `failed_check` by default), and `withdrawOwed()` sends `MarkVerdictsStale(roundId, cause)`. The cause is `ci_cancelled` for a cancelled CI run, `text_rewritten` when `StaleVerdicts::noteRewrittenText()` (run between steps 2 and 3, and before a round starts) finds the pull request text of the round's unchanged head rewritten ([Forge contract](forge-contract.md#open-pull-request-listing)), and `failed_check` otherwise, a failed boot included, so Review's withdrawal says which ([Review flow](review-flow.md#a-round-marked-stale)).
 

@@ -707,13 +707,19 @@ The retry is the one exception to the once-per-head start above: it lets a head 
 
 It refuses a head without a `watcher_started_round` row (`noRoundStarted`), because only that row carries the ask to the start, and a row neither stale nor `round_ended` (`roundRunning`), because that round still holds its slot.
 
-In one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
+A head parked for a failed boot is the exception (issue #5970): it may have no row at all. `ParkedHeads` then asks for a boot in the ledger instead of on the row ([Boot step](boot-step.md#a-boot-someone-asks-for)), and only a boot that passes starts the round.
+
+A published verdict still refuses such a head, unless its round was withdrawn (`StartedRound::withdrawalWasRequested()`), because the failed boot itself withdrew that verdict. The refusal `headInWork` means that a tick is settling the head right now. An earlier `retry_requested` is dropped, since the start would hold it against the withdrawn verdict.
+
+For any other head, in one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
 
 In that tick an ended row with `retry_requested` counts as replaceable, like a stale one and only once its queued line is recorded (`StartedRound::isReplaceable()`): `hasStartedAt()` is false, so `offerEach()` queues the head in the review lane again, and the start runs the whole admission, slot, cycle, budget and boot path. Inside `startOnce()`'s transaction `StartedRounds` asks `ReviewRetries` again. For an admitted head that runs within `startWithCyclesLeft()`, so the change's publications are held.
 
 A head the lane does not admit, for example because it conflicts with main, is not booted and keeps the flag, so it boots once and gets its round when the lane admits it ([Boot step](boot-step.md#in-the-watcher), issue #6003).
 
 Every row with the flag is checked, a stale one too. A verdict that stands clears the flag and starts nothing; otherwise the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
+
+After the tick the command reads the outcome. A head that is parked for its boot now, whichever way it was asked for, is the refusal `headNotBooted`, because no later tick starts it.
 
 After the tick, the command reads the project's recorded listing again and refuses a pull request it no longer lists (`notOpen`) or lists on another head (`headMoved`), because the tick listed the forge after the command's first read.
 
