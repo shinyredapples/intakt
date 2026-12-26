@@ -27,7 +27,7 @@ final readonly class StoredLandingBoards implements LandingBoards
     {
         [$holder, $ready] = $this->slots->boardOf($project);
         if (!$holder instanceof LandingSlot || null === $holder->change || null === $holder->head) {
-            return new LandingBoard(null, $this->waitingHeads($ready));
+            return [] === $ready ? LandingBoard::empty() : new LandingBoard(null, $this->waitingHeads($ready));
         }
 
         $own = array_find($ready, static fn (ReadyHead $head): bool => $head->change === $holder->change);
