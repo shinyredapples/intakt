@@ -113,7 +113,7 @@ final class LoginGatewayTest extends TestCase
     public function testManyLimitedAnswersWriteOneLineWithTheEndOfTheLimitAndNothingOfTheLogin(array $headers, ?int $delay): void
     {
         $this->limitTheAccount($headers);
-        $before = time();
+        $before = (int) filemtime($this->folder.LocalEgressProxy::LIMITS);
 
         foreach (range(1, 3) as $ignored) {
             self::assertStringStartsWith("HTTP/1.1 429 Too Many Requests\r\n", $this->answerTo('POST /v1/messages?beta=true', self::SIGNED_IN));

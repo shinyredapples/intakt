@@ -61,7 +61,11 @@ final class BuildJobOutcomeTest extends TestCase
     #[TestWith([BuildVerdict::MemoryKilled, null, null], 'a killed job')]
     public function testAJobThatEndedForAnotherReasonDidNotStopAtTheLimit(BuildVerdict $verdict, ?BuildStopCause $cause, ?string $text): void
     {
-        $outcome = new BuildJobOutcome($verdict, pullRequestText: $text, stopCause: $cause)->limitedBy(new AccountLimit(null, ''));
+        $outcome = new BuildJobOutcome(
+            $verdict,
+            pullRequestText: $text,
+            stopCause: $cause,
+        )->limitedBy(new AccountLimit(null, ''));
 
         self::assertFalse($outcome->stoppedAtALimit());
         self::assertSame($outcome->built() ? null : $verdict->reason(), $outcome->failure());

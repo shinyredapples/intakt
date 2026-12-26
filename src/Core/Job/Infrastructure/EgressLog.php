@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Job\Infrastructure;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\VendorLimit;
@@ -36,7 +37,9 @@ final readonly class EgressLog
             return null;
         }
 
-        return new VendorLimit(null === $last['end'] ? null : new DateTimeImmutable('@'.$last['end']));
+        $end = null === $last['end'] ? null : DateTimeImmutable::createFromFormat('U', $last['end'], new DateTimeZone('UTC'));
+
+        return new VendorLimit($end instanceof DateTimeImmutable ? $end : null);
     }
 
     /**
