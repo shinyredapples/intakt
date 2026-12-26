@@ -86,7 +86,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
         $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier));
         $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
-        SubstituteRequired::unlessAllowed($request, $answering->isTheSameModelAs($configured) ? null : $answering);
+        SubstituteRequired::unlessAllowed($request, $this->substituteOf($configured, $answering));
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
@@ -150,6 +150,13 @@ final readonly class SymfonyAiVendor implements Vendor
         } catch (EveryAccountCoolingDown|EveryProviderOut|EveryKeyRejected $out) {
             throw $this->typed($out);
         }
+    }
+
+    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
+    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
+    {
+        // Not a pinned fallback, because the same model owes no catch-up.
+        return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
@@ -287,13 +294,6 @@ final readonly class SymfonyAiVendor implements Vendor
         $fallback = $answering->isPinnedFallbackOf($configured);
 
         return new VendorReview($verdict, $substitute?->provider, $substitute?->model, $fallback ? $answering->model : null, $fallback ? $configured->model : null);
-    }
-
-    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
-    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
-    {
-        // Not a pinned fallback, because the same model owes no catch-up.
-        return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
     // Kept on the finding, because the message alone cannot tell a provider that cut the stream from a platform or an Intakt check that misread a complete one (issue #1964); every try asks the same provider and model.
