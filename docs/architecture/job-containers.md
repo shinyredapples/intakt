@@ -134,7 +134,9 @@ A failure to create the proxy shows no login: `DockerEngine` marks a request's o
 
 #### The owner's check
 
-No real login has been tried through the gateway, no engine has run the image with it, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these.
+Done with a made-up login (Docker Engine 29.6.1, 2026-12-26): in the container of an automated build, a command found the login in no input, environment or command line, while the same search found the branch name. Its request through the gateway came back with the vendor's own `authentication_error`, and nothing was pushed.
+
+No real login has been tried through the gateway, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these.
 
 Nothing in the code waits for the check: an automated build (#5976) and a Claude Code review in a job (#5975) sign in here as soon as an account has a login. So do it before the first of either with a real login:
 

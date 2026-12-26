@@ -110,6 +110,15 @@ final class EgressProxyTest extends TestCase
         self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
     }
 
+    // The folder before the copy, because BuildKit gives a folder that COPY creates the file's mode, which locks the proxy's user out of it.
+    public function testTheProxyImageLetsItsUserReadTheLoginGateway(): void
+    {
+        $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
+
+        self::assertMatchesRegularExpression('~^RUN install -d -m 0755 /usr/local/lib/intakt\n(?:#.*\n)*COPY --chmod=0644 login-gateway\.mjs /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
+        self::assertMatchesRegularExpression('~^USER 13:13\n(?:#.*\n)*RUN test -r /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
+    }
+
     // Named in the image, because the base image has no certificates and Debian's nodejs only recommends them.
     public function testTheProxyImageInstallsTheCertificatesTheLoginGatewayChecksTheVendorWith(): void
     {
