@@ -313,7 +313,7 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         $container->set(WatchedRepositories::class, new WatchedRepositories(['widget' => ['github' => 'acme/widget']]));
     }
 
-    // The one pull request the newest listing holds, as the watcher's listing step stores it.
+    // Stored as the watcher's listing step stores it, because the command reads only the heads of the newest listing.
     private function listed(string $address): void
     {
         $head = RecordedTrust::headOf($address);
