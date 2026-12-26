@@ -107,6 +107,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\ScopedReReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
+use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
 use Intakt\Core\Review\UseCase\SettleRejectedFindings\RejectedFindings;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
@@ -374,7 +375,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer)), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), new ReviewerPanels($entities), $this->leases($entities, $ledger), $this->liveProgress($entities), $this->checkoutsOn($entities), $this->log), $this->checkoutsOn($entities));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer)), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), new ReviewerPanels($entities), $this->leases($entities, $ledger), $this->liveProgress($entities), $this->checkoutsOn($entities), $this->log), $this->checkoutsOn($entities), $this->substituteTurns($entities, $ledger));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.
@@ -682,6 +683,11 @@ final readonly class RoundFixture
         $moves = new ReviewerMoves($this->machine('state_machine.reviewer'), $this->roundLedger($ledger ?? $this->ledger), $this->serializer, new StopRequests($ledger ?? $this->ledger, $this->ledgerPayloads()));
 
         return new ReviewerLeases($entities, $moves, $this->clock);
+    }
+
+    public function substituteTurns(EntityManagerInterface $entities, ?Ledger $ledger = null): SubstituteTurns
+    {
+        return new SubstituteTurns(new ReviewerPanels($entities), $this->leases($entities, $ledger), new StoredVerdicts($this->serializer), new RoundLedgerReading($ledger ?? $this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
     }
 
     private function escalationHandler(EscalationReviews $reviews, LockFactory $locks, Ledger $handOverReads): EscalateRecurringP1Handler

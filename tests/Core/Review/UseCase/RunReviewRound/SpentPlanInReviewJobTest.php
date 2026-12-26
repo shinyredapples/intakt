@@ -138,6 +138,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         $message = $this->startedReviewer();
         $vendor = $this->vendor([['provider' => Provider::OpenAi->value, 'model' => RoundFixture::SUBSTITUTE_MODEL]]);
 
+        $this->approveAsEveryOther($message);
         $this->deliverMoving($message, $vendor);
         $this->fixture->deliver($message, $vendor);
 
@@ -187,6 +188,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         $message = $this->startedReviewer();
         $vendor = $this->vendor([['provider' => Provider::OpenAi->value, 'model' => RoundFixture::SUBSTITUTE_MODEL]]);
 
+        $this->approveAsEveryOther($message);
         $this->deliverMoving($message, $vendor);
         $this->fixture->deliver($message, $vendor);
 
@@ -369,6 +371,16 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     private function accountsOf(Provider $provider, PlatformInterface $platform): PlatformInterface
     {
         return new AccountFailoverPlatform($provider, [Account::DEFAULT => $platform], $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
+    }
+
+    // Answered first, because a reviewer goes to its substitute only once the round's other reviewers are settled.
+    private function approveAsEveryOther(ReviewWithReviewer $message): void
+    {
+        foreach ($this->fixture->bus->messages as $other) {
+            if ($other->reviewerId !== $message->reviewerId) {
+                $this->fixture->deliver($other, new VerdictPerRole());
+            }
+        }
     }
 
     private function deliverMoving(ReviewWithReviewer $message, Vendor $vendor): void

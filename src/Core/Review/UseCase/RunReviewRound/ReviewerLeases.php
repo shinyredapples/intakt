@@ -157,6 +157,24 @@ final readonly class ReviewerLeases
         }, $reviewer->id()));
     }
 
+    // Null when the attempt is no longer this worker's; after the write lock, because another reviewer of the round may store its answer right now and no model was asked yet. The round is loaded here for the same reason as in take().
+    public function recordSubstituteNeeded(RoundReviewer $reviewer): ?RoundReviewer
+    {
+        return $this->inOneTransaction(function () use ($reviewer): ?RoundReviewer {
+            $this->takeTheWriteLockFirstOnSqlite();
+            $stored = $this->lockedRow($reviewer->id());
+
+            if (!$this->isStillHeldBy($reviewer, $stored)) {
+                return null;
+            }
+
+            $stored->recordSubstituteNeeded();
+            $this->entities->initializeObject($stored->round());
+
+            return $stored;
+        }, $reviewer->id());
+    }
+
     // The one retry a stopped worker may use, because a session that is gone cannot be continued and the reviewer must start over; a second start over blocks it as a second stopped worker does. Returns the new attempt, or null when there is none for this worker.
     public function restartAfterLostSession(RoundReviewer $reviewer): ?RoundReviewer
     {

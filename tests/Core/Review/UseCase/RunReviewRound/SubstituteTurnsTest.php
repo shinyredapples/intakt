@@ -1,0 +1,302 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
+
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\SearchTarget;
+use Intakt\Core\Review\Contract\SearchTargetKind;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\UseCase\RunReviewRound\AwaitingReviewerAnswers;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
+use Intakt\Core\Review\UseCase\RunReviewRound\SubstituteTurns;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
+use Intakt\Plugin\Vendor\Contract\Vendor;
+use Intakt\Tests\Core\Review\SampleIdentity;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use RuntimeException;
+
+// The deliveries are made one by one in the order each test names, so no order of the reviewers' answers depends on timing.
+#[Group('persistence')]
+#[CoversClass(SubstituteTurns::class)]
+#[CoversClass(AwaitingReviewerAnswers::class)]
+#[CoversClass(ReviewWithReviewerHandler::class)]
+#[CoversClass(RoundReviewer::class)]
+#[UsesClass(ReviewerLeases::class)]
+#[UsesClass(ReviewerPanels::class)]
+#[UsesClass(SubstituteRequired::class)]
+final class SubstituteTurnsTest extends KernelTestCase
+{
+    private const string FIRST = 'Look at part 1.';
+    private const string SECOND = 'Look at part 2.';
+    private const string THIRD = 'Look at part 3.';
+
+    private RoundFixture $fixture;
+
+    public function testAReviewerOutBesideARejectionEndsBlockedWithoutASubstitute(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => $this->changes(Severity::P2)]);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame([ReviewerState::Verdict, ReviewerState::Blocked], $this->states());
+        self::assertSame(SubstituteTurns::SKIPPED, $this->reviewer(1)->failure());
+        self::assertFalse($this->reviewer(1)->owesCatchUp());
+        self::assertSame(RoundState::Complete, $this->fixture->storedRounds()[0]->state());
+    }
+
+    public function testAReviewerOutBeforeTheOtherAnswersWaitsThirtySecondsWithoutASubstitute(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::FIRST]);
+
+        $waiting = $this->waitOf(0, $vendor);
+
+        self::assertSame(30_000, $waiting->getRetryDelay());
+        self::assertSame([], $vendor->substituted);
+        self::assertSame([ReviewerState::Queued, ReviewerState::Queued], $this->states());
+        self::assertSame(0, $this->recorded(LedgerEventKind::ReviewerBlocked));
+    }
+
+    public function testAWaitingReviewerIsNotStartedAgainWhileTheOtherHasNotAnswered(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::FIRST]);
+        $this->waitOf(0, $vendor);
+        $this->fixture->takeAndStop($this->fixture->bus->messages[1]);
+
+        $this->waitOf(0, $vendor);
+
+        self::assertSame(2, $this->recorded(LedgerEventKind::ReviewerStarted));
+        self::assertFalse($this->reviewer(0)->hasRestarted());
+    }
+
+    public function testAnApprovalLetsTheWaitingReviewerGoToItsSubstituteWhichOwesACatchUp(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::FIRST]);
+        $this->waitOf(0, $vendor);
+
+        $this->deliver(1, $vendor);
+        $this->deliver(0, $vendor);
+
+        self::assertSame([self::FIRST], $vendor->substituted);
+        self::assertTrue($this->reviewer(0)->owesCatchUp());
+        self::assertSame(1, $this->recorded(LedgerEventKind::CatchUpOwed));
+        self::assertSame(RoundState::Complete, $this->fixture->storedRounds()[0]->state());
+    }
+
+    public function testAReviewerThatFailedBesideTheWaitingOneIsNoRejection(): void
+    {
+        $this->fixture->start(2);
+        $vendor = new OwnModelOutForRole(new VerdictPerRole(failures: [self::SECOND => new RuntimeException('gone')]), [self::FIRST]);
+        $this->waitOf(0, $vendor);
+
+        $this->deliver(1, $vendor);
+        $this->deliver(0, $vendor);
+
+        self::assertSame([ReviewerState::Verdict, ReviewerState::Failed], $this->states());
+        self::assertSame([self::FIRST], $vendor->substituted);
+    }
+
+    public function testReviewersThatAllNeedASubstituteDoNotWaitForEachOther(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::FIRST, self::SECOND]);
+        $this->waitOf(0, $vendor);
+
+        $this->deliver(1, $vendor);
+        $this->deliver(0, $vendor);
+
+        self::assertSame([self::SECOND, self::FIRST], $vendor->substituted);
+        self::assertSame([ReviewerState::Verdict, ReviewerState::Verdict], $this->states());
+    }
+
+    public function testASubstitutesRejectionSparesTheOtherReviewersSubstituteToo(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::FIRST, self::SECOND], [self::SECOND => $this->changes(Severity::P2)]);
+        $this->waitOf(0, $vendor);
+
+        $this->deliver(1, $vendor);
+        $this->deliver(0, $vendor);
+
+        self::assertSame([self::SECOND], $vendor->substituted);
+        self::assertSame(ReviewerState::Blocked, $this->reviewer(0)->state());
+    }
+
+    public function testAReviewerWhoseOwnModelIsBackAnswersItselfBesideTheRejection(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::FIRST], [self::SECOND => $this->changes(Severity::P2)]);
+        $this->waitOf(0, $vendor);
+        $this->deliver(1, $vendor);
+        $vendor->out = [];
+
+        $this->deliver(0, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame([ReviewerState::Verdict, ReviewerState::Verdict], $this->states());
+        self::assertFalse($this->reviewer(0)->owesCatchUp());
+    }
+
+    // The verdict step may count such a changes verdict as an approval, and the round would then end blocked with nothing sent to the builder.
+    #[DataProvider('changesThatMayCountAsApproval')]
+    public function testChangesTheVerdictStepMayCountAsApprovalKeepTheSubstitute(Finding $finding): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => new Verdict(Decision::Changes, [$finding], [], [])]);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        self::assertSame([self::SECOND], $vendor->substituted);
+    }
+
+    /**
+     * @return iterable<string, array{Finding}>
+     */
+    public static function changesThatMayCountAsApproval(): iterable
+    {
+        yield 'only a P3' => [new Finding('A', Severity::P3, 'src/Thing.php', 3, null, 'Rename it.', FixableBy::Developer, false, null, null)];
+        yield 'only a claim that a name is missing' => [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Thing::run() does not exist.', FixableBy::Developer, false, null, null, search_target: new SearchTarget(SearchTargetKind::Name, 'Thing::run'))];
+    }
+
+    public function testAP2RejectionAMajorityMayOutvoteKeepsTheSubstituteWhoseVoteDecides(): void
+    {
+        $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => $this->changes(Severity::P2)]);
+        $this->deliver(0, $vendor);
+        $this->waitOf(2, $vendor);
+
+        $this->deliver(1, $vendor);
+        $this->deliver(2, $vendor);
+
+        self::assertSame([self::THIRD], $vendor->substituted);
+    }
+
+    public function testASecondRejectionAMajorityCannotOutvoteSkipsTheSubstitute(): void
+    {
+        $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => $this->changes(Severity::P2), self::SECOND => $this->changes(Severity::P2)]);
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        $this->deliver(2, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame(ReviewerState::Blocked, $this->reviewer(2)->state());
+    }
+
+    // An approval that still lists a P1 is published as changes, so the quorum cannot outvote it.
+    public function testAP1RejectionSkipsTheSubstituteUnderAMajorityToo(): void
+    {
+        $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => $this->changes(Severity::P1)]);
+        $this->deliver(0, $vendor);
+
+        $this->deliver(2, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame([ReviewerState::Verdict, ReviewerState::Queued, ReviewerState::Blocked], $this->states());
+    }
+
+    public function testAnOnlyReviewerGoesToItsSubstituteAtOnce(): void
+    {
+        $this->fixture->start(1);
+        $vendor = $this->outFor([self::FIRST]);
+
+        $this->deliver(0, $vendor);
+
+        self::assertSame([self::FIRST], $vendor->substituted);
+        self::assertSame(1, $this->recorded(LedgerEventKind::ReviewerStarted));
+    }
+
+    public function testAnAttemptAnotherWorkerTookOverNeverGoesToASubstitute(): void
+    {
+        $this->fixture->start(1);
+        $overtaken = function (): void {
+            $this->fixture->clock->sleep(RoundReviewer::REVIEW_CEILING_SECONDS + 1);
+            $this->fixture->takeAndStop($this->fixture->bus->messages[0]);
+        };
+        $vendor = new OwnModelOutForRole(new VerdictPerRole(), [self::FIRST], $overtaken);
+
+        $this->deliver(0, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame(ReviewerState::Running, $this->reviewer(0)->state());
+        self::assertFalse($this->reviewer(0)->needsSubstitute());
+    }
+
+    protected function setUp(): void
+    {
+        $this->fixture = new RoundFixture(self::getContainer());
+    }
+
+    /**
+     * @param list<string>           $out
+     * @param array<string, Verdict> $verdicts
+     */
+    private function outFor(array $out, array $verdicts = []): OwnModelOutForRole
+    {
+        return new OwnModelOutForRole(new VerdictPerRole($verdicts), $out);
+    }
+
+    private function changes(Severity $severity): Verdict
+    {
+        return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []);
+    }
+
+    private function deliver(int $reviewer, Vendor $vendor): void
+    {
+        $this->fixture->deliver($this->fixture->bus->messages[$reviewer], $vendor);
+    }
+
+    private function waitOf(int $reviewer, Vendor $vendor): AwaitingReviewerAnswers
+    {
+        try {
+            $this->deliver($reviewer, $vendor);
+        } catch (AwaitingReviewerAnswers $waiting) {
+            return $waiting;
+        }
+
+        self::fail('The reviewer did not wait for the others.');
+    }
+
+    private function reviewer(int $number): RoundReviewer
+    {
+        return $this->fixture->reviewer($this->fixture->bus->messages[$number]->reviewerId);
+    }
+
+    /**
+     * @return list<ReviewerState>
+     */
+    private function states(): array
+    {
+        return array_map(fn (ReviewWithReviewer $message): ReviewerState => $this->fixture->reviewer($message->reviewerId)->state(), $this->fixture->bus->messages);
+    }
+
+    private function recorded(LedgerEventKind $kind): int
+    {
+        return count(array_filter($this->fixture->ledgerKinds(), static fn (LedgerEventKind $recorded): bool => $kind === $recorded));
+    }
+}

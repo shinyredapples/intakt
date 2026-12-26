@@ -38,6 +38,7 @@ use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\ProviderUnreachable;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -75,6 +76,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
     /**
      * @throws LockedBeforeTheCall
+     * @throws SubstituteRequired
      * @throws VendorAccountBusy
      */
     #[Override]
@@ -84,6 +86,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
         $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier));
         $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
+        $this->refuseASubstituteTooEarly($request, $configured, $answering);
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
@@ -149,6 +152,17 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
+    // Judged on the very model this review would run on, because a check before the selection could miss an account that runs out in between.
+    /**
+     * @throws SubstituteRequired
+     */
+    private function refuseASubstituteTooEarly(ReviewRequest $request, ResolvedModel $configured, ResolvedModel $answering): void
+    {
+        if (!$request->mayUseSubstitute && $this->substituteOf($configured, $answering) instanceof ResolvedModel) {
+            throw new SubstituteRequired();
+        }
+    }
+
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         // Checked after the usage is settled, so retriedOnce() asks once more and the call's tokens still count.
@@ -196,7 +210,7 @@ final readonly class SymfonyAiVendor implements Vendor
             return $request;
         }
 
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds), $request->mayUseSubstitute);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -234,7 +248,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
     private function inConversation(ReviewRequest $request, ReviewerConversation $conversation): ReviewRequest
     {
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job, $request->mayUseSubstitute);
     }
 
     // A second cut keeps the first cut's reason, so the reviewer ends as it did before the retry; a provider failure of the retry follows its own rule, so an outage is handled as one, and no other failure of it is retried, because retriedOnce() catches only the first try's.

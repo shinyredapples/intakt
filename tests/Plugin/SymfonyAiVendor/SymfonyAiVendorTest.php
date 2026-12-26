@@ -74,6 +74,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
 use Intakt\Plugin\Vendor\Contract\UsageNotRecorded;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
@@ -623,6 +624,24 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertSame(['openai', 'openai'], $sent);
         self::assertSame(Provider::OpenAi, $review->substitute);
         self::assertSame(Decision::Approve, $review->verdict->verdict);
+    }
+
+    public function testASubstituteTheRoundDoesNotAllowYetIsRefusedBeforeAnyCall(): void
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('secondsUntilAnAccountIsFree')->willReturnCallback(static fn (Provider $provider): int => Provider::ClaudeCode === $provider ? 60 : 0);
+        $never = static fn (): never => throw new RuntimeException('never sent');
+
+        $this->expectException(SubstituteRequired::class);
+
+        $this->substitutedVendor($never, $never, $cooldowns)->review('alpha', Tier::Strong, $this->withoutASubstitute());
+    }
+
+    public function testAPinnedFallbackNeedsNoAllowanceBecauseItIsNoSubstitute(): void
+    {
+        $review = $this->answeredOnTheOwnProviderBy('owner/primary:two')->review('alpha', Tier::Strong, $this->withoutASubstitute());
+
+        self::assertSame('owner/primary:two', $review->fallbackModel);
     }
 
     public function testAReviewOnAProviderWhosePlacesAreAllTakenIsRefusedBeforeAnyUsageOrCall(): void
@@ -1334,6 +1353,13 @@ final class SymfonyAiVendorTest extends KernelTestCase
     private function request(?Uuid $round = null): ReviewRequest
     {
         return new ReviewRequest(new Checkout(sys_get_temp_dir()), new ReviewBrief(new ChangeUnderReview('alpha', 'Review the change.', 'diff --git a/a b/a'), [$this->openFinding('F1'), $this->openFinding('F2')], 1), new ReviewerConversation('You review for correctness.', new UuidV7(), $round));
+    }
+
+    private function withoutASubstitute(): ReviewRequest
+    {
+        $request = $this->request();
+
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, mayUseSubstitute: false);
     }
 
     private function requestInRound(int $round): ReviewRequest

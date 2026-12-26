@@ -37,6 +37,20 @@ final readonly class ReviewerPanels
         );
     }
 
+    // Loaded fresh, because another worker may have moved them since; the round itself stays an unloaded proxy, because it would bring its whole diff.
+    /**
+     * @return list<RoundReviewer>
+     */
+    public function reviewersInRoundOf(Uuid $reviewerId): array
+    {
+        $this->entities->clear();
+
+        /** @var list<RoundReviewer> */
+        return $this->entities->createQuery(sprintf('SELECT panelist FROM %1$s panelist WHERE panelist.round = (SELECT IDENTITY(reviewer.round) FROM %1$s reviewer WHERE reviewer.id = :reviewer)', RoundReviewer::class))
+            ->setParameter('reviewer', $reviewerId, UuidType::NAME)
+            ->getResult();
+    }
+
     // Collecting rounds only, because an ended reviewer keeps its round there, so no judged round is read; each round ended this way stays in the read for good.
     /**
      * @return array<string, true>

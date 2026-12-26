@@ -36,6 +36,7 @@ use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
 use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
@@ -62,6 +63,7 @@ final readonly class ReviewWithReviewerHandler
         private ReviewerVerdicts $verdicts,
         private ReplacedHeadReviews $replacedHeads,
         private EndedRoundCheckouts $checkouts,
+        private SubstituteTurns $substitutes,
         private DocsPartOfDiff $docsPart = new DocsPartOfDiff(),
         private OwnerProposals $proposals = new OwnerProposals(),
         private OwnerRouting $ownerRouting = new OwnerRouting(),
@@ -95,6 +97,8 @@ final readonly class ReviewWithReviewerHandler
 
             return;
         }
+
+        $this->substitutes->waitForTheOthers($command->reviewerId);
 
         $reviewer = $this->leases->take($command->reviewerId, $delivery?->getId());
         $roundId = $reviewer->round()->id();
@@ -159,6 +163,10 @@ final readonly class ReviewWithReviewerHandler
             $this->leases->recordFailure($reviewer, $failed->keySafeInWords());
 
             return;
+        } catch (SubstituteRequired) {
+            $this->goToASubstitute($reviewer);
+
+            return;
         } catch (AgentSessionNotFound) {
             $this->startOverWithoutTheSession($reviewer);
 
@@ -216,7 +224,7 @@ final readonly class ReviewWithReviewerHandler
         $shown = $this->reReviews->scopeOf($reviewer, fn (string $diff): string => $this->diffFor($lane, $diff));
         $brief = new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $shown->diff), $open, $round->number(), $escalations, $this->checks->of($round), $scoped, $backInScope, $shown->since);
 
-        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()));
+        return new ReviewRequest(new Checkout($round->checkoutRoot()), $brief, new ReviewerConversation($reviewer->rolePrompt(), $reviewer->conversationId(), $round->id(), $reviewer->id(), lane: $lane), $this->sessionOf($reviewer), $this->jobs->of($reviewer->round(), $reviewer->roleName(), $reviewer->id()), $reviewer->needsSubstitute());
     }
 
     // Only the findings on pages it is given, because a reviewer that never saw the code must not be able to close a finding on it.
@@ -269,6 +277,20 @@ final readonly class ReviewWithReviewerHandler
         $this->ids->checkedAgainst($brief, $verdict);
         $this->refuseFindingsOffThePages($verdict);
         $this->refuseRepeatedProposals($verdict, $brief->open);
+    }
+
+    // The same attempt in the same conversation, because the vendor refused before it asked any model.
+    /**
+     * @throws AwaitingReviewerAnswers
+     * @throws BriefLocked
+     */
+    private function goToASubstitute(RoundReviewer $reviewer): void
+    {
+        $attempt = $this->substitutes->attemptWithASubstitute($reviewer);
+
+        if ($attempt instanceof RoundReviewer) {
+            $this->review($attempt);
+        }
     }
 
     // A new attempt that uses the one restart, never an outage, because the CLI answered that it holds no such session; the new attempt starts without one, so it cannot lose a session again.
