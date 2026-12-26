@@ -6,7 +6,7 @@
 
 Your team already has a loop that builds issues. You want Intakt to take a few of them, without both building the same one. A label decides: Intakt builds only issues that carry its eligibility label. Everything else stays with your loop.
 
-**Not on a real provider yet.** A build's commands cannot read your Claude login, but could still use your account, so Intakt stops every build at its build step until [#5877](https://github.com/shinyredapples/intakt/issues/5877) is done. The task is then marked `failed` and is not picked again. You can set the share up and check the list today.
+**Builds use your Claude account.** Each one signs in with your Claude subscription. The commands it runs cannot read the login, but they can use the account while the build runs ([how a build signs in](../guide/running-one-task.md#how-a-build-signs-in)).
 
 ## Decide what is Intakt's
 

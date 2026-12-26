@@ -59,7 +59,7 @@ flowchart TD
 
   Reviewer calls already do this: each call is ranked among the accounts of the reviewer's own company and goes to the account with room that refills soonest, never to one at its ceiling while another has room, and to a paid one only after every subscription with room. An account read in the last 30 minutes goes before one with an older reading or none, even if that one refills sooner.
 
-  A build's start picks among your Claude accounts in the same order; with none left, it fails. For now Intakt [refuses every build](../reference/user-manual.md#building-one-task).
+  A build's start picks among your Claude accounts in the same order; with none left, it fails ([how a build signs in](running-one-task.md#how-a-build-signs-in)).
 
   Reviews are the exception: a reviewer stays with its company, its paid accounts too, and only when all of them are out does a substitute take its place (the usual one is owed a catch-up review).
 

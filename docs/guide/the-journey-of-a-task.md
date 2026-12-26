@@ -33,7 +33,7 @@ Intakt does not yet take tasks from the queue on its own, but you can already lo
 
 Planned: the design adds to this order: open pull requests first (an approved one before all others), then urgent tasks, then milestone by milestone with priority within a milestone; milestones due on the same day, or with no due date, share one turn, and priority decides between their tasks. The rules below are designed, not running.
 
-What runs today: `intakt:build:task`, with a project and an issue number, reads the issue, updates Intakt's copy of the project and makes a fresh copy to build in. Every build stops there for now ([why](../reference/user-manual.md#building-one-task)); the later steps wait for #5877. A `bug` task that misses one of its four parts stops there with a question instead ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
+What runs today: `intakt:build:task`, with a project and an issue number, builds that one task, checks it and opens its pull request ([running one task](running-one-task.md)). A `bug` task that misses one of its four parts stops before the build with a question instead ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
 
 Planned: within one priority and milestone, a task that other tasks wait on (directly or further down the chain) goes before an older one, so the work that frees the most tasks starts first. It never jumps ahead of a higher priority or a milestone due earlier.
 
@@ -58,7 +58,7 @@ While the review cap is full, an `urgent` task starts before the fix, which keep
 
 ## 2. Building
 
-The Developer is an AI agent working in a **sealed workspace**: a fresh copy of the project in a container that has no access to your accounts, your keys or your other projects, and can only reach the AI company and the package registries.
+The Developer is an AI agent working in a **sealed workspace**: a fresh copy of the project in a container that cannot read your logins, your keys or your other projects, and can only reach the AI company and the package registries.
 
 It receives:
 - the task, with its acceptance criteria and the evidence its change must show;

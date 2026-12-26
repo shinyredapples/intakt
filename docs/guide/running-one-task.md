@@ -8,8 +8,6 @@ php bin/console intakt:build:task <project> <issue number> --remote=<remote> --b
 
 `<remote>` is where the project's code lives, `<branch>` the branch the work goes on, `<folder>` a new folder for the work (it must not exist yet) and `<image>` the project's job image, the container the Developer works in. The [user guide](../reference/user-manual.md#building-one-task) has the exact rules.
 
-For now every build stops at step 4 ([why](../reference/user-manual.md#building-one-task)).
-
 ## Before you build: is the task ready?
 
 You can ask Intakt first whether a task is ready and how big it is:
@@ -50,6 +48,18 @@ flowchart LR
 7. **Push:** it signs the commits with its own key and pushes the branch. It stops, with nothing pushed, when the remote's default branch is no longer the main checked; run the command again to follow it.
 8. **Pull request:** it opens the branch's pull request as Intakt's GitHub App, or updates the one it opened before. When another run of the task wrote it, or tried to, after this run's push, this run stops here. A fresh run of the task can try again, and may reuse a matching result that is already recorded. It also stops when the project's main branch became another one after the push.
 
+## How a build signs in
+
+The Developer works on your Claude subscription, but its container never holds the login:
+
+1. Intakt picks one of your Claude accounts ([which one](accounts-and-costs.md)).
+2. It gives the login to the job's **proxy**, a doorkeeper in a container of its own. The Developer gets a random pass that works only there and ends with the job.
+3. The proxy swaps the pass for the login and sends the request on to the AI company, only for the two kinds of request the work needs.
+
+So no command of the Developer can read the login or publish it. Intakt still looks: it blanks the login in commit messages and stops when a file, the description or a question holds it.
+
+While the job runs, at most an hour, the commands can use your account through the proxy.
+
 ## Where it stops
 
 The command stops at the first step that fails. It prints the steps that passed, then the step that failed and why, and runs nothing after it. Nothing is retried: fix the cause and run the command again.
@@ -78,8 +88,6 @@ A passed push line also names its branch and the commit it pushed, as `branch` a
 
 `php bin/console intakt:build:check-runs <project> <issue number>` prints how many full checks the step before the push ran over all the task's runs (`check runs <n>`) and their time (`check seconds <s>`).
 
-The `build_job` line also says what the session spent, read from the `usage.log` the build hands back, under `usage`: `reading` is `read`, with the counts `input_tokens`, `output_tokens`, `cache_read_input_tokens` and `cache_creation_input_tokens`. Otherwise the counts are empty and `reading` says why: `not_reported` (no counts, or no file), `malformed` (broken counts), `too_large` (a file over 4 MiB), `line_too_long` (a line over 1 MiB) or `reader_failed`.
+The `build_job` line also says what the session spent, under `usage`: the token counts, or why there are none. Under `context`: `first_turn_tokens` and the five `largest` tool results in bytes, labeled by tool and program ([details](../reference/user-manual.md#what-fills-a-builds-context)).
 
-Under `context`: `first_turn_tokens` and the five `largest` tool results in bytes, labeled by tool and program ([details](../reference/user-manual.md#what-fills-a-builds-context)).
-
-You don't have to read the ledger to see where a task is: `php bin/console intakt:status` shows the last step of each task's latest run (for a task parked on a question, `build_job` as `asked`), and the dashboard's page for the task (`/tasks/<project>/<issue number>`) shows every step of its latest run, the run whose `task` step was recorded last, even while an older run of the same task is still writing steps ([a tour of the dashboard](a-tour-of-the-dashboard.md)). Steps recorded by an older Intakt carry no run id, so for those the page starts a new run at each `task` step, at a step that comes after a failed one and at a step that does not come later than the one before: it never shows a step twice or a step after a failed one, but two runs of that time that overlapped can still look like one.
+You don't have to read the ledger to see where a task is: `php bin/console intakt:status` shows the last step of each task's latest run (for a task parked on a question, `build_job` as `asked`), and the dashboard's page for the task (`/tasks/<project>/<issue number>`) shows every step of the run that started last, even while an older one is still writing steps ([a tour of the dashboard](a-tour-of-the-dashboard.md)).

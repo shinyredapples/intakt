@@ -110,7 +110,7 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-Intakt refuses builds for now: a build's commands cannot read the token, but could still use your account ([#5877](https://github.com/shinyredapples/intakt/issues/5877)).
+A build's commands cannot read the token, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)).
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 

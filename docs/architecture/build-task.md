@@ -50,9 +50,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    The tier's provider is checked before a login is picked, so a tier on another provider fails with `DeveloperNotOnClaudeCode` also without a Claude Code account.
 
-   Then `BuildLogin` refuses the build with `BuildLoginUnprotected`, before it picks an account, because the model's commands could still use the account through the job's login gateway, though they cannot read the login (#5877). The container parameter `intakt.build.automated_builds` (`BuildServices::AUTOMATED_BUILDS`) is `AutomatedBuilds::Refused` in every install; only the tests' services set it, for a dummy login.
-
-   Otherwise the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)).
+   Then the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)). The login goes to the job's proxy alone, so the commands the model runs cannot read it, but they can use the account until the job ends ([The login gateway](job-containers.md#the-login-gateway)).
 
    A failing engine (`DockerEngineFailed`) or a job event the ledger did not record (`JobEventNotRecorded`) after the runner was called reaches `BuildTask` as `BuildJobEndFailed`, which fails it with the original's unchanged message and the job's stop cause.
 
@@ -173,13 +171,13 @@ A failed hand-back check or pre-push check records an [outcome cause](outcome-ca
 
 ## The account of a build start
 
-Issue #5181. `BuildTask::jobOf()` asks `BuildLogin::pick()` for the login, for a first build and a rework alike. `AccountLogins::claudeCode()` answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
+Issue #5181. `BuildTask::jobOf()` asks `AccountLogins::claudeCode()` for the login, for a first build and a rework alike. It answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
 
 The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stays behind the Ai module's contract; Build never calls it.
 
 - **One row per start:** `LoginPick` calls `AccountRanking::record()` once, before the job, so the ledger gets one `account_picked` row with the picked account and each left-out one with its cause and reset.
 - **Every account left out:** the row names no pick, `EveryAccountCoolingDown` fails the build job step, and no job starts. The run ends there and does not wait for the reset.
-- **No row:** a build refused with `BuildLoginUnprotected`, no account to sign in with (`NoAccountEnabled`) or every key rejected (`EveryKeyRejected`).
+- **No row:** no account to sign in with (`NoAccountEnabled`) or every key rejected (`EveryKeyRejected`).
 
 `LoginPick` decides again after it wrote the row, so an account that another worker's limit, reading or rejected key closes during the write is not used; the row then still names the earlier pick.
 
