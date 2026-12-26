@@ -6,8 +6,10 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\Substitution;
 use Intakt\Core\Review\Contract\VerdictStepCall;
 use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
@@ -15,7 +17,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Override;
 
-// Answers as VerdictPerRole does, except that the own model of the named roles is out, as the shipped vendor finds it before any call: refused until the round allows a substitute, then answered as one.
+// The own model of the named roles is out, refused as the shipped vendor refuses it before any call, because a test of the round's turns needs no provider stack.
 final class OwnModelOutForRole implements Vendor
 {
     /** @var list<string> */
@@ -38,12 +40,11 @@ final class OwnModelOutForRole implements Vendor
             return $this->vendor->review($project, $tier, $request);
         }
 
-        if (!$request->mayUseSubstitute) {
-            $this->beforeTheRefusal instanceof Closure && ($this->beforeTheRefusal)();
-
-            throw new SubstituteRequired();
+        if (Substitution::NotYet === $request->substitution && $this->beforeTheRefusal instanceof Closure) {
+            ($this->beforeTheRefusal)();
         }
 
+        SubstituteRequired::unlessAllowed($request, new ResolvedModel(Provider::OpenAi, RoundFixture::SUBSTITUTE_MODEL));
         $this->substituted[] = $role;
 
         return new VendorReview($this->vendor->review($project, $tier, $request)->verdict, Provider::OpenAi, RoundFixture::SUBSTITUTE_MODEL);

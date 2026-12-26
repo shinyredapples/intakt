@@ -4,10 +4,10 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
 use Doctrine\DBAL\Exception\RetryableException;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\PanelVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewLane;
@@ -46,12 +46,28 @@ final readonly class SubstituteTurns
         }
     }
 
-    // The attempt that may ask a substitute now, or null when it ended without one; a lock goes back like a locked brief, because no model was asked yet.
+    // The same attempt in the same conversation, because the vendor refused before it asked any model; a lock goes back like a locked brief, because no model was asked yet.
+    /**
+     * @param Closure(RoundReviewer): void $review
+     *
+     * @throws AwaitingReviewerAnswers
+     * @throws BriefLocked
+     */
+    public function reviewOnItsTurn(RoundReviewer $attempt, Closure $review): void
+    {
+        $allowed = $this->allowedAttemptOf($attempt);
+
+        if ($allowed instanceof RoundReviewer) {
+            $review($allowed);
+        }
+    }
+
+    // Null when the attempt ended without a substitute or is no longer this worker's.
     /**
      * @throws AwaitingReviewerAnswers
      * @throws BriefLocked
      */
-    public function attemptWithASubstitute(RoundReviewer $attempt): ?RoundReviewer
+    private function allowedAttemptOf(RoundReviewer $attempt): ?RoundReviewer
     {
         try {
             // Recorded before the others are read, because of two reviewers that need a substitute at once the later one then sees the earlier one, so they never both wait for each other.

@@ -252,6 +252,11 @@ final class SubstituteTurnsTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
+    private function changes(Severity $severity): Verdict
+    {
+        return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []);
+    }
+
     /**
      * @param list<string>           $out
      * @param array<string, Verdict> $verdicts
@@ -259,11 +264,6 @@ final class SubstituteTurnsTest extends KernelTestCase
     private function outFor(array $out, array $verdicts = []): OwnModelOutForRole
     {
         return new OwnModelOutForRole(new VerdictPerRole($verdicts), $out);
-    }
-
-    private function changes(Severity $severity): Verdict
-    {
-        return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []);
     }
 
     private function deliver(int $reviewer, Vendor $vendor): void
@@ -282,17 +282,17 @@ final class SubstituteTurnsTest extends KernelTestCase
         self::fail('The reviewer did not wait for the others.');
     }
 
-    private function reviewer(int $number): RoundReviewer
-    {
-        return $this->fixture->reviewer($this->fixture->bus->messages[$number]->reviewerId);
-    }
-
     /**
      * @return list<ReviewerState>
      */
     private function states(): array
     {
         return array_map(fn (ReviewWithReviewer $message): ReviewerState => $this->fixture->reviewer($message->reviewerId)->state(), $this->fixture->bus->messages);
+    }
+
+    private function reviewer(int $number): RoundReviewer
+    {
+        return $this->fixture->reviewer($this->fixture->bus->messages[$number]->reviewerId);
     }
 
     private function recorded(LedgerEventKind $kind): int

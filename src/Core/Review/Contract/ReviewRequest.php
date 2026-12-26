@@ -17,7 +17,7 @@ final readonly class ReviewRequest
         // Null on an install without a container engine, because such an install reviews in the app's own process.
         public ?JobReview $job = null,
         // Set by a round only once its other reviewers are settled, because a substitute beside a rejection reviews for nothing; a request outside a round has no others to wait for.
-        public bool $mayUseSubstitute = true,
+        public Substitution $substitution = Substitution::Allowed,
     ) {
     }
 }

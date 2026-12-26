@@ -139,11 +139,9 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 - The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 - When a reviewer's account is over its limit, the same company's next account takes over, if you added one. That is just a move to another account: the same reviewer, no catch-up owed.
 - A **fallback** is the same model at another router provider you listed. It answers while the first one is paused, and owes nothing.
-- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A substitute you named, a model from another company or another model at the same one, then reviews in its place. The first one that can answer takes over; when none can, the review ends blocked.
+- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
 
-  Without a named substitute the reviewer waits instead.
-
-  A substitute first lets the other reviewers finish. If one of them sends the change back, no substitute is asked, because the change has to be reworked and reviewed again anyway.
+  With none named, the reviewer waits. A substitute reviews last, and not at all once another reviewer rejects.
 
   A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
 

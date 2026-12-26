@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\ReviewCeiling;
+use Intakt\Core\Review\Contract\Substitution;
 use Symfony\Component\Uid\UuidV7;
 
 #[ORM\Entity]
@@ -323,6 +324,12 @@ final class RoundReviewer implements HasPlace
     public function needsSubstitute(): bool
     {
         return $this->needsSubstitute;
+    }
+
+    // Allowed only once the need is recorded, because the round then decided the reviewer's turn on the others' answers.
+    public function substitution(): Substitution
+    {
+        return $this->needsSubstitute ? Substitution::Allowed : Substitution::NotYet;
     }
 
     // Handed back until the round's other reviewers have answered; a running one that needs a substitute has its turn.

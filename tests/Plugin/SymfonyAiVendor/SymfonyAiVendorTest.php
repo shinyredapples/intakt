@@ -41,6 +41,7 @@ use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\StreamEndedEarly;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\Substitution;
 use Intakt\Core\Review\Contract\VerdictParser;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Core\Review\Infrastructure\FencedToolbox;
@@ -626,15 +627,12 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertSame(Decision::Approve, $review->verdict->verdict);
     }
 
+    // Its platform fails every call, so only a refusal before the call gives this exception.
     public function testASubstituteTheRoundDoesNotAllowYetIsRefusedBeforeAnyCall(): void
     {
-        $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('secondsUntilAnAccountIsFree')->willReturnCallback(static fn (Provider $provider): int => Provider::ClaudeCode === $provider ? 60 : 0);
-        $never = static fn (): never => throw new RuntimeException('never sent');
-
         $this->expectException(SubstituteRequired::class);
 
-        $this->substitutedVendor($never, $never, $cooldowns)->review('alpha', Tier::Strong, $this->withoutASubstitute());
+        $this->cutOnTheOwnProviderBy('owner/other:two')->review('alpha', Tier::Strong, $this->withoutASubstitute());
     }
 
     public function testAPinnedFallbackNeedsNoAllowanceBecauseItIsNoSubstitute(): void
@@ -1359,7 +1357,7 @@ final class SymfonyAiVendorTest extends KernelTestCase
     {
         $request = $this->request();
 
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, mayUseSubstitute: false);
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, substitution: Substitution::NotYet);
     }
 
     private function requestInRound(int $round): ReviewRequest

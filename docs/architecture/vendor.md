@@ -84,7 +84,7 @@ A `claude_code` call in a [review job](review-job.md) has no review server: its 
 
 A call with that server counts only when one of the attempt's rounds also reports a completed read through it (`Core/Ai/Contract/ReviewServerReads`, see [AI providers](ai-providers.md)); otherwise it is `Verdict::unreadApproval()`. The `Vendor` service is `AccountLimitedVendor`, which wraps `SymfonyAiVendor` (in the test environment it is the journeys' `ScriptedJourneyVendor`, which answers as `JourneyVendor` unless a process has a script directory and then is `SymfonyAiVendor` itself, see [Journeys](journeys.md); tests of these classes build them directly).
 
-When the chosen model is a substitute and `ReviewRequest::$mayUseSubstitute` is false, `SymfonyAiVendor` throws `SubstituteRequired` before it reserves usage or calls a model; the round decides whether to ask again ([A substitute's turn](review-rounds.md)).
+When the chosen model is a substitute and `ReviewRequest::$substitution` is `Substitution::NotYet`, `SymfonyAiVendor` throws `SubstituteRequired` before it reserves usage or calls a model; the round decides whether to ask again ([A substitute's turn](review-rounds.md)).
 
 When a tier has substitutes (`TierResolver::hasSubstitutes()`, asked first, so a disabled own provider is never resolved), it throws `VendorAccountOut` for `ProviderRateLimited`, `ProviderFailedTransiently` and `ProviderRejectedTheKey` even when every account of the provider is out, so a review cut off before its first answer delta starts again from the beginning, in a new conversation, on whichever provider `answering()` chooses then, or ends in `NoProviderLeft`.
 

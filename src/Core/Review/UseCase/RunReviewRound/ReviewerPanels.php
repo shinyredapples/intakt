@@ -45,10 +45,12 @@ final readonly class ReviewerPanels
     {
         $this->entities->clear();
 
-        /** @var list<RoundReviewer> */
-        return $this->entities->createQuery(sprintf('SELECT panelist FROM %1$s panelist WHERE panelist.round = (SELECT IDENTITY(reviewer.round) FROM %1$s reviewer WHERE reviewer.id = :reviewer)', RoundReviewer::class))
+        /** @var list<RoundReviewer> $reviewers */
+        $reviewers = $this->entities->createQuery(sprintf('SELECT panelist FROM %1$s panelist WHERE panelist.round = (SELECT IDENTITY(reviewer.round) FROM %1$s reviewer WHERE reviewer.id = :reviewer)', RoundReviewer::class))
             ->setParameter('reviewer', $reviewerId, UuidType::NAME)
             ->getResult();
+
+        return $reviewers;
     }
 
     // Collecting rounds only, because an ended reviewer keeps its round there, so no judged round is read; each round ended this way stays in the read for good.
