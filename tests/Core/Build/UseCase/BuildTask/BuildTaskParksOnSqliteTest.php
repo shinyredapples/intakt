@@ -13,6 +13,8 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\WeeklyBuildShares;
+use Intakt\Core\Budget\Contract\WeeklyUseMeter;
 use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -68,6 +70,7 @@ use Intakt\Core\Build\UseCase\BuildTask\PullRequestTextCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushRemoteCheck;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
+use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
@@ -169,6 +172,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
 #[UsesClass(BuildLogin::class)]
+#[UsesClass(WeeklyShareOfBuild::class)]
 #[UsesClass(OneLogin::class)]
 #[UsesClass(BuildJobEndFailed::class)]
 #[UsesClass(BuildLimits::class)]

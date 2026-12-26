@@ -21,6 +21,7 @@ final readonly class ContinuedBuildJob
         private StoppedWork $work,
         private KeptHandOffs $handOffs,
         private NextBuildAccount $accounts,
+        private WeeklyShareOfBuild $weeklyShares,
         private ClockInterface $clock,
     ) {
     }
@@ -29,6 +30,7 @@ final readonly class ContinuedBuildJob
     public function outcomeOf(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
     {
         $job = $job->continuing($this->handOffs->of($run));
+        $week = $this->weeklyShares->startOf($job);
         $spent = null;
 
         for ($handOffs = 0;; ++$handOffs) {
@@ -37,9 +39,13 @@ final readonly class ContinuedBuildJob
             $next = $handOffs < self::MOST_HAND_OFFS ? $this->nextAfter($outcome) : null;
 
             if (!$next instanceof AccountLogin) {
+                $this->weeklyShares->record($week, $outcome);
+
                 return $outcome->includingUsage($spent);
             }
 
+            // No sample of a build that moved, because each account spent only a part of it and the median must say what a whole build takes.
+            $week = null;
             $spent = $outcome->includingUsage($spent)->usage;
             $job = $job->after($outcome, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($next, $this->handOffs->of($run));
         }

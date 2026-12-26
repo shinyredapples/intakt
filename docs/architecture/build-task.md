@@ -183,6 +183,12 @@ The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stay
 
 `LoginPick` decides again after it wrote the row, so an account that another worker's limit, reading or rejected key closes during the write is not used; the row then still names the earlier pick.
 
+`UseCase/BuildTask/WeeklyShareOfBuild` measures what the build used of that account's week (issue #4607, [Weekly build shares](measured-use.md#weekly-build-shares)). It takes the account from `BuildJob::$login`, never from a new pick, keeps the weekly reading just before the job, and records the share after it, for a first build and a rework alike. `ContinuedBuildJob` calls it.
+
+- **Recorded:** whatever the verdict, because a build that failed, was stopped or asked spent its account's week too.
+- **No sample:** an unknown share, a job without a gateway pass (its CLI never ran), a job that ended with an exception instead of an outcome, and a build that [moved to another account](#a-build-at-its-accounts-limit), also when it came back to the first.
+- **A database failure** while it measures or records is logged as an error, and the build goes on without a sample.
+
 ## A build at its account's limit
 
 Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a session ends unfinished at its account's limit (`BuildJobOutcome::stoppedAtALimit()`, [Build job](build-job.md)), another account goes on with the same step at once, in the same clone:
@@ -201,7 +207,7 @@ A run records one `build_job` row, with the last session's verdict and the usage
 
 A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes.
 
-Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account: both sessions' commits on the branch, the recorded hand-off, the fences, no free account and a later run, refused work, no commit, and a limit in a finished build. `BuildTaskTest` covers a rework and the most hand-offs; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
+Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account: both sessions' commits on the branch, the recorded hand-off, the fences, no free account and a later run, refused work, no commit, and a limit in a finished build. `BuildTaskTest` covers a rework, the most hand-offs and no weekly share for a build that moved; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
 
 ## The push step
 
@@ -417,6 +423,8 @@ The title is untrusted text, so it is never printed as it is: each control chara
 
 The same file gives `RunBuildJob` the `ScriptedCliJobRunner` instead of `ContainerJobRunner`. When `BUILD_JOB_CLI` is set, it runs the real `build.sh` on this machine with that folder's `claude` and keeps there what the job got. The proxy's entrypoint and login gateway run beside it, before a local stand-in for the vendor (`tests/Core/Job/LocalEgressProxy.php`). It needs an absolute folder without a colon; its `claude` is executable and starts with the line `#!/bin/sh` and a Unix newline.
 
+Around it, `ReadingDuringJobRunner` stores the weekly readings of the file `BUILD_JOB_READINGS` names while the job runs (a JSON list of `after` in seconds, `account`, `used` and `resets`), so a build's weekly share can be shown without a vendor; without the variable it stores none.
+
 When `BUILD_JOB_CLI` is empty, it hands the job to `ScriptedJobRunner`, which serves the files of the folder `BUILD_JOB_OUTPUT` names as the job's output (exit code 0), so the build job step runs without a container engine or a model.
 
 The file gives `CheckHeadInJob` and `DependencyJobs` the `ScriptedJobRunner` itself, so the pre-push check and `intakt:check:main` read `check-result` and `check.log` from that folder too, and a folder without a `platform` file leaves the check without a dependency snapshot; the review jobs keep the container runner. The hand-back check is the real `CheckHandBack` in every environment, so a scripted bundle must be one the mirror accepts.
@@ -439,6 +447,7 @@ Tests:
 - `BuildTaskTest`, a login gateway without a pass: the build job step fails with `the build job had no pass for its login gateway`, also in its row, and nothing is pushed.
 - `BuildLoginOnSqliteTest`, the job's login: in nothing a command of the session can read, while the vendor gets the request signed in; redacted in a commit message, refused in a file, the pull request text and the remainder, with nothing pushed, and refused in a question's text, a choice, the recommendation and a JSON-escaped copy, with nothing parked; a question without it parked.
 - `BuildLoginOnSqliteTest`, the account, on stored weekly readings of two Claude Code accounts: with the first at its ceiling, the job's one request to the vendor is signed with the second's login, and one `account_picked` row names the second as picked and the first as left out; with both at their ceiling, no job starts, nothing is pushed and the one row names no pick.
+- `WeeklyShareOfBuildTest`, the share of the account's week: recorded for the login's account whatever the verdict, none without a gateway pass or a login, a refused write logged without failing the build.
 - `BuildTaskParksOnSqliteTest`, a question holding the login: the failed row keeps the job's usage and names nothing of the question.
 - `BuildTaskTest`, the hand-back check: an unreadable bundle and a bundle of another branch refused at the hand-back check, a scanner that cannot run, a bundle folder that cannot be made, a bundle that cannot be written leaving no file behind, a bundle file that cannot be removed after a refused and after an accepted bundle, a git call killed in the hand-back check and while the clone takes the head.
 - The size stop (#5410): `HandBackCheckTest` (a head of 120001 characters failing the checks with the clone never taking it, one of exactly 120000 taken, one that cannot be measured stopping before the clone), `BuildTaskTest` (a small rework that takes the whole branch above the target leaving the published head), and `BuildSizeOnSqliteTest` (`persistence`: `intakt:build:task` on SQLite with a scripted builder and `LocalChangeOpening`, one character above the target pushing nothing and opening no pull request, exactly the target opening one).

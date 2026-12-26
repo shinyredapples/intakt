@@ -8,7 +8,7 @@
 6. Bundled dependencies that are Intakt projects: tested against their main by default, switchable to their last release per dependency.
 7. Plan approval: adaptive (on after a rejected change, off after five clean merges), with size as the starting default.
 8. Overlap forecasts: measured (forecast against actual overlap is logged); serialization only at high forecast confidence, only among tasks of one milestone and priority not started yet, never for work on an open pull request (see Choosing work, step 6).
-9. Commit signing under the App: merges are created through the forge API, so they are verified as the App and the owner does not vouch for each merge; branch protection can require verified commits.
+9. Merges are signed fast-forwards of main, not forge merge commits (owner decision 2026-10-31, [T62](../plan.md#t62-merge-signed-fast-forward-of-the-exact-head)): Intakt signs every commit of its own pull requests with its own key and moves main to exactly the approved head by a push that is never forced, so the owner does not vouch for each merge. A pull request Intakt did not open lands by the forge's merge call instead (owner decision 2026-11-04, [Merge](05-architecture/08-merge.md#merging-others-pull-requests)).
 10. Forges and trackers in v1: GitHub and Gitea; Jira is the first tracker plugin after v1.
 11. Spec and plan live in the repository (`docs/spec.md`, `docs/plan.md`), versioned and reviewed; the plan's tasks are created as issues.
 12. Vendor accounts: subscriptions, personal and company API keys and cloud sessions, equally configurable per vendor, with priorities, roles and paid overflow after the subscriptions, whose cap is optional (2026-11-04; see Budget and model planner).

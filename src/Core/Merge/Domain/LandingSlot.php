@@ -40,6 +40,9 @@ final readonly class LandingSlot
         // The digest of the pull request's content read before the push, because an edit made before the merge is first seen would otherwise pass for the push.
         #[ORM\Column(name: 'content_before_push', length: 64, nullable: true)]
         public ?string $contentBeforePush = null,
+        // The main commit the merge holds, because CI tested the head on exactly that main and only from there may main move to it.
+        #[ORM\Column(name: 'merged_main', length: 64, nullable: true)]
+        public ?string $mergedMain = null,
     ) {
     }
 
@@ -47,6 +50,11 @@ final readonly class LandingSlot
     public function mergeOfThisTurn(): ?string
     {
         return $this->mergedTurn === $this->turn ? $this->merged : null;
+    }
+
+    public function mainOfThisTurnsMerge(): ?string
+    {
+        return $this->mergedTurn === $this->turn ? $this->mergedMain : null;
     }
 
     // Exact commit only, because another merge with the same parents was never part of the approved head's turn and must be reviewed as a new head.

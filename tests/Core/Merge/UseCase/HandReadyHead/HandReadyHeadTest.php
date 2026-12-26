@@ -81,10 +81,12 @@ final class HandReadyHeadTest extends KernelTestCase
 
         self::assertSame([
             'landing_slot_taken alpha 7',
-            'landing_handed_off alpha 7',
+            'landing_attempted alpha 7',
+            'head_landed alpha 7',
             'landing_slot_released alpha 7 merged',
             'landing_slot_taken alpha 8',
-            'landing_handed_off alpha 8',
+            'landing_attempted alpha 8',
+            'head_landed alpha 8',
             'landing_slot_released alpha 8 merged',
         ], $this->rig->lines());
         self::assertSame([null, []], [$this->rig->holderOf('alpha'), $this->rig->waitingIn('alpha')]);
@@ -175,7 +177,7 @@ final class HandReadyHeadTest extends KernelTestCase
         $this->rig->queue()->releaseClosed('alpha', $listed);
         $this->rig->runQueuedJobs();
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 9', 'landing_handed_off alpha 9', 'landing_slot_released alpha 9 merged'], $this->rig->lines());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 9', 'landing_attempted alpha 9', 'head_landed alpha 9', 'landing_slot_released alpha 9 merged'], $this->rig->lines());
     }
 
     /**

@@ -18,6 +18,11 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Budget\Contract\Usage;
+use Intakt\Core\Budget\Contract\WeeklyBuildShares;
+use Intakt\Core\Budget\Contract\WeeklyUseMeter;
+use Intakt\Core\Budget\Contract\WeeklyUseStart;
+use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -83,6 +88,7 @@ use Intakt\Core\Build\UseCase\BuildTask\StoppedWork;
 use Intakt\Core\Build\UseCase\BuildTask\TaskAdmission;
 use Intakt\Core\Build\UseCase\BuildTask\TaskNotParked;
 use Intakt\Core\Build\UseCase\BuildTask\TaskRunMarker;
+use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
@@ -369,6 +375,12 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
 #[UsesClass(BuildLogin::class)]
+#[UsesClass(WeeklyShareOfBuild::class)]
+#[UsesClass(WeeklyUseStart::class)]
+#[UsesClass(WindowUse::class)]
+#[UsesClass(Usage::class)]
+#[UsesClass(Account::class)]
+#[UsesClass(AccountLogin::class)]
 #[UsesClass(BuildLoginUnprotected::class)]
 #[UsesClass(OneLogin::class)]
 #[UsesClass(DeveloperNotOnClaudeCode::class)]
@@ -496,6 +508,73 @@ final class BuildTaskTest extends TestCase
     private string $jobStartedAt = '';
 
     private string $jobPrompt = '';
+
+    /** @var list<string> */
+    private array $weekEvents = [];
+
+    // Only the output files that differ from a built job's, so null stands for a file the job does not hand back.
+    /**
+     * @param array<string, ?string> $handedBack
+     */
+    #[TestWith([[], BuildStep::HandBackCheck, false], 'a job that built')]
+    #[TestWith([[RunBuildJob::QUESTION => '{"question":"Which name?","choices":["a","b"],"recommendation":"a"}'], BuildStep::BuildJob, true], 'a job that asked')]
+    #[TestWith([[RunBuildJob::BUNDLE => null], BuildStep::BuildJob, false], 'a job that failed')]
+    public function testABuildJobThatEndedRecordsOneShareForTheAccountOfItsLogin(array $handedBack, BuildStep $last, bool $parked): void
+    {
+        foreach ($handedBack as $name => $content) {
+            null === $content ? new Filesystem()->remove($this->output.'/'.$name) : new Filesystem()->dumpFile($this->output.'/'.$name, $content);
+        }
+
+        $this->measureWeeks();
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([$last, $parked], [$outcome->last, $outcome->parked()]);
+        self::assertSame(['start claude_code.team', 'job', 'record claude_code.team 0.05'], $this->weekEvents);
+    }
+
+    public function testABuildJobWhoseEndFailedRecordsNoShare(): void
+    {
+        $this->runner = $this->runnerThatStopsAndFails(null, JobEventNotRecorded::for('job_ended', 'the database is locked'));
+        $this->measureWeeks();
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::BuildJob, $outcome->last);
+        self::assertSame(['start claude_code.team'], $this->weekEvents);
+    }
+
+    // Also when the build comes back to the account it started on, because the sessions between spent another account's week.
+    /**
+     * @param non-empty-list<string> $accounts
+     */
+    #[TestWith([['default', 'team']], 'it ends on another account')]
+    #[TestWith([['default', 'team', 'default']], 'it ends on the account it started on')]
+    public function testABuildThatMovedToAnotherAccountRecordsNoShare(array $accounts): void
+    {
+        $limited = self::createStub(JobRunner::class);
+        $limited->method('run')->willReturn($this->limitedWithoutWork());
+        $this->runner = $this->runnerOfSessions(...[...array_fill(0, count($accounts) - 1, $limited), $this->runner]);
+        $this->measureWeeks();
+        $this->logins = $this->loginsOf(...$accounts);
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildStep::HandBackCheck, $outcome->last);
+        self::assertSame(['start claude_code.default', ...array_fill(0, count($accounts), 'job')], $this->weekEvents);
+    }
+
+    public function testABuildLimitedWithNoOtherAccountFreeRecordsTheShareOfTheOneItRanOn(): void
+    {
+        $this->runner = self::createStub(JobRunner::class);
+        $this->runner->method('run')->willReturn($this->limitedWithoutWork());
+        $this->measureWeeks();
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildJobOutcome::AT_A_LIMIT, $outcome->failure);
+        self::assertSame(['start claude_code.team', 'job', 'record claude_code.team 0.05'], $this->weekEvents);
+    }
 
     public function testARemoteNamingAnotherGitHubRepositoryThanTheConfiguredOneIsRefusedBeforeAnythingIsRecordedPushedOrAskedOfTheForge(): void
     {
@@ -2122,8 +2201,7 @@ final class BuildTaskTest extends TestCase
         $ledger = new InMemoryLedger();
         $sentBack = $this->sentBack($ledger);
         $before = count($this->stepsIn($ledger));
-        $this->logins = self::createStub(AccountLogins::class);
-        $this->logins->method('claudeCode')->willReturnOnConsecutiveCalls(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), ['default', 'team']));
+        $this->logins = $this->loginsOf('default', 'team');
         $this->runner = $this->limitedBefore($this->reworkingRunner());
 
         $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
@@ -2142,7 +2220,7 @@ final class BuildTaskTest extends TestCase
             return new AccountLogin(new Account(Provider::ClaudeCode, 0 === ++$started % 2 ? 'team' : 'default'), 'PLANT-login');
         });
         $this->runner = self::createStub(JobRunner::class);
-        $this->runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]), vendorLimit: new VendorLimit(null)));
+        $this->runner->method('run')->willReturn($this->limitedWithoutWork());
         $ledger = new InMemoryLedger();
 
         $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
@@ -2325,6 +2403,31 @@ final class BuildTaskTest extends TestCase
         $this->remote->remove();
     }
 
+    // The start, the job and the record in one list, because a start read after the job ran would measure nothing.
+    private function measureWeeks(): void
+    {
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, 'team'), 'dummy'));
+        $this->logins = $logins;
+        $meter = self::createStub(WeeklyUseMeter::class);
+        $meter->method('startOf')->willReturnCallback(function (Account $account): WeeklyUseStart {
+            $this->weekEvents[] = 'start '.$account->key();
+
+            $now = new DateTimeImmutable('2026-12-08T10:00:00Z');
+
+            return new WeeklyUseStart($account, $now, new WindowUse(new Usage(20.0, null), $now, 0));
+        });
+        $meter->method('shareSince')->willReturn(0.05);
+        $shares = self::createStub(WeeklyBuildShares::class);
+        $shares->method('record')->willReturnCallback(function (Account $account, float $share): void {
+            $this->weekEvents[] = 'record '.$account->key().' '.$share;
+        });
+        $this->weeklyShares = new WeeklyShareOfBuild($meter, $shares, self::createStub(ManagerRegistry::class), new NullLogger());
+        $this->runner = $this->runnerAfterWhich($this->runner, function (): void {
+            $this->weekEvents[] = 'job';
+        });
+    }
+
     /**
      * @param list<ListedIssue> $issues
      */
@@ -2499,20 +2602,38 @@ final class BuildTaskTest extends TestCase
     // Hands back no pull request text for the first session, because a session with one had finished and its account's limit stopped nothing.
     private function limitedBefore(JobRunner $next): JobRunner
     {
-        $limited = $this->reworkingRunner('e.txt', 'unfinished');
-        $sessions = 0;
-        $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(static function (JobSpec $spec) use ($limited, $next, &$sessions): JobResult {
-            if (1 < ++$sessions) {
-                return $next->run($spec);
-            }
-
-            $stopped = $limited->run($spec);
+        $working = $this->reworkingRunner('e.txt', 'unfinished');
+        $limited = self::createStub(JobRunner::class);
+        $limited->method('run')->willReturnCallback(static function (JobSpec $spec) use ($working): JobResult {
+            $stopped = $working->run($spec);
 
             return new JobResult($stopped->end, OutputFiles::of([RunBuildJob::BUNDLE => (string) $stopped->output->contents(RunBuildJob::BUNDLE)]), vendorLimit: new VendorLimit(null));
         });
 
+        return $this->runnerOfSessions($limited, $next);
+    }
+
+    private function runnerOfSessions(JobRunner ...$sessions): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec) use (&$sessions): JobResult {
+            return (array_shift($sessions) ?? self::fail('the run started one session too many'))->run($spec);
+        });
+
         return $runner;
+    }
+
+    private function limitedWithoutWork(): JobResult
+    {
+        return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]), vendorLimit: new VendorLimit(null));
+    }
+
+    private function loginsOf(string ...$accounts): AccountLogins
+    {
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willReturnOnConsecutiveCalls(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), $accounts));
+
+        return $logins;
     }
 
     // Another writer's commit on the task's branch, because a rework must never push over it.

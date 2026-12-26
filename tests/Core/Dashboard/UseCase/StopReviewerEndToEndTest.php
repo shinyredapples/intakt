@@ -6,11 +6,14 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 
 use Closure;
 use Intakt\Core\Dashboard\Infrastructure\LedgerRounds;
+use Intakt\Core\Dashboard\UseCase\StopReview\ReviewerStops;
 use Intakt\Core\Dashboard\UseCase\StopReview\StopReviewController;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\VerdictParser;
+use Intakt\Core\Review\Domain\RoundReviewer;
+use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\LiveProgress;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
@@ -20,9 +23,12 @@ use Intakt\Core\Review\Infrastructure\ReviewerToolboxFactory;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StreamingFallbacks;
 use Intakt\Core\Review\UseCase\RunReviewRound\LiveRoundProgress;
+use Intakt\Core\Watcher\Contract\ReplacedHeads;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\AgentVendor;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -34,10 +40,12 @@ use Symfony\AI\Platform\Result\ToolCall;
 use Symfony\AI\Platform\Result\ToolCallResult;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
+use Symfony\Component\DomCrawler\Crawler;
 
 // The stop is pressed on the real page while a scripted reviewer works, so the order is forced by the script and nothing is seeded by hand.
 #[Group('persistence')]
 #[CoversClass(StopReviewController::class)]
+#[CoversClass(ReviewerStops::class)]
 #[UsesClass(ReviewerAgent::class)]
 #[UsesClass(ReviewerStopping::class)]
 #[UsesClass(StopRequests::class)]
@@ -48,6 +56,8 @@ final class StopReviewerEndToEndTest extends WebTestCase
     private KernelBrowser $browser;
 
     private RoundFixture $fixture;
+
+    private bool $headReplaced = false;
 
     public function testAStopPostedWhileAScriptedReviewerWorksCancelsItAndThePageShowsStoppedWithNoForm(): void
     {
@@ -86,13 +96,45 @@ final class StopReviewerEndToEndTest extends WebTestCase
         self::assertCount(0, $crawler->filter('form.stop-reviewer'));
     }
 
+    // The other reviewer is delivered inside this one's call, because only that order leaves a paid call running in a round the replaced head already ended.
+    public function testAReviewerStillWorkingInARoundEndedByAReplacedHeadIsStoppedFromThePage(): void
+    {
+        $round = $this->fixture->startAtHead('https://github.com/acme/widget/pull/5958', SampleIdentity::HEAD);
+        [$working, $waiting] = $this->fixture->bus->messages;
+        $page = '/reviews/'.$round.'/record';
+        $during = [];
+
+        $script = function () use ($waiting, $page, &$during): ToolCallResult {
+            $this->headReplaced = true;
+            $this->fixture->deliver($waiting, new VerdictPerRole());
+            $crawler = $this->browser->request('GET', $page);
+            $during = [$crawler->filter('p.round-ending')->text(), $crawler->filter('form.stop-reviewer')->each(static fn (Crawler $form): ?string => $form->attr('action'))];
+            $this->browser->submit($crawler->filter('form.stop-reviewer')->form());
+            self::assertResponseStatusCodeSame(303);
+
+            return new ToolCallResult([new ToolCall('1', 'read_file', ['path' => 'composer.json'])]);
+        };
+
+        $this->fixture->deliver($working, $this->agentScripted($script));
+        $crawler = $this->browser->request('GET', $page);
+
+        $blocked = 'Blocked: '.RoundReviewer::HEAD_REPLACED;
+        self::assertSame([$blocked, [sprintf('/reviews/%s/reviewers/%s/stop', $round, $working->reviewerId)]], $during);
+        self::assertStringContainsString('"id":"reviewer-stopped"', (string) $this->fixture->reviewer($working->reviewerId)->verdictJson());
+        self::assertSame('stopped', $crawler->filter(sprintf('#round-%s-reviewer-%s-state', $round, $working->reviewerId))->text());
+        self::assertSame([$blocked, 0], [$crawler->filter('p.round-ending')->text(), $crawler->filter('form.stop-reviewer')->count()]);
+        self::assertSame(RoundState::Collecting, $this->fixture->round($round)->state());
+    }
+
     protected function setUp(): void
     {
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
         $this->browser->disableReboot();
         // The page reads the round's end from the clock, so it must share the fixture's time or the round is long overdue.
         self::clockAt('2026-10-30 12:00:00 UTC');
-        $this->fixture = new RoundFixture(self::getContainer());
+        $watcher = self::createStub(ReplacedHeads::class);
+        $watcher->method('wasReplaced')->willReturnCallback(fn (): bool => $this->headReplaced);
+        $this->fixture = new RoundFixture(self::getContainer(), replacedHeads: $watcher);
     }
 
     private function agentScripted(Closure $script): AgentVendor
