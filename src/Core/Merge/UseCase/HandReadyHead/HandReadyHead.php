@@ -44,7 +44,7 @@ final readonly class HandReadyHead implements LandingQueue
 
             $this->releaseAnOlderHeadOfTheChange($project, $change->value, $head->hash);
             $this->slots->queue(new ReadyHead($project, $change->value, $head->hash, $this->clock->now()));
-            $this->turns->giveToTheOldest($project);
+            $this->turns->giveToTheNext($project);
         });
     }
 
@@ -93,7 +93,7 @@ final readonly class HandReadyHead implements LandingQueue
         return true === $this->slots->holderOf($project)?->isPreparedMerge($change, $commit);
     }
 
-    // A new commit invalidates the holder's approval, so the slot goes to older waiters first.
+    // A new commit invalidates the holder's approval, so the slot goes to the heads already waiting first.
     private function releaseAnOlderHeadOfTheChange(string $project, string $change, string $head): void
     {
         $holder = $this->slots->holderOf($project);

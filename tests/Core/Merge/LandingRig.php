@@ -10,6 +10,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\BranchCleanup\Infrastructure\CleanupPolicies;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Lanes\Contract\MarkedBlocker;
+use Intakt\Core\Lanes\Infrastructure\LedgerMarkedBlockers;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -18,6 +20,7 @@ use Intakt\Core\Merge\Domain\ReadyHead;
 use Intakt\Core\Merge\Infrastructure\AttemptRecords;
 use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
+use Intakt\Core\Merge\Infrastructure\LandingOrder;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\Infrastructure\StoredLandingBoards;
@@ -131,7 +134,18 @@ final class LandingRig implements MessageBusInterface
 
     public function turns(?Ledger $ledger = null): LandingTurns
     {
-        return new LandingTurns($this->slots(), $ledger ?? $this->ledger, $this, $this->clock, new LandingJobLocks($this->lockFactory));
+        return new LandingTurns($this->slots(), $this->order(), $ledger ?? $this->ledger, $this, $this->clock, new LandingJobLocks($this->lockFactory));
+    }
+
+    public function order(): LandingOrder
+    {
+        return LedgerLandingOrder::over($this->ledger);
+    }
+
+    // As the review lane records it once the forge took both labels.
+    public function markBlocker(string $project, string $change, string $head): void
+    {
+        new LedgerMarkedBlockers($this->ledger, new NullLogger())->record(new MarkedBlocker($project, 12, $change, $head, $this->clock->now()));
     }
 
     public function queue(): HandReadyHead
@@ -229,7 +243,7 @@ final class LandingRig implements MessageBusInterface
 
     public function boards(): StoredLandingBoards
     {
-        return new StoredLandingBoards($this->slots());
+        return new StoredLandingBoards($this->slots(), $this->order());
     }
 
     // Otherwise the re-read sees a moved head, because the checks were confirmed on the handed one.

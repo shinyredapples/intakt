@@ -121,6 +121,17 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     /** @var array<int|string, string> */
     public array $pullBranches = [];
 
+    // The task of each change that has one of its own, with the labels that differ from the shared ones, so one waiting head can be urgent and another not.
+    /** @var array<int|string, int> */
+    public array $issues = [];
+
+    /** @var array<int, Labels> */
+    public array $labelsOfTask = [];
+
+    // Only the heads whose CI differs from the shared answer, because two waiting heads can fail and pass apart.
+    /** @var array<int|string, list<CiRunState>> */
+    public array $ciOfHead = [];
+
     public bool $pullMissing = false;
 
     // Every push to main asked for, also one that was refused, because main alone does not tell how often it was pushed to.
@@ -168,7 +179,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
         $this->reads[] = 'task '.$number;
         $this->failIfUnreachable();
 
-        return new LandingTask($this->taskOpen, $this->taskUpdatedAt, $this->taskLabels);
+        return new LandingTask($this->taskOpen, $this->taskUpdatedAt, $this->labelsOfTask[$number] ?? $this->taskLabels);
     }
 
     public function mainOf(string $project): BranchTip
@@ -183,7 +194,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
     {
         $this->reads[] = 'ci';
         $this->failIfUnreachable();
-        $runs = array_any($this->published, static fn (PreparedMerge $merge): bool => $merge->merged === $head->hash) ? $this->mergedCi : $this->ci;
+        $runs = array_any($this->published, static fn (PreparedMerge $merge): bool => $merge->merged === $head->hash) ? $this->mergedCi : $this->ciOfHead[$head->hash] ?? $this->ci;
         $answer = new CiState(new CommitId($this->ciHead ?? $head->hash), array_map(static fn (CiRunState $state): CiRun => new CiRun(new CiRunOrigin('check', 'pull_request', null), $state, new DateTimeImmutable('2026-12-19T09:30:00+00:00')), $runs));
 
         if ($this->duringCiRead instanceof Closure) {
@@ -195,7 +206,7 @@ final class LandingWorld implements LandingReads, HeadChecks, IssueOfChange, Sta
 
     public function issueOf(string $project, ChangeId $change): ?int
     {
-        return $this->issue;
+        return $this->issues[$change->value] ?? $this->issue;
     }
 
     public function decide(Account $account, int $callsRunning): StartDecision

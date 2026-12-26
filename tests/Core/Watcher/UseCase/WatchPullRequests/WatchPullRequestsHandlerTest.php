@@ -211,6 +211,7 @@ use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead\QueuedSizeHandOvers;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
+use Intakt\Tests\Core\Merge\LedgerLandingOrder;
 use Intakt\Tests\Core\Merge\NothingLands;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -2550,7 +2551,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $holder = $slots->holderOf('alpha');
         self::assertNotNull($holder);
 
-        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+        self::assertTrue(new LandingTurns($slots, LedgerLandingOrder::over($this->sqliteLedger()), $this->sqliteLedger(), $this->busOfUnlandedMerges(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
         $this->tick();
 
         self::assertSame([LedgerEventKind::RoundQueued, LedgerEventKind::HeadPending, LedgerEventKind::VerdictsStale], $this->ledger->kinds());
@@ -4914,7 +4915,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $slots = new LandingSlots($this->entities->getConnection());
         // A bus without handlers, because the landing job itself is not under test here.
-        $landing = new HandReadyHead($slots, new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks()), $this->clock);
+        $landing = new HandReadyHead($slots, new LandingTurns($slots, LedgerLandingOrder::over($this->sqliteLedger()), $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks()), $this->clock);
         $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
         $this->reviewLane = $this->pushedHeads($landing);
         $this->handler = $this->handler();
@@ -4942,7 +4943,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
     {
         $holder = $slots->holderOf('alpha');
         self::assertNotNull($holder);
-        self::assertTrue(new LandingTurns($slots, $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
+        self::assertTrue(new LandingTurns($slots, LedgerLandingOrder::over($this->sqliteLedger()), $this->sqliteLedger(), new MessageBus(), $this->clock, $this->landingLocks())->releaseTurn($holder, LandingRelease::MergedHeadCiFailed));
     }
 
     private function deliverTheUnlandedMerge(string $merge = self::NEXT_GREEN): void

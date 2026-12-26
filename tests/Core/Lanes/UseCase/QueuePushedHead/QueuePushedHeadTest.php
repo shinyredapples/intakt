@@ -126,7 +126,7 @@ final class QueuePushedHeadTest extends KernelTestCase
             $manager = $this->managerOn($pusher);
             new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
             $rig = new LandingRig(self::getContainer());
-            $landing = new HandReadyHead(new LandingSlots($pusher), new LandingTurns(new LandingSlots($pusher), $rig->ledger, $rig, $rig->clock, new LandingJobLocks($rig->lockFactory)), $rig->clock);
+            $landing = new HandReadyHead(new LandingSlots($pusher), new LandingTurns(new LandingSlots($pusher), $rig->order(), $rig->ledger, $rig, $rig->clock, new LandingJobLocks($rig->lockFactory)), $rig->clock);
             $landing->handReadyHead('alpha', new ChangeId('7'), new CommitId(self::HEAD));
             $landing->handReadyHead('alpha', new ChangeId('8'), new CommitId(self::OTHER));
             $slots = new LandingSlots($lander);
