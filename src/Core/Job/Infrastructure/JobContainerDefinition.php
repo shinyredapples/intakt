@@ -83,7 +83,8 @@ final readonly class JobContainerDefinition
         return [
             'ReadonlyRootfs' => true,
             // The job's own ids and mode 0700, because Docker otherwise gives the tmpfs the mode of the folder it creates for WorkingDir, root's 755, and the job could not write its work area (#4700).
-            'Tmpfs' => [JobSpec::WORK_AREA => sprintf('rw,nosuid,nodev,uid=%d,gid=%d,mode=0700', ...$this->idsOfTheJob())],
+            // Exec by name, because Docker otherwise mounts a tmpfs noexec and no job could run a script of the project's clone; the job runs code it is given anyway, so noexec would protect nothing (#6011).
+            'Tmpfs' => [JobSpec::WORK_AREA => sprintf('rw,exec,nosuid,nodev,uid=%d,gid=%d,mode=0700', ...$this->idsOfTheJob())],
             'Mounts' => [...array_map($this->inputMountOf(...), $spec->inputs), $this->outputMountOf($outputDirectory), ...$this->keptMountOf($spec)],
             // Swap equal to memory, so a runaway job is killed at its limit instead of swapping.
             'Memory' => $spec->limits->memoryBytes,
