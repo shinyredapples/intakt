@@ -16,11 +16,13 @@ use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpNotRecorded;
 use Intakt\Core\Review\Contract\GlobCannotBeEvaluated;
 use Intakt\Core\Review\Contract\LandingCatchUps;
+use Intakt\Core\Review\Contract\ReviewTermMalformed;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewEventNotRecorded;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Override;
 use Psr\Log\LoggerInterface;
 
@@ -63,13 +65,23 @@ final readonly class RecordLandingCatchUps implements LandingCatchUps
         }
     }
 
-    // The newest one, because a later round of the same head replaces the verdicts of an earlier one. A round whose head cannot be read is passed over, because a throw here would keep the landing from ever being recorded.
+    // The newest one, because a later round of the same head replaces the verdicts of an earlier one.
     private function roundThatJudged(ChangeLanded $landed): ?ReviewRound
     {
         return array_find(
             $this->rounds->ofEverySpelling($landed->project, $landed->change),
-            static fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $round->headHash() === $landed->reviewedHead,
+            fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $this->readableHeadOf($round) === $landed->reviewedHead,
         );
+    }
+
+    // Null also for a damaged identity, because a throw here would keep the landing from ever being recorded.
+    private function readableHeadOf(ReviewRound $round): ?string
+    {
+        try {
+            return $round->headHash();
+        } catch (CommitIdMalformed|ReviewTermMalformed) {
+            return null;
+        }
     }
 
     // By the project's own build rule, so one list says what is sensitive. A change that cannot be judged counts as sensitive, because the landing must not wait for it and an early catch-up costs nothing.

@@ -157,6 +157,31 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame(['catch_up_owed', 'head_landed'], $this->catchUpHistory());
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function identitiesWithoutAReadableHead(): iterable
+    {
+        $commit = str_repeat('a', 40);
+
+        yield 'fewer parts than an identity has' => [$commit];
+        yield 'a head that is no commit' => ['main.'.$commit.'.task.check.panel'];
+        yield 'terms that are empty' => [$commit.'.'.$commit.'...'];
+    }
+
+    #[DataProvider('identitiesWithoutAReadableHead')]
+    public function testANewerJudgedRoundWhoseHeadCannotBeReadHidesNeitherTheLandingNorItsDueCatchUp(string $identity): void
+    {
+        $round = $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), []));
+        self::assertSame(1, $this->rig->connection()->update('review_round', ['verdict_identity' => $identity], ['round_number' => 2]));
+
+        $this->landTheApprovedHead();
+
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due'], $this->catchUpHistory());
+        self::assertSame([$round], array_column($this->payloads(LedgerEventKind::CatchUpDue), 'round'));
+    }
+
     public function testEachReviewerASubstituteReplacedGetsOneDueCatchUp(): void
     {
         $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT, 'Look at part 2.']));
