@@ -72,7 +72,7 @@ The semaphore's key is `VendorAccountLimit::semaphoreKey(<provider>)` (`vendor-a
 
 `SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
 
-A `ReviewJobFailed` with an account error is turned into the same exceptions by that error (`TypedProviderFailure`), once the job's usage is settled; without one it is thrown as it is ([Review job](review-job.md#account-errors-of-a-codex-job)).
+A `ReviewJobFailed` with an account error is turned into the same exceptions by that error (`TypedProviderFailure`), once the job's usage is settled; without one it is thrown as it is ([Review job](review-job.md#account-errors-of-a-job)).
 
 The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text.
 
