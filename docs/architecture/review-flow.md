@@ -400,7 +400,7 @@ When the `codex` events of such an answer show an expired token, the job runs on
 
 ## Checks a reviewer runs
 
-A head Intakt builds keeps its gating checks, as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has none; its author checks it.
+A head Intakt builds keeps its gating checks: the pre-push [check job](check-job.md) runs `bin/check --fast --skip=tests` (`PhpGateSteps::CHECK`), every gate of the fast check but the tests, and CI runs the whole check, tests included, on the pushed head. A local change has none; its author checks it.
 
 The check job records its result for the head it checked: the verdict, the duration and, when the output of its last step holds `bin/check`'s result line, the passed gates and the optional test count ([The recorded result](check-job.md#the-recorded-result)). Only the last step's output is read; a readable result line followed by other output still counts.
 

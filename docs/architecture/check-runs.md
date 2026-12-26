@@ -2,7 +2,7 @@
 
 Issue #4311 (part 3 of #4280, decision D4 of #2602). This counter shows how many check jobs Intakt's own pre-push check started for a task, and how long those jobs ran. The pre-push check is the step of [`intakt:build:task`](build-task.md) that gates a head before it is pushed. The figures can be compared before and after a change to how builders check.
 
-The pre-push check runs the project's check in a [check job](check-job.md) (for the PHP gate, `composer install` and `bin/check --fast`). It is distinct from CI's full `bin/check` on the pushed head, which this counter does not see.
+The pre-push check runs the project's check in a [check job](check-job.md) (for the PHP gate, `composer install` and `bin/check --fast --skip=tests`, every gate of the fast check but the tests). A full check run on this page is one whole run of that job. It is distinct from CI's full `bin/check` on the pushed head, which runs the tests and which this counter does not see.
 
 ## Where the figures come from
 

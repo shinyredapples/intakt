@@ -93,9 +93,9 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    A disk below a floor after the build job therefore does not stop this step. Then `UseCase/BuildTask/PrePushCheck` has `HandBackFile` write the same bundle to a new file and build the same `HandBack`, then calls `CheckJobs::run(CheckJob)`, the HandBack module's contract for the [check job](check-job.md) of `intakt:check:run` (implemented by `RunCheckJob`), with `<image>`.
 
-   It passes no configured command, so the gate's own steps run: `composer install` and `bin/check --fast` for the PHP gate, with an empty Composer cache. It passes no path named by the plan either, because neither a project's check command nor plan approval is configured yet.
+   It passes no configured command, so the gate's own steps run: `composer install` and `bin/check --fast --skip=tests` for the PHP gate (every gate of the fast check but the tests, which CI runs on the pushed head), with an empty Composer cache. It passes no path named by the plan either, because neither a project's check command nor plan approval is configured yet.
 
-   A saved install of the checked tree's lock files and platform ([when a check reuses one](check-job.md#in-short)), made through the gate's [dependency step](check-job.md#the-gate-plugin), may be copied in first, but it replaces neither step: `composer install` and `bin/check --fast` still run after the copy, and the install makes the generated files for the check's own clone.
+   A saved install of the checked tree's lock files and platform ([when a check reuses one](check-job.md#in-short)), made through the gate's [dependency step](check-job.md#the-gate-plugin), may be copied in first, but it replaces neither step: `composer install` and `bin/check --fast --skip=tests` still run after the copy, and the install makes the generated files for the check's own clone.
 
    `RunCheckJob` runs `CheckHandBack` again on the same bundle and the updated mirror. The hand-back check moves no ref of the mirror, but neither it nor `RunCheckJob` holds the mirror's lock (`UpdateMirror` takes `git-mirror-<project>` only to publish a new mirror), so another operation on the same mirror, for example another run's update of the project's mirror, can move its refs between the two checks.
 
