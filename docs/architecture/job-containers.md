@@ -131,7 +131,7 @@ No real login has been tried through the gateway, and no engine has run the imag
 
 ### Refused requests
 
-Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). After the job's container is removed, `EgressProxy::recordedRefusals()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
+Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). The login gateway's [limit lines](#the-login-gateway) go to the same log. After the job's container is removed, `EgressProxy::around()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
 
 ```
 1762855200.123      0 192.0.2.3 TCP_DENIED/403 3924 CONNECT outside.example:443 - HIER_NONE/- text/html
