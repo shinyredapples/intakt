@@ -357,6 +357,14 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         $this->addToTheListing($address, $this->head);
     }
 
+    private function entities(): EntityManagerInterface
+    {
+        $entities = self::getContainer()->get(EntityManagerInterface::class);
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+
+        return $entities;
+    }
+
     private function addToTheListing(string $address, string $head): void
     {
         $this->entities()->persist(new SeenChange('widget', $address, new OpenChange(new ChangeId($address), new CommitId($head), new DateTimeImmutable('2026-11-25T08:00:00+00:00'))));
@@ -429,12 +437,12 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         return $lines;
     }
 
-    private function entities(): EntityManagerInterface
+    private function ledger(): Ledger
     {
-        $entities = self::getContainer()->get(EntityManagerInterface::class);
-        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
 
-        return $entities;
+        return $ledger;
     }
 
     private function redactor(): Redactor
@@ -443,13 +451,5 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Redactor::class, $redactor);
 
         return $redactor;
-    }
-
-    private function ledger(): Ledger
-    {
-        $ledger = self::getContainer()->get(Ledger::class);
-        self::assertInstanceOf(Ledger::class, $ledger);
-
-        return $ledger;
     }
 }
