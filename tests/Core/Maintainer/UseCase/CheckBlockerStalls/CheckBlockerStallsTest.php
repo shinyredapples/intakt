@@ -699,6 +699,6 @@ final class CheckBlockerStallsTest extends KernelTestCase
     {
         $rounds = new RoundLedgerReading($ledger, $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
 
-        return new StoredHoldingFindings($this->fixture->transactions(), new StalledRounds(), $this->fixture->escalationsOfChange(), $this->fixture->changeRequests($ledger),new WatchedHeads($ledger), $this->fixture->findingStore(), $rounds);
+        return new StoredHoldingFindings($this->fixture->transactions(), new StalledRounds(), $this->fixture->escalationsOfChange(), $this->fixture->changeRequests($ledger), new WatchedHeads($ledger), $this->fixture->findingStore(), $rounds);
     }
 }

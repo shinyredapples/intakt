@@ -238,6 +238,6 @@ final class StoredHoldingFindingsTest extends KernelTestCase
     {
         $ledger = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
 
-        return new StoredHoldingFindings($this->fixture->transactions(), $this->stalls, $this->fixture->escalationsOfChange(), $this->fixture->changeRequests(),new WatchedHeads($this->fixture->ledger()), $this->fixture->findingStore(), $ledger);
+        return new StoredHoldingFindings($this->fixture->transactions(), $this->stalls, $this->fixture->escalationsOfChange(), $this->fixture->changeRequests(), new WatchedHeads($this->fixture->ledger()), $this->fixture->findingStore(), $ledger);
     }
 }
