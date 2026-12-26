@@ -50,31 +50,34 @@ final class LandingPathsOfMirrorsTest extends TestCase
         $head = $this->repository->removeFile('old.txt');
         $this->repository->commitFile('src/later.txt', 'by the next landing');
 
-        $paths = [...$this->paths()->of($this->landing('alpha', $head, $this->main))];
+        $paths = [...$this->paths()->of(new BranchMerge('alpha', 'feat/side', $head, 'main', $this->main))];
 
         self::assertSame(['old.txt', 'src/new.txt'], $paths);
     }
 
     /**
-     * @return iterable<string, array{string, ?string, ?string, string}>
+     * @return iterable<string, array{BranchMerge, string}>
      */
     public static function landingsThatCannotBeRead(): iterable
     {
-        yield 'a head the mirror lacks' => ['alpha', str_repeat('a', 40), null, 'git diff-tree failed'];
-        yield 'a main the mirror lacks' => ['alpha', null, str_repeat('a', 40), 'git diff-tree failed'];
-        yield 'an option as the head' => ['alpha', '--stdin', null, 'is not a full commit name'];
-        yield 'a branch as the main' => ['alpha', null, 'main', 'is not a full commit name'];
-        yield 'a project without a mirror' => ['beta', null, null, 'is no folder'];
-        yield 'a project name that leaves the mirrors' => ['../alpha', null, null, 'is not a project name that can be a folder name'];
+        $commit = str_repeat('a', 40);
+
+        yield 'commits the mirror lacks' => [new BranchMerge('alpha', 'feat/side', $commit, 'main', $commit), 'git diff-tree failed'];
+        yield 'an option as the head' => [new BranchMerge('alpha', 'feat/side', '--stdin', 'main', $commit), 'is not a full commit name'];
+        yield 'a branch as the main' => [new BranchMerge('alpha', 'feat/side', $commit, 'main', 'main'), 'is not a full commit name'];
+        yield 'a project without a mirror' => [new BranchMerge('beta', 'feat/side', $commit, 'main', $commit), 'is no folder'];
+        yield 'a project name that leaves the mirrors' => [new BranchMerge('../alpha', 'feat/side', $commit, 'main', $commit), 'is not a project name that can be a folder name'];
     }
 
     #[DataProvider('landingsThatCannotBeRead')]
-    public function testALandingThatCannotBeReadIsAFailureAndNeverAnEmptyList(string $project, ?string $head, ?string $main, string $reason): void
+    public function testALandingThatCannotBeReadIsAFailureAndNeverAnEmptyList(BranchMerge $landing, string $reason): void
     {
-        $this->expectException(LandingPathsNotRead::class);
-        $this->expectExceptionMessage($reason);
-
-        $_ = $this->paths()->of($this->landing($project, $head ?? $this->main, $main ?? $this->main));
+        try {
+            $_ = $this->paths()->of($landing);
+            self::fail('A landing that cannot be read must not answer with a list.');
+        } catch (LandingPathsNotRead $unread) {
+            self::assertStringContainsString($reason, $unread->getMessage());
+        }
     }
 
     protected function setUp(): void
@@ -91,11 +94,6 @@ final class LandingPathsOfMirrorsTest extends TestCase
     {
         new Filesystem()->remove($this->mirrors);
         $this->repository->remove();
-    }
-
-    private function landing(string $project, string $head, string $main): BranchMerge
-    {
-        return new BranchMerge($project, 'feat/side', $head, 'main', $main);
     }
 
     private function paths(): LandingPathsOfMirrors

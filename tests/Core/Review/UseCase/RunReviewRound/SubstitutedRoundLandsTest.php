@@ -62,12 +62,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
-use Psr\Log\LoggerInterface;
-use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\ApplicationTester;
-use Symfony\Component\ErrorHandler\BufferingLogger;
 
 // On the tables the migrations build, with a head on a bare remote and scripted reviewers, because only the whole path shows that a round a substitute completed leaves nothing that holds a handed head back; the landing's checks are scripted green, whatever status the round published (test_gpt_substitute.py).
 #[Group('persistence')]
@@ -215,15 +212,14 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     public function testAChangeWhoseSensitivityCannotBeJudgedStillLandsAndCountsAsSensitive(bool $readable, array $routing): void
     {
         $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
-        $log = new BufferingLogger();
         $paths = $readable ? $this->landingPaths() : new LandingPathsOfMirrors(new ChangedPaths(new HardenedGit()), new Mirrors($this->git->work->path.'/no-mirrors'));
-        $this->rig->catchUps = $this->catchUpsOver($this->fixture->ledger(), $paths, new ConfiguredBuildRouting($routing, new ModelRouting()), $log);
+        $this->rig->catchUps = $this->catchUpsOver($this->fixture->ledger(), $paths, new ConfiguredBuildRouting($routing, new ModelRouting()));
 
         $this->landTheApprovedHead();
 
         self::assertSame($this->head, $this->git->tipOf('main'));
         self::assertSame([true], array_column($this->payloads(LedgerEventKind::CatchUpDue), 'sensitive'));
-        self::assertSame(['warning'], array_column($log->cleanLogs(), 0));
+        self::assertSame(['warning'], array_column($this->fixture->log->cleanLogs(), 0));
     }
 
     // Killed between the push and its record, because that is where a second worker finds the landing and the first one comes back to it.
@@ -249,7 +245,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $refusing = new KindRefusingLedger($this->fixture->ledger());
         $refusing->refused = LedgerEventKind::CatchUpDue;
-        $this->rig->catchUps = $this->catchUpsOver($refusing, $this->landingPaths(), $this->routing(), new NullLogger());
+        $this->rig->catchUps = $this->catchUpsOver($refusing, $this->landingPaths(), $this->routing());
         $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
         $job = $this->rig->queued[0];
 
@@ -395,40 +391,9 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return new ConfiguredBuildRouting(self::ROUTING, new ModelRouting());
     }
 
-    private function catchUpsOver(Ledger $ledger, LandingPaths $paths, BuildRouting $routing, LoggerInterface $log): RecordLandingCatchUps
+    private function catchUpsOver(Ledger $ledger, LandingPaths $paths, BuildRouting $routing): RecordLandingCatchUps
     {
-        return new RecordLandingCatchUps($this->fixture->transactions(), $this->fixture->recordingLedger($ledger), $paths, $routing, $log);
-    }
-
-    // In append order, so a test sees that nothing is due before its landing is recorded.
-    /**
-     * @return list<string>
-     */
-    private function catchUpHistory(): array
-    {
-        $kinds = $this->fixture->ledger()->readOfKinds(LedgerEventKind::CatchUpOwed, LedgerEventKind::HeadLanded, LedgerEventKind::CatchUpDue);
-
-        return array_values(array_map(static fn (RecordedEvent $recorded): string => $recorded->event->kind->value, iterator_to_array($kinds)));
-    }
-
-    /**
-     * @return array<string, bool|string>
-     */
-    private function dueCatchUp(string $round, string $role, string $reviewer): array
-    {
-        return [
-            'round' => $round,
-            'reviewer' => $reviewer,
-            'role' => $role,
-            'tier' => 'standard',
-            'project' => MergeScenario::PROJECT,
-            'change' => self::PULL,
-            'reviewed_head' => $this->head,
-            'main' => $this->main,
-            'landed' => $this->head,
-            'landed_at' => '2026-12-19T10:00:00+00:00',
-            'sensitive' => false,
-        ];
+        return new RecordLandingCatchUps($this->fixture->transactions(), $this->fixture->recordingLedger($ledger), $paths, $routing, $this->fixture->log);
     }
 
     private function startedRound(): string
@@ -521,6 +486,37 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private function rejection(): Verdict
     {
         return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null)], [], []);
+    }
+
+    /**
+     * @return array<string, bool|string>
+     */
+    private function dueCatchUp(string $round, string $role, string $reviewer): array
+    {
+        return [
+            'round' => $round,
+            'reviewer' => $reviewer,
+            'role' => $role,
+            'tier' => 'standard',
+            'project' => MergeScenario::PROJECT,
+            'change' => self::PULL,
+            'reviewed_head' => $this->head,
+            'main' => $this->main,
+            'landed' => $this->head,
+            'landed_at' => '2026-12-19T10:00:00+00:00',
+            'sensitive' => false,
+        ];
+    }
+
+    // In append order, so a test sees that nothing is due before its landing is recorded.
+    /**
+     * @return list<string>
+     */
+    private function catchUpHistory(): array
+    {
+        $kinds = $this->fixture->ledger()->readOfKinds(LedgerEventKind::CatchUpOwed, LedgerEventKind::HeadLanded, LedgerEventKind::CatchUpDue);
+
+        return array_values(array_map(static fn (RecordedEvent $recorded): string => $recorded->event->kind->value, iterator_to_array($kinds)));
     }
 
     private function migrateAnEmptyDatabase(): void

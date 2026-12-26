@@ -17,7 +17,6 @@ use Intakt\Core\Review\Contract\CatchUpNotRecorded;
 use Intakt\Core\Review\Contract\GlobCannotBeEvaluated;
 use Intakt\Core\Review\Contract\LandingCatchUps;
 use Intakt\Core\Review\Domain\ReviewRound;
-use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewEventNotRecorded;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
