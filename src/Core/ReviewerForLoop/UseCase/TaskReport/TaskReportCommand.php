@@ -10,7 +10,6 @@ use Intakt\Core\ReviewerForLoop\Domain\LoopTaskReport;
 use Intakt\Core\ReviewerForLoop\Domain\MergedTasks;
 use Intakt\Core\ReviewerForLoop\Domain\TaskOutcomes;
 use Intakt\Core\ReviewerForLoop\Domain\TaskReport;
-use Intakt\Core\ReviewerForLoop\Domain\TaskTokens;
 use Intakt\Core\ReviewerForLoop\Domain\Week;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LedgerTaskReport;
 use Intakt\Core\ReviewerForLoop\Infrastructure\LoopTasks;
@@ -27,12 +26,11 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 #[AsCommand(name: 'intakt:reviewer-for-loop:task-report', description: 'Print the week\'s builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task Intakt built in a project, from the ledger and the forge, and with --loop another loop\'s beside them')]
 final readonly class TaskReportCommand
 {
-    private const string NONE = '-';
-
     public function __construct(
         private LedgerTaskReport $reports,
         private LoopTasks $loopTasks,
         private LoopSection $loopSection,
+        private FiguresInWords $figures,
         private ClockInterface $clock,
     ) {
     }
@@ -101,37 +99,20 @@ final readonly class TaskReportCommand
             '#'.$task->task,
             $task->builds,
             $task->sendBacks,
-            $this->causes($task->handOversByCause),
-            $task->merged->cycles ?? self::NONE,
-            $this->tokens($task->merged?->tokens),
+            $this->figures->causes($task->handOversByCause),
+            $task->merged->cycles ?? FiguresInWords::NONE,
+            $this->figures->tokens($task->merged?->tokens),
         ], $tasks));
 
         $io->writeln(sprintf('tasks: %d; builds: %d; send-backs: %d; hand-overs: %d', count($tasks), $report->builds(), $report->sendBacks(), array_sum($report->handOversByCause())));
-        $io->writeln(sprintf('hand-overs by cause: %s', $this->causes($report->handOversByCause())));
+        $io->writeln(sprintf('hand-overs by cause: %s', $this->figures->causes($report->handOversByCause())));
         $io->writeln($this->mergedLine($report->merged));
-    }
-
-    /**
-     * @param array<string, int> $handOversByCause
-     */
-    private function causes(array $handOversByCause): string
-    {
-        return [] === $handOversByCause ? 'none' : implode(', ', array_map(static fn (string $cause, int $count): string => sprintf('%s %d', $cause, $count), array_keys($handOversByCause), $handOversByCause));
-    }
-
-    private function tokens(?TaskTokens $tokens): string
-    {
-        if (!$tokens instanceof TaskTokens) {
-            return self::NONE;
-        }
-
-        return $tokens->complete ? (string) $tokens->count : 'at least '.$tokens->count;
     }
 
     private function mergedLine(MergedTasks $merged): string
     {
         $cycles = $merged->cyclesPerTask();
 
-        return sprintf('merged tasks: %d; cycles to merge per merged task: %s; tokens per merged task: %s', $merged->count(), null === $cycles ? self::NONE : sprintf('%.1f', $cycles), $this->tokens($merged->tokensPerTask()));
+        return sprintf('merged tasks: %d; cycles to merge per merged task: %s; tokens per merged task: %s', $merged->count(), null === $cycles ? FiguresInWords::NONE : sprintf('%.1f', $cycles), $this->figures->tokens($merged->tokensPerTask()));
     }
 }

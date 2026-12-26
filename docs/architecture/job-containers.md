@@ -24,7 +24,7 @@
 | Setting | Value | Why |
 |---|---|---|
 | `ReadonlyRootfs` | `true` | nothing outside the work area, the output directory and a kept folder can be written |
-| `Tmpfs` | `/work` (`rw,nosuid,nodev,uid=<uid>,gid=<gid>,mode=0700`, the ids of `User`) | the work area, gone with the container, and only the job's own: Docker otherwise gives the tmpfs the mode of the folder it creates for `WorkingDir` in an image without `/work`, root's 755, and the job could not write (#4700) |
+| `Tmpfs` | `/work` (`rw,exec,nosuid,nodev,uid=<uid>,gid=<gid>,mode=0700`, the ids of `User`) | `exec`, because Docker otherwise mounts a tmpfs `noexec` and no job could run a script of the project, such as `bin/check` (exit code 126, #6011); the job runs code it is given anyway, so `noexec` would protect nothing. The work area, gone with the container, and only the job's own: Docker otherwise gives the tmpfs the mode of the folder it creates for `WorkingDir` in an image without `/work`, root's 755, and the job could not write (#4700) |
 | `Entrypoint` | `/bin/sh -c <docker/job/start-check.sh> intakt-start-check <mark>`, the script's text read from the project folder for each job, and a mark of 32 hex digits from `random_bytes()`, new for every run | the [start check](#start-check) runs before the job's command in any image with a POSIX shell; the image's own entrypoint is not used |
 | `Cmd` | the inputs' container paths, `--`, then the job's command | the start check checks each input, then runs the command with `exec` |
 | `Env` | `HOME=/work`, `TMPDIR=/work`, `INTAKT_JOB_ID=<id>`, `INTAKT_JOB_OUTPUT=/output` only, with a kept folder `INTAKT_JOB_KEPT=/kept`, and with an allowlist `INTAKT_JOB_EGRESS=<hosts, space-separated>` and `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` set to `http://egress-proxy:3128` | a wiped home and own caches per job, no credential |
@@ -124,6 +124,12 @@ The two come from Claude Code 2.1.354, the version of the job image, run with a 
 
 The gateway answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
+**A vendor limit (#4169).** The gateway sees the vendor's real answer, which the job cannot forge. When `POST /v1/messages` gets a 429, it writes `login gateway: the vendor limits the account until <seconds since 1970>` to standard output, or `with no end named`. The end comes from `retry-after` in seconds, else from `anthropic-ratelimit-unified-reset`.
+
+A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 limit lines are written, so a job cannot flood the log.
+
+`EgressLog::limitIn()` takes the last of these lines, and `JobResult::$vendorLimit` holds a `VendorLimit` (its `resetsAt`, or null) only while a limit still stood when the job ended.
+
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 
 #### The owner's check
@@ -141,7 +147,7 @@ Nothing in the code waits for the check: an automated build (#5976) and a Claude
 
 ### Refused requests
 
-Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). After the job's container is removed, `EgressProxy::recordedRefusals()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
+Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). The login gateway's [limit lines](#the-login-gateway) go to the same log. After the job's container is removed, `EgressProxy::around()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
 
 ```
 1762855200.123      0 192.0.2.3 TCP_DENIED/403 3924 CONNECT outside.example:443 - HIER_NONE/- text/html
@@ -258,6 +264,10 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid` and installs `ca-certificates`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
-`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, and a start without a usable pass and login.
+`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, the lines about a vendor limit, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.
+
+The need for the work area's `exec` comes from a run that issue #6011 records, made on a real engine before the option was in this code: release v0.5.39 without `exec` ended `bin/check` with `Permission denied` and exit code 126, and with `exec` added and nothing else changed `bin/check --fast` ran all its gates.
+
+The definition as it is now has not run on a real engine yet. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.

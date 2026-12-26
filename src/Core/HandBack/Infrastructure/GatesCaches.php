@@ -29,7 +29,7 @@ final readonly class GatesCaches
 
     public const string ENTRY = 'entry.json';
 
-    // A few and not one, because the newest entry can come from a check that ended before an analyser wrote its results.
+    // A few and not one, because a change of the gates gives main another key, and a branch with the earlier gates still starts from the entry of its own.
     public const int KEPT = 3;
 
     // The commit of main whose check last ended, beside the project's entries, because a check that saved nothing leaves no entry to tell it by.
@@ -101,9 +101,10 @@ final readonly class GatesCaches
         $this->markEndedCheck($repository, $commit);
     }
 
+    // Under the key's version too, because the newest entry of any key and the mark of an ended check are both read without a key.
     private function projectFolderOf(string $repository): string
     {
-        return $this->directory.'/'.hash('sha256', $repository);
+        return $this->directory.'/'.GatesCacheKey::VERSION.'-'.hash('sha256', $repository);
     }
 
     // Published by one rename, so no folder under an entry's name ever holds a partial cache.

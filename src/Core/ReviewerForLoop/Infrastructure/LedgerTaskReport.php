@@ -7,7 +7,6 @@ namespace Intakt\Core\ReviewerForLoop\Infrastructure;
 use Intakt\Core\Build\Contract\BuildRows;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\BuildStepOutcome;
-use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -19,9 +18,6 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 
 final readonly class LedgerTaskReport
 {
-    public const string RECURRING_P1 = 'recurring_p1';
-    public const string UNREADABLE = 'unreadable';
-
     public function __construct(
         private LedgerTaskEvents $events,
         private LedgerMergedTasks $merged,
@@ -113,7 +109,7 @@ final readonly class LedgerTaskReport
                 continue;
             }
 
-            $cause = $this->causeOf($event->recorded);
+            $cause = HandOverCause::of($event->recorded);
 
             if (null === $cause || isset($standing[$event->task][$cause]) || $this->isOvertaken($event->recorded, $newestStep[$event->task] ?? null)) {
                 continue;
@@ -127,24 +123,6 @@ final readonly class LedgerTaskReport
         }
 
         return $handOvers;
-    }
-
-    private function causeOf(RecordedEvent $recorded): ?string
-    {
-        return match ($recorded->event->kind) {
-            LedgerEventKind::TaskHandedOver, LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver => $this->recordedCauseOf($recorded),
-            LedgerEventKind::HeadSplitRequested => OutcomeCause::SplitTier->value,
-            LedgerEventKind::RecurringP1HandedOver => self::RECURRING_P1,
-            default => null,
-        };
-    }
-
-    // Only a plain name, because free text could carry a limit or a reset time into the report; still counted, so no hand-over goes missing unseen.
-    private function recordedCauseOf(RecordedEvent $recorded): string
-    {
-        $cause = PayloadFields::of($recorded)->text('cause') ?? '';
-
-        return 1 === preg_match('/^[a-z][a-z_-]{0,39}$/D', $cause) ? $cause : self::UNREADABLE;
     }
 
     // A build recorded between the decision and its row belongs to the next outcome, so nobody was told of this one.

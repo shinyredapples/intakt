@@ -118,7 +118,7 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 
 **Spent Claude Code plan** (#5990). When a `claude_code` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJobAnswer::showsASpentClaudeCodePlan()` reads the last `result` event of `answer`. Only `is_error` true together with `api_error` `usage_limit_reached` counts, as in a captured result (`tests/Core/Review/Infrastructure/fixtures/claude-code-spent-plan.jsonl`). The text, the `subtype` (`success` here too) and the HTTP status alone decide nothing.
 
-`JobAccountErrors::afterASpentClaudeCodePlan()` then logs `Account {account} failed.` at warning level, cools the account until the plan resets (`AccountCooldowns::coolDownUntilPlanResets()`) and adds a `RateLimitExceededException` to the job's failure. The reset time in the text is not read. Any other error of that CLI, a lost login too, cools nothing and fails the reviewer.
+`JobAccountErrors::afterASpentClaudeCodePlan()` then logs `Account {account} failed.` at warning level, cools the account until the plan resets (`AccountCooldowns::coolDownUntilPlanResets()`) and adds a `RateLimitExceededException` to the job's failure. It hands on the result's text, which can name the reset. Any other error of that CLI, a lost login too, cools nothing and fails the reviewer.
 
 **Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJob` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). `JobAccountErrors` hands each distinct message to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
 
@@ -129,6 +129,10 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 - **Spent plan:** with a substitute on the tier or another free account of the provider, the reviewer starts again at once in the same round; a substitute owes a catch-up review. Otherwise it waits until an account is free, and the round stays open.
 - **Lost login, or a model outside the plan (Codex only):** `EveryKeyRejected` when every Codex account is rejected, `KeyRejected` when another account is free, or `EveryAccountCoolingDown` when another one only cools down. So the reviewer goes to a substitute or the free account, or waits; with neither, it fails as `ProviderRejectedTheKey`.
 - **No stored cooldown:** when the cooldown cannot be stored, the failure carries no account error and fails the reviewer in its fixed words, because a new start would meet the same account at once.
+
+**How long a spent plan cools the account** (#5983). `AccountCooldowns::coolDownUntilPlanResets()` gets the CLI's message. The cooldown lasts until the reset of a window the measured readings show as spent, else until the date in that message, else 60 seconds, and at most a day.
+
+A date that cannot be read, or that is not ahead, counts as missing. Codex names its date without a zone, so `review.sh` runs the CLI in UTC and Intakt reads it as UTC. Claude Code names the zone itself. [AI providers](ai-providers.md) lists the forms that are read.
 
 **Expired Codex token.** The backend can expire an access token about 50 hours after its refresh, well before the seven-day age rule. When one of those messages is `unexpected status 401 Unauthorized: ` followed by a JSON body whose `error.code` is `token_expired` (`ReviewJobAnswer::anExpiredCodexTokenAmong()`), `ReviewJob` cools nothing down and throws `CodexTokenExpired`. It holds the job's failure, the login and the redacted messages. Any other 401, a nested code or a body that is no JSON stays a lost login.
 
@@ -184,7 +188,7 @@ Then the script sets `nounset` and `noglob`. A shell with `noexec`, or with `one
 
 What the CLI itself writes to its errors stays in the raw log, of which `ReviewJob` reports a refusal's reason only, redacted.
 
-1. **Environment.** Every exported `GIT_*` variable is unset before the first git call (the image may set `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT` and the like), and so is `NODE_OPTIONS`, which would load code into the CLI (`BASH_ENV` is unset above). Only `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_ATTR_NOSYSTEM=1` are set, so git reads no global or system settings and no system attributes file.
+1. **Environment.** Every exported `GIT_*` variable is unset before the first git call (the image may set `GIT_DIR`, `GIT_WORK_TREE`, `GIT_INDEX_FILE`, `GIT_CONFIG_COUNT` and the like), and so is `NODE_OPTIONS`, which would load code into the CLI (`BASH_ENV` is unset above). Only `GIT_CONFIG_GLOBAL=/dev/null`, `GIT_CONFIG_NOSYSTEM=1` and `GIT_ATTR_NOSYSTEM=1` are set, so git reads no global or system settings and no system attributes file. `TZ` is set to `UTC` whatever the image sets, because a Codex limit names its reset in local time.
 2. **Proxy only.** `NO_PROXY`, `no_proxy`, `ALL_PROXY` and `all_proxy` are unset, so only the requests to the login gateway, in the same proxy container, bypass Squid.
 
    `HTTPS_PROXY` must be set, and `https_proxy`, `HTTP_PROXY` and `http_proxy` must equal it (`the job has no egress proxy`); `INTAKT_JOB_EGRESS` must not be empty (`the job has no egress allowlist`); and a job in its reduced mode is refused (`the start check failed: <INTAKT_REDUCED_MODE>`). The job's internal network has no way out but its proxy, which lets through only the allowlist.
@@ -435,11 +439,13 @@ For Claude Code errors, `ReviewJobTest` shows the reason logged with the project
 
 For a spent Claude Code plan, `ReviewJobAnswerTest` recognizes the captured result and refuses each near miss (the limit's text alone, another API error, an error flag that is not true, an earlier result). `ReviewJobTest` shows the cooldown and the limit beside the unchanged words, usage and stage, also when the CLI exited with 0. A job without a login, another error and a cooldown that was not stored carry no limit.
 
+For the reset a CLI names, `CliPlanResetTest` covers each form of both CLIs and the texts that name none. `AccountCooldownWindowsTest` covers the end of the cooldown: a date ahead, one past the cap, one in the past, an unreadable one, none, and a measured reset beside it. `ReviewScriptTest` shows the CLI in UTC under an image that sets another zone.
+
 For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in the CLI's events cools the login's account down, also with a line that is no event beside it; an agent message quoting one, or a turn that completed after it, cools nothing; a cooldown that cannot be written is logged, and the job's failure keeps its usage and stage, also when the warning fails too, and carries no account error.
 
 It also shows that a stopped job and one whose CLI exited with 0 carry the limit. `CodexCliAccountErrorsTest` covers the lost login, the model outside the plan and the type each gets with one account, a free second one and a limited second one.
 
-`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute. `JobReviewVendorTest` covers the settled usage and the thrown types.
+`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute. `JobReviewVendorTest` covers the settled usage and the thrown types.
 
 For an expired token, `ReviewJobTest` shows that a `token_expired` 401 throws `CodexTokenExpired` and cools nothing, that another 401 still cools the account, and that an agent message quoting the expiry asks for no refresh. `ReviewJobAnswerTest` pins which messages count.
 

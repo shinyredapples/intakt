@@ -1100,7 +1100,7 @@ final class ReviewJobTest extends TestCase
     {
         $account = new Account(Provider::ClaudeCode, Account::DEFAULT);
         $this->cooldowns = $this->createMock(AccountCooldowns::class);
-        $this->cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($account);
+        $this->cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($account, 'You\'ve hit your 5-hour limit · resets <time> (<zone>)');
         $this->cooldowns->expects(self::once())->method('isCoolingDown')->with($account)->willReturn(true);
         $spentBefore = '{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":100,"output_tokens":20}}}'."\n";
 

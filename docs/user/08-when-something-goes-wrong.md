@@ -121,7 +121,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 - **What you see:** a missing or withdrawn review; `intakt:lanes:handed-over` lists head and reason. Where Intakt publishes reviews (`reviewer-for-loop` projects, or pull requests handed to it), the pull request shows `intakt/review` `error` and one comment with the reason unless it may hold a secret.
 - **Why:** only main started. Empty-log timeouts retry once, refused downloads three times.
-- **What to do:** push a fix; after a refused download, any commit.
+- **What to do:** push a fix; after a refused download, `intakt:review:retry <change>`.
 
 ## Main does not boot: "Operation not permitted"
 

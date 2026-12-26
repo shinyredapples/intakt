@@ -410,7 +410,7 @@ final readonly class ReviewJob
         $login = $request->login;
         $answer = $result->output->contents(self::ANSWER) ?? '';
         if (Provider::ClaudeCode === $login?->account->provider && ReviewJobAnswer::showsASpentClaudeCodePlan($answer, $request->withoutLogin(...))) {
-            return $this->accountErrorsOfAJob()->afterASpentClaudeCodePlan($login->account, $failure);
+            return $this->accountErrorsOfAJob()->afterASpentClaudeCodePlan($login->account, ReviewJobAnswer::claudeCodeErrorIn($answer, $request->withoutLogin(...)), $failure);
         }
         if (Provider::Codex !== $login?->account->provider) {
             return $failure;

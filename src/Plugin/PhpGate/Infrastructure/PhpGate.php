@@ -6,6 +6,7 @@ namespace Intakt\Plugin\PhpGate\Infrastructure;
 
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Job\Contract\EgressHosts;
+use Intakt\Plugin\Gate\Contract\CachedGate;
 use Intakt\Plugin\Gate\Contract\CheckSteps;
 use Intakt\Plugin\Gate\Contract\DependencyStep;
 use Intakt\Plugin\Gate\Contract\Gate;
@@ -15,8 +16,15 @@ use Intakt\Plugin\PhpGate\Contract\PhpGateSteps;
 
 final readonly class PhpGate implements Gate
 {
-    // GitHub's archives too, because Composer downloads release files from them after reading Packagist's metadata.
-    private const array REGISTRIES = ['repo.packagist.org', 'api.github.com', 'codeload.github.com'];
+    // packagist.org too, because Composer asks it for the security advisories of the audit gate, and GitHub's archives, because Composer downloads release files from them after reading Packagist's metadata.
+    private const array REGISTRIES = ['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com'];
+
+    // The gates that keep results in the cache folder, each with the files that hold them: PHP CS Fixer's cache, PHPStan's result cache and Rector's entry per file, in one folder per batch.
+    private const array RESULT_PATTERNS = [
+        'cs' => '#\Aphp-cs-fixer-[^/]+\.cache\z#',
+        'phpstan' => '#\Aphpstan-[^/]+/resultCache\.php\z#',
+        'rector' => '#\Arector(?:-\d+)?/.+\.php\z#',
+    ];
 
     // The manifest too, because its platform config and autoload rules change what an install from the same lock file holds.
     private const array LOCK_FILES = ['composer.json', 'composer.lock'];
@@ -62,6 +70,14 @@ final readonly class PhpGate implements Gate
         }
 
         // The same two inputs as CI's cache key, because the analysers' versions and the gates' own code both change what a cached result means.
-        return new GatesCacheStep(PhpGateSteps::GATES_CACHE_VARIABLE, 'composer.lock', 'config/gates', PhpGateSteps::CHECK, PhpGateSteps::STATIC_GATES);
+        return new GatesCacheStep(PhpGateSteps::GATES_CACHE_VARIABLE, 'composer.lock', 'config/gates', PhpGateSteps::CHECK, sprintf(PhpGateSteps::CHECK_ONLY, implode(',', array_keys(self::RESULT_PATTERNS))), $this->cachedGates());
+    }
+
+    /**
+     * @return non-empty-list<CachedGate>
+     */
+    private function cachedGates(): array
+    {
+        return array_map(static fn (string $name, string $pattern): CachedGate => new CachedGate($name, $pattern), array_keys(self::RESULT_PATTERNS), array_values(self::RESULT_PATTERNS));
     }
 }

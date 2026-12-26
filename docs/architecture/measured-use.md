@@ -35,7 +35,7 @@ Plan task T40, part 1 (design: [Budget and model planner](../design/05-architect
 
 Issue #4622 (part 2 of #4598, design: "The pool has expiring room"). Budget projects one account's weekly window to its reset at the account's measured rate of use and takes the room still left then.
 
-- `Infrastructure/DoctrineMeasuredUse::weeklyRoomOf(Account): ?float` reads the clock once and the account's kept weekly rows in one query (by provider, account name and window, oldest first by `taken_at`, then `position`), and hands them to `Domain/WeeklyRoomForecast::roomAt()`. It is not on the `MeasuredUse` contract, and nothing calls it yet: pool eligibility, the sum in typical builds and the lane's wiring are part 3 of #4539, so the wired expiring room stays unknown ([Lanes](lanes.md#in-flight-limit)).
+- `Infrastructure/DoctrineMeasuredUse::weeklyRoomOf(Account): ?float` reads the clock once and the account's kept weekly rows in one query (by provider, account name and window, oldest first by `taken_at`, then `position`), and hands them to `Domain/WeeklyRoomForecast::roomAt()`. It is not on the `MeasuredUse` contract; its one caller is [the pool's sum](#the-pools-expiring-room).
 - The latest row must be at most `CeilingStartGuard::TRUSTED_FOR_SECONDS` (1800) old and have a reset still ahead of the clock. The baseline is the earliest row taken strictly before it whose reset was ahead when the latest was taken and lies within `SAME_RESET_WITHIN_SECONDS` (one hour) of the latest reset: the week's first reading the cleanup keeps.
 - The rate is the change in used percent per second from the baseline to the latest reading; the projection runs from the latest reading's `taken_at` to its reset. The room is `max(0, 100 - projected) / 100`, a fraction of the whole week (the unit of a typical build's share): 10% at 08:00 and 20% at 09:00 with a 10:30 reset leave 0.65. A flat rate is a measured rate.
 - The room is null (unknown) with no row or one, a stale latest row, a latest row without a reset or whose reset has come, no baseline (none without a reset, none reset before the latest, none within the hour, two rows of one second) and falling use.
@@ -197,6 +197,18 @@ Issue #4606 (part 1 of #4599, design: "The pool has expiring room"). A typical b
 - A newer reading with the same percent is a measured share of 0. The difference holds all use of the account between the two readings, so other work on the same account counts in it too.
 - `Build`'s `WeeklyShareOfBuild` records the share for the account the build started on ([Build task](build-task.md#the-account-of-a-build-start)).
 - A build that moves to another account while it runs gets no sample. No build can move yet (#4169 adds it), so nothing checks for one.
-- Not yet: nothing stores a live vendor reading (above), so an install collects no sample; nothing reads the median, and the wired expiring room stays unknown ([Lanes](lanes.md#in-flight-limit)).
+- The median is read by [the pool's expiring room](#the-pools-expiring-room). Not yet: nothing stores a live vendor reading (above), so an install collects no sample.
 - Tests: `tests/Core/Budget/Infrastructure/DoctrineWeeklyBuildSharesTest.php` (`persistence` group: odd, even and single counts, equal shares counted twice, accounts of one provider and one name at two providers kept apart, no median without samples, a zero share kept, and a negative, not-a-number and infinite share refused) and `MeasuredWeeklyUseMeterTest.php` (each case above, with both sides of the 1800 seconds, the one hour and the start's second).
 - `BuildLoginOnSqliteTest` (`persistence` group) runs `intakt:build:task` with a fake job runner and fixed readings, and reads the stored shares and their median back from SQLite ([Build task](build-task.md#the-door)).
+
+### The pool's expiring room
+
+Issue #4600 (part 3 of #4539, design: "The pool has expiring room"). The two figures above, each account's forecast room and its median build, give the room the whole pool would let expire, counted in typical builds.
+
+- `Infrastructure/MeasuredExpiringRoom` is the alias of the build lane's contract `Lanes\Contract\ExpiringRoom`, so the in-flight limit acts on it ([Lanes](lanes.md#in-flight-limit)). `typicalBuilds()` reads the stored rows on every call, because the lane asks again under its admission lock.
+- The accounts are those `Ai\Contract\EnabledAccounts` lists for Claude Code, the only provider a build runs on. An account that is not enabled, or one of another provider, adds nothing whatever was measured on it.
+- Each account adds its room at the weekly reset (`weeklyRoomOf()`) divided by its own median share (`medianShareOf()`): 0.65 of a week at 0.1 a build is 6.5, and with a second account's 0.5 at 0.125 the pool has 10.5. Fractions are kept.
+- An account whose room is unknown (no trusted reading or no measured rate, [above](#weekly-room-forecast)) or that has no recorded build adds nothing, and never takes another account's median. A median of 0 adds nothing either, since any room divided by it would be endless.
+- When no account adds a figure, the answer is null: unknown, which keeps the limit. A measured week with nothing left is 0, not null.
+- Not yet: nothing stores a live vendor reading (above), so on an install the answer stays null until a vendor plugin records them.
+- Tests: `tests/Core/Budget/Infrastructure/MeasuredExpiringRoomTest.php` (`persistence` group, each rule above through the container's `ExpiringRoom` on a pinned clock, with the trust limit on both sides).

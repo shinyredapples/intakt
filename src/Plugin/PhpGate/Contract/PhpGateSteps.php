@@ -12,7 +12,8 @@ final readonly class PhpGateSteps
 
     public const string CHECK = 'bin/check --fast';
 
-    public const string STATIC_GATES = 'bin/check --static-gates';
+    // Without --fast, because that leaves out every file that did not change against main, and on main's own head that is all of them.
+    public const string CHECK_ONLY = 'bin/check --only=%s';
 
     // Where bin/check's analysers keep their results; the same variable CI sets.
     public const string GATES_CACHE_VARIABLE = 'INTAKT_GATES_CACHE';
