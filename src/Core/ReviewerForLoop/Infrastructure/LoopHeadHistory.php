@@ -42,6 +42,8 @@ final class LoopHeadHistory
             LedgerEventKind::ReviewStarted => $this->addStart($recorded),
             LedgerEventKind::VerdictReceived => $this->addVerdict($recorded),
             LedgerEventKind::JudgeDone => $this->addJudgement($recorded),
+            LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver, LedgerEventKind::HeadSplitRequested => $this->addHandOver($recorded),
+            LedgerEventKind::RecurringP1HandedOver => $this->addRecurringP1($recorded),
             default => $this->addHead($recorded),
         };
     }
@@ -68,9 +70,20 @@ final class LoopHeadHistory
     {
         $verdict = $this->payloads->of($recorded, VerdictReceived::class);
 
-        if ($verdict instanceof VerdictReceived && isset($this->started[$verdict->round])) {
-            $this->verdicts[$verdict->round][$verdict->reviewer] = $verdict;
+        if (!$verdict instanceof VerdictReceived || !isset($this->started[$verdict->round])) {
+            return;
         }
+
+        $this->verdicts[$verdict->round][$verdict->reviewer] = $verdict;
+
+        if ($this->rounds->countForTheLoop($this->verdicts[$verdict->round])) {
+            $this->headsOf(ChangeAddress::canonical($this->started[$verdict->round]->change))->countedRound($verdict->round, $recorded->recordedAt);
+        }
+    }
+
+    private function headsOf(string $change): LoopHeads
+    {
+        return $this->changes[$change] ??= new LoopHeads();
     }
 
     private function addJudgement(RecordedEvent $recorded): void
@@ -101,25 +114,59 @@ final class LoopHeadHistory
         }
     }
 
-    private function addHead(RecordedEvent $recorded): void
+    // In any mode, because these rows name none and tell what is true of the head itself: too large, without a CI run or out of cycles.
+    private function addHandOver(RecordedEvent $recorded): void
+    {
+        $named = $this->headNamedIn($recorded);
+        $cause = HandOverCause::of($recorded);
+
+        if (null !== $named && null !== $cause) {
+            [$change, $head] = $named;
+            $this->headsOf($change)->wasHandedOver($head, $cause, $recorded->recordedAt);
+        }
+    }
+
+    /**
+     * @return array{string, string}|null
+     */
+    private function headNamedIn(RecordedEvent $recorded): ?array
     {
         $fields = PayloadFields::of($recorded);
         $change = ChangeAddress::canonical($fields->text('change') ?? '');
         $head = $fields->text('head') ?? '';
 
-        if ($this->project !== $fields->text('project') || '' === $change || '' === $head) {
+        return $this->project !== $fields->text('project') || '' === $change || '' === $head ? null : [$change, $head];
+    }
+
+    // Through its round, because the row names nothing else, and only of a round that counted, because the loop never hears of a P1 in a review Intakt kept to itself.
+    private function addRecurringP1(RecordedEvent $recorded): void
+    {
+        $round = PayloadFields::of($recorded)->text('round') ?? '';
+        $cause = HandOverCause::of($recorded);
+
+        if (null !== $cause && isset($this->headsOfRounds[$round]) && $this->rounds->countForTheLoop($this->verdicts[$round] ?? [])) {
+            [$change, $head] = $this->headsOfRounds[$round];
+            $this->headsOf($change)->wasHandedOver($head, $cause, $recorded->recordedAt);
+        }
+    }
+
+    private function addHead(RecordedEvent $recorded): void
+    {
+        $named = $this->headNamedIn($recorded);
+
+        if (null === $named) {
             return;
         }
 
-        $this->changes[$change] ??= new LoopHeads();
-        $this->changes[$change]->saw($head, $recorded->recordedAt);
+        [$change, $head] = $named;
+        $this->headsOf($change)->saw($head, $recorded->recordedAt);
 
         if (LedgerEventKind::RoundQueued === $recorded->event->kind) {
-            $this->headsOfRounds[$fields->text('round') ?? ''] = [$change, $head];
+            $this->headsOfRounds[PayloadFields::of($recorded)->text('round') ?? ''] = $named;
         }
 
         if (LedgerEventKind::RedCiSentBack === $recorded->event->kind) {
-            $this->changes[$change]->wentBack($head);
+            $this->headsOf($change)->wentBack($head);
         }
     }
 }

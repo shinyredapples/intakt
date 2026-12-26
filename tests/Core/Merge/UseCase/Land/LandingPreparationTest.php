@@ -10,6 +10,7 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
@@ -63,19 +64,19 @@ final class LandingPreparationTest extends KernelTestCase
 
     private MergeScenario $scenario;
 
-    public function testABranchThatAlreadyHoldsMainIsHandedOffWithoutMovingEitherBranch(): void
+    public function testABranchThatAlreadyHoldsMainLandsWithoutAPushToTheBranch(): void
     {
         $head = $this->scenario->branch('task', 'b.txt', "two\n");
-        $tips = $this->tips();
+        $this->rig->world->movingMain = fn (BranchMerge $landing): MainStanding => $this->scenario->advances()->advance($landing, $this->scenario->remote);
 
         $this->landTheTask($head);
 
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
-        self::assertSame($tips, $this->tips());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame([['main' => $head, 'task' => $head], 0], [$this->tips(), $this->rig->world->publications]);
     }
 
     // The mirror's main ref stays behind all along, because the landing fetches main without writing a ref.
-    public function testAnOrdinaryHeadThatHoldsAMainNewerThanTheMirrorsIsHandedOff(): void
+    public function testAnOrdinaryHeadThatHoldsAMainNewerThanTheMirrorsLands(): void
     {
         $this->checkProtectedPathsWithGit();
         $this->scenario->commitOn('main', 'bin/check', "changed by others\n");
@@ -94,7 +95,7 @@ final class LandingPreparationTest extends KernelTestCase
 
         $this->landTheTask($head);
 
-        self::assertSame(self::PROTECTED, $this->rig->lines());
+        self::assertSame([self::PROTECTED, []], [$this->rig->lines(), $this->rig->world->moved]);
     }
 
     public function testAnOrdinaryHeadBehindAProtectedChangeOfMainHasItsMergePublished(): void
@@ -327,19 +328,19 @@ final class LandingPreparationTest extends KernelTestCase
         return new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/']]);
     }
 
+    private function landTheTask(string $head): void
+    {
+        $this->rig->hand('alpha', '7', $head);
+
+        $this->rig->land()(new Land('alpha', '7', $head, 1));
+    }
+
     /**
      * @return array{main: string, task: string}
      */
     private function tips(): array
     {
         return ['main' => $this->scenario->tipOf('main'), 'task' => $this->scenario->tipOf('task')];
-    }
-
-    private function landTheTask(string $head): void
-    {
-        $this->rig->hand('alpha', '7', $head);
-
-        $this->rig->land()(new Land('alpha', '7', $head, 1));
     }
 
     private function landACleanMergeWithChangeEightWaiting(): DateTimeImmutable

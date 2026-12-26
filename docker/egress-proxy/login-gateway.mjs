@@ -9,10 +9,16 @@ import * as https from 'node:https';
 const PER_CONNECTION = ['connection', 'keep-alive', 'proxy-authenticate', 'proxy-authorization', 'proxy-connection', 'te', 'trailer', 'transfer-encoding', 'upgrade'];
 // The gateway sets the login and the host itself, a key of the job's would compete with the login, and Node has already answered an expect.
 const NEVER_FROM_THE_JOB = [...PER_CONNECTION, 'authorization', 'x-api-key', 'host', 'expect'];
+// All a session of the CLI asks for, because the commands the model runs can send requests here too, and the login would open the rest of the account to them.
+const OPERATIONS = ['POST /v1/messages', 'POST /v1/messages/count_tokens'];
 // Each writes at most two lines, so a job cannot push Squid's refusals out of the lines the orchestrator reads; a limit past them only costs the job its hand-off.
+// The other way round it can: enough refused requests after a limit push the limit's line out, which hides the job's own limit and never makes one up.
 const MOST_LIMITS = 20;
+// Because a delay counts from each answer, so the same limit names an end a little later at every retry.
+const LATER_END_SECONDS = 60;
 let limits = 0;
 let limited = false;
+let limitedUntil = null;
 
 const [port, origin] = process.argv.slice(2);
 const vendor = new URL(origin);
@@ -53,18 +59,22 @@ function answer(request, response) {
         refuse(response, 401, 'the request does not carry the pass of this job');
         return;
     }
-    // TRACE would echo the login back to the job, and a target that is no path would name another host.
-    if (request.method === 'TRACE' || !request.url.startsWith('/')) {
-        refuse(response, 400, 'the gateway does not forward this request');
+    if (!OPERATIONS.includes(operationOf(request))) {
+        refuse(response, 403, 'the gateway does not forward this operation');
         return;
     }
     forward(request, response);
 }
 
+// The path as it was sent, never decoded or resolved, because the vendor could read another spelling differently than the gateway does.
+function operationOf(request) {
+    return `${request.method} ${request.url.split('?', 1)[0]}`;
+}
+
 function forward(request, response) {
     let call;
     try {
-        // Host and path apart, never one address resolved from both, because a path such as //other.example would then choose the host.
+        // Host and path apart, never one address resolved from both, because the target the job wrote could then choose the host.
         call = client.request({ protocol: vendor.protocol, hostname: vendor.hostname, port: vendor.port, method: request.method, path: request.url, headers: headersFor(request) });
     } catch {
         refuse(response, 400, 'the gateway does not forward this request');
@@ -85,21 +95,27 @@ function forward(request, response) {
 }
 
 // Tells the orchestrator that the vendor limits the account (Job\Infrastructure\EgressLog reads it), because only this process sees the vendor's real answer: what the CLI prints is the job's to forge.
-// On standard output, the one stream the orchestrator reads, and only when the state changes, so a CLI that retries writes one line.
+// On standard output, the one stream the orchestrator reads, and only when the state changes or the vendor names a clearly later end, so a CLI that retries writes one line.
 function noteLimit(request, answered) {
-    // Messages alone, because only they spend the account, and any other answer would hide a limit that still stands.
-    if (request.method !== 'POST' || request.url.split('?', 1)[0] !== '/v1/messages') {
+    // Messages alone, because only they spend the account, and an answered token count would hide a limit that still stands.
+    if (operationOf(request) !== 'POST /v1/messages') {
         return;
     }
-    if (answered.statusCode === 429 && !limited && limits < MOST_LIMITS) {
+    const end = endOfLimit(answered.headers);
+    if (answered.statusCode === 429 && limits < MOST_LIMITS && (!limited || isLaterEnd(end))) {
         limited = true;
+        limitedUntil = end;
         limits++;
-        const end = endOfLimit(answered.headers);
         process.stdout.write(`login gateway: the vendor limits the account ${end === null ? 'with no end named' : `until ${end}`}\n`);
     } else if (limited && answered.statusCode < 300) {
         limited = false;
         process.stdout.write('login gateway: the vendor answers the account again\n');
     }
+}
+
+// An end after none counts too, because without one the account would only pause for the default time.
+function isLaterEnd(end) {
+    return end !== null && (limitedUntil === null || end > limitedUntil + LATER_END_SECONDS);
 }
 
 // In seconds since 1970, because the orchestrator reads the line only once the job has ended; numbers alone, so no other text of the vendor reaches the log.
@@ -115,7 +131,7 @@ function endOfLimit(headers) {
 function headersFor(request) {
     const headers = { ...without(request.headers, NEVER_FROM_THE_JOB), host: vendor.host, authorization: `Bearer ${login}` };
 
-    // Named again for a body without a length, because Node would send the body of a GET unframed otherwise.
+    // Named again for a body without a length, because Node frames such a body by itself only for some methods.
     return 'transfer-encoding' in request.headers ? { ...headers, 'transfer-encoding': 'chunked' } : headers;
 }
 

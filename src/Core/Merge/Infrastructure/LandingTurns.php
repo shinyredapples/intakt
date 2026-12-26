@@ -21,6 +21,7 @@ final readonly class LandingTurns
 {
     public function __construct(
         private LandingSlots $slots,
+        private LandingOrder $order,
         private Ledger $ledger,
         private MessageBusInterface $commands,
         private ClockInterface $clock,
@@ -28,7 +29,7 @@ final readonly class LandingTurns
     ) {
     }
 
-    // A caller naming a head must leave a replacement alone. Releasing the holder promotes the oldest waiter. Thrown during its push, because the next holder must not start before the push ended and the caller has to come back.
+    // A caller naming a head must leave a replacement alone. Releasing the holder promotes the next waiter. Thrown during its push, because the next holder must not start before the push ended and the caller has to come back.
     /**
      * @throws LandingJobBusy
      */
@@ -72,20 +73,20 @@ final readonly class LandingTurns
             $this->commands->dispatch(new MergeLeftUnlanded($freed->project, $change, $merged));
         }
 
-        $this->giveToTheOldest($freed->project);
+        $this->giveToTheNext($freed->project);
     }
 
     // Doctrine queues on this connection, so a crash cannot leave a holder without a job.
-    public function giveToTheOldest(string $project): void
+    public function giveToTheNext(string $project): void
     {
-        $oldest = array_first($this->slots->waiting($project));
-        $turn = $oldest instanceof ReadyHead ? $this->slots->take($oldest, $this->clock->now()) : null;
-        if (!$oldest instanceof ReadyHead || null === $turn) {
+        $next = array_first($this->order->blockersFirst($this->slots->waiting($project)));
+        $turn = $next instanceof ReadyHead ? $this->slots->take($next, $this->clock->now()) : null;
+        if (!$next instanceof ReadyHead || null === $turn) {
             return;
         }
 
-        $this->record(LedgerEventKind::LandingSlotTaken, $project, ['change' => $oldest->change, 'head' => $oldest->head]);
-        $this->commands->dispatch(new Land($project, $oldest->change, $oldest->head, $turn));
+        $this->record(LedgerEventKind::LandingSlotTaken, $project, ['change' => $next->change, 'head' => $next->head]);
+        $this->commands->dispatch(new Land($project, $next->change, $next->head, $turn));
     }
 
     // Thrown, so a slot change the ledger failed to record rolls back.

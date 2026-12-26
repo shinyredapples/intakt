@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\ReviewServices;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\HandedBackBoot;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -45,7 +46,7 @@ final readonly class ReviewCycleHandOvers
         return $this->publishableClaimOf($command, new NullLogger());
     }
 
-    // Null for a newest hand-over that is a missed CI start or one for the head's size, for none, for an unknown limit and for a head with a verdict published since, because publishing a guessed or stale limit, or over a later answer, would tell the caller a wrong final answer. A limit nobody confirmed is logged on each call, so the operator keeps seeing what to confirm while a pass retries it.
+    // Null for a newest hand-over that is a missed CI start, one for the head's size or one for its failed boot, for none, for an unknown limit and for a head with a verdict published since, because publishing a guessed or stale limit, or over a later answer, would tell the caller a wrong final answer. A limit nobody confirmed is logged on each call, so the operator keeps seeing what to confirm while a pass retries it.
     private function publishableClaimOf(PublishReviewCyclesHandOver $command, LoggerInterface $explained): ?ReviewCycleClaim
     {
         $claim = $this->newestClaimOf($command);
@@ -69,11 +70,12 @@ final readonly class ReviewCycleHandOvers
         return new ReviewCycleClaim($limit, PayloadFields::of($claim)->text('change') ?? $command->change);
     }
 
+    // A head handed back for a failed boot counts as handed over again, because both answers would otherwise overwrite each other's status on every pass; any other red line leaves the claim standing.
     private function newestClaimOf(PublishReviewCyclesHandOver $command): ?RecordedEvent
     {
-        $claims = $this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver, LedgerEventKind::HeadSplitRequested);
+        $claims = $this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver, LedgerEventKind::HeadSplitRequested, LedgerEventKind::HeadRed);
 
-        return array_last(array_values(array_filter([...$claims], static fn (RecordedEvent $claim): bool => self::names($claim, $command))));
+        return array_last(array_values(array_filter([...$claims], static fn (RecordedEvent $claim): bool => self::names($claim, $command) && (LedgerEventKind::HeadRed !== $claim->event->kind || HandedBackBoot::isRecordedBy($claim)))));
     }
 
     private static function names(RecordedEvent $claim, PublishReviewCyclesHandOver $command): bool

@@ -193,7 +193,7 @@
                                 "mark": {"$ref": "#/definitions/mark"},
                                 "round": {"$ref": "#/definitions/round"},
                                 "number": {"$ref": "#/definitions/number"},
-                                "end": {"description": "judged, judging_failed for a judging that failed for good, or no_outcome_in_time for a round neither judged nor failed in its judging at its upper wait; decision and judged_at are null unless judged.", "enum": ["judged", "judging_failed", "no_outcome_in_time"]},
+                                "end": {"description": "judged, judging_failed for a judging that failed for good, no_outcome_in_time for a round neither judged nor failed in its judging at its upper wait, or head_replaced for a round that ended because a newer push replaced its head; decision and judged_at are null unless judged.", "enum": ["judged", "judging_failed", "no_outcome_in_time", "head_replaced"]},
                                 "decision": {"enum": ["approve", "changes", "blocked", null]},
                                 "judged_at": {"oneOf": [{"$ref": "#/definitions/moment"}, {"type": "null"}]}
                             }

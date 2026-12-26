@@ -96,6 +96,8 @@ Both ask `BudgetReserve::admitInformational()`. Below the share it throws `Forge
 
 Since #5507, the review, the verdict comment, the owner ask's parts and the open section are sent with other projects' references in code, repaired after the secret scan and before the marker is appended ([References to other projects](forge-contract.md#references-to-other-projects)).
 
+Since #6022, `GitHubCalls::asInstallation()` refuses a review that is not of the `COMMENT` kind and a review or comment that states the owner's `approve <sha>` or `changes <sha>` ([Owner decisions are never written](forge-contract.md#owner-decisions-are-never-written)).
+
 Since #4793, the watcher's comment-free status on a cancelled head goes through the same `publishVerdict()`, its lock and its `post()` ([Reviewer-for-loop mode](capability-tiers.md#reviewer-for-loop-mode)).
 
 Since #4609, an approval on a split vote carries its open P2s (`PublishedVerdict::$openFindings`), scanned with the comment. Before the status, `Infrastructure\PullRequestOpenFindings` reads the pull request (`GET pulls/<n>`). Only while its head is the verdict's head and the text changes, it sends a body-only `PATCH pulls/<n>` with the open section replaced or appended (`Domain\OpenFindingsSection`), then reads the pull request again. Each of these requests has `max_retries: 0` (see [Forge contract](forge-contract.md)).

@@ -54,7 +54,7 @@ Watching keeps working as your review history grows over months. Each watcher pa
 
 `status:waiting-on-you` and the Waiting on you column mean you have to act on its current version now: a protected change awaits your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version, or a later build clears the question, the label and the card move on at the next watcher pass. A pull request waiting for its builder, CI or the merge stays `status:in-review`.
 
-When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first, as soon as a review place is free; merge it first yourself. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order and holds back no rework.
+When main fails the dependency audit and a pull request a build of Intakt opened passes it afterwards, Intakt adds the label `blocker` to that pull request and its task: it is likely the fix. Intakt reviews it first when a place is free. Hand it to landing yourself; it lands first. The label needs the GitHub App's `issues:write`, and one you add by hand changes no order and holds back no rework.
 
 Intakt sees this in main's CI, or in two other pull requests failing the audit without touching dependency files or checks. Either way, it audits main and files one `blocker` issue, or records `unknown` if unable.
 

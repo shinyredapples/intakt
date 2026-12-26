@@ -52,7 +52,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
 
     private const string INSTALLED = "\$ composer install\n";
 
-    private const string EVERY_GATE_ENDED = "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"tests\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n";
+    private const string EVERY_GATE_ENDED = "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n{\"gate\":\"phpstan\",\"ok\":true}\n{\"gate\":\"tests\",\"ok\":true}\n{\"result\":\"pass\",\"failed\":[]}\n";
 
     private BuildHistory $history;
 
@@ -74,6 +74,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
         $check = $this->ranCheck();
         self::assertEquals(new JobInput($before[0].'/cache', '/input/gates-cache'), array_last($check->inputs));
         self::assertSame(['/input/gates-cache', 'main', '75'], $this->warmFrom());
+        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], array_slice([...$check->command], -2));
         self::assertInstanceOf(JobKeptFolder::class, $check->kept);
         self::assertStringNotContainsString('/gates-caches', $check->kept->hostPath);
         self::assertDirectoryDoesNotExist($check->kept->hostPath);
@@ -318,7 +319,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
     {
         return $this->runner(static function (JobSpec $spec) use ($during): JobResult {
             if ($spec->kept instanceof JobKeptFolder) {
-                new Filesystem()->dumpFile($spec->kept->hostPath.'/cs.cache', "by the pull request\n");
+                new Filesystem()->dumpFile($spec->kept->hostPath.'/php-cs-fixer-0a1b.cache', "by the pull request\n");
             }
 
             if (null !== $during) {
@@ -329,7 +330,7 @@ final class RunCheckJobGatesCacheTest extends TestCase
                 'check-result' => "passed\n",
                 'check.log' => self::INSTALLED.self::EVERY_GATE_ENDED,
                 'check-step' => strlen(self::INSTALLED)."\n",
-                'static-gates' => "{\"static\":[\"cs\"],\"order\":[\"cs\",\"tests\"]}\n",
+                'gates-cache-used' => '',
             ]));
         });
     }

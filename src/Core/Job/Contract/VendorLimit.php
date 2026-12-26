@@ -12,7 +12,7 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 final readonly class VendorLimit
 {
     public function __construct(
-        // Null when the vendor named no end the gateway could read.
+        // Null when the vendor named no end the gateway could read, because a guessed one would hold the account too long or too short.
         public ?DateTimeImmutable $resetsAt,
     ) {
     }

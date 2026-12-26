@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
 use Intakt\Core\Review\Contract\RoundEnding;
+use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
 use LogicException;
 
@@ -112,6 +113,20 @@ final readonly class ReviewedRound
     public function hasEnded(): bool
     {
         return $this->ending instanceof RoundEnding;
+    }
+
+    // Also a round ended by a replaced head, because one reviewer ends it at once while a paid call of another may still run; every other end comes once the reviewers finished or ran past their limits.
+    public function mayHaveRunningReviewers(): bool
+    {
+        return !$this->isChecked() && (!$this->hasEnded() || RoundEnds::HeadReplaced === $this->ending?->end);
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function stoppableReviewers(): array
+    {
+        return $this->mayHaveRunningReviewers() ? $this->runningIn($this) : [];
     }
 
     /**
@@ -306,6 +321,17 @@ final readonly class ReviewedRound
     public function markedAs(ReplayMark $mark): self
     {
         return clone ($this, ['mark' => $mark]);
+    }
+
+    // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->outcomes`.
+    /**
+     * @return list<string>
+     */
+    private function runningIn(self $round): array
+    {
+        $running = array_filter($round->outcomes, static fn (ReviewerOutcome $outcome): bool => ReviewerProgress::Running === $outcome->progress);
+
+        return array_values(array_map(static fn (ReviewerOutcome $outcome): string => $outcome->id, $running));
     }
 
     // Read through a round rather than `$this`, because PHPStan keeps the constructor's null for `$this->mark` although `markedAs()` sets it (upstream/phpstan-clone-with-readonly-constructor-type).

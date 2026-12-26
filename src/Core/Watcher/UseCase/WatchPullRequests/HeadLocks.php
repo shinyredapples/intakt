@@ -62,6 +62,29 @@ final readonly class HeadLocks
         $this->giveBack($held);
     }
 
+    // For work on one head outside a tick, under the lock a tick holds while it settles that head; null when a tick holds it, tried without waiting because that tick may be booting the head for minutes.
+    /**
+     * @template T of object
+     *
+     * @param Closure(): T $work
+     *
+     * @return ?T
+     */
+    public function whileFree(string $project, OpenChange $open, Closure $work): ?object
+    {
+        $lock = $this->lockOf($project, $open);
+
+        if (!$lock->acquire(false)) {
+            return null;
+        }
+
+        try {
+            return $work();
+        } finally {
+            $lock->release();
+        }
+    }
+
     private function lockOf(string $project, OpenChange $open): LockInterface
     {
         // Not released on destruction, because releaseEach() already gives every lock back, and a destructor asking a store that is still down would replace the failure this tick rethrows.

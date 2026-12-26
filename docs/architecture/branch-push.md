@@ -127,6 +127,6 @@ Since #5507, the body of the `POST` and of the `PATCH` is the given one with oth
 
 ## What is not here
 
-The pre-push check job (T51) finishes before `intakt:build:task` calls this use case in its push and pull request steps ([Build task](build-task.md)). The workflow approval (T55) is not yet in that command's path: the command pushes without it. The merge itself (T62) and the build lane (T56) come later.
+The pre-push check job (T51) finishes before `intakt:build:task` calls this use case in its push and pull request steps ([Build task](build-task.md)). The workflow approval (T55) is not yet in that command's path: the command pushes without it. The merge itself is the [landing step](merge.md).
 
 GitHub does not show these commits as "Verified": it checks an SSH signature against a signing key registered on a user account whose verified email is the commit's committer email, a GitHub App's account holds no SSH signing keys, and the push keeps the builder's committer. The signatures verify with git itself against the orchestrator's public key (`gpg.ssh.allowedSignersFile` and `git log --format=%G?`), which is what step 3 checks.

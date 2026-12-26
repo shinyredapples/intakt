@@ -7,7 +7,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 use DateTimeImmutable;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The limit a job's account stood at when the job ended, from the vendor's own answer, with what the session had said until then.
+// The limit a job's account stood at when the job ended, with what the session had said, because the account that continues the build needs both.
 #[Exclude]
 final readonly class AccountLimit
 {

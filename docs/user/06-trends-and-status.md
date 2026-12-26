@@ -99,9 +99,9 @@ Open **Projects** in the menu: every configured or reviewed project gets one car
 5. Click the project's name for all its reviews. Point at a long name to read it whole.
 6. Click **Open project page** for its own page: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
-   One pull request at a time takes the slot: Intakt merges main in and waits up to 20 minutes for CI. Passed or failed, the next one takes it.
+   One pull request at a time takes the slot: Intakt merges main in and waits up to 20 minutes for CI. Green, it lands on main. The next follows.
 
-   The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. The room is not measured yet, so not today.
+   The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. No weekly use is read yet, so not today.
 
    The Waiting on you count is on the card only. **Projects** in the breadcrumb goes back. Nothing can be changed from here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link, as browsers drop such segments; its card still links to its reviews.
 

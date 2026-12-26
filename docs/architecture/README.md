@@ -63,7 +63,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Project memory](project-memory.md): what Intakt learned about a project, handed to reviewers.
 - [Ledger](ledger.md): the append-only event log that everything else reads.
 - [The weekly report: the loop's reviews and Intakt's](weekly-report.md): a weekly comparison of review results.
-- [The task report](task-report.md): a week's builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task Intakt built, and another loop's builds, send-backs and cycles beside them.
+- [The task report](task-report.md): a week's builds, send-backs, hand-overs by cause, cycles to merge and tokens of each task Intakt built, and another loop's beside them.
 
 ### Dashboard
 
@@ -117,7 +117,7 @@ The pages below are detailed reference for contributors. Each one describes its 
 - [Retried network git calls](network-git.md): how a failed network git call is tried again.
 - [Branch push](branch-push.md): signing, pushing and opening the pull request.
 - [Protected paths of a head](protected-paths.md): the paths that need the owner's approval.
-- [Merge](merge.md): the landing slot of each project, the queue of heads ready to land, the ways a head gives the slot back, and the landing step with its re-reads, its merge of main pushed to the branch, and the wait for CI on that merge before a hand-off (main does not move yet).
+- [Merge](merge.md): the landing slot of each project, the queue of heads ready to land, the ways a head gives the slot back, the landing step (its re-reads, its merge of main into the branch, the wait for CI on it and the signed push to main), and what follows a landing: closing the task and deleting the branch.
 - [Watchdog over main](watchdog.md): the rules that check every new commit on main.
 
 ### Checks, CI and releases

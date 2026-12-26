@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
+use Intakt\Core\Review\Contract\BootHandOverRecovery;
 use Intakt\Core\Review\Contract\ReviewCycleRecovery;
 use Intakt\Core\Review\Contract\ReviewRoundRecovery;
 use Intakt\Core\Review\Contract\SizeHandOverRecovery;
@@ -25,6 +26,7 @@ final readonly class StatusMirrors
         private OwnerApprovedHeads $approvals,
         private ReviewCycleRecovery $recovery,
         private SizeHandOverRecovery $sizeRecovery,
+        private BootHandOverRecovery $bootRecovery,
         private VerdictPublicationRecovery $publication,
         private ReviewRoundRecovery $roundRecovery,
         private LoggerInterface $logger,
@@ -86,10 +88,11 @@ final readonly class StatusMirrors
         $label = $this->reconcileLabelOf($project, $change);
         $recovery = $this->recoverHandOverOf($project, $change);
         $size = $this->recoverSizeHandOverOf($project, $change);
+        $boot = $this->recoverBootHandOverOf($project, $change);
         $verdict = $this->recoverVerdictOf($project, $change);
         $round = $this->recoverRoundOf($project, $change);
 
-        return $approval ?? $label ?? $recovery ?? $size ?? $verdict ?? $round;
+        return $approval ?? $label ?? $recovery ?? $size ?? $boot ?? $verdict ?? $round;
     }
 
     private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
@@ -147,6 +150,21 @@ final readonly class StatusMirrors
             // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
         } catch (Throwable $failure) {
             $this->logger->error('The size hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+
+            return $failure;
+        }
+    }
+
+    // Apart from the other hand-overs, because this is the only step that puts a failed boot's reason on the pull request, so no other step's failure may skip it.
+    private function recoverBootHandOverOf(string $project, OpenChange $change): ?Throwable
+    {
+        try {
+            $this->bootRecovery->recoverFor($project, $change);
+
+            return null;
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass looks again.
+        } catch (Throwable $failure) {
+            $this->logger->error('The failed boot hand-over of {change} of {project} was not looked at: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

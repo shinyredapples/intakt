@@ -44,11 +44,21 @@ final class CheckMainHeadResultsTest extends KernelTestCase
 
     private BuildHistory $history;
 
-    public function testACheckOfMainStoresItsVerdictAndPassedGatesUnderMainsCommit(): void
+    // Because that check runs only the gates that fill the cache, and a result would claim the whole check.
+    public function testACheckOfMainThatOnlyFillsTheCacheStoresNoResultForMainsCommit(): void
     {
         $main = $this->mainMovesWith('added-on-main.txt');
 
-        $this->checkOfMain(static function (): void {});
+        $this->checkOfMain(static function (): void {}, null);
+
+        self::assertNull($this->results()->ofHead($main));
+    }
+
+    public function testACheckOfMainWithAConfiguredCommandStoresItsVerdictAndPassedGatesUnderMainsCommit(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt');
+
+        $this->checkOfMain(static function (): void {}, 'make check');
 
         $result = $this->results()->ofHead($main);
         self::assertSame(CheckVerdict::Failed, $result?->verdict);
@@ -63,7 +73,7 @@ final class CheckMainHeadResultsTest extends KernelTestCase
 
         $this->checkOfMain(function () use (&$newer): void {
             $newer = $this->mainMovesWith('added-during-the-job.txt');
-        });
+        }, 'make check');
 
         self::assertSame($newer, $this->history->inMirror('rev-parse', 'HEAD'));
         self::assertNull($this->results()->ofHead($newer));
@@ -95,7 +105,7 @@ final class CheckMainHeadResultsTest extends KernelTestCase
     /**
      * @param callable(): void $duringTheJob
      */
-    private function checkOfMain(callable $duringTheJob): void
+    private function checkOfMain(callable $duringTheJob, ?string $configuredCommand): void
     {
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(static function () use ($duringTheJob): JobResult {
@@ -109,7 +119,7 @@ final class CheckMainHeadResultsTest extends KernelTestCase
         });
 
         $outcome = new CheckMainHead(new RepositoryGit(new HardenedGit()), new CheckJobsFor($this->history->folder, $this->results())->headInJob($runner))
-            ->run($this->history->mirror, 'job-image', null);
+            ->run($this->history->mirror, 'job-image', $configuredCommand);
 
         self::assertInstanceOf(CheckJobOutcome::class, $outcome);
     }

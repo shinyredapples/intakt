@@ -45,7 +45,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 
-// Main moved to change 7's head and the job queued with that push runs, because each case differs only in what the forge says afterwards. A push by this job would fail its test, because LandingWorld refuses to move main.
+// Main moved to change 7's head and the job queued with that push runs, because each case differs only in what the forge says afterwards.
 #[Group('persistence')]
 #[CoversClass(FinishLandingHandler::class)]
 #[CoversClass(FinishLanding::class)]
@@ -231,7 +231,7 @@ final class FinishLandingHandlerTest extends KernelTestCase
         self::assertNull($this->rig->deliverFinish($job, $this->forge));
         self::assertNull($this->rig->deliverFinish($job, $this->forge));
 
-        self::assertSame($writes, $this->forge->writes);
+        self::assertSame([$writes, []], [$this->forge->writes, $this->rig->world->moved]);
     }
 
     /**

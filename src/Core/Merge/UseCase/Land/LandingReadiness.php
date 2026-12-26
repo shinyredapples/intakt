@@ -52,15 +52,29 @@ final readonly class LandingReadiness
         }
     }
 
+    // For a head that already holds main, right before its push: git's fetches and the protected-path check take long enough for a person to take the item over, so everything but CI is read once more.
+    /**
+     * @throws ForgeRateLimited
+     */
+    public function landingOf(Land $land, DateTimeImmutable $readyAt, BranchMerge $checked): BranchMerge|LandingRefusal
+    {
+        try {
+            return $this->taskRefusal($land, $readyAt)
+                ?? $this->pullRequestMerge($land, $readyAt, new BranchTip($checked->mainBranch, new CommitId($checked->main)));
+        } catch (ChangeNotFound|ForgeReadFailed) {
+            return LandingRefusal::Unreadable;
+        }
+    }
+
     // For a head whose clean merge of main is recorded: the pull request shows the approved head before the push and the merged one after it, so both are the head's own, and any other commit replaced it. A failed read reaches the caller, because it says nothing about a merge that may already be published.
     /**
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
      */
-    public function branchOfTheMerge(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
+    public function shownOfTheMerge(Land $land, DateTimeImmutable $readyAt, string $merged): BranchMerge|LandingRefusal
     {
         try {
-            return $this->taskRefusal($land, $readyAt) ?? $this->mergedBranch($land, $readyAt, $merged);
+            return $this->taskRefusal($land, $readyAt) ?? $this->shownHead($land, $readyAt, $merged);
         } catch (ChangeNotFound) {
             return LandingRefusal::Unreadable;
         }
@@ -107,7 +121,7 @@ final readonly class LandingReadiness
         };
     }
 
-    // Only a pull request Intakt opened will land by the move of main; any other one waits for the forge's merge call, so its branch gets no push either (docs/design/05-architecture/08-merge.md, merging others' pull requests).
+    // Only a pull request Intakt opened lands by the move of main; any other one waits for the forge's merge call, so its branch gets no push either (docs/design/05-architecture/08-merge.md, merging others' pull requests).
     private function pullRequestRefusal(LandingPullRequest $pull, string $mainBranch, string ...$heads): ?LandingRefusal
     {
         return match (true) {
@@ -128,7 +142,7 @@ final readonly class LandingReadiness
         return $after->name === $before->name && $after->head->hash === $before->head->hash ? null : LandingRefusal::MainMoved;
     }
 
-    private function mergedBranch(Land $land, DateTimeImmutable $readyAt, string $merged): BranchTip|LandingRefusal
+    private function shownHead(Land $land, DateTimeImmutable $readyAt, string $merged): BranchMerge|LandingRefusal
     {
         $main = $this->forge->mainOf($land->project);
         $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
@@ -139,7 +153,7 @@ final readonly class LandingReadiness
             $refusal instanceof LandingRefusal => $refusal,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
-            default => new BranchTip($branch, $pull->head),
+            default => new BranchMerge($land->project, $branch, $pull->head->hash, $main->name, $main->head->hash),
         };
     }
 

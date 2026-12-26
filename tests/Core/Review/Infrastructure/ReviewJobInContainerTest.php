@@ -5,10 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
+use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\JobInput;
 use Intakt\Core\Job\Contract\JobRunner;
@@ -74,6 +76,7 @@ use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
 #[UsesClass(ResolvedModel::class)]
 #[UsesClass(JobSpec::class)]
 #[UsesClass(AccountLogin::class)]
+#[UsesClass(EgressLogin::class)]
 #[UsesClass(HeldLogin::class)]
 #[UsesClass(ContainerJobRunner::class)]
 #[UsesClass(DockerEngine::class)]
@@ -183,6 +186,27 @@ final class ReviewJobInContainerTest extends TestCase
         self::assertSame('[redacted].example:443', $this->ledger->payloads()[0]['target']);
     }
 
+    public function testTheContainerOfAClaudeCodeReviewHoldsNoLoginAndItsProxyDoes(): void
+    {
+        $this->reviewInContainer(
+            probes: new JobProbes(),
+            login: new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login'),
+        );
+
+        self::assertNotNull($this->ran);
+        $job = $this->ran->id->value;
+        $container = json_encode($this->engine->definitionOf($job), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        // Named first, so the search below is known to read a definition with an environment, a command and the inputs.
+        foreach (['"HTTPS_PROXY=http://egress-proxy:3128"', '"intakt-review"', '"'.ReviewJob::PROMPT.'"', '"'.ProbeFolder::MOUNTED_AT.'"', '"'.EgressLogin::GATEWAY.'"'] as $part) {
+            self::assertStringContainsString($part, $container);
+        }
+        self::assertStringNotContainsString('PLANT-login', $container);
+        $mounts = $this->hostConfig()['Mounts'];
+        self::assertIsArray($mounts);
+        self::assertNotContains(ReviewJob::LOGIN, array_column($mounts, 'Target'));
+        self::assertContains('INTAKT_EGRESS_LOGIN_TOKEN=PLANT-login', (array) $this->engine->proxyDefinitionOf($job)['Env']);
+    }
+
     public function testAReviewWithProbesKeepsItsVendorAsTheOnlyHostAndGetsItsProbeFolderReadOnly(): void
     {
         $answer = $this->reviewInContainer(probes: new JobProbes());
@@ -257,7 +281,7 @@ final class ReviewJobInContainerTest extends TestCase
             }
         });
 
-        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), $this->engine->clock, self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes($this->probeBus));
+        $review = new ReviewJob(new ReviewJobImages(['demo' => 'intakt-job/demo:review']), $runner, new Filesystem(), $this->engine->clock, self::createStub(CodexAccountErrors::class), self::createStub(AccountCooldowns::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes($this->probeBus));
 
         return $review->run(new ReviewJobRequest('demo', $this->folder.'/checkout', self::HEAD, 'correctness', new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'), 'PLANT-prompt', $login, probes: $probes));
     }

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\ConfiguredKey;
 use Intakt\Core\Ai\Contract\KeptProviderKeyUnreadable;
 use Intakt\Core\Ai\Contract\ProviderKey;
@@ -44,6 +45,7 @@ use Intakt\Core\Review\Contract\SampleChange;
 use Intakt\Core\Review\Contract\StartReview;
 use Intakt\Core\Review\Infrastructure\ConfiguredPanels;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Watcher\Contract\FailingMain;
 use Intakt\Core\Watcher\Contract\FailingMains;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\AnthropicDescriptor;
@@ -53,6 +55,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\SymfonyAiProviderCatalog;
 use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Support\BehindLedgerProjections;
 use Intakt\Tests\Support\CompiledContainers;
+use Intakt\Tests\Support\NoStoredReviewers;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -1084,6 +1087,8 @@ final class RunSetupControllerTest extends WebTestCase
         self::getContainer()->set(ReplayMarks::class, new ReplayMarks(new ReplayMarkBus()));
         // No published verdict, for the same reason, so each card is placed by its judge's call.
         self::getContainer()->set(StoredLatestRoundStatus::class, self::createStub(LatestRoundStatus::class));
+        // No stored reviewer either, because the end of an unjudged round is read from a table.
+        self::getContainer()->set(ReviewerPanels::class, NoStoredReviewers::panels(self::getContainer()->get(EntityManagerInterface::class)));
         if ($this->commands instanceof MessageBusInterface) {
             self::getContainer()->set('command.bus', $this->commands);
         }

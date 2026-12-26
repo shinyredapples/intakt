@@ -15,6 +15,11 @@ final readonly class LoopSection
 {
     private const string NOT_RECORDED = 'not recorded';
 
+    public function __construct(
+        private FiguresInWords $figures,
+    ) {
+    }
+
     public function print(SymfonyStyle $io, TaskReport $intakt, LoopTaskReport $loop): void
     {
         $io->newLine();
@@ -30,27 +35,39 @@ final readonly class LoopSection
     private function printTasks(SymfonyStyle $io, array $tasks): void
     {
         if ([] === $tasks) {
-            $io->writeln('No pull request of a task was opened, sent back or merged in this week.');
+            $io->writeln('No pull request of a task was opened, sent back, handed over or merged in this week.');
             $io->newLine();
 
             return;
         }
 
-        $io->table(['task', 'builds', 'send-backs', 'cycles to merge'], array_map(fn (LoopTaskOutcomes $task): array => [
+        $io->table(['task', 'builds', 'send-backs', 'hand-overs by cause', 'cycles to merge', 'tokens'], array_map(fn (LoopTaskOutcomes $task): array => [
             '#'.$task->task,
             $this->inWords($task->builds),
             $this->inWords($task->sendBacks),
-            $task->cycles instanceof RecordedCount ? $this->inWords($task->cycles) : '-',
+            $this->causes($task->handOversByCause),
+            $this->inWords($task->cycles),
+            $this->inWords($task->tokens),
         ], $tasks));
     }
 
-    private function inWords(RecordedCount $count): string
+    private function inWords(?RecordedCount $count): string
     {
         return match (true) {
+            !$count instanceof RecordedCount => FiguresInWords::NONE,
             null === $count->count => self::NOT_RECORDED,
             $count->complete => (string) $count->count,
             default => 'at least '.$count->count,
         };
+    }
+
+    // Never none and always a minimum, because what the loop itself handed over is in no row.
+    /**
+     * @param array<string, int> $handOversByCause
+     */
+    private function causes(array $handOversByCause): string
+    {
+        return [] === $handOversByCause ? self::NOT_RECORDED : 'at least '.$this->figures->causes($handOversByCause);
     }
 
     private function printBothSides(SymfonyStyle $io, TaskReport $intakt, LoopTaskReport $loop): void
@@ -60,8 +77,10 @@ final readonly class LoopSection
             ['tasks', count($intakt->tasks()), count($loop->tasks())],
             ['builds', $intakt->builds(), $this->inWords($loop->builds())],
             ['send-backs', $intakt->sendBacks(), $this->inWords($loop->sendBacks())],
+            ['hand-overs by cause', $this->figures->causes($intakt->handOversByCause()), $this->causes($loop->handOversByCause())],
             ['merged tasks', $intakt->merged->count(), $loop->mergedTasks() ?? self::NOT_RECORDED],
             ['cycles to merge per merged task', $this->cyclesPerTask($intakt->merged), $this->cyclesPerLoopTask($loop)],
+            ['tokens per merged task', $this->figures->tokens($intakt->merged->tokensPerTask()), $this->inWords($loop->tokensPerTask())],
         ]);
     }
 
@@ -69,7 +88,7 @@ final readonly class LoopSection
     {
         $cycles = $merged->cyclesPerTask();
 
-        return null === $cycles ? '-' : sprintf('%.1f', $cycles);
+        return null === $cycles ? FiguresInWords::NONE : sprintf('%.1f', $cycles);
     }
 
     // Rounded down for a minimum, because rounding up would promise more than is known.
@@ -79,7 +98,7 @@ final readonly class LoopSection
         $cycles = $loop->cycles();
 
         return match (true) {
-            0 === $merged => '-',
+            0 === $merged => FiguresInWords::NONE,
             null === $merged || null === $cycles->count => self::NOT_RECORDED,
             $cycles->complete => sprintf('%.1f', $cycles->count / $merged),
             default => sprintf('at least %.1f', intdiv(10 * $cycles->count, $merged) / 10),
@@ -88,7 +107,9 @@ final readonly class LoopSection
 
     private function printWhatIsLeftOut(SymfonyStyle $io, LoopTaskReport $loop): void
     {
-        $io->writeln('The other loop\'s send-backs are the heads Intakt\'s review or a failed CI run sent back and a newer head followed. "not recorded" means that neither the ledger nor GitHub holds the figure.');
+        $io->writeln('The other loop\'s send-backs are the heads Intakt\'s review or a failed CI run sent back and a newer head followed.');
+        $io->writeln('Its hand-overs are those Intakt recorded on its pull requests, and its tokens those of Intakt\'s reviews that counted for it. What the loop itself handed over or used is not in them.');
+        $io->writeln('"not recorded" means that this report finds the figure neither in the ledger nor in GitHub\'s list of pull requests.');
 
         if (0 < $loop->pullRequestsWithoutTask()) {
             $io->writeln(sprintf('pull requests of the other loop that close no issue, left out: %d', $loop->pullRequestsWithoutTask()));

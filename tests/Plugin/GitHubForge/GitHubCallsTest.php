@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Domain\RateLimitReading;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
@@ -71,6 +72,16 @@ final class GitHubCallsTest extends TestCase
         $calls->asInstallation('GET', 'https://api.github.com/installation/repositories', ['auth_bearer' => self::SECRET]);
 
         self::assertSame([['Authorization: Bearer '.self::SECRET]], $sent);
+    }
+
+    public function testAnApprovingReviewIsRefusedBeforeAnyRequestAndWithoutTheTokenInItsTrace(): void
+    {
+        $calls = $this->callsAnswering(static fn (): ResponseInterface => self::fail('No request was expected.'));
+
+        $failure = $this->failureOf(static fn () => $calls->asInstallation('POST', '/repos/acme/widget/pulls/7/reviews', ['auth_bearer' => self::SECRET, 'json' => ['event' => 'APPROVE']]));
+
+        self::assertInstanceOf(ForgeWriteFailed::class, $failure);
+        self::assertNotContains(self::SECRET, $this->optionValues($failure));
     }
 
     public function testARateLimitedQueryPausesQueriesButNotRestCalls(): void

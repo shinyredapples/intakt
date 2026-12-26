@@ -29,7 +29,7 @@ final readonly class LoopTaskReport
         $pullsOfTasks = $this->pullsOfTasks();
         $tasks = array_map($this->outcomesOf(...), array_keys($pullsOfTasks), $pullsOfTasks);
 
-        return array_values(array_filter($tasks, static fn (LoopTaskOutcomes $task): bool => null !== $task->builds->count || $task->cycles instanceof RecordedCount));
+        return array_values(array_filter($tasks, static fn (LoopTaskOutcomes $task): bool => null !== $task->builds->count || [] !== $task->handOversByCause || $task->cycles instanceof RecordedCount));
     }
 
     // Over the pull requests and not the listed tasks, because one that closes two issues is one build, and one of a task left off the list can still hold an unknown.
@@ -43,6 +43,14 @@ final readonly class LoopTaskReport
         return $this->sendBacksInTheWeek($this->pullsOfTheTasks());
     }
 
+    /**
+     * @return array<string, int>
+     */
+    public function handOversByCause(): array
+    {
+        return $this->byCause($this->pullsOfTheTasks());
+    }
+
     // Unknown with pull requests missing from the listing, because one of them may have merged a task first.
     public function mergedTasks(): ?int
     {
@@ -52,6 +60,24 @@ final readonly class LoopTaskReport
     public function cycles(): RecordedCount
     {
         return $this->complete ? RecordedCount::sumOf(...$this->cyclesOfMergedTasks()) : RecordedCount::notRecorded();
+    }
+
+    // Null without a merged task, because an average of none is no zero. Each pull request once, because one that closes two issues was paid for once.
+    public function tokensPerTask(): ?RecordedCount
+    {
+        if (!$this->complete) {
+            return RecordedCount::notRecorded();
+        }
+
+        $merged = array_filter($this->pullsOfTasks(), fn (array $pulls): bool => $this->mergeInTheWeek($pulls) instanceof DateTimeImmutable);
+
+        if ([] === $merged) {
+            return null;
+        }
+
+        $pulls = array_filter($this->pullsOfTheTasks(), static fn (LoopPullRequest $pull): bool => [] !== array_intersect($pull->tasks(), array_keys($merged)));
+
+        return RecordedCount::atLeast($this->tokensOf($pulls)->averageOver(count($merged))->count);
     }
 
     // Only those of the week, because an older one is no news and the number would only grow.
@@ -92,8 +118,15 @@ final readonly class LoopTaskReport
     private function outcomesOf(int $task, array $pulls): LoopTaskOutcomes
     {
         $sendBacks = $this->sendBacksInTheWeek($pulls);
+        $builds = $this->buildsOf($pulls, $sendBacks);
+        $handOvers = $this->byCause($pulls);
+        $merge = $this->mergeInTheWeek($pulls);
 
-        return new LoopTaskOutcomes($task, $this->buildsOf($pulls, $sendBacks), $sendBacks, $this->cyclesOf($pulls));
+        return match (true) {
+            !$merge instanceof DateTimeImmutable => new LoopTaskOutcomes($task, $builds, $sendBacks, $handOvers),
+            $this->complete => new LoopTaskOutcomes($task, $builds, $sendBacks, $handOvers, $this->cyclesUntil($merge, $pulls), RecordedCount::atLeast($this->tokensOf($pulls)->count)),
+            default => new LoopTaskOutcomes($task, $builds, $sendBacks, $handOvers, RecordedCount::notRecorded(), RecordedCount::notRecorded()),
+        };
     }
 
     // Builds are only ever a minimum, because a run of the loop that pushed nothing leaves no trace in the ledger or on the forge.
@@ -132,27 +165,50 @@ final readonly class LoopTaskReport
         return RecordedCount::sumOf(...array_values(array_map(static fn (LoopPullRequest $pull): RecordedCount => $pull->sendBacks($counts(...), $isByThen(...)), $pulls)));
     }
 
-    // The definition of LedgerMergeCycles, because only equal definitions compare: the pull requests opened for the task and their send-backs up to its first merge.
+    /**
+     * @param list<LoopPullRequest> $pulls
+     *
+     * @return array<string, int>
+     */
+    private function byCause(array $pulls): array
+    {
+        $counts = array_count_values(array_merge(...array_map(fn (LoopPullRequest $pull): array => $pull->causesHandedOverIn($this->week), $pulls)));
+        ksort($counts);
+
+        return $counts;
+    }
+
+    // The first merge only, so a task counts in one week, as LedgerMergedTasks counts it.
     /**
      * @param non-empty-list<LoopPullRequest> $pulls
      */
-    private function cyclesOf(array $pulls): ?RecordedCount
+    private function mergeInTheWeek(array $pulls): ?DateTimeImmutable
     {
         $merges = array_filter(array_map(static fn (LoopPullRequest $pull): ?DateTimeImmutable => $pull->mergedAt(), $pulls));
         $merge = [] === $merges ? null : min($merges);
 
-        if (null === $merge || !$this->week->holds($merge)) {
-            return null;
-        }
+        return null !== $merge && $this->week->holds($merge) ? $merge : null;
+    }
 
-        if (!$this->complete) {
-            return RecordedCount::notRecorded();
-        }
-
+    // The definition of LedgerMergeCycles, because only equal definitions compare: the pull requests opened for the task and their send-backs up to its first merge.
+    /**
+     * @param non-empty-list<LoopPullRequest> $pulls
+     */
+    private function cyclesUntil(DateTimeImmutable $merge, array $pulls): RecordedCount
+    {
         $opened = array_filter($pulls, static fn (LoopPullRequest $pull): bool => $pull->openedAt() <= $merge);
         $isByTheMerge = static fn (DateTimeImmutable $moment): bool => $moment <= $merge;
 
         return $this->sendBacksOf($opened, $isByTheMerge, $isByTheMerge)->plus(count($opened));
+    }
+
+    // Always a minimum, because what the loop's own builds and reviews used is in no row here.
+    /**
+     * @param array<int, LoopPullRequest> $pulls
+     */
+    private function tokensOf(array $pulls): TaskTokens
+    {
+        return TaskTokens::sumOf(TaskTokens::atLeast(0), ...array_values(array_map(static fn (LoopPullRequest $pull): TaskTokens => $pull->tokens, $pulls)));
     }
 
     /**

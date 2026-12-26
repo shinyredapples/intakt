@@ -13,11 +13,11 @@ FrameworkBundle's profiler (`framework.profiler` in `config/packages/framework.y
 
   Two tests in the `persistence` group measure a request this way, on the SQLite ledger and the container's own buses. Both reset the `profiler` service before the measured request, because a client that does not reboot its kernel would otherwise also count what the test's setup ran.
 
-  `tests/Core/Dashboard/UseCase/ReviewsPageQueriesTest.php` writes three rounds and asserts that `/reviews` runs 12 queries, the same as for one round.
+  `tests/Core/Dashboard/UseCase/ReviewsPageQueriesTest.php` writes three rounds and asserts that `/reviews` runs 13 queries, the same as for one round.
 
   Eight read `ledger_event`: the endings of the unjudged rounds come from one `RoundEndingLookup` per page read, not one read per round, the controller hands the project names it read to the shell as `project_names`, one read each finds the handed-over tasks, the stalled blockers and the advisory alerts for the You count, the project filter's built projects seek only the newest build step (#5085), and the filter's reviewed projects come from one read of the `review_started` rows alone.
 
-  Two more read the outage notices and the drains in effect (#4632) for the You count, and the last two the kept build state's position and its tasks (`CurrentBuildTasks::all()`).
+  Two more read the outage notices and the drains in effect (#4632) for the You count, two the kept build state's position and its tasks (`CurrentBuildTasks::all()`), and the last one the rounds a replaced head ended, once for all unjudged rounds (#5958).
 
   `tests/Core/Dashboard/UseCase/StartReviewMessagesTest.php` presses the start of the next round and asserts the messages the post dispatches: `ReplayMarkOfRound` on `query.bus`, then `StartReview`, `RunReviewRound`, `RoundOpened` and one `ReviewWithReviewer` per reviewer on `command.bus`.
 - `prod` sets no `profiler` key, so its container defines neither `profiler` nor `profiler_listener`. `tests/Application/ProfilerOutsideProdTest.php` boots `new Kernel('prod', false)` in the test process with a cache folder of its own and checks both are absent while `router` is there. No profiler package is installed in any environment: the profiler is part of `symfony/http-kernel` and FrameworkBundle, and `symfony/web-profiler-bundle` is not required, so there is no toolbar and no `/_profiler` page.
