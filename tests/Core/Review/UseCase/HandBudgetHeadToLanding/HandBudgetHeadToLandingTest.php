@@ -249,6 +249,31 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         self::assertSame(self::PULL, $this->rig->holderOf('alpha'));
     }
 
+    public function testAHandOffDeliveredLateButBeforeItsDeadlineStillHandsTheHeadOver(): void
+    {
+        $this->publishedAtTheBudget();
+        $this->review->clock->modify('+54 minutes +59 seconds');
+
+        $this->deliver();
+
+        self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
+    }
+
+    // A message can be hours late (no worker, or retried from the failure transport), and by then the builder may be reworking the head.
+    #[TestWith(['+55 minutes'])]
+    #[TestWith(['+1 hour'])]
+    #[TestWith(['+3 days'])]
+    public function testAHandOffDeliveredAfterItsDeadlineQueuesNothing(string $late): void
+    {
+        $this->publishedAtTheBudget();
+        $this->review->clock->modify($late);
+
+        $this->deliver();
+
+        $this->assertLeftOut('overdue');
+        self::assertSame([], $this->rig->queued);
+    }
+
     public function testAHandOffTheLandingQueueRefusedIsNotRecordedAndHandsTheHeadOverOnItsRetry(): void
     {
         $this->rejectedAtTheBudget();
@@ -281,6 +306,12 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->review->list(self::PULL, LandingRig::THIRD);
 
         return $round;
+    }
+
+    private function publishedAtTheBudget(): void
+    {
+        $this->handedToIntakt();
+        $this->review->transactions()->recordPublication($this->rejectedAtTheBudget(), HeadStatus::Failure, OwnerFindings::None);
     }
 
     // In a file of its own on each head, so no P1 recurs.

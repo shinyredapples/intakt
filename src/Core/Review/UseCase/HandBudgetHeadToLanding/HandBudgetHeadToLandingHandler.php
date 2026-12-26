@@ -69,6 +69,10 @@ final readonly class HandBudgetHeadToLandingHandler
 
     private function exclusionOf(ReviewRound $round, ?ListedHead $listed, DateTimeImmutable $decidedAt): ?BudgetHeadOutcome
     {
+        if ($this->handOffs->isPastItsDeadline($round)) {
+            return BudgetHeadOutcome::Overdue;
+        }
+
         try {
             return $this->exclusions->of($round, $listed);
         } catch (EscalationStillPending $pending) {

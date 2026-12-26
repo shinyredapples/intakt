@@ -18,6 +18,9 @@ final readonly class BudgetHandOffs
     // Past this nothing more is waited for, because a head neither in landing nor with its builder would stand still unseen.
     private const string WAITED_FOR = '+1 hour';
 
+    // Short of WAITED_FOR, so no head is queued around the moment its review starts to send it back.
+    private const string HANDED_OVER_WITHIN = '+55 minutes';
+
     public function __construct(
         private Ledger $ledger,
         private RoundLedger $rows,
@@ -43,6 +46,13 @@ final readonly class BudgetHandOffs
     public function isOverdue(DateTimeImmutable $since): bool
     {
         return $since->modify(self::WAITED_FOR) <= $this->clock->now();
+    }
+
+    public function isPastItsDeadline(ReviewRound $round): bool
+    {
+        $publishedAt = $round->publishedAt();
+
+        return $publishedAt instanceof DateTimeImmutable && $publishedAt->modify(self::HANDED_OVER_WITHIN) <= $this->clock->now();
     }
 
     public function isSettled(ReviewRound $round): bool
