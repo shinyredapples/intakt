@@ -149,17 +149,6 @@ final class OwnerDecisionWritesOnSqliteTest extends KernelTestCase
         return $service;
     }
 
-    private function refusalOf(Closure $write): string
-    {
-        try {
-            $write();
-        } catch (ForgeWriteFailed $refused) {
-            return $refused->getMessage();
-        }
-
-        return 'sent';
-    }
-
     private function change(): Change
     {
         $head = new CommitId(self::HEAD);
@@ -170,6 +159,17 @@ final class OwnerDecisionWritesOnSqliteTest extends KernelTestCase
     private function outcome(string $text): ReviewComment
     {
         return new ReviewComment($text, new ReviewToken(self::TOKEN), new JobCredentials());
+    }
+
+    private function refusalOf(Closure $write): string
+    {
+        try {
+            $write();
+        } catch (ForgeWriteFailed $refused) {
+            return $refused->getMessage();
+        }
+
+        return 'sent';
     }
 
     private function verdict(string $comment, string ...$asks): PublishedVerdict
@@ -192,7 +192,7 @@ final class OwnerDecisionWritesOnSqliteTest extends KernelTestCase
         $console = new ApplicationTester($application);
         $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
         $console->assertCommandIsSuccessful($console->getDisplay());
-        // MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
+        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
         self::getContainer()->get('doctrine.dbal.default_connection')->close();
     }
 

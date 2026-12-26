@@ -94,7 +94,7 @@ On that second read, when a push moved the head meanwhile, Intakt leaves the bod
 
 ### Owner decisions are never written
 
-Only the owner's own account approves a head or sends it back ([Merge](../design/05-architecture/08-merge.md)). So `GitHubCalls::asInstallation()`, which every REST call with the installation's token passes, asks `OwnerOnlyWrites::refuseRequest()` first (issue #6022). A refusal is `ForgeWriteFailed`, and that write is not sent.
+Only the owner's own account approves a head or sends it back ([Merge](../design/05-architecture/08-merge.md)). So `GitHubCalls::asInstallation()`, which every REST call with the installation's token passes, asks `OwnerOnlyWrites::refuseRequest()` first (issue #6022). A refusal is `ForgeWriteFailed`, and that write is not sent. The check sits in front of each call, so nothing decorates `ForgeWrites` for it.
 
 - **Reviews:** any write to a pull request's reviews whose `event` is not `COMMENT` is refused: an approval, a request for changes, a missing event (GitHub keeps such a review pending), a pending review's submission and a dismissal. `postReview()` always sends `COMMENT`.
 - **Texts:** a review or comment, new or edited, whose text is an `OwnerDecision` is refused.

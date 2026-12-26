@@ -23,31 +23,49 @@ final class OwnerOnlyWritesTest extends TestCase
     private const string REVIEW = 'Intakt posts a review on GitHub only as a comment, never as an approval or a request for changes, so it is not sent.';
 
     /**
-     * @return iterable<string, array{string, string, array<string, mixed>, string}>
+     * @return iterable<string, array{string, string, array<string, mixed>}>
      */
-    public static function refusedWrites(): iterable
+    public static function reviewsThatDecide(): iterable
     {
-        yield 'an approving review' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'APPROVE', 'body' => 'Fine.'], self::REVIEW];
-        yield 'a review requesting changes' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'REQUEST_CHANGES', 'body' => 'Not yet.'], self::REVIEW];
-        yield 'a review without an event, which stays pending' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['body' => 'Fine.'], self::REVIEW];
-        yield 'a pending review submitted as an approval' => ['POST', self::REPOSITORY.'/pulls/7/reviews/9/events', ['event' => 'APPROVE'], self::REVIEW];
-        yield 'a dismissal of the owner\'s review' => ['PUT', self::REPOSITORY.'/pulls/7/reviews/9/dismissals', ['message' => 'Old.'], self::REVIEW];
-        yield 'an approving review at the full address' => ['POST', 'https://api.github.com'.self::REPOSITORY.'/pulls/7/reviews', ['event' => 'APPROVE'], self::REVIEW];
-        yield 'a comment review that approves in words' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'COMMENT', 'body' => 'approve '.self::HEAD], self::DECISION];
-        yield 'a comment review that sends the head back' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'COMMENT', 'body' => 'changes '.self::HEAD], self::DECISION];
-        yield 'an approving comment' => ['POST', self::REPOSITORY.'/issues/7/comments', ['body' => 'approve '.self::HEAD], self::DECISION];
-        yield 'a comment that sends the head back' => ['POST', self::REPOSITORY.'/issues/7/comments', ['body' => 'changes '.self::HEAD], self::DECISION];
-        yield 'a comment edited into an approval' => ['PATCH', self::REPOSITORY.'/issues/comments/99', ['body' => 'approve '.self::HEAD], self::DECISION];
-        yield 'an approving comment on a line' => ['POST', self::REPOSITORY.'/pulls/7/comments', ['body' => 'approve '.self::HEAD], self::DECISION];
+        yield 'an approving review' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'APPROVE', 'body' => 'Fine.']];
+        yield 'a review requesting changes' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'REQUEST_CHANGES', 'body' => 'Not yet.']];
+        yield 'a review without an event, which stays pending' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['body' => 'Fine.']];
+        yield 'a pending review submitted as an approval' => ['POST', self::REPOSITORY.'/pulls/7/reviews/9/events', ['event' => 'APPROVE']];
+        yield 'a dismissal of the owner\'s review' => ['PUT', self::REPOSITORY.'/pulls/7/reviews/9/dismissals', ['message' => 'Old.']];
+        yield 'an approving review at the full address' => ['POST', 'https://api.github.com'.self::REPOSITORY.'/pulls/7/reviews', ['event' => 'APPROVE']];
     }
 
     /**
      * @param array<string, mixed> $payload
      */
-    #[DataProvider('refusedWrites')]
-    public function testAWriteOfAnOwnersDecisionIsRefused(string $method, string $url, array $payload, string $reason): void
+    #[DataProvider('reviewsThatDecide')]
+    public function testAReviewOfAnyKindButACommentIsRefused(string $method, string $url, array $payload): void
     {
-        $this->expectExceptionObject(new ForgeWriteFailed($reason));
+        $this->expectExceptionObject(new ForgeWriteFailed(self::REVIEW));
+
+        OwnerOnlyWrites::refuseRequest($method, $url, ['json' => $payload]);
+    }
+
+    /**
+     * @return iterable<string, array{string, string, array<string, mixed>}>
+     */
+    public static function writtenDecisions(): iterable
+    {
+        yield 'a comment review that approves in words' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'COMMENT', 'body' => 'approve '.self::HEAD]];
+        yield 'a comment review that sends the head back' => ['POST', self::REPOSITORY.'/pulls/7/reviews', ['event' => 'COMMENT', 'body' => 'changes '.self::HEAD]];
+        yield 'an approving comment' => ['POST', self::REPOSITORY.'/issues/7/comments', ['body' => 'approve '.self::HEAD]];
+        yield 'a comment that sends the head back' => ['POST', self::REPOSITORY.'/issues/7/comments', ['body' => 'changes '.self::HEAD]];
+        yield 'a comment edited into an approval' => ['PATCH', self::REPOSITORY.'/issues/comments/99', ['body' => 'approve '.self::HEAD]];
+        yield 'an approving comment on a line' => ['POST', self::REPOSITORY.'/pulls/7/comments', ['body' => 'approve '.self::HEAD]];
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    #[DataProvider('writtenDecisions')]
+    public function testAWriteOfAnOwnersDecisionIsRefused(string $method, string $url, array $payload): void
+    {
+        $this->expectExceptionObject(new ForgeWriteFailed(self::DECISION));
 
         OwnerOnlyWrites::refuseRequest($method, $url, ['json' => $payload]);
     }
