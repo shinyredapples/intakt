@@ -840,7 +840,7 @@ Each start first removes what jobs of the last run left behind ([Job containers]
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
-- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review job reads, and the copy of the diff reader a Codex review job given a diff file runs
+- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a Codex review job reads, and the copy of the diff reader a Codex review job given a diff file runs
 - `var/review-checkouts`: the checkout a review job reads
 - `var/boot-inputs`: the head snapshot and the harness of a boot job
 - `var/mirrors`: the project's mirror a check or regression job reads
@@ -2511,7 +2511,7 @@ Intakt runs a build job and the check before a push ([below](#the-check-before-a
 
 Each job gets a fresh container that is thrown away afterwards: its system files cannot be changed, it works in a scratch area that is gone when it ends (its home folder and caches live there too, so every job starts clean), the inputs it is given are read-only, and the only thing it can hand back is what it leaves in its own output folder, which no other job can see.
 
-It gets none of Intakt's keys or tokens, except that a Claude Code review job gets a read-only copy of the login of the account it runs on ([Job images](#job-images)). It has its own memory and CPU limit, so a job that runs out of memory is stopped alone.
+It gets none of Intakt's keys or tokens, except that a Codex review job gets a read-only copy of the login of the account it runs on ([Job images](#job-images)). It has its own memory and CPU limit, so a job that runs out of memory is stopped alone.
 
 What a job hands back is bounded too: at most 1000 files and 16 MiB in total, so a job that writes more fails instead of exhausting Intakt's memory. An image that declares volumes is refused, because a job could write into them.
 
@@ -2531,7 +2531,9 @@ The proxy comes from its own image, which you build once on the machine that run
 docker build -t intakt-egress-proxy docker/egress-proxy
 ```
 
-Build it again after an update that changes `docker/egress-proxy/`. Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
+Build it again after an update that changes `docker/egress-proxy/`. A Claude Code review job signs in through this proxy, so with an image built before the proxy could do that, its proxy never gets ready and the reviewer fails. No real login has been tried there yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
+
+Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
 
 Intakt needs the Docker Engine's socket at `/var/run/docker.sock` for this. Without it a job fails with `The Docker Engine is not reachable: there is no socket at /var/run/docker.sock.`
 
@@ -2603,7 +2605,7 @@ A Codex reviewer in a review job reads no file of the checkout: it is given the 
 
 Its `approve` (or `changes` with only P3 findings or claims that a name, file or test is missing) counts only when one cited line is a line the diff adds or removes on the side it names, or the file and line of one of its findings is a line the diff adds. An unchanged line never counts. Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds or removes.
 
-The job gets a read-only copy of the login of the account it runs on, and of no other account: for Claude Code its token (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), for Codex its login file. Intakt removes that login from what the job hands back.
+The job signs in with the login of the account it runs on, and of no other account. For Claude Code that is its token (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), which stays in the job's [proxy](#running-intakt-in-docker-with-job-containers): nothing the reviewer runs can read it. A Codex job gets a read-only copy of its login file, and its reviewer gets no tool that shows it. Intakt removes that login from what the job hands back.
 
 Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code or Codex reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
 
@@ -2804,6 +2806,12 @@ The one-hour comparison is against the earlier reading that would become the wee
 From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell.
 
 A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
+
+Intakt can also keep how much of its account's week each build used: the weekly use read before the job started, subtracted from the newer one read while it ran. The middle value of an account's builds is its typical build. An account without a kept share has none, and never takes another account's.
+
+A build keeps no share, rather than a zero, when one of the two readings is missing or more than 30 minutes old, or when the week reset in between. The share counts everything the account did between the two readings, also work beside the build.
+
+Nothing reads the windows from Claude or Codex yet, so no share is kept today, and nothing uses the typical build yet.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
