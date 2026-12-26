@@ -88,18 +88,26 @@ final readonly class GitHubHeadPushes
         }
 
         foreach ($listed as $entry) {
-            $after = is_array($entry) ? ($entry['after'] ?? null) : null;
-            $pushedAt = is_array($entry) ? ($entry['timestamp'] ?? null) : null;
+            $push = $this->pushIn($entry);
 
-            if (!is_string($after) || !is_string($pushedAt)) {
-                throw new ForgeReadFailed('GitHub listed a push without its commit or time.');
-            }
-
-            if (strtolower($after) === $head->hash) {
-                return $this->moments->parse($pushedAt);
+            if (strtolower($push['commit']) === $head->hash) {
+                return $this->moments->parse($push['at']);
             }
         }
 
         return null;
+    }
+
+    /**
+     * @return array{commit: string, at: string}
+     *
+     * @throws ForgeReadFailed
+     */
+    private function pushIn(mixed $entry): array
+    {
+        $commit = is_array($entry) ? ($entry['after'] ?? null) : null;
+        $at = is_array($entry) ? ($entry['timestamp'] ?? null) : null;
+
+        return is_string($commit) && is_string($at) ? ['commit' => $commit, 'at' => $at] : throw new ForgeReadFailed('GitHub listed a push without its commit or time.');
     }
 }

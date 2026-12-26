@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\Contract;
 
 use Closure;
-use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -13,6 +12,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 
@@ -58,10 +58,10 @@ final readonly class WatchedHeads
         };
     }
 
-    // The owner's decision that stands for this head, or null. The newest line decides, because the watcher appends one only when it overrides the one before; a line without its time is an older release's approval of one round and decides nothing about the head.
+    // The owner's decision that stands for this head, or null.
     public function ownerDecisionOn(ListedHead $listed): ?OwnerHeadDecision
     {
-        return $this->standingIn($this->headLinesOf($listed, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead));
+        return new OwnerDecisionLines($this->headLinesOf($listed, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead))->standing();
     }
 
     // The round whose owner findings are open at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before. The owner's standing approval of the head settles every round of it, also one published later, because no review voids it; a send-back leaves the findings open. An older release's approval names its round, and settles only that one, after its publication line in append order.
@@ -69,34 +69,17 @@ final readonly class WatchedHeads
     {
         $lines = $this->headLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerFindingsPublished, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead);
 
-        if (OwnerDecisionKind::Approval === $this->standingIn($lines)?->kind) {
+        if (OwnerDecisionKind::Approval === new OwnerDecisionLines($lines)->standing()?->kind) {
             return null;
         }
 
         return array_reduce($lines, fn (?string $open, RecordedEvent $line): ?string => $this->awaitedAfter($line, $open));
     }
 
-    // The owner's ask for this head, or null when none was recorded. The first ask of the head decides, because a later round of the head records none. The owner's standing decision on the head answers it, also one given before the ask; an older release's approval answers it only when it names the ask's round and comes after the ask in append order.
+    // The owner's ask for this head with the owner's answer, or null when none was recorded.
     public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
     {
-        $lines = $this->headLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead);
-        $round = null;
-        $approved = false;
-
-        foreach ($lines as $line) {
-            $named = PayloadFields::of($line)->text('round');
-            if (LedgerEventKind::OwnerAsked === $line->event->kind) {
-                $round ??= $named;
-            }
-
-            $approved = $approved || (LedgerEventKind::OwnerApprovedHead === $line->event->kind && null !== $round && $round === $named);
-        }
-
-        return null === $round ? null : new ProtectedAsk($round, match ($this->standingIn($lines)?->kind) {
-            OwnerDecisionKind::Approval => ProtectedAskState::Approved,
-            OwnerDecisionKind::Changes => ProtectedAskState::SentBack,
-            null => $approved ? ProtectedAskState::Approved : ProtectedAskState::Open,
-        });
+        return new OwnerDecisionLines($this->headLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead))->ask();
     }
 
     // Found by the head and in append order, because an ask and an approval write the pull request's address with different escaping, and only few lines name one head.
@@ -108,27 +91,6 @@ final readonly class WatchedHeads
         $lines = $this->ledger->readOfKindsMentioning(new Mentions($listed->head), ...$kinds);
 
         return array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head')));
-    }
-
-    /**
-     * @param list<RecordedEvent> $lines
-     */
-    private function standingIn(array $lines): ?OwnerHeadDecision
-    {
-        return array_last(array_filter(array_map($this->decisionIn(...), $lines)));
-    }
-
-    private function decisionIn(RecordedEvent $line): ?OwnerHeadDecision
-    {
-        $kind = match ($line->event->kind) {
-            LedgerEventKind::OwnerApprovedHead => OwnerDecisionKind::Approval,
-            LedgerEventKind::OwnerSentBackHead => OwnerDecisionKind::Changes,
-            default => null,
-        };
-        $fields = PayloadFields::of($line);
-        $decided = DateTimeImmutable::createFromFormat(DATE_ATOM, $fields->text('decided_at') ?? '');
-
-        return null === $kind || false === $decided ? null : new OwnerHeadDecision($kind, $decided, $fields->text('note') ?? '');
     }
 
     private function newestCiLineOn(ListedHead $listed): ?RecordedEvent

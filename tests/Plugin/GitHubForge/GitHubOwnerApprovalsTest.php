@@ -109,8 +109,8 @@ final class GitHubOwnerApprovalsTest extends TestCase
         yield 'an approval in the second of the push' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(self::OWNER, 'approve '.self::HEAD, RecordedOwnerDecisions::PUSHED_AT)];
         yield 'an approval by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(RecordedTrust::WRITER, 'approve '.self::HEAD, $after)];
         yield 'a send-back by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(RecordedTrust::WRITER, 'changes '.self::HEAD, $after)];
-        yield 'an approval an App posted with a token of the owner' => [static fn (RecordedOwnerDecisions $pull) => $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => $after, 'performed_via_github_app' => ['id' => 12345]]];
-        yield 'an edited approval' => [static fn (RecordedOwnerDecisions $pull) => $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => '2026-11-25T09:00:05Z', 'performed_via_github_app' => null]];
+        yield 'an approval an App posted with a token of the owner' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => $after, 'performed_via_github_app' => ['id' => 12345]]; }];
+        yield 'an edited approval' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => '2026-11-25T09:00:05Z', 'performed_via_github_app' => null]; }];
         yield 'an approving review of another head' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => self::OTHER])];
         yield 'an approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => null])];
         yield 'an approving review by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['user' => ['login' => RecordedTrust::WRITER, 'type' => 'User']])];
@@ -198,10 +198,10 @@ final class GitHubOwnerApprovalsTest extends TestCase
      */
     public static function pushesGitHubDoesNotShow(): iterable
     {
-        yield 'the branch moved on since the listing' => [static fn (RecordedOwnerDecisions $pull) => $pull->source['sha'] = self::OTHER];
-        yield 'the fork was deleted' => [static fn (RecordedOwnerDecisions $pull) => $pull->source['repo'] = null];
-        yield 'the fork is hidden from the App' => [static fn (RecordedOwnerDecisions $pull) => $pull->statuses['pushes'] = 404];
-        yield 'the push is not listed yet' => [static fn (RecordedOwnerDecisions $pull) => $pull->pushes = []];
+        yield 'the branch moved on since the listing' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['sha'] = self::OTHER; }];
+        yield 'the fork was deleted' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['repo'] = null; }];
+        yield 'the fork is hidden from the App' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['pushes'] = 404; }];
+        yield 'the push is not listed yet' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = []; }];
     }
 
     /**
@@ -223,20 +223,21 @@ final class GitHubOwnerApprovalsTest extends TestCase
      */
     public static function unreadableAnswers(): iterable
     {
-        yield 'the comments are refused' => [static fn (RecordedOwnerDecisions $pull) => $pull->statuses['comments'] = 403];
-        yield 'the reviews are refused' => [static fn (RecordedOwnerDecisions $pull) => $pull->statuses['reviews'] = 403];
-        yield 'the pushes are refused' => [static fn (RecordedOwnerDecisions $pull) => $pull->statuses['pushes'] = 403];
-        yield 'a review that is no object' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviews[] = 'review'];
-        yield 'a review without its author' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviews[] = ['commit_id' => self::HEAD, 'state' => 'CHANGES_REQUESTED']];
+        yield 'the comments are refused' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['comments'] = 403; }];
+        yield 'the reviews are refused' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['reviews'] = 403; }];
+        yield 'the pushes are refused' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['pushes'] = 403; }];
+        yield 'a review that is no object' => [static function (RecordedOwnerDecisions $pull): void { $pull->reviews[] = 'review'; }];
+        yield 'a review without its author' => [static function (RecordedOwnerDecisions $pull): void { $pull->reviews[] = ['commit_id' => self::HEAD, 'state' => 'CHANGES_REQUESTED']; }];
+        yield 'a review whose commit is no commit id' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['commit_id' => 7])];
         yield 'a review whose author has no name' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['user' => ['type' => 'User']])];
         yield 'a review of the owner in an unknown state' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('WITHDRAWN', '2026-11-25T09:10:00Z')];
         yield 'a review of the owner without its time' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['submitted_at' => null])];
         yield 'a review of the owner whose text is no text' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['body' => 7])];
-        yield 'a pull request without its branch' => [static fn (RecordedOwnerDecisions $pull) => $pull->source = ['sha' => self::HEAD]];
-        yield 'a head repository whose name leads elsewhere' => [static fn (RecordedOwnerDecisions $pull) => $pull->source['repo'] = ['full_name' => 'acme/..']];
-        yield 'pushes that are no list' => [static fn (RecordedOwnerDecisions $pull) => $pull->pushes = ['after' => self::HEAD]];
-        yield 'a push without its time' => [static fn (RecordedOwnerDecisions $pull) => $pull->pushes = [['after' => self::HEAD]]];
-        yield 'a push at a time that is no moment' => [static fn (RecordedOwnerDecisions $pull) => $pull->pushes = [$pull->push(self::HEAD, 'yesterday')]];
+        yield 'a pull request without its branch' => [static function (RecordedOwnerDecisions $pull): void { $pull->source = ['sha' => self::HEAD]; }];
+        yield 'a head repository whose name leads elsewhere' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['repo'] = ['full_name' => 'acme/..']; }];
+        yield 'pushes that are no list' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = ['after' => self::HEAD]; }];
+        yield 'a push without its time' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = [['after' => self::HEAD]]; }];
+        yield 'a push at a time that is no moment' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = [$pull->push(self::HEAD, 'yesterday')]; }];
     }
 
     public function testAnInstallThatNamesNoOwnerReadsNothingAndDecidesNothing(): void

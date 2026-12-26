@@ -19,7 +19,10 @@ final readonly class OwnerHeadDecision
     // In one second a send-back wins, because a forge keeps whole seconds and only an approval that is provably later overrides the owner's send-back.
     public function overrides(self $earlier): bool
     {
-        return $this->decidedAt > $earlier->decidedAt
-            || ($this->decidedAt == $earlier->decidedAt && OwnerDecisionKind::Changes === $this->kind && OwnerDecisionKind::Approval === $earlier->kind);
+        return match ($this->decidedAt <=> $earlier->decidedAt) {
+            1 => true,
+            0 => OwnerDecisionKind::Changes === $this->kind && OwnerDecisionKind::Approval === $earlier->kind,
+            -1 => false,
+        };
     }
 }

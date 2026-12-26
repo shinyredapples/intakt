@@ -858,7 +858,9 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     private function ownerDecides(OwnerDecisionKind $kind, string $time): void
     {
         $open = new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD_A), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')));
-        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $open, new OwnerHeadDecision($kind, new DateTimeImmutable('2026-12-15T'.$time.'+00:00')));
+        $decidedAt = DateTimeImmutable::createFromFormat(DATE_ATOM, '2026-12-15T'.$time.'+00:00', new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $decidedAt);
+        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $open, new OwnerHeadDecision($kind, $decidedAt));
     }
 
     // Shaped as the watcher writes its state lines, because WatchedHeads reads the project and the pull request from the payload.

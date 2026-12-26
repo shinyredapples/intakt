@@ -78,18 +78,25 @@ final readonly class GitHubOwnerReviews
             return false;
         }
 
-        $login = is_array($review['user']) ? ($review['user']['login'] ?? null) : null;
-        $type = is_array($review['user']) ? ($review['user']['type'] ?? null) : null;
-
-        if (!is_string($login) || !is_string($type) || !is_string($review['commit_id'])) {
-            throw new ForgeReadFailed('GitHub listed a review whose author or commit this forge cannot read.');
-        }
+        $commit = is_string($review['commit_id']) ? strtolower($review['commit_id']) : throw new ForgeReadFailed('GitHub listed a review whose commit this forge cannot read.');
 
         // Not one an App submitted with a person's token either, where GitHub says so, as for a comment.
-        return self::PERSON === $type
-            && null === ($review['performed_via_github_app'] ?? null)
-            && 0 === strcasecmp($login, $owner)
-            && strtolower($review['commit_id']) === $head->hash;
+        return $this->isThePerson($review['user'], $owner) && null === ($review['performed_via_github_app'] ?? null) && $commit === $head->hash;
+    }
+
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function isThePerson(mixed $user, string $owner): bool
+    {
+        $login = is_array($user) ? ($user['login'] ?? null) : null;
+        $type = is_array($user) ? ($user['type'] ?? null) : null;
+
+        if (!is_string($login) || !is_string($type)) {
+            throw new ForgeReadFailed('GitHub listed a review whose author this forge cannot read.');
+        }
+
+        return self::PERSON === $type && 0 === strcasecmp($login, $owner);
     }
 
     /**

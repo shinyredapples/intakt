@@ -73,10 +73,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
 
         if (null !== $waiting) {
-            // A send-back leaves the findings open but ends the wait on the owner, because the owner has answered for this head.
-            $answered = OwnerDecisionKind::Changes === $this->heads->ownerDecisionOn($waiting['listed'])?->kind;
-
-            return $answered || $this->heads->isListedHeadRedSince($waiting['listed'], $waiting['round']) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
+            return $this->statusWithOwnerFindingsOpen($waiting['listed'], $waiting['round']);
         }
 
         // Before the verdict, because red CI on the head is the builder's to fix whatever the reviewers said, and nobody else can act until it is green again.
@@ -124,6 +121,14 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         $round = null === $head ? null : $this->heads->ownerFindingsOpenAt($project, $change, $head);
 
         return null === $head || null === $round ? null : ['round' => $round, 'listed' => new ListedHead($project, $change, $head)];
+    }
+
+    // A send-back leaves the findings open but ends the wait on the owner, because the owner has answered for this head.
+    private function statusWithOwnerFindingsOpen(ListedHead $listed, string $round): ReviewStatus
+    {
+        $sentBack = OwnerDecisionKind::Changes === $this->heads->ownerDecisionOn($listed)?->kind;
+
+        return $sentBack || $this->heads->isListedHeadRedSince($listed, $round) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
     }
 
     // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's decision on that head is recorded, then approved like any approval, or with the builder once the owner sent it back; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).

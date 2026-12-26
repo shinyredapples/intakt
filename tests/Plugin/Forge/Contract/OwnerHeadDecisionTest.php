@@ -8,22 +8,33 @@ use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(OwnerHeadDecision::class)]
 final class OwnerHeadDecisionTest extends TestCase
 {
-    #[TestWith([OwnerDecisionKind::Approval, '09:00:01', OwnerDecisionKind::Changes, true])]
-    #[TestWith([OwnerDecisionKind::Changes, '09:00:01', OwnerDecisionKind::Approval, true])]
-    #[TestWith([OwnerDecisionKind::Approval, '09:00:00', OwnerDecisionKind::Changes, false])]
-    #[TestWith([OwnerDecisionKind::Changes, '09:00:00', OwnerDecisionKind::Approval, true])]
-    #[TestWith([OwnerDecisionKind::Approval, '09:00:00', OwnerDecisionKind::Approval, false])]
-    #[TestWith([OwnerDecisionKind::Changes, '08:59:59', OwnerDecisionKind::Approval, false])]
-    public function testALaterDecisionOverridesAndInOneSecondOnlyASendBackDoes(OwnerDecisionKind $kind, string $time, OwnerDecisionKind $earlier, bool $overrides): void
+    #[DataProvider('twoDecisions')]
+    public function testALaterDecisionOverridesAndInOneSecondOnlyASendBackDoes(OwnerHeadDecision $decision, OwnerHeadDecision $before, bool $overrides): void
     {
-        $decision = new OwnerHeadDecision($kind, new DateTimeImmutable('2026-11-25T'.$time.'+00:00'));
+        self::assertSame($overrides, $decision->overrides($before));
+    }
 
-        self::assertSame($overrides, $decision->overrides(new OwnerHeadDecision($earlier, new DateTimeImmutable('2026-11-25T09:00:00+00:00'))));
+    /**
+     * @return iterable<string, array{OwnerHeadDecision, OwnerHeadDecision, bool}>
+     */
+    public static function twoDecisions(): iterable
+    {
+        $nine = new DateTimeImmutable('2026-11-25T09:00:00+00:00');
+        $approval = new OwnerHeadDecision(OwnerDecisionKind::Approval, $nine);
+        $changes = new OwnerHeadDecision(OwnerDecisionKind::Changes, $nine);
+        $later = new DateTimeImmutable('2026-11-25T09:00:01+00:00');
+        yield 'an approval a second after a send-back' => [new OwnerHeadDecision(OwnerDecisionKind::Approval, $later), $changes, true];
+        yield 'a send-back a second after an approval' => [new OwnerHeadDecision(OwnerDecisionKind::Changes, $later), $approval, true];
+        yield 'an approval in the second of a send-back' => [$approval, $changes, false];
+        yield 'a send-back in the second of an approval' => [$changes, $approval, true];
+        yield 'the same approval read again' => [$approval, $approval, false];
+        yield 'the same send-back read again' => [$changes, $changes, false];
+        yield 'a send-back a second before an approval' => [new OwnerHeadDecision(OwnerDecisionKind::Changes, new DateTimeImmutable('2026-11-25T08:59:59+00:00')), $approval, false];
     }
 }

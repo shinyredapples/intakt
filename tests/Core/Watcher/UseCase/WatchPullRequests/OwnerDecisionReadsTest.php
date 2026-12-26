@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -66,6 +67,9 @@ final class OwnerDecisionReadsTest extends TestCase
 
     private function open(string $head = 'a', string $updated = self::UPDATED): OpenChange
     {
-        return new OpenChange(new ChangeId('https://github.com/acme/widget/pull/7'), new CommitId(str_repeat($head, 40)), new DateTimeImmutable($updated));
+        $updatedAt = DateTimeImmutable::createFromFormat(DATE_ATOM, $updated, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $updatedAt);
+
+        return new OpenChange(new ChangeId('https://github.com/acme/widget/pull/7'), new CommitId(str_repeat($head, 40)), $updatedAt);
     }
 }

@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
 use Closure;
 use DateTimeImmutable;
+use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -21,6 +22,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
@@ -44,6 +46,7 @@ use Symfony\Component\Uid\Uuid;
 // On SQLite through the stored rounds and the Doctrine ledger, because the order that decides is the ledger's append order between a round's publication and an approval.
 #[CoversClass(OwnerApprovedHeads::class)]
 #[CoversClass(WatchedHeads::class)]
+#[CoversClass(OwnerDecisionLines::class)]
 #[CoversClass(ProtectedAsk::class)]
 #[UsesClass(ProtectedAskState::class)]
 #[CoversClass(RoundLedger::class)]
@@ -316,15 +319,23 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $rounds->recordPublication($rounds->stored($round), HeadStatus::Success, $ownerFindings);
     }
 
+    private function approvedAt(string $time = '09:00:00'): OwnerHeadDecision
+    {
+        return new OwnerHeadDecision(OwnerDecisionKind::Approval, $this->moment($time));
+    }
+
+    private function moment(string $time): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, '2026-10-30T'.$time.'+00:00', new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $moment);
+
+        return $moment;
+    }
+
     // Through a reader of its own, so every pass reads the forge.
     private function pass(): void
     {
         $this->approvedHeads()->recordFor('alpha', $this->openAt('12:00:00'));
-    }
-
-    private function openAt(string $updated): OpenChange
-    {
-        return new OpenChange(new ChangeId(self::PULL), new CommitId($this->head()), new DateTimeImmutable('2026-10-30 '.$updated));
     }
 
     private function approvedHeads(): OwnerApprovedHeads
@@ -342,14 +353,14 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         return new OwnerApprovedHeads(new WatchedHeads($ledger), $approvals, new ChangePublications($this->locks), new WatcherLedger($ledger), $redactor, new OwnerDecisionReads(new ArrayAdapter(), new MockClock('2026-10-30 12:05:00')));
     }
 
-    private function approvedAt(string $time = '09:00:00'): OwnerHeadDecision
+    private function openAt(string $updated): OpenChange
     {
-        return new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-10-30T'.$time.'+00:00'));
+        return new OpenChange(new ChangeId(self::PULL), new CommitId($this->head()), $this->moment($updated));
     }
 
     private function sentBackAt(string $time): OwnerHeadDecision
     {
-        return new OwnerHeadDecision(OwnerDecisionKind::Changes, new DateTimeImmutable('2026-10-30T'.$time.'+00:00'), 'Drop hunter2.');
+        return new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moment($time), 'Drop hunter2.');
     }
 
     // As the publisher writes it, because the status of a protected head reads the line.
