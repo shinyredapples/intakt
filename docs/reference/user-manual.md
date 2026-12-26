@@ -2681,7 +2681,9 @@ projects:
 
 A project without `heads_in_flight` has the number of build slots (`intakt.build.slots`) as its limit; 0 turns the limit off. While the project's open pull requests reach the limit, a free build slot starts no new task of it and goes to another project; a rework and a merge of main still start.
 
-At the limit, a new task may still start while the pool's expiring room is above one typical build for each new task started past the limit and still running, plus one. Such a start is recorded in the ledger as `started_on_expiring_room`, together with the start, and logged; when the ledger refuses the record, the task does not start until a later fill can record it. The room is not measured yet (#4539), so today the limit always holds.
+At the limit, a new task may still start while the pool's expiring room is above one typical build for each new task started past the limit and still running, plus one. Such a start is recorded in the ledger as `started_on_expiring_room`, together with the start, and logged; when the ledger refuses the record, the task does not start until a later fill can record it.
+
+Intakt measures that room from your accounts' [weekly use](#measured-use-of-subscription-windows). While it is unknown, the limit holds. Nothing reads the weekly use from Claude yet, so today it is always unknown.
 
 The count takes every open pull request of the project, whoever opened it and whatever its branch is named. Drafts are not counted, so turn a pull request into a draft to park it. When the count cannot be read, or cannot be recorded while no older count is on record, no new task of the project starts, unless the limit is 0.
 
@@ -2689,7 +2691,7 @@ A free build slot takes a first count of every project after asking for work, al
 
 Only a count that could be read is recorded in the ledger as `heads_in_flight_counted`, also with the limit at 0, and the project page shows the newest one against the limit, for example `3 of 4 open pull requests`, or `3 open pull requests, no limit`. To go back to the earlier default, set the limit to twice the review cap.
 
-While the count holds new tasks, the line also says `expiring room let a new task start past the limit` if a build that started on expiring room still runs. It goes when that build ends or a newer count is below the limit, and a later walk that starts nothing past the limit does not remove it. The room is not measured yet, so today it does not show.
+While the count holds new tasks, the line also says `expiring room let a new task start past the limit` if a build that started on expiring room still runs. It goes when that build ends or a newer count is below the limit, and a later walk that starts nothing past the limit does not remove it. While the room is unknown, as it is today, no task starts that way.
 
 Any other value stops Intakt from starting, with `The limit on open pull requests of this project (heads_in_flight) must be a whole number of 0 or more, for example 4; 0 turns the limit off, and leaving it out sets it to the build slots.`
 
@@ -2775,13 +2777,17 @@ The one-hour comparison is against the earlier reading that would become the wee
 
 From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell.
 
-A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
+A reading of another reset that arrives late can leave it unknown until the next reading of the week.
 
 Intakt can also keep how much of its account's week each build used: the weekly use read before the job started, subtracted from the newer one read while it ran. The middle value of an account's builds is its typical build. An account without a kept share has none, and never takes another account's.
 
 A build keeps no share, rather than a zero, when one of the two readings is missing or more than 30 minutes old, or when the week reset in between. The share counts everything the account did between the two readings, also work beside the build.
 
-Nothing reads the windows from Claude or Codex yet, so no share is kept today, and nothing uses the typical build yet.
+The forecast and the typical build together give the pool's expiring room, which can lift [the in-flight limit](#the-in-flight-limit). For each enabled Claude Code account, the only kind builds run on, Intakt divides the forecast by the account's own typical build, then adds the results up: 65% of a week left at 10% a build is room for 6.5 builds.
+
+An account without a forecast, without a kept share, or whose typical build used nothing adds nothing. When no account adds anything, the room is unknown, not zero.
+
+Nothing reads the windows from Claude or Codex yet, so today no share is kept and the room stays unknown.
 
 From these readings Intakt can decide whether one more call may start on an account:
 
