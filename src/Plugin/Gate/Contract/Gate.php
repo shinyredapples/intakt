@@ -24,6 +24,6 @@ interface Gate
     // Null when the gate names no lock inputs (a project's own command installs what it needs), so the check installs every time.
     public function dependencyStep(?string $configuredCommand): ?DependencyStep;
 
-    // Null when the gate cannot say where its analysers keep their results or when they have all ended (a project's own command), so no cache is saved.
+    // Null when the gate cannot say which of its gates keep results or how to run them alone (a project's own command), so no cache is saved and a check of main runs the check steps as they are.
     public function gatesCacheStep(?string $configuredCommand): ?GatesCacheStep;
 }

@@ -151,7 +151,11 @@ final readonly class CheckHeadInJob
         $microseconds = $this->microsecondsSince($started);
         $outcome = $this->outcomeOf($result, intdiv($microseconds, 1_000_000));
         $lastStep = $this->lastStepOf($result, $outcome->log);
-        $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
+
+        // No result of a check that only fills the cache, because a "passed" there would claim the whole check for main's commit.
+        if (!$this->gatesCache->isOnlyFilledBy($head)) {
+            $this->results->record($head->commit, $this->resultOf($outcome, $lastStep, intdiv($microseconds, 1_000)));
+        }
 
         // Main's own head only, because later checks run what the store holds and nobody approved a pull request's yet.
         if ($cache instanceof GatesCacheRun && $head->isMain()) {
@@ -180,7 +184,7 @@ final readonly class CheckHeadInJob
             ];
         }
 
-        return new JobCommand(...['/bin/sh', '-c', $script, 'intakt-check', self::MIRROR, ...$head->source, ...$options, '--', ...$this->gate->checkSteps($head->configuredCommand)]);
+        return new JobCommand(...['/bin/sh', '-c', $script, 'intakt-check', self::MIRROR, ...$head->source, ...$options, '--', ...$this->gatesCache->stepsOf($head)]);
     }
 
     /**

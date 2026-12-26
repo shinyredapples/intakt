@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\HandBack;
 
 use Intakt\Core\HandBack\Domain\CheckResultLine;
-use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
@@ -992,66 +991,31 @@ final class CheckScriptTest extends TestCase
         self::assertSame("passed\n", $this->outputFile('check-result'));
     }
 
-    public function testAListOfStaticGatesThatFailsLeavesNoFileAndDoesNotChangeTheResult(): void
+    // Tested while the step runs, because a check stopped during or after it must still show that its gates had the folder.
+    public function testTheGateStepFindsTheMarkThatItGotTheFolderAndAnEarlierStepDoesNot(): void
     {
         $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->givenAKeptFolder();
+        $mark = $this->output.'/gates-cache-used';
 
-        $run = $this->whenMainIsChecked(
-            $main,
-            ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates', 'echo partial; exit 4'],
-            'echo gates',
-        );
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', "test -f '$mark'"], "test ! -e '$mark'", "test -f '$mark'");
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
+        self::assertSame('', $this->outputFile('gates-cache-used'));
+    }
+
+    public function testAMarkThatCannotBeWrittenDoesNotChangeTheResult(): void
+    {
+        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
+        $this->givenAKeptFolder();
+        // A folder in its place, because a write to one fails for every user.
+        new Filesystem()->mkdir($this->output.'/gates-cache-used');
+
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates'], 'echo gates');
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
         self::assertSame("passed\n", $this->outputFile('check-result'));
-        self::assertFileDoesNotExist($this->output.'/static-gates');
-        self::assertStringNotContainsString('partial', $this->outputFile('check.log'));
-    }
-
-    /**
-     * @return iterable<string, array{string, bool}>
-     */
-    public static function listsOfStaticGatesBySize(): iterable
-    {
-        yield 'at the limit' => ['head -c 65536 /dev/zero', true];
-        yield 'one byte over the limit' => ['head -c 65537 /dev/zero', false];
-        yield 'larger than the whole output may be' => ['head -c 20000000 /dev/zero; true', false];
-        yield 'without an end' => ['yes', false];
-    }
-
-    #[DataProvider('listsOfStaticGatesBySize')]
-    public function testAListOfStaticGatesOverItsLimitLeavesNoFileAndDoesNotChangeTheResult(string $list, bool $kept): void
-    {
-        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
-
-        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates', $list], 'echo gates');
-
-        self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
-        self::assertSame("passed\n", $this->outputFile('check-result'));
-        self::assertSame($kept, is_file($this->output.'/static-gates'));
-        self::assertStringEndsWith("\ngates\n", $this->outputFile('check.log'));
-    }
-
-    /**
-     * @return iterable<string, array{string, int, string}>
-     */
-    public static function endsOfACheckWithALongLog(): iterable
-    {
-        yield 'passed' => ['true', 0, "passed\n"];
-        yield 'failed' => ['exit 3', 3, "failed 3\n"];
-    }
-
-    #[DataProvider('endsOfACheckWithALongLog')]
-    public function testALogThatFillsTheOutputTakesTheRoomOfTheListOfStaticGates(string $end, int $exitCode, string $result): void
-    {
-        $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
-        $gateStep = 'head -c '.(JobOutputDirectories::MAX_BYTES - 2048).' /dev/zero; '.$end;
-
-        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', $gateStep, 'head -c 4096 /dev/zero'], $gateStep);
-
-        self::assertSame($exitCode, $run->getExitCode());
-        self::assertSame($result, new JobOutputDirectories(dirname($this->output))->read($this->output)->contents('check-result'));
-        self::assertFileDoesNotExist($this->output.'/static-gates');
+        self::assertStringEndsWith("\$ echo gates\ngates\n", $this->outputFile('check.log'));
     }
 
     public function testAGatesCacheAndASnapshotAreBothReadAndOnlyTheGateStepGetsTheCache(): void
@@ -1063,7 +1027,7 @@ final class CheckScriptTest extends TestCase
         $run = $this->whenMainIsChecked(
             $main,
             [
-                '--gates-cache', 'INTAKT_GATES_CACHE', 'echo "gates in $INTAKT_GATES_CACHE"', 'echo listed',
+                '--gates-cache', 'INTAKT_GATES_CACHE', 'echo "gates in $INTAKT_GATES_CACHE"',
                 '--dependencies', $snapshot, self::PLATFORM, self::PROBE, 'exit 9', 'echo "generated in ${INTAKT_GATES_CACHE-no cache}"', 'composer.lock', $this->blobOf(self::LOCK),
             ],
             'exit 9',
@@ -1071,7 +1035,6 @@ final class CheckScriptTest extends TestCase
         );
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
-        self::assertSame("listed\n", $this->outputFile('static-gates'));
         self::assertStringContainsString("\ngenerated in no cache\n", $this->outputFile('check.log'));
         self::assertStringEndsWith("\ngates in ".$this->history->folder."/kept\n", $this->outputFile('check.log'));
         self::assertFileExists($this->work.'/clone/vendor/installed.json');
@@ -1084,15 +1047,13 @@ final class CheckScriptTest extends TestCase
         $kept = $this->givenAKeptFolder();
         $step = 'cat "$INTAKT_GATES_CACHE/phpstan/resultCache.php" "$INTAKT_GATES_CACHE/.php-cs-fixer.cache" && echo changed > "$INTAKT_GATES_CACHE/phpstan/resultCache.php"';
 
-        $run = $this->whenTheCheckRunsWith(['--gates-cache', 'INTAKT_GATES_CACHE', $step, 'echo listed', '--warm-from', $saved, 'abc123', '75'], $this->history->bundle('main..task'), $step);
+        $run = $this->whenTheCheckRunsWith(['--gates-cache', 'INTAKT_GATES_CACHE', $step, '--warm-from', $saved, 'abc123', '75'], $this->history->bundle('main..task'), $step);
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
         self::assertStringStartsWith("the analysers start from the gates cache of main's head abc123, 75 min old\n", $this->outputFile('check.log'));
         self::assertStringEndsWith("\nmain's results\nmain's fixes\n", $this->outputFile('check.log'));
         self::assertStringEqualsFile($saved.'/phpstan/resultCache.php', "main's results\n");
         self::assertStringEqualsFile($kept.'/phpstan/resultCache.php', "changed\n");
-        // No list, because it only decides whether a cache is saved, and only main's check saves one.
-        self::assertFileDoesNotExist($this->output.'/static-gates');
     }
 
     /**
@@ -1100,7 +1061,7 @@ final class CheckScriptTest extends TestCase
      */
     public static function optionsWithoutASavedCache(): iterable
     {
-        yield 'the store held no entry' => [['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates', 'echo listed']];
+        yield 'the store held no entry' => [['--gates-cache', 'INTAKT_GATES_CACHE', 'echo gates']];
         yield 'the check has no folder for a cache' => [['--no-gates-cache']];
     }
 
@@ -1135,13 +1096,13 @@ final class CheckScriptTest extends TestCase
         $this->givenACopyThatLeavesAPartIn($kept);
         $step = 'ls -A "$INTAKT_GATES_CACHE" && echo "in $INTAKT_GATES_CACHE"';
 
-        $run = $this->whenTheCheckRunsWith(['--gates-cache', 'INTAKT_GATES_CACHE', $step, 'echo listed', '--warm-from', $saved, 'abc123', '75'], $this->history->bundle('main..task'), $step);
+        $run = $this->whenTheCheckRunsWith(['--gates-cache', 'INTAKT_GATES_CACHE', $step, '--warm-from', $saved, 'abc123', '75'], $this->history->bundle('main..task'), $step);
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
         self::assertSame("the gates cache of main's head abc123 could not be copied, so the analysers start from an empty one\n\$ $step\nin $kept\n", $this->outputFile('check.log'));
     }
 
-    public function testAPartialGatesCacheThatCannotBeRemovedIsKeptFromTheAnalysersAndNeverListedForASave(): void
+    public function testAPartialGatesCacheThatCannotBeRemovedIsKeptFromTheAnalysersAndNeverMarkedForASave(): void
     {
         $main = $this->mainMovesWith('added-on-main.txt', "on main\n");
         $saved = $this->readOnlySnapshotHolding(['cs.cache' => "main's fixes\n"]);
@@ -1150,11 +1111,11 @@ final class CheckScriptTest extends TestCase
         new Filesystem()->chmod($this->history->folder.'/shim/rm', 0o700);
         $step = 'echo "cache: ${INTAKT_GATES_CACHE-none}"';
 
-        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', $step, 'echo listed', '--warm-from', $saved, 'abc123', '75'], $step);
+        $run = $this->whenMainIsChecked($main, ['--gates-cache', 'INTAKT_GATES_CACHE', $step, '--warm-from', $saved, 'abc123', '75'], $step);
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('check.log'));
         self::assertStringEndsWith("\ncache: none\n", $this->outputFile('check.log'));
-        self::assertFileDoesNotExist($this->output.'/static-gates');
+        self::assertFileDoesNotExist($this->output.'/gates-cache-used');
     }
 
     protected function setUp(): void

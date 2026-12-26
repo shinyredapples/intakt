@@ -141,7 +141,7 @@ final class RunCheckJobTest extends TestCase
 
         $spec = $this->ranSpec();
         self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], array_slice([...$spec->command], 9));
-        self::assertSame(['repo.packagist.org', 'api.github.com', 'codeload.github.com'], [...$spec->egress->hosts]);
+        self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com'], [...$spec->egress->hosts]);
     }
 
     public function testAConfiguredCommandReplacesTheGatesOwnSteps(): void

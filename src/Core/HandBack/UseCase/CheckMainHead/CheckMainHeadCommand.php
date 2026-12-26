@@ -12,7 +12,7 @@ use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 
-#[AsCommand(name: 'intakt:check:main', description: 'Run the project\'s check command on the head of main in a check job with a fresh clone, without a build\'s bundle')]
+#[AsCommand(name: 'intakt:check:main', description: 'Fill the gates cache from the head of main, or run your check command on it, in a check job with a fresh clone')]
 final readonly class CheckMainHeadCommand
 {
     public function __construct(

@@ -104,7 +104,7 @@ final class RunRegressionTestsTest extends TestCase
 
         foreach ($this->ran as $spec) {
             self::assertSame((string) file_get_contents(self::SCRIPT), [...$spec->command][2]);
-            self::assertSame(['repo.packagist.org', 'api.github.com', 'codeload.github.com'], [...$spec->egress->hosts]);
+            self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com'], [...$spec->egress->hosts]);
         }
     }
 

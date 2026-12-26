@@ -19,6 +19,12 @@ final class GatesCacheKeyTest extends TestCase
         self::assertMatchesRegularExpression('/\A[0-9a-f]{64}\z/', GatesCacheKey::of(self::LISTING, '8.5.12')->value);
     }
 
+    // The digest of the first version, whose entries can hold no analyser's result.
+    public function testTheSameInputsNoLongerGiveTheKeyOfTheFirstVersion(): void
+    {
+        self::assertNotSame(hash('sha256', '6:8.5.12'.strlen(self::LISTING).':'.self::LISTING), GatesCacheKey::of(self::LISTING, '8.5.12')->value);
+    }
+
     public function testAChangedFileGivesAnotherKey(): void
     {
         self::assertNotSame(GatesCacheKey::of(self::LISTING, '8.5.12')->value, GatesCacheKey::of(str_replace('bbbb', 'cccc', self::LISTING), '8.5.12')->value);

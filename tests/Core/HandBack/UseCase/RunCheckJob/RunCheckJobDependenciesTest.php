@@ -157,7 +157,7 @@ final class RunCheckJobDependenciesTest extends TestCase
         $install = $this->ran[1];
         self::assertEquals([new JobInput($this->history->folder.'/dependency-installs/'.$this->key(self::LOCK)->value.'/lock', '/input/lock')], $install->inputs);
         self::assertSame(['/input/lock', PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::LOCKED_INSTALL, 'composer.json', 'composer.lock'], array_slice([...$install->command], 4));
-        self::assertSame(['repo.packagist.org', 'api.github.com', 'codeload.github.com'], [...$install->egress->hosts]);
+        self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com'], [...$install->egress->hosts]);
         self::assertFileExists($this->checks->snapshotsFolder().'/'.$this->key(self::LOCK)->value.'/vendor/composer/installed.json');
         self::assertDirectoryDoesNotExist($this->history->folder.'/dependency-installs/'.$this->key(self::LOCK)->value);
     }
@@ -172,7 +172,7 @@ final class RunCheckJobDependenciesTest extends TestCase
         $check = $this->checkSpec();
         self::assertEquals(new JobInput($this->checks->snapshotsFolder().'/'.$this->key(self::LOCK)->value, '/input/dependencies'), array_last($check->inputs));
         self::assertSame(
-            ['task', '--gates-cache', PhpGateSteps::GATES_CACHE_VARIABLE, PhpGateSteps::CHECK, PhpGateSteps::STATIC_GATES, '--dependencies', '/input/dependencies', self::PLATFORM, PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::INSTALL, PhpGateSteps::GENERATE, 'composer.json', $this->blobOf(self::MANIFEST), 'composer.lock', $this->blobOf(self::LOCK), '--', PhpGateSteps::INSTALL, PhpGateSteps::CHECK],
+            ['task', '--gates-cache', PhpGateSteps::GATES_CACHE_VARIABLE, PhpGateSteps::CHECK, '--dependencies', '/input/dependencies', self::PLATFORM, PhpGateSteps::PHP_VERSION_PROBE, PhpGateSteps::INSTALL, PhpGateSteps::GENERATE, 'composer.json', $this->blobOf(self::MANIFEST), 'composer.lock', $this->blobOf(self::LOCK), '--', PhpGateSteps::INSTALL, PhpGateSteps::CHECK],
             array_slice([...$check->command], 6),
         );
     }

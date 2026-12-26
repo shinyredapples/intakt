@@ -101,9 +101,10 @@ final readonly class GatesCaches
         $this->markEndedCheck($repository, $commit);
     }
 
+    // Under the key's version too, because the newest entry of any key and the mark of an ended check are both read without a key.
     private function projectFolderOf(string $repository): string
     {
-        return $this->directory.'/'.hash('sha256', $repository);
+        return $this->directory.'/'.GatesCacheKey::VERSION.'-'.hash('sha256', $repository);
     }
 
     // Published by one rename, so no folder under an entry's name ever holds a partial cache.

@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\HandBack\UseCase\RunCheckJob;
 
-use FilesystemIterator;
 use Intakt\Core\HandBack\Domain\FinishedGates;
 use Intakt\Core\HandBack\Domain\GatesCacheKey;
 use Intakt\Core\HandBack\Domain\GatesCacheOrigin;
@@ -15,6 +14,7 @@ use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobEventNotRecorded;
 use Intakt\Core\Job\Contract\JobKeptFolder;
 use Intakt\Core\Job\Contract\JobResult;
+use Intakt\Plugin\Gate\Contract\CachedGate;
 use Intakt\Plugin\Gate\Contract\DependencyStep;
 use Intakt\Plugin\Gate\Contract\Gate;
 use Intakt\Plugin\Gate\Contract\GatesCacheStep;
@@ -23,6 +23,8 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Finder\Exception\DirectoryNotFoundException;
+use Symfony\Component\Finder\Finder;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
@@ -32,8 +34,8 @@ use UnexpectedValueException;
 // Every check may start from a cache of main, and main's checks alone leave one, because PHPStan's is PHP that a later check runs, so a change nobody approved must never write one. A failure here is logged and never thrown, because the check's verdict must not depend on it.
 final readonly class CheckGatesCache
 {
-    // Must stay the file name docker/job/check.sh writes its list of static gates under.
-    public const string STATIC_GATES = 'static-gates';
+    // Must stay the name of the empty file docker/job/check.sh leaves once a step got the folder.
+    public const string USED = 'gates-cache-used';
 
     private const string RUN_LOCK = 'intakt-gates-cache-run-';
 
@@ -50,6 +52,23 @@ final readonly class CheckGatesCache
         #[Autowire('%kernel.project_dir%/var/gates-cache-runs')]
         private string $runs,
     ) {
+    }
+
+    // Main's check is only there to fill the cache, so it runs the gates that keep results over every file and no other, also when it gets no folder for them.
+    public function isOnlyFilledBy(CheckedHead $head): bool
+    {
+        return $head->isMain() && $this->gate->gatesCacheStep($head->configuredCommand) instanceof GatesCacheStep;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function stepsOf(CheckedHead $head): array
+    {
+        $steps = [...$this->gate->checkSteps($head->configuredCommand)];
+        $cache = $this->gate->gatesCacheStep($head->configuredCommand);
+
+        return $cache instanceof GatesCacheStep ? array_map(fn (string $step): string => $cache->gateStep === $step ? $this->gateStepOf($head, $cache) : $step, $steps) : $steps;
     }
 
     #[NoDiscard('the run holds a folder, a lock and a lease that must be discarded')]
@@ -79,22 +98,20 @@ final readonly class CheckGatesCache
         return $this->gate->gatesCacheStep($head->configuredCommand) instanceof GatesCacheStep ? ['--no-gates-cache'] : [];
     }
 
-    // Saved by what finished and not by the verdict, because a cache kept only by a passing check stops moving while main's tests are red.
+    // Saved by what finished and not by the verdict, because a cache kept only by a passing check stops moving while a gate of main is red.
     public function save(GatesCacheRun $run, ?JobResult $result, ?string $lastStep): void
     {
-        $staticGates = $result?->output->contents(self::STATIC_GATES) ?? '';
-
-        if (!FinishedGates::in($lastStep ?? '')->holdEveryStaticGateOf($staticGates)) {
+        // Without the script's mark the folder can hold half a copy, which the gates then never saw.
+        if (null === $result?->output->contents(self::USED) || !$this->everyGateEndedIn($lastStep ?? '', $run->step)) {
             return;
         }
 
         try {
-            // An empty folder is what a gate that reads no cache variable leaves, and it would push a real cache out of the store.
-            if (new FilesystemIterator($run->folder->hostPath)->valid()) {
+            if ($this->holdsAResult($run)) {
                 $this->caches->save($run->folder->hostPath, $run->origin);
             }
-        } catch (IOException|UnexpectedValueException|ExceptionInterface $failure) {
-            // Also PHP's own exception for a folder that cannot be listed, because the job chose the modes of what it wrote.
+        } catch (IOException|DirectoryNotFoundException|UnexpectedValueException|ExceptionInterface $failure) {
+            // Also the exceptions of a folder that is gone or cannot be listed, because the job chose the modes of what it wrote.
             $this->warn('Saving the gates cache of a check of main failed.', $run->origin->commit, $failure);
         }
     }
@@ -116,6 +133,24 @@ final readonly class CheckGatesCache
         // Each on its own, so a folder that cannot be removed never keeps the entry pinned or the commit locked.
         $this->releaseTheLease($run);
         $this->release($run->lock, $run->origin->commit);
+    }
+
+    private function gateStepOf(CheckedHead $head, GatesCacheStep $step): string
+    {
+        return $head->isMain() ? $step->fillStep : $step->gateStep;
+    }
+
+    private function everyGateEndedIn(string $output, GatesCacheStep $step): bool
+    {
+        return FinishedGates::in($output)->holdEach(array_map(static fn (CachedGate $gate): string => $gate->name, $step->gates));
+    }
+
+    // Looked for by name, because a gate also leaves files that are no result, and an entry of those alone would push a real cache out of the store and count as current.
+    private function holdsAResult(GatesCacheRun $run): bool
+    {
+        $patterns = array_map(static fn (CachedGate $gate): string => $gate->resultPattern, $run->step->gates);
+
+        return new Finder()->files()->in($run->folder->hostPath)->path($patterns)->hasResults();
     }
 
     private function keyOf(CheckedHead $head, GatesCacheStep $step, ?CheckSnapshot $dependencies): ?GatesCacheKey
@@ -212,7 +247,7 @@ final readonly class CheckGatesCache
             return null;
         }
 
-        return new GatesCacheRun($step, new GatesCacheOrigin($head->repository, $head->commit, $key), $folder, $lock, $this->leaseFor($head, $key));
+        return new GatesCacheRun($step, $this->gateStepOf($head, $step), new GatesCacheOrigin($head->repository, $head->commit, $key), $folder, $lock, $this->leaseFor($head, $key));
     }
 
     private function warn(string $message, string $commit, Throwable $failure): void

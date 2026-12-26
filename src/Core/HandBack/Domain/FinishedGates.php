@@ -21,15 +21,13 @@ final readonly class FinishedGates
         return new self($stepOutput);
     }
 
-    // False for a listing of another shape or without a gate, because it proves nothing about what finished.
-    public function holdEveryStaticGateOf(string $listing): bool
+    /**
+     * @param non-empty-list<string> $gates
+     */
+    public function holdEach(array $gates): bool
     {
-        $missing = self::staticGatesOf($listing);
-
-        if ([] === $missing) {
-            return false;
-        }
-
+        // Keyed by name, so a gate that ended is struck off without a search.
+        $missing = array_fill_keys($gates, true);
         $length = strlen($this->stepOutput);
 
         // Line by line and never split as a whole, because an output of millions of short lines would take hundreds of MiB as an array.
@@ -46,39 +44,12 @@ final readonly class FinishedGates
         return [] === $missing;
     }
 
-    // Keyed by name, so a gate that ended is struck off without a search.
-    /**
-     * @return array<true>
-     */
-    private static function staticGatesOf(string $listing): array
-    {
-        $static = self::fieldsOf($listing)['static'] ?? null;
-
-        if (!is_array($static)) {
-            return [];
-        }
-
-        $names = array_filter($static, is_string(...));
-
-        return count($names) === count($static) ? array_fill_keys($names, true) : [];
-    }
-
-    // Objects inside stay objects, so an object never passes for the list of gates.
-    /**
-     * @return array<mixed>
-     */
-    private static function fieldsOf(string $line): array
-    {
-        $fields = strlen($line) > self::MAX_LINE_BYTES ? null : json_decode($line);
-
-        return $fields instanceof stdClass ? get_object_vars($fields) : [];
-    }
-
     // Any verdict counts, because a failed gate has finished too, while a line cut short is no JSON and names none.
     private function gateEndedIn(int $start, int $end): ?string
     {
         // Measured before the line is copied out, because one line can be the whole output.
-        $fields = $end - $start > self::MAX_LINE_BYTES ? [] : self::fieldsOf(substr($this->stepOutput, $start, $end - $start));
+        $line = $end - $start > self::MAX_LINE_BYTES ? null : json_decode(substr($this->stepOutput, $start, $end - $start));
+        $fields = $line instanceof stdClass ? get_object_vars($line) : [];
         $gate = $fields['gate'] ?? null;
 
         return is_string($gate) && is_bool($fields['ok'] ?? null) ? $gate : null;
