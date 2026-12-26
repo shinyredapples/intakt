@@ -1799,7 +1799,7 @@ A build does not wait: with every account left out, no build job starts and the 
 
 A five-hour window below its configured ceiling and held only by the weekly pace is free at the first second its start would be admitted: a reset of its own or of another account's week, the expiry of another account's override of its weekly ceiling (which changes the pool's pace), a reading leaving its 30 minutes, or the moment the rising pace lifts its ceiling above its use. The wait is the earliest of these moments across the accounts.
 
-A reviewer tier with substitutes moves to its first substitute with room instead of waiting. A call refused after it started still moves on to the next ranked account.
+A reviewer tier with substitutes moves to its first substitute with room instead of waiting for the account, once the round's other reviewers have answered or need a substitute too (see [Substitutes](#substitutes)). A call refused after it started still moves on to the next ranked account.
 
 With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes the configured one's place in this ranking, and the expiry of an override that lowered a ceiling is also a moment the account can start again.
 
@@ -1847,9 +1847,11 @@ Once the account answers a call sent after that report, its next error is report
 
 A key the provider rejects (revoked or wrong) puts its account into cooldown for a minute like a limit, so the call moves on to the next account of the provider; the reviewer ends `failed` when every account of the provider rejected its key (now or in a cooldown still running, also for a review that starts during that cooldown, without sending a call), and waits when another account is only cooling down from a limit.
 
-**Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
+<a id="substitutes"></a>**Substitutes.** A tier can list `substitutes` (a provider and a model each, see the commented line in `config/intakt.example.yaml`). Only when the tier's provider cannot answer (every account is cooling down or has paused the router provider the model names, every key was rejected, or the provider is disabled because its settings are not set) does a review go to the first substitute that can, in the order you listed.
 
 A substitute is asked only after the round's other reviewers have answered or need a substitute too. When one of them already asked for changes that send the head back whatever a substitute would answer, none is asked: the reviewer ends `blocked` with `its own model could not be served, and no substitute was asked because another reviewer already asked for changes`, and owes no catch-up review.
+
+A request for changes that may still come to nothing does not skip the substitute: one with only P3s, claims that something is missing, or findings that quote only code outside the change ([Sorting findings](#sorting-findings-in-the-code-reviewers-verdict-step)), or one the round's other votes may still outweigh.
 
 A substitute on the tier's own provider is a fallback for its model only when it is the same model on another router provider (`moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`): it reviews as soon as the first router provider is paused, before any other provider (also one listed earlier), owes no catch-up review and is not recorded as a substitute.
 
