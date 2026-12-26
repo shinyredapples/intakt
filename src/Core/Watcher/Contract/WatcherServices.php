@@ -9,4 +9,5 @@ final readonly class WatcherServices
 {
     public const string PROJECTS = 'intakt.watcher.projects';
     public const string PULL_REQUEST_CHECK_LISTINGS = 'intakt.watcher.pull_request_check_listings';
+    public const string OWNER_DECISION_READS = 'intakt.watcher.owner_decision_reads';
 }

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\Contract;
 
-// The round whose verdict carried the ask, because the owner approves the verdict they were shown, and whether that approval is recorded.
+// The round whose verdict carried the ask, because an approval recorded by an earlier release names it, and what the owner decided about the head since.
 final readonly class ProtectedAsk
 {
     public function __construct(

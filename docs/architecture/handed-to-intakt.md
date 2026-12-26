@@ -62,7 +62,7 @@ It also returns `false`, with nothing written, when the pull request is merged o
 
 The read and the append run under the change's publication lock (`ChangePublications`, keyed by the project and the change's canonical address without letter case, `strtolower(ChangeAddress::canonical($change))`), which every publication of the change holds. So a retried publication or a second round of the same head, also one naming the pull request in another letter case or with an old fragment, query or trailing slash, records no second line.
 
-The line is appended right after the forge took the verdict, before the publication is announced and its label reconciled, because the status of the head reads it: while the ask is not approved the label is `status:waiting-on-you` and the card is in Waiting on you, and the watcher pass that reads the owner's `approve <full commit id>` comment records `owner_approved_head` for the ask's round and moves both on (see [Review flow](review-flow.md#the-status-of-a-protected-head)); the merge itself stays part 3 of #353.
+The line is appended right after the forge took the verdict, before the publication is announced and its label reconciled, because the status of the head reads it: while the owner has not answered the label is `status:waiting-on-you` and the card is in Waiting on you, and the watcher pass that reads the owner's approval of the head records `owner_approved_head` and moves both on (see [Review flow](review-flow.md#the-status-of-a-protected-head)); the merge itself stays part 3 of #353.
 
 A line the ledger refuses throws `OwnerAskNotRecorded` after the forge write, so Messenger's retry posts only the status again (the comments are found by their markers) and appends the line. Without a GitHub App the forge writes nothing, as for any publication, and no line is recorded. The ask approves nothing: the watcher reads the owner's approval as above, and only the merge is part 3.
 
@@ -112,7 +112,7 @@ It reads the `change_opened`, `change_handed_to_intakt`, `change_not_handed_to_i
 
 `Watcher/Contract/ChangeMentions::of()` gives the texts: a GitHub pull request's `/pull/<number>` followed by what may end the number in a stored address (the closing `"`, a `/`, `?`, `#`, a space or a JSON escape), with the slashes escaped and plain, so every letter case and escaping of its address is found and pull request 7 never reads the lines of 70 or 700. Any other address gives the tick's `"project":` text, with its slashes escaped and plain.
 
-Each text finds a superset, and the address is compared without letter case afterwards, as before. `WatchedHeads` reads a change's CI and owner lines with the same texts, so the rule has one home (test `ChangeMentionsTest`).
+Each text finds a superset, and the address is compared without letter case afterwards, as before. `WatchedHeads` reads a change's CI lines with the same texts, so the rule has one home, and the owner lines of one head by that head (test `ChangeMentionsTest`).
 
 It decides each open pull request in this order: a created `change_opened` line or a `change_handed_to_intakt` line means handed over; otherwise an updated `change_opened` line or a `change_not_handed_to_intakt` line means not handed over, and the forge is not asked; only when there is none of these is `ChangeAuthorship` asked.
 

@@ -19,10 +19,6 @@ final class RecordedStatusOfPullRequest
 
     public int $eventReadsToFail = 0;
 
-    public int $commentReads = 0;
-
-    public int $commentReadsToFail = 0;
-
     /** @var list<array<mixed>> */
     private array $events = [];
 
@@ -41,18 +37,6 @@ final class RecordedStatusOfPullRequest
         $this->events[] = ['event' => 'labeled', 'label' => ['name' => $label], 'actor' => ['login' => $actor], 'created_at' => self::MOMENT];
     }
 
-    // Unedited and without an App, because only such a comment can count as the owner's approval (PushApproval).
-    public function commented(string $author, string $body): void
-    {
-        $this->written[] = ['user' => ['login' => $author, 'type' => 'User'], 'body' => $body, 'created_at' => self::MOMENT, 'updated_at' => self::MOMENT, 'performed_via_github_app' => null];
-    }
-
-    // Through this App, as Intakt posts its verdict comment, because only an approval after the App's own verdict comment counts (GitHubOwnerApprovals); kept apart from the comments the test made the adapter post.
-    public function postedByTheApp(string $body): void
-    {
-        $this->written[] = $this->byTheApp(['body' => $body]);
-    }
-
     public function answers(string $path): bool
     {
         return str_starts_with($path, $this->issuePath.'/');
@@ -65,7 +49,7 @@ final class RecordedStatusOfPullRequest
         return match (true) {
             'GET' === $method && 'labels' === $what => $this->listing(array_map(static fn (string $label): array => ['name' => $label], $this->labels)),
             'GET' === $method && 'events' === $what => $this->eventsRead(),
-            'GET' === $method && 'comments' === $what => $this->commentsRead(),
+            'GET' === $method && 'comments' === $what => $this->listing($this->written),
             'DELETE' === $method => $this->removal(rawurldecode(basename($path))),
             'comments' === $what => $this->comment($body),
             default => $this->addition($body),
@@ -89,18 +73,6 @@ final class RecordedStatusOfPullRequest
         }
 
         return $this->listing($this->events);
-    }
-
-    private function commentsRead(): MockResponse
-    {
-        ++$this->commentReads;
-        if ($this->commentReadsToFail > 0) {
-            --$this->commentReadsToFail;
-
-            return new MockResponse('{"message":"unavailable"}', ['http_code' => 503]);
-        }
-
-        return $this->listing($this->written);
     }
 
     private function removal(string $label): MockResponse
