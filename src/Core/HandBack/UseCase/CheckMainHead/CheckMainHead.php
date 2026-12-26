@@ -57,7 +57,6 @@ final readonly class CheckMainHead
 
     /**
      * @throws MainNotChecked
-     * @throws RepositoryAttributesRefused
      * @throws JobRefused
      * @throws DockerEngineFailed
      * @throws JobEventNotRecorded

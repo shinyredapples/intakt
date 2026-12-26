@@ -120,7 +120,6 @@ final class CheckMovedMainsHandlerTest extends TestCase
 
         self::assertSame(1, $lookedAgain);
         self::assertSame([$main], $this->checked);
-        // The look during the check stopped at the lock, before it touched the mirror the running check reads.
         self::assertCount(1, $this->updated);
     }
 
@@ -192,7 +191,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
         self::assertSame([$main], $this->checked);
     }
 
-    // A landing makes a checked branch head main's own commit, and its check left no entry.
+    // Tested, because a landing makes a checked branch head main's own commit, and a branch's check saves no entry.
     public function testABranchChecksStoredResultForMainsCommitDoesNotCountAsACheckOfMain(): void
     {
         $main = $this->givenMainLocks();
@@ -329,6 +328,11 @@ final class CheckMovedMainsHandlerTest extends TestCase
         return $moved;
     }
 
+    private function passing(): JobRunner
+    {
+        return $this->runner(static fn (): JobResult => self::checkEndedWith(self::STATIC_GATES_ENDED, "passed\n"));
+    }
+
     // A handler of its own each time, with its own lock handles, because two workers share the lock folder and nothing else.
     /**
      * @param array<string, Throwable> $failures
@@ -366,11 +370,6 @@ final class CheckMovedMainsHandlerTest extends TestCase
         });
 
         return $checkout;
-    }
-
-    private function passing(): JobRunner
-    {
-        return $this->runner(static fn (): JobResult => self::checkEndedWith(self::STATIC_GATES_ENDED, "passed\n"));
     }
 
     private function red(): JobRunner
