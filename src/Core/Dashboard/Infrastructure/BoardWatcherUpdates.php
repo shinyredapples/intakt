@@ -15,8 +15,8 @@ use Symfony\Contracts\Service\ResetInterface;
 // The board's columns read what CI said of each head (red CI sends a card back to In review), so a watch tick that wrote a state line pushes the board. Once the worker is done with the tick, not at each line, because the watcher writes its lines inside transactions and a push from inside one could show a state that is rolled back.
 final class BoardWatcherUpdates implements ResetInterface
 {
-    // An owner's approval is no state line (the views that show the watcher's state ignore it), but it settles the owner findings a card waits on, so it moves the card as well; a measured check changes the status line's check times (#5282).
-    private const array BOARD_LINES = [...WatcherLines::ALL, LedgerEventKind::OwnerApprovedHead, ...LedgerReviewPages::CHECK_DURATIONS];
+    // An owner's approval or send-back is no state line (the views that show the watcher's state ignore it), but either ends a card's wait on the owner, so it moves the card as well; a measured check changes the status line's check times (#5282).
+    private const array BOARD_LINES = [...WatcherLines::ALL, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, ...LedgerReviewPages::CHECK_DURATIONS];
 
     private bool $moved = false;
 

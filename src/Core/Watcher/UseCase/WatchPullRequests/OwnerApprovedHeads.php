@@ -4,20 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\PublicationHolds;
-use Intakt\Core\Watcher\Contract\ProtectedAsk;
-use Intakt\Core\Watcher\Contract\ProtectedAskState;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
-use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
-use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Symfony\Component\Lock\LockInterface;
 
-// Records the owner's approval of the round whose owner findings are open at a pull request's head, or whose protected-head ask is, once per round, so what it settles is read from the ledger and not from the forge on every view.
+// Records the owner's newest decision on each open head, approval or send-back, whether or not a review ran there, because the owner may approve early and no review or CI round voids it. Once per decision, so what it settles is read from the ledger and not from the forge on every view.
 final readonly class OwnerApprovedHeads
 {
     public function __construct(
@@ -25,6 +24,8 @@ final readonly class OwnerApprovedHeads
         private OwnerApprovals $approvals,
         private PublicationHolds $holds,
         private WatcherLedger $ledger,
+        private Redactor $redactor,
+        private OwnerDecisionReads $reads,
     ) {
     }
 
@@ -35,62 +36,35 @@ final readonly class OwnerApprovedHeads
      */
     public function recordFor(string $project, OpenChange $change): void
     {
-        $failure = null;
-
-        foreach ($this->awaitedRoundsOf($project, $change) as $round) {
-            try {
-                $this->recordIfApproved($project, $change, $round);
-            } catch (ChangeNotFound|ForgeRateLimited|ForgeReadFailed $failed) {
-                // Kept for after the other round, because a failed read of one round's approval must not hide the owner's approval of the other.
-                $failure ??= $failed;
-            }
+        if (!$this->reads->isDue($project, $change)) {
+            return;
         }
 
-        if (null !== $failure) {
-            throw $failure;
+        $decision = $this->approvals->newestDecisionOn($project, $change->id, $change->head);
+
+        if (!$decision instanceof OwnerHeadDecision || $this->recordUnderThePublicationLock($project, $change, $decision)) {
+            $this->reads->settled($project, $change);
         }
     }
 
-    // The round of the open owner findings and the round of the protected ask, which are two rounds when a later round of the head found owner-only findings, because the owner approves each verdict they were shown.
-    /**
-     * @return list<string>
-     */
-    private function awaitedRoundsOf(string $project, OpenChange $change): array
-    {
-        $ask = $this->heads->protectedAskAt($project, $change->id->value, $change->head->hash);
-        $rounds = [
-            $this->heads->ownerFindingsOpenAt($project, $change->id->value, $change->head->hash),
-            $ask instanceof ProtectedAsk && ProtectedAskState::Open === $ask->state ? $ask->round : null,
-        ];
-
-        return array_values(array_unique(array_filter($rounds, static fn (?string $round): bool => null !== $round)));
-    }
-
-    /**
-     * @throws ChangeNotFound
-     * @throws ForgeRateLimited
-     * @throws ForgeReadFailed
-     */
-    private function recordIfApproved(string $project, OpenChange $change, string $round): void
-    {
-        if ($this->approvals->approvesHead($project, $change->id, new AwaitedOwnerApproval($change->head, new ReviewToken($round)))) {
-            $this->recordUnderThePublicationLock($project, $change, $round);
-        }
-    }
-
-    // Under the lock a publication of the change holds through its record, and read again there, because a pass that overlaps this one may have recorded the same approval, and a publication may have replaced the round, since the forge read; a busy lock leaves the approval to the next pass, which reads it again.
-    private function recordUnderThePublicationLock(string $project, OpenChange $change, string $round): void
+    // Under the lock a publication of the change holds through its record, and compared with the ledger there, because a pass that overlaps this one may have recorded this decision or a newer one since the forge read; false for a busy lock, which leaves the decision to the next pass.
+    private function recordUnderThePublicationLock(string $project, OpenChange $change, OwnerHeadDecision $decision): bool
     {
         $lock = $this->holds->tryToHold($project, $change->id->value);
 
         if (!$lock instanceof LockInterface) {
-            return;
+            return false;
         }
 
         try {
-            if (in_array($round, $this->awaitedRoundsOf($project, $change), true)) {
-                $this->ledger->ownerApprovedHead($project, $change, $round);
+            $recorded = $this->heads->ownerDecisionOn(new ListedHead($project, $change->id->value, $change->head->hash));
+
+            if (!$recorded instanceof OwnerHeadDecision || $decision->overrides($recorded)) {
+                // Redacted before it is stored, because the ledger is never rewritten and the note is whatever the owner pasted.
+                $this->ledger->ownerDecided($project, $change, new OwnerHeadDecision($decision->kind, $decision->decidedAt, $this->redactor->redact($decision->note)));
             }
+
+            return true;
         } finally {
             $lock->release();
         }

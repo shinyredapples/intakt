@@ -7,9 +7,12 @@ namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\RunReviewRound\OwnerFindingsPublished;
@@ -19,18 +22,21 @@ use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
-use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
-use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Uid\Uuid;
@@ -42,7 +48,9 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ProtectedAskState::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(ReviewRounds::class)]
-#[UsesClass(WatcherLedger::class)]
+#[CoversClass(WatcherLedger::class)]
+#[UsesClass(OwnerDecisionReads::class)]
+#[UsesClass(OwnerHeadDecision::class)]
 #[UsesClass(OwnerFindingsPublished::class)]
 #[UsesClass(ChangePublications::class)]
 final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
@@ -53,165 +61,153 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
 
     private LockFactory $locks;
 
-    /** @var Closure(AwaitedOwnerApproval): bool */
+    /** @var Closure(): ?OwnerHeadDecision */
     private Closure $forge;
 
-    /** @var list<string> */
-    private array $roundsAsked = [];
+    private int $reads = 0;
 
     public function testAnApprovalAfterThePublicationSettlesTheRoundOnce(): void
     {
-        $round = $this->publishedWithOpenOwnerFindings();
-        $this->forge = static fn (): bool => true;
+        $this->publishedWithOpenOwnerFindings();
+        $this->forge = $this->approvedAt(...);
 
         $this->pass();
         $this->pass();
 
         self::assertNull($this->awaitedRound());
-        self::assertSame([$round], $this->approvedRounds());
-        self::assertSame([$round], $this->roundsAsked);
+        self::assertSame(['owner_approved_head 09:00:00'], $this->decisions());
     }
 
-    public function testAnApprovalOfAnEarlierPublicationLeavesANewRoundOnTheSameHeadOpen(): void
+    public function testAnApprovalGivenBeforeAnyReviewStandsThroughEveryLaterRoundOfTheSameHead(): void
     {
-        $first = $this->publishedWithOpenOwnerFindings();
-        // Only for the first round, because the owner's comment follows that round's verdict comment and not the second's, as GitHubOwnerApprovals reads them.
-        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $first === $awaited->round->value;
+        $this->forge = $this->approvedAt(...);
         $this->pass();
 
-        $second = $this->publishedWithOpenOwnerFindings();
+        $this->publishedWithOpenOwnerFindings();
+        $this->pass();
+        $this->askedForProtectedHead();
+        $this->publishedWithOpenOwnerFindings();
         $this->pass();
 
-        self::assertSame($second, $this->awaitedRound());
-        self::assertSame([$first], $this->approvedRounds());
+        self::assertSame([null, ProtectedAskState::Approved], [$this->awaitedRound(), $this->protectedAsk()?->state]);
+        self::assertSame(['owner_approved_head 09:00:00'], $this->decisions());
     }
 
-    public function testAnApprovalReadBeforeANewPublicationOfTheSameHeadIsNotRecordedAfterIt(): void
+    public function testANewerDecisionReplacesTheOneBeforeItOnce(): void
     {
-        $first = $this->publishedWithOpenOwnerFindings();
-        $second = null;
-        // Published inside the forge read, because that forces the order in which the first round's approval is read before the new round's publication and recorded after it.
-        $this->forge = function () use (&$second): bool {
-            $second = $this->publishedWithOpenOwnerFindings();
+        $this->askedForProtectedHead();
+        $states = [];
 
-            return true;
+        foreach ([$this->approvedAt(...), fn (): OwnerHeadDecision => $this->sentBackAt('09:10:00'), fn (): OwnerHeadDecision => $this->approvedAt('09:20:00')] as $answer) {
+            $this->forge = $answer;
+            $this->pass();
+            $this->pass();
+            $states[] = $this->protectedAsk()?->state;
+        }
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::SentBack, ProtectedAskState::Approved], $states);
+        self::assertSame(['owner_approved_head 09:00:00', 'owner_sent_back_head 09:10:00', 'owner_approved_head 09:20:00'], $this->decisions());
+    }
+
+    public function testASendBackLeavesTheOwnerFindingsOpen(): void
+    {
+        $round = $this->publishedWithOpenOwnerFindings();
+        $this->forge = fn (): OwnerHeadDecision => $this->sentBackAt('09:10:00');
+
+        $this->pass();
+
+        self::assertSame($round, $this->awaitedRound());
+    }
+
+    public function testAnOlderReadThatEndsAfterANewerDecisionWasRecordedDoesNotReplaceIt(): void
+    {
+        // The second pass inside the first one's forge read, because that forces the order in which the newer decision is recorded before the older read takes the lock.
+        $this->forge = function (): OwnerHeadDecision {
+            $this->forge = fn (): OwnerHeadDecision => $this->sentBackAt('09:10:00');
+            $this->pass();
+
+            return $this->approvedAt();
         };
 
         $this->pass();
 
-        self::assertNotSame($first, $second);
-        self::assertSame($second, $this->awaitedRound());
-        self::assertSame([], $this->approvedRounds());
+        self::assertSame(['owner_sent_back_head 09:10:00'], $this->decisions());
     }
 
     public function testTwoOverlappingPassesRecordOneApproval(): void
     {
-        $round = $this->publishedWithOpenOwnerFindings();
-        $overlapped = false;
-        // The second pass inside the first one's forge read, because that forces the overlap in which the second records before the first takes the lock.
-        $this->forge = function () use (&$overlapped): bool {
-            if (!$overlapped) {
-                $overlapped = true;
-                $this->pass();
-            }
+        $this->forge = function (): OwnerHeadDecision {
+            $this->forge = $this->approvedAt(...);
+            $this->pass();
 
-            return true;
+            return $this->approvedAt();
         };
 
         $this->pass();
 
-        self::assertSame([$round], $this->approvedRounds());
-        self::assertSame([$round, $round], $this->roundsAsked);
+        self::assertSame([['owner_approved_head 09:00:00'], 2], [$this->decisions(), $this->reads]);
     }
 
-    public function testAnApprovalOfAProtectedAskIsRecordedOnceAndSettlesIt(): void
-    {
-        $round = $this->askedForProtectedHead();
-        $this->forge = static fn (): bool => true;
-
-        $this->pass();
-        $this->pass();
-
-        self::assertSame([ProtectedAskState::Approved], [$this->protectedAsk()?->state]);
-        self::assertSame([$round], $this->approvedRounds());
-        self::assertSame([$round], $this->roundsAsked);
-    }
-
-    public function testAProtectedAskTheOwnerHasNotApprovedStaysOpen(): void
+    public function testAProtectedAskTheOwnerHasNotAnsweredStaysOpen(): void
     {
         $this->askedForProtectedHead();
 
         $this->pass();
 
-        self::assertSame([ProtectedAskState::Open, []], [$this->protectedAsk()?->state, $this->approvedRounds()]);
+        self::assertSame([ProtectedAskState::Open, []], [$this->protectedAsk()?->state, $this->decisions()]);
     }
 
-    public function testTwoOverlappingPassesRecordOneApprovalOfAProtectedAsk(): void
+    public function testTheNoteOfASendBackIsRecordedRedacted(): void
     {
-        $round = $this->askedForProtectedHead();
-        $overlapped = false;
-        // The second pass inside the first one's forge read, because that forces the overlap in which the second records before the first takes the lock.
-        $this->forge = function () use (&$overlapped): bool {
-            if (!$overlapped) {
-                $overlapped = true;
-                $this->pass();
-            }
-
-            return true;
-        };
+        $this->forge = fn (): OwnerHeadDecision => $this->sentBackAt('09:10:00');
 
         $this->pass();
 
-        self::assertSame([$round], $this->approvedRounds());
+        $line = array_first(iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerSentBackHead), false));
+        self::assertInstanceOf(RecordedEvent::class, $line);
+        self::assertSame('Drop [redacted].', PayloadFields::of($line)->text('note'));
     }
 
-    public function testAnOpenOwnerFindingAndAProtectedAskOfTwoRoundsAreEachApprovedByTheirOwnRound(): void
+    public function testAnApprovalAnEarlierReleaseRecordedSettlesOnlyTheRoundItNames(): void
     {
         $asked = $this->askedForProtectedHead();
         $found = $this->publishedWithOpenOwnerFindings();
-        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $found === $awaited->round->value;
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerApprovedHead, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $this->head(), 'round' => $asked], JSON_THROW_ON_ERROR)))->succeeded());
 
-        $this->pass();
-
-        self::assertSame([$found], $this->approvedRounds());
-        self::assertSame([ProtectedAskState::Open, null], [$this->protectedAsk()?->state, $this->awaitedRound()]);
-        self::assertContains($asked, $this->roundsAsked);
+        self::assertSame([ProtectedAskState::Approved, $found], [$this->protectedAsk()?->state, $this->awaitedRound()]);
     }
 
-    public function testAFailedReadOfTheOwnerFindingsApprovalStillRecordsTheApprovalOfAProtectedAskOfAnotherRound(): void
+    public function testAHeadWhoseDecisionWasReadIsNotReadAgainUntilItsUpdateTimeMoves(): void
     {
-        $asked = $this->askedForProtectedHead();
-        $this->publishedWithOpenOwnerFindings();
-        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $asked === $awaited->round->value ? true : throw new ForgeReadFailed('the forge did not answer');
+        $this->forge = $this->approvedAt(...);
+        $heads = $this->approvedHeads();
 
-        try {
-            $this->pass();
-            self::fail('The failed read was not reported.');
-        } catch (ForgeReadFailed) {
-        }
+        $heads->recordFor('alpha', $this->openAt('12:00:00'));
+        $heads->recordFor('alpha', $this->openAt('12:00:00'));
+        $before = $this->reads;
+        $heads->recordFor('alpha', $this->openAt('12:01:00'));
 
-        self::assertSame([ProtectedAskState::Approved, [$asked]], [$this->protectedAsk()?->state, $this->approvedRounds()]);
+        self::assertSame([1, 2], [$before, $this->reads]);
     }
 
-    public function testAPassThatFindsThePublicationLockHeldLeavesTheApprovalToTheNextPass(): void
+    public function testAHeadWhoseDecisionWaitsForABusyLockIsReadAgainInTheNextPass(): void
     {
-        $round = $this->publishedWithOpenOwnerFindings();
-        $this->forge = static fn (): bool => true;
+        $this->forge = $this->approvedAt(...);
+        $heads = $this->approvedHeads();
         $held = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL);
         self::assertNotNull($held);
-
-        $this->pass();
-        self::assertSame([], $this->approvedRounds());
-
+        $heads->recordFor('alpha', $this->openAt('12:00:00'));
         $held->release();
-        $this->pass();
-        self::assertSame([$round], $this->approvedRounds());
+
+        $heads->recordFor('alpha', $this->openAt('12:00:00'));
+
+        self::assertSame(['owner_approved_head 09:00:00'], $this->decisions());
     }
 
     public function testTheSamePublicationTakenAgainKeepsItsApproval(): void
     {
         $round = $this->publishedWithOpenOwnerFindings();
-        $this->forge = static fn (): bool => true;
+        $this->forge = $this->approvedAt(...);
         $this->pass();
 
         $this->publish($round, OwnerFindings::Open);
@@ -219,16 +215,11 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         self::assertNull($this->awaitedRound());
     }
 
-    public function testAWithdrawnPublicationAsksTheForgeNothing(): void
+    public function testAWithdrawnPublicationAwaitsNoApproval(): void
     {
-        $round = $this->publishedWithOpenOwnerFindings();
-        $this->publish($round, OwnerFindings::None);
-        $this->forge = static fn (): bool => true;
-
-        $this->pass();
+        $this->publish($this->publishedWithOpenOwnerFindings(), OwnerFindings::None);
 
         self::assertNull($this->awaitedRound());
-        self::assertSame([], $this->roundsAsked);
     }
 
     public function testAPublicationWithoutOpenOwnerFindingsAwaitsNoApproval(): void
@@ -236,17 +227,6 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $this->publish($this->fixture->startAtHead(self::PULL, $this->head()), OwnerFindings::None);
 
         self::assertNull($this->awaitedRound());
-    }
-
-    public function testADeclinedApprovalRecordsNothing(): void
-    {
-        $round = $this->publishedWithOpenOwnerFindings();
-        $this->forge = static fn (): bool => false;
-
-        $this->pass();
-
-        self::assertSame($round, $this->awaitedRound());
-        self::assertSame([], $this->approvedRounds());
     }
 
     public function testOpenOwnerFindingsOfAnotherHeadAwaitNothingAtThisHead(): void
@@ -282,14 +262,14 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     public function testRecoveringAnOlderOpenRoundLeavesTheApprovalOfANewerRoundOnTheSameHead(): void
     {
         $older = $this->publishedBeforeOwnerFindingsWereKept();
-        $newer = $this->publishedWithOpenOwnerFindings();
-        $this->forge = static fn (AwaitedOwnerApproval $awaited): bool => $newer === $awaited->round->value;
+        $this->publishedWithOpenOwnerFindings();
+        $this->forge = $this->approvedAt(...);
         $this->pass();
 
         self::assertTrue($this->fixture->transactions()->recoverOwnerFindings(Uuid::fromString($older), OwnerFindings::Open));
 
         self::assertNull($this->awaitedRound());
-        self::assertSame([$newer], $this->approvedRounds());
+        self::assertSame(['owner_approved_head 09:00:00'], $this->decisions());
     }
 
     // The older round left under another spelling, as migration Version20261122100000 left some, because its own sequence holds no later round and only the canonical one does.
@@ -309,7 +289,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $this->fixture = new RoundFixture(self::getContainer());
         $this->locks = new LockFactory(new InMemoryStore());
-        $this->forge = static fn (): bool => false;
+        $this->forge = static fn (): ?OwnerHeadDecision => null;
     }
 
     private function publishedWithOpenOwnerFindings(): string
@@ -336,34 +316,40 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $rounds->recordPublication($rounds->stored($round), HeadStatus::Success, $ownerFindings);
     }
 
+    // Through a reader of its own, so every pass reads the forge.
     private function pass(): void
     {
-        $this->approvedHeads()->recordFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($this->head()), new DateTimeImmutable('2026-10-30 12:00:00')));
+        $this->approvedHeads()->recordFor('alpha', $this->openAt('12:00:00'));
+    }
+
+    private function openAt(string $updated): OpenChange
+    {
+        return new OpenChange(new ChangeId(self::PULL), new CommitId($this->head()), new DateTimeImmutable('2026-10-30 '.$updated));
     }
 
     private function approvedHeads(): OwnerApprovedHeads
     {
         $ledger = $this->fixture->ledger();
-        $approvals = new readonly class($this->askForge(...)) implements OwnerApprovals {
-            /** @param Closure(AwaitedOwnerApproval): bool $ask */
-            public function __construct(private Closure $ask)
-            {
-            }
+        $approvals = self::createStub(OwnerApprovals::class);
+        $approvals->method('newestDecisionOn')->willReturnCallback(function (): ?OwnerHeadDecision {
+            ++$this->reads;
 
-            public function approvesHead(string $project, ChangeId $change, AwaitedOwnerApproval $awaited): bool
-            {
-                return ($this->ask)($awaited);
-            }
-        };
+            return ($this->forge)();
+        });
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnCallback(static fn (string $text): string => str_replace('hunter2', '[redacted]', $text));
 
-        return new OwnerApprovedHeads(new WatchedHeads($ledger), $approvals, new ChangePublications($this->locks), new WatcherLedger($ledger));
+        return new OwnerApprovedHeads(new WatchedHeads($ledger), $approvals, new ChangePublications($this->locks), new WatcherLedger($ledger), $redactor, new OwnerDecisionReads(new ArrayAdapter(), new MockClock('2026-10-30 12:05:00')));
     }
 
-    private function askForge(AwaitedOwnerApproval $awaited): bool
+    private function approvedAt(string $time = '09:00:00'): OwnerHeadDecision
     {
-        $this->roundsAsked[] = $awaited->round->value;
+        return new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-10-30T'.$time.'+00:00'));
+    }
 
-        return ($this->forge)($awaited);
+    private function sentBackAt(string $time): OwnerHeadDecision
+    {
+        return new OwnerHeadDecision(OwnerDecisionKind::Changes, new DateTimeImmutable('2026-10-30T'.$time.'+00:00'), 'Drop hunter2.');
     }
 
     // As the publisher writes it, because the status of a protected head reads the line.
@@ -387,11 +373,13 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     }
 
     /**
-     * @return list<?string>
+     * @return list<string>
      */
-    private function approvedRounds(): array
+    private function decisions(): array
     {
-        return array_map(static fn (RecordedEvent $line): ?string => PayloadFields::of($line)->text('round'), iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerApprovedHead), false));
+        $lines = iterator_to_array($this->fixture->ledger()->readOfKindsMentioning(new Mentions($this->head()), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead), false);
+
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.substr(PayloadFields::of($line)->text('decided_at') ?? '', 11, 8), $lines);
     }
 
     private function head(): string

@@ -92,6 +92,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\LookAtHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainCanaryClaims;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\MainChecks;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProbeCanaries;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PullRequestChecks;
@@ -127,6 +128,8 @@ use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
@@ -185,6 +188,7 @@ use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\FlippableOutageStatus;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ScriptedConnectivity;
+use DateTimeImmutable;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversNothing;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -242,7 +246,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private bool $appAuthored = false;
 
-    private bool $ownerApproves = false;
+    private ?OwnerHeadDecision $ownerDecides = null;
 
     private string $repository = 'repo';
 
@@ -580,7 +584,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
         $waiting = [$this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
-        $this->ownerApproves = true;
+        $this->ownerDecides = new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-02T09:45:00+00:00'));
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
         $board = $this->pages()->cardRead()->board();
@@ -598,7 +602,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
         $this->handler($commands)(new WatchPullRequests('alpha'));
         $waiting = [$this->status->labels, $this->pages()->cardRead()->board()->countOf(BoardColumn::WaitingOnYou)];
-        $this->ownerApproves = true;
+        $this->ownerDecides = new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-02T09:45:00+00:00'));
         $this->handler($commands)(new WatchPullRequests('alpha'));
 
         $board = $this->pages()->cardRead()->board();
@@ -974,8 +978,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $latest->method('of')->willReturnCallback(fn (): ReviewStatus => $this->roundStatus);
         }
         $approvals = self::createStub(OwnerApprovals::class);
-        $approvals->method('approvesHead')->willReturnCallback(fn (): bool => $this->ownerApproves);
-        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
+        $approvals->method('newestDecisionOn')->willReturnCallback(fn (): ?OwnerHeadDecision => $this->ownerDecides);
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger, $redactor, new OwnerDecisionReads(new ArrayAdapter(), $clock)), self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
         $slowChecks = new SlowCheckLedger($ledgerStore);
         $slowCheckIssue = new SlowCheckIssue($this->alerts ?? self::createStub(MainCheckAlerts::class), $slowChecks, $locks, $logger);

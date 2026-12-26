@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\Infrastructure;
 
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Contract\Cost;
 use Intakt\Core\Dashboard\Contract\LiveEvent;
@@ -40,6 +41,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Core\Merge\NothingLands;
@@ -55,6 +58,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\ReplayMarkBus;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
@@ -118,9 +122,11 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
         self::assertSame(['Waiting on you 0 tasks', 'Done 1 task'], [$this->switchIn('waiting-on-you'), $this->switchIn('done')]);
     }
 
-    public function testAnOwnerApprovalAtAnUnchangedHeadPushesTheBoardOnceTheWorkerIsDone(): void
+    #[TestWith([OwnerDecisionKind::Approval])]
+    #[TestWith([OwnerDecisionKind::Changes])]
+    public function testAnOwnerDecisionAtAnUnchangedHeadPushesTheBoardOnceTheWorkerIsDone(OwnerDecisionKind $kind): void
     {
-        $this->watcherLedger()->ownerApprovedHead(self::PROJECT, RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), self::ROUND);
+        $this->watcherLedger()->ownerDecided(self::PROJECT, RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z'), new OwnerHeadDecision($kind, new DateTimeImmutable('2026-11-02T09:30:00+00:00')));
         $pushedBefore = count($this->pushed());
         $this->updates->published();
 
@@ -250,7 +256,7 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
 
     private function ownerStillWaits(): bool
     {
-        return str_repeat('a', 40) === $this->listedHead() && [] === array_keys($this->ledger->kinds(), LedgerEventKind::OwnerApprovedHead, true);
+        return str_repeat('a', 40) === $this->listedHead() && [] === array_intersect(['owner_approved_head', 'owner_sent_back_head'], array_map(static fn (LedgerEventKind $kind): string => $kind->value, $this->ledger->kinds()));
     }
 
     // The board starts as an open one shows it: the pull request listed at its first head, its card waiting on the owner and already pushed once, so a later push is only sent for a board that differs.

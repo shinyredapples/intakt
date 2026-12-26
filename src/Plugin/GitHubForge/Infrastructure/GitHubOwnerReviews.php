@@ -1,0 +1,119 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Plugin\GitHubForge\Infrastructure;
+
+use DateTimeImmutable;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
+
+// The owner's own submitted reviews of one head. GitHub ties a review to the commit it was given on, so no push time is needed to tell whether the head existed.
+final readonly class GitHubOwnerReviews
+{
+    private const string PERSON = 'User';
+    private const string APPROVED = 'APPROVED';
+    private const string CHANGES_REQUESTED = 'CHANGES_REQUESTED';
+    private const string DISMISSED = 'DISMISSED';
+    // Neither decides: a comment says nothing of the head, and a pending review is not submitted yet.
+    private const array UNDECIDED = ['COMMENTED', 'PENDING'];
+
+    public function __construct(
+        private PullRequestReads $reads,
+        private GitHubMoments $moments,
+    ) {
+    }
+
+    /**
+     * @return array{decisions: list<OwnerHeadDecision>, dismissed: list<DateTimeImmutable>}
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     */
+    public function on(ChangeId $change, CommitId $head, string $owner): array
+    {
+        $decisions = [];
+        $dismissed = [];
+
+        foreach ($this->reads->listed(PullRequestAddress::of($change)->pullRequestPath().'/reviews', $change) as $listed) {
+            $review = is_array($listed) ? $listed : throw new ForgeReadFailed('GitHub listed a review that is not an object.');
+
+            if (!$this->isTheOwnersOn($review, $head, $owner)) {
+                continue;
+            }
+
+            $state = $review['state'] ?? null;
+
+            match (true) {
+                self::APPROVED === $state => $decisions[] = new OwnerHeadDecision(OwnerDecisionKind::Approval, $this->submittedAt($review)),
+                self::CHANGES_REQUESTED === $state => $decisions[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->submittedAt($review), $this->noteOf($review)),
+                self::DISMISSED === $state => $dismissed[] = $this->submittedAt($review),
+                in_array($state, self::UNDECIDED, true) => null,
+                default => throw new ForgeReadFailed('GitHub listed a review of the owner in a state this forge does not know.'),
+            };
+        }
+
+        return ['decisions' => $decisions, 'dismissed' => $dismissed];
+    }
+
+    // A deleted account leaves a review without a user, which is nobody's decision; GitHub names no commit for a review whose commit is gone.
+    /**
+     * @param array<mixed> $review
+     *
+     * @throws ForgeReadFailed
+     */
+    private function isTheOwnersOn(array $review, CommitId $head, string $owner): bool
+    {
+        if (!array_key_exists('user', $review) || !array_key_exists('commit_id', $review)) {
+            throw new ForgeReadFailed('GitHub listed a review without its author or commit.');
+        }
+
+        if (null === $review['user'] || null === $review['commit_id']) {
+            return false;
+        }
+
+        $login = is_array($review['user']) ? ($review['user']['login'] ?? null) : null;
+        $type = is_array($review['user']) ? ($review['user']['type'] ?? null) : null;
+
+        if (!is_string($login) || !is_string($type) || !is_string($review['commit_id'])) {
+            throw new ForgeReadFailed('GitHub listed a review whose author or commit this forge cannot read.');
+        }
+
+        // Not one an App submitted with a person's token either, where GitHub says so, as for a comment.
+        return self::PERSON === $type
+            && null === ($review['performed_via_github_app'] ?? null)
+            && 0 === strcasecmp($login, $owner)
+            && strtolower($review['commit_id']) === $head->hash;
+    }
+
+    /**
+     * @param array<mixed> $review
+     *
+     * @throws ForgeReadFailed
+     */
+    private function submittedAt(array $review): DateTimeImmutable
+    {
+        $submitted = $review['submitted_at'] ?? null;
+
+        return is_string($submitted) ? $this->moments->parse($submitted) : throw new ForgeReadFailed('GitHub listed a submitted review without its time.');
+    }
+
+    // Empty for a review that says everything on the lines, because GitHub then sends an empty or null body.
+    /**
+     * @param array<mixed> $review
+     *
+     * @throws ForgeReadFailed
+     */
+    private function noteOf(array $review): string
+    {
+        $body = $review['body'] ?? '';
+
+        return is_string($body) ? trim($body) : throw new ForgeReadFailed('GitHub listed a review whose text is not text.');
+    }
+}

@@ -1,0 +1,120 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Plugin\GitHubForge;
+
+use Symfony\Component\HttpClient\Response\MockResponse;
+
+// The comments, the reviews, the head branch and the branch's pushes of one pull request in the shapes GitHub answers them, paged as GitHub pages them, so a test reads the owner's decision through the real adapter.
+final class RecordedOwnerDecisions
+{
+    public const string OWNER = 'acme-owner';
+    public const string PUSHED_AT = '2026-11-25T08:00:00Z';
+
+    private const int PAGE_SIZE = 100;
+
+    /** @var list<mixed> */
+    public array $comments = [];
+
+    /** @var list<mixed> */
+    public array $reviews = [];
+
+    /** @var array<mixed> */
+    public array $pushes;
+
+    /** @var array<string, mixed> */
+    public array $source;
+
+    /** @var array<string, int> */
+    public array $statuses = [];
+
+    /** @var list<string> */
+    public array $read = [];
+
+    public function __construct(
+        private readonly string $repository,
+        private readonly int $number,
+        private readonly string $head,
+    ) {
+        $this->source = ['ref' => 'feat/'.$number, 'sha' => $head, 'repo' => ['full_name' => $repository]];
+        $this->pushes = [$this->push($head, self::PUSHED_AT)];
+    }
+
+    // Unedited and without an App, because only such a comment can count as the owner's approval (PushApproval).
+    public function commented(string $author, string $body, string $at): void
+    {
+        $this->comments[] = ['user' => ['login' => $author, 'type' => 'User'], 'body' => $body, 'created_at' => $at, 'updated_at' => $at, 'performed_via_github_app' => null];
+    }
+
+    /**
+     * @param array<string, mixed> $other
+     */
+    public function reviewed(string $state, string $at, array $other = []): void
+    {
+        $this->reviews[] = $other + ['id' => count($this->reviews) + 1, 'user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => '', 'state' => $state, 'commit_id' => $this->head, 'submitted_at' => $at];
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    public function push(string $after, string $at): array
+    {
+        return ['before' => str_repeat('0', 40), 'after' => $after, 'ref' => 'refs/heads/feat/'.$this->number, 'timestamp' => $at, 'activity_type' => 'push'];
+    }
+
+    public function answer(string $path, string $query): ?MockResponse
+    {
+        parse_str($query, $parameters);
+        $page = is_numeric($parameters['page'] ?? null) ? (int) $parameters['page'] : 1;
+        $what = $this->asked($path);
+
+        if (null === $what) {
+            return null;
+        }
+
+        $this->read[] = $what;
+
+        if (array_key_exists($what, $this->statuses)) {
+            return new MockResponse('{"message":"refused"}', ['http_code' => $this->statuses[$what]]);
+        }
+
+        return match ($what) {
+            'comments' => $this->page($this->comments, $page),
+            'reviews' => $this->page($this->reviews, $page),
+            'pushes' => $this->json($this->pushes),
+            default => $this->json(['number' => $this->number, 'state' => 'open', 'head' => $this->source]),
+        };
+    }
+
+    private function asked(string $path): ?string
+    {
+        $source = is_array($this->source['repo'] ?? null) ? ($this->source['repo']['full_name'] ?? null) : null;
+
+        return match ($path) {
+            '/repos/'.$this->repository.'/issues/'.$this->number.'/comments' => 'comments',
+            '/repos/'.$this->repository.'/pulls/'.$this->number.'/reviews' => 'reviews',
+            '/repos/'.$this->repository.'/pulls/'.$this->number => 'pull',
+            '/repos/'.(is_string($source) ? $source : '').'/activity' => 'pushes',
+            default => null,
+        };
+    }
+
+    /**
+     * @param list<mixed> $entries
+     */
+    private function page(array $entries, int $page): MockResponse
+    {
+        $more = count($entries) > $page * self::PAGE_SIZE;
+
+        return new MockResponse(json_encode(array_slice($entries, ($page - 1) * self::PAGE_SIZE, self::PAGE_SIZE), JSON_THROW_ON_ERROR), ['response_headers' => $more ? ['Link' => '<https://api.github.com/next>; rel="next"'] : []]);
+    }
+
+    /**
+     * @param array<mixed> $answer
+     */
+    private function json(array $answer): MockResponse
+    {
+        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
+    }
+}

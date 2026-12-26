@@ -4,14 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\Forge\Contract;
 
-// Apart from Forge, because only a forge with comments carries the owner's approval of a head, and a forge without one settles nothing for the owner.
+// Apart from Forge, because only a forge with comments and reviews carries the owner's decision on a head, and a forge without them settles nothing for the owner.
 interface OwnerApprovals
 {
-    // Only the owner's own approval naming this exact head counts, because a builder can make a commit whose short id matches the one the owner approved (docs/design/05-architecture/08-merge.md); and only one given after the round's verdict reached the pull request, because the owner approves the findings they were shown, not a head they approved before.
+    // The newest one only, because a later decision of the owner replaces an earlier one on the same head; and only one naming this exact head, because a builder can make a commit whose short id matches the one the owner approved (docs/design/05-architecture/08-merge.md). Null while the owner decided nothing that counts.
     /**
      * @throws ChangeNotFound
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
      */
-    public function approvesHead(string $project, ChangeId $change, AwaitedOwnerApproval $awaited): bool;
+    public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): ?OwnerHeadDecision;
 }

@@ -4,39 +4,117 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\GitHubForge\Domain\IssueComment;
+use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
 use Intakt\Plugin\GitHubForge\Domain\TaskIssue;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// The pull request's own comments under the rule a push approval follows, so the owner approves a head with the same `approve <full commit id>` line wherever Intakt asks.
+// The owner's reviews and the pull request's own comments together, the comments under the rule a push approval follows, so the owner approves a head with the same `approve <full commit id>` line wherever Intakt asks.
 final readonly class GitHubOwnerApprovals implements OwnerApprovals
 {
     public function __construct(
         private GitHubIssueComments $comments,
+        private GitHubOwnerReviews $reviews,
+        private GitHubHeadPushes $pushes,
         private WatchedRepositories $repositories,
         private PushApproval $approval,
+        private OwnerSendBack $sendBack,
+        private GitHubMoments $moments,
         #[Autowire(env: 'GITHUB_OWNER_LOGIN')]
         private string $owner,
     ) {
     }
 
-    public function approvesHead(string $project, ChangeId $change, AwaitedOwnerApproval $awaited): bool
+    public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): ?OwnerHeadDecision
     {
+        // Before any read, because an install that names no owner has nobody whose word could count.
+        if ('' === $this->owner) {
+            return null;
+        }
+
         $address = PullRequestAddress::of($change);
         if (!$address->isIn($this->repositories->addressOf($project))) {
             throw ChangeNotFound::named($change);
         }
 
         $comments = $this->comments->of(new TaskIssue($project, $address->number));
-        $marker = sprintf(GitHubForge::VERDICT_MARKER, $awaited->round->value);
-        // Only the App's own comment marks the verdict, because anyone can paste the marker into a comment of their own; without it the owner was shown nothing to approve yet. The publisher's own rule, so an App comment that quotes the marker never opens the window early.
-        $verdict = array_find_key($comments, static fn (IssueComment $comment): bool => $comment->byThisApp && VerdictComments::endsWithMarker($comment->body, $marker));
+        $reviews = $this->reviews->on($change, $head, $this->owner);
+        $newest = $this->newestOf([...$this->approvalsIn($comments, $change, $head), ...$this->sendBacksIn($comments, $head), ...$reviews['decisions']]);
 
-        return null !== $verdict && $this->approval->isGivenIn(array_slice($comments, $verdict + 1), $this->owner, $awaited->head->hash);
+        return $this->isVoidedBy($reviews['dismissed'], $newest) ? null : $newest;
+    }
+
+    // Only one written after the push, because an approval written before it approved nothing the owner could read there. The push is read only when such a comment exists, so a pull request without one costs no further read.
+    /**
+     * @param list<IssueComment> $comments
+     *
+     * @return list<OwnerHeadDecision>
+     *
+     * @throws ChangeNotFound
+     * @throws ForgeRateLimited
+     * @throws ForgeReadFailed
+     */
+    private function approvalsIn(array $comments, ChangeId $change, CommitId $head): array
+    {
+        $given = array_values(array_filter($comments, fn (IssueComment $comment): bool => $this->approval->isGivenIn([$comment], $this->owner, $head->hash)));
+        $pushed = [] === $given ? null : $this->pushes->newestTo($change, $head);
+
+        if (!$pushed instanceof DateTimeImmutable) {
+            return [];
+        }
+
+        $approvals = array_map(fn (IssueComment $comment): OwnerHeadDecision => new OwnerHeadDecision(OwnerDecisionKind::Approval, $this->moments->parse($comment->postedAt)), $given);
+
+        return array_values(array_filter($approvals, static fn (OwnerHeadDecision $approval): bool => $approval->decidedAt > $pushed));
+    }
+
+    // Whenever it was written, unlike an approval, because sending a head back early can only stop it.
+    /**
+     * @param list<IssueComment> $comments
+     *
+     * @return list<OwnerHeadDecision>
+     *
+     * @throws ForgeReadFailed
+     */
+    private function sendBacksIn(array $comments, CommitId $head): array
+    {
+        $sentBack = [];
+
+        foreach ($comments as $comment) {
+            $note = $this->sendBack->noteIn($comment, $this->owner, $head->hash);
+
+            if (null !== $note) {
+                $sentBack[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moments->parse($comment->postedAt), $note);
+            }
+        }
+
+        return $sentBack;
+    }
+
+    /**
+     * @param list<OwnerHeadDecision> $decisions
+     */
+    private function newestOf(array $decisions): ?OwnerHeadDecision
+    {
+        return array_reduce($decisions, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $decision): OwnerHeadDecision => null === $newest || $decision->overrides($newest) ? $decision : $newest);
+    }
+
+    // GitHub no longer says what a dismissed review decided, and an account other than the owner's can dismiss it, so it may have been the send-back that replaced this approval; the owner approves again.
+    /**
+     * @param list<DateTimeImmutable> $dismissed
+     */
+    private function isVoidedBy(array $dismissed, ?OwnerHeadDecision $newest): bool
+    {
+        return OwnerDecisionKind::Approval === $newest?->kind && array_any($dismissed, static fn (DateTimeImmutable $submitted): bool => $submitted >= $newest->decidedAt);
     }
 }
