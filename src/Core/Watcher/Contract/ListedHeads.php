@@ -22,7 +22,6 @@ final readonly class ListedHeads
         return array_first(array_filter($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change)))?->head;
     }
 
-    // Every pull request the newest listing of the project holds, at the head it was listed with.
     /**
      * @return list<ListedHead>
      */

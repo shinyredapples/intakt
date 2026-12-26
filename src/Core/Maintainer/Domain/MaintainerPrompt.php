@@ -9,7 +9,7 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\PromptPart;
 use Intakt\Core\Review\Contract\UntrustedSource;
 
-// The input of one Maintainer session for the send-backs that stand now; every value reaches the text only through the fence: docs/design/05-architecture/14-threat-model.md#maintainer
+// Every value must reach the text only through the fence, because the owner may quote text from outside the project: docs/design/05-architecture/14-threat-model.md#maintainer
 final readonly class MaintainerPrompt
 {
     private const string INSTRUCTIONS = <<<'TEXT'

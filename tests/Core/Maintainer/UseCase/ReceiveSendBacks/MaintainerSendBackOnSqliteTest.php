@@ -70,10 +70,10 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
     private const string OTHER_HEAD = 'dddddddddddddddddddddddddddddddddddddddd';
     private const string NOTHING = "No open pull request of the Maintainer is sent back.\n";
 
-    /** @var array<string, mixed> */
+    /** @var array<mixed> */
     private array $savedServer = [];
 
-    /** @var array<string, mixed> */
+    /** @var array<mixed> */
     private array $savedEnv = [];
 
     private string $head = '';
@@ -350,7 +350,7 @@ final class MaintainerSendBackOnSqliteTest extends KernelTestCase
         $this->pull->recordIn($this->ledger(), $redactor);
     }
 
-    // The command as the container wires it, over the real GitHub adapters: the test environment configures no project and serves the heads from a recording, so both are set here.
+    // Over the real GitHub adapters and with a project of its own, because the test environment serves the heads from a recording and configures no project.
     /**
      * @return array{string, string}
      */

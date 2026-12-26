@@ -13,7 +13,7 @@ interface ChangeAuthorship
      */
     public function isCreatedByIntakt(ChangeId $change): bool;
 
-    // False for every change while no Maintainer identity is configured.
+    // False while no Maintainer identity is configured, because then no account can be its own.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited

@@ -6,7 +6,7 @@ namespace Intakt\Core\Maintainer\Domain;
 
 use Intakt\Core\Watcher\Contract\ListedHead;
 
-// The note is the owner's text as the watcher recorded it, empty for a send-back without words.
+// The note may be empty, because the owner may send a head back without a word.
 final readonly class SentBackPullRequest
 {
     public function __construct(

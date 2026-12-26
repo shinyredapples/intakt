@@ -35,13 +35,10 @@ final readonly class StandingSendBacks
      */
     public function ofTheMaintainer(string $project): array
     {
+        $confirmed = array_filter($this->listed->openHeadsOf($project), fn (ListedHead $listed): bool => null !== $this->noteOn($listed) && $this->isTheMaintainersOpenHead($listed));
         $standing = [];
 
-        foreach ($this->listed->openHeadsOf($project) as $listed) {
-            if (null === $this->noteOn($listed) || !$this->isTheMaintainersOpenHead($listed)) {
-                continue;
-            }
-
+        foreach ($confirmed as $listed) {
             // Read again after the forge answered, because the watcher may have recorded the owner's approval meanwhile.
             $note = $this->noteOn($listed);
 
@@ -53,7 +50,7 @@ final readonly class StandingSendBacks
         return $standing;
     }
 
-    // Null while the owner's standing decision on this head is no send-back; an empty note is one without a word.
+    // Null for no send-back and empty for one without a word, because the owner may send a head back without a note.
     private function noteOn(ListedHead $listed): ?string
     {
         $decision = $this->watched->ownerDecisionOn($listed);
