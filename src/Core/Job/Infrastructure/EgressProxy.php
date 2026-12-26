@@ -67,7 +67,7 @@ final readonly class EgressProxy
         return EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT));
     }
 
-    // The refusals are read before the proxy is removed, because the engine keeps its log only as long as the proxy.
+    // The log is read before the proxy is removed, because the engine keeps it only as long as the proxy.
     /**
      * @param array<string, mixed>    $definition
      * @param Closure(): ContainerEnd $run
@@ -82,7 +82,9 @@ final readonly class EgressProxy
             $this->awaitHealthy($proxy);
             $ended = $run();
 
-            return $ended->withEgressRefusals($this->recordedRefusals($spec, $proxy));
+            $log = $this->engine->logs($proxy, EgressLog::LINES);
+
+            return $ended->withEgressRefusals($this->recordedRefusals($spec, $log))->limitedBy($this->log->limitIn($log));
         } finally {
             $this->engine->remove($proxyId);
         }
@@ -121,9 +123,9 @@ final readonly class EgressProxy
     /**
      * @return list<EgressRefusal>
      */
-    private function recordedRefusals(JobSpec $spec, string $proxy): array
+    private function recordedRefusals(JobSpec $spec, string $log): array
     {
-        $refusals = $this->log->refusalsIn($this->engine->logs($proxy, EgressLog::LINES), $spec->heldLogin);
+        $refusals = $this->log->refusalsIn($log, $spec->heldLogin);
 
         foreach ($refusals as $refusal) {
             $this->ledger->egressRefused($spec->id, $refusal);
