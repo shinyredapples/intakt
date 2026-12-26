@@ -840,7 +840,7 @@ Each start first removes what jobs of the last run left behind ([Job containers]
 So every folder below must sit at the same path on the host as in the container, `/app/var/<folder>`, or a job fails with `bind source path does not exist`:
 
 - `var/jobs`: every job's output folder
-- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a review job reads, and the copy of the diff reader a Codex review job given a diff file runs
+- `var/prompts`: a review's or a build's prompt, the copy of the subscription login a Codex review job reads, and the copy of the diff reader a Codex review job given a diff file runs
 - `var/review-checkouts`: the checkout a review job reads
 - `var/boot-inputs`: the head snapshot and the harness of a boot job
 - `var/mirrors`: the project's mirror a check or regression job reads
@@ -1064,7 +1064,7 @@ If a retry boots, the review starts. If it crashes, cannot run or fails for anot
 
 When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer.
 
-Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
+Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix, or to run `intakt:review:retry` when the change was not the cause.
 
 In a `reviewer-for-loop` project, or on a pull request handed to Intakt, the pull request shows it too: the status `intakt/review` becomes `error` with `This head failed to boot; handed over to the Maintainer`, and one comment quotes the boot's reason. A reason that looks like it holds a secret is left out of the comment.
 
@@ -1074,7 +1074,7 @@ A withdrawal the forge refuses is retried on later ticks, and the head is listed
 
 A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
 
-The review lane leaves a listed head for a year; a push replaces it and its reason. Putting it back with `intakt:lanes:handed-over <project> <change>` is refused, also after a refused download: push a new commit instead.
+The review lane leaves a listed head for a year; a push replaces it and its reason. When the change was not the cause, after a refused download for example, `php bin/console intakt:review:retry <change>` boots the same head again ([Retrying a review](#retrying-a-review)). Putting it back with `intakt:lanes:handed-over <project> <change>` is refused.
 
 When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, and not for a refused download, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
@@ -2215,9 +2215,15 @@ It also refuses, with exit code 1, a change no watched project lists as open, on
 
 It refuses a head the watcher has not started a round on yet (the watcher starts that one once the head is due) and a head whose round is still running (retry once it has ended).
 
+A head handed to the Maintainer because it failed to boot is accepted too, also when it never had a round, or when the failed boot withdrew its review. The command boots that head again, and the round starts only if it boots. While the watcher is working on the head, the command refuses: try again in a moment.
+
+A head that still waits for a boot retry, because you asked before or because Intakt promised one itself, is accepted as well, also without a round. The command asks for nothing new and the retry keeps its time. It only runs the watcher's tick.
+
 The command then runs one watcher tick of the project. The fresh round passes every check a new head passes: CI, the boot check, the budget, the review lane (a handed-over head stays with the Maintainer), the review cycles and a free review slot. It is no approval. When the tick starts the round, the command prints `Started review round <id> on head <head> of <change> (project <project>).`
 
 When the tick finds the pull request closed or on another head, the command fails with exit code 1 and the same message as before the tick.
+
+When the head does not pass its boot, no round starts and the command fails with exit code 1. The head is with the Maintainer, and `php bin/console intakt:lanes:handed-over` shows the reason. You can run the command again. A refused download may first get the automatic retries it has left; then the command prints the line below.
 
 When a check holds the head back, it prints `Asked for a fresh round on head ...` and exits 0; a later tick starts it once the checks pass. While the review lane does not admit the head, for example because it conflicts with main, the request is kept and the head is not booted.
 
@@ -2481,7 +2487,7 @@ Intakt runs a build job and the check before a push ([below](#the-check-before-a
 
 Each job gets a fresh container that is thrown away afterwards: its system files cannot be changed, it works in a scratch area that is gone when it ends (its home folder and caches live there too, so every job starts clean), the inputs it is given are read-only, and the only thing it can hand back is what it leaves in its own output folder, which no other job can see.
 
-It gets none of Intakt's keys or tokens, except that a Claude Code review job gets a read-only copy of the login of the account it runs on ([Job images](#job-images)). It has its own memory and CPU limit, so a job that runs out of memory is stopped alone.
+It gets none of Intakt's keys or tokens, except that a Codex review job gets a read-only copy of the login of the account it runs on ([Job images](#job-images)). It has its own memory and CPU limit, so a job that runs out of memory is stopped alone.
 
 What a job hands back is bounded too: at most 1000 files and 16 MiB in total, so a job that writes more fails instead of exhausting Intakt's memory. An image that declares volumes is refused, because a job could write into them.
 
@@ -2501,7 +2507,9 @@ The proxy comes from its own image, which you build once on the machine that run
 docker build -t intakt-egress-proxy docker/egress-proxy
 ```
 
-Build it again after an update that changes `docker/egress-proxy/`. Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
+Build it again after an update that changes `docker/egress-proxy/`. A Claude Code review job signs in through this proxy, so with an image built before the proxy could do that, its proxy never gets ready and the reviewer fails. No real login has been tried there yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
+
+Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
 
 Intakt needs the Docker Engine's socket at `/var/run/docker.sock` for this. Without it a job fails with `The Docker Engine is not reachable: there is no socket at /var/run/docker.sock.`
 
@@ -2573,7 +2581,7 @@ A Codex reviewer in a review job reads no file of the checkout: it is given the 
 
 Its `approve` (or `changes` with only P3 findings or claims that a name, file or test is missing) counts only when one cited line is a line the diff adds or removes on the side it names, or the file and line of one of its findings is a line the diff adds. An unchanged line never counts. Otherwise its verdict becomes `blocked` with the reason that it cited no line the change adds or removes.
 
-The job gets a read-only copy of the login of the account it runs on, and of no other account: for Claude Code its token (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), for Codex its login file. Intakt removes that login from what the job hands back.
+The job signs in with the login of the account it runs on, and of no other account. For Claude Code that is its token (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), which stays in the job's [proxy](#running-intakt-in-docker-with-job-containers): nothing the reviewer runs can read it. A Codex job gets a read-only copy of its login file, and its reviewer gets no tool that shows it. Intakt removes that login from what the job hands back.
 
 Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code or Codex reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
 
@@ -2774,6 +2782,12 @@ The one-hour comparison is against the earlier reading that would become the wee
 From the week's first and latest readings Intakt forecasts how much of an account's week will still be unused at its reset, at the rate the account used it so far. The forecast is unknown when the latest reading is more than 30 minutes old, its reset has come, or there is no earlier reading of the same week, or use fell.
 
 A reading of another reset that arrives late can leave it unknown until the next reading of the week. Nothing uses the forecast yet, so the pool's expiring room is still unknown.
+
+Intakt can also keep how much of its account's week each build used: the weekly use read before the job started, subtracted from the newer one read while it ran. The middle value of an account's builds is its typical build. An account without a kept share has none, and never takes another account's.
+
+A build keeps no share, rather than a zero, when one of the two readings is missing or more than 30 minutes old, or when the week reset in between. The share counts everything the account did between the two readings, also work beside the build.
+
+Nothing reads the windows from Claude or Codex yet, so no share is kept today, and nothing uses the typical build yet.
 
 From these readings Intakt can decide whether one more call may start on an account:
 

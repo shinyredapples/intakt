@@ -19,7 +19,7 @@ use Symfony\Component\Console\Formatter\OutputFormatter;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
-// The Maintainer's way to pick up a head the lane handed over (its CI never started, its review cycles ran out, or its change is past the review size limit): see it, deal with it by hand, and put it back, because the lane no longer looks at a head it handed over. A head the watcher handed back after a failed boot is listed too, with its reason, because it stays parked until someone pushes a fix.
+// The Maintainer's way to pick up a head the lane handed over (its CI never started, its review cycles ran out, or its change is past the review size limit): see it, deal with it by hand, and put it back, because the lane no longer looks at a head it handed over. A head the watcher handed back after a failed boot is listed too, with its reason, because it stays parked until someone pushes a fix or asks for another boot (intakt:review:retry).
 #[AsCommand(name: 'intakt:lanes:handed-over', description: 'List the heads the review lane handed over because their CI never started, their review cycles ran out or their change is past the review size limit, and the heads handed back after a failed boot, or put the head of one change with review cycles left back in the queue')]
 final readonly class HandedOverHeadsCommand
 {
@@ -86,7 +86,7 @@ final readonly class HandedOverHeadsCommand
         ));
     }
 
-    // With the corrective action, because only a push of a fixed head replaces such a head: putting it back would boot the same commit again. The reason is escaped because it quotes the head's own output, which may hold a tag the console would read as a style.
+    // With the corrective action, because putting such a head back is refused: a push of a fixed head replaces it, and only a retry boots the same commit again. The reason is escaped because it quotes the head's own output, which may hold a tag the console would read as a style.
     /**
      * @param list<ReviewLaneHead> $failedBoots
      */
@@ -96,7 +96,7 @@ final readonly class HandedOverHeadsCommand
             return;
         }
 
-        $io->text('Handed back after a failed boot (Intakt withdraws any approval of the head and retries until the forge takes it back): push a fix to the change; the new head replaces this one.');
+        $io->text('Handed back after a failed boot (Intakt withdraws any approval of the head and retries until the forge takes it back): push a fix to the change; the new head replaces this one. When the cause was not the change (a refused download, say), `php bin/console intakt:review:retry <change>` boots the same head again.');
         $io->table(['Project', 'Change', 'Head', 'Reason'], array_map(
             static fn (ReviewLaneHead $head): array => [$head->project, $head->change, $head->head, OutputFormatter::escape((string) $head->bootFailure)],
             $failedBoots,
@@ -108,7 +108,7 @@ final readonly class HandedOverHeadsCommand
     {
         $queued = $this->heads->queued($project, new ChangeId($change));
         if (null !== $queued?->bootFailure && !$queued->handedOverAt instanceof DateTimeImmutable) {
-            $io->error(sprintf('The head of change %s of project %s failed to boot, so putting it back would boot it again; push a fix to the change instead.', $change, $project));
+            $io->error(sprintf('The head of change %s of project %s failed to boot, so putting it back would boot it again; push a fix to the change instead, or run `php bin/console intakt:review:retry <change>` when the cause was not the change.', $change, $project));
 
             return Command::FAILURE;
         }

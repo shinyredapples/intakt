@@ -57,6 +57,7 @@ use Intakt\Core\Watcher\Domain\FailedBoot;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\Domain\WatchedTaskText;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Core\Watcher\UseCase\RetryReview\ParkedHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootGate;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootResults;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\BootRetries;
@@ -108,6 +109,7 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[CoversClass(SettleHead::class)]
 #[CoversClass(WatchPullRequestsHandler::class)]
 #[CoversClass(WatchedProject::class)]
+#[CoversClass(ParkedHeads::class)]
 #[UsesClass(PublishBootHandOverHandler::class)]
 #[UsesClass(BootHandOvers::class)]
 #[UsesClass(BootHandOverAnswer::class)]
@@ -828,6 +830,248 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
+    // Issue #5970, through the installed command: the head was parked at its first boot, so no round of it was ever started.
+    public function testTheRetryCommandBootsAParkedHeadAgainAndStartsItsFirstRound(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->exportRetry('manual-retry-1-parked.txt');
+        $parked = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head)];
+
+        $this->headBoots = true;
+        $retried = $this->askToRetry();
+
+        $this->exportAsked('manual-retry-2-started.txt', $retried);
+        self::assertSame([1, [], true], $parked);
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode());
+        self::assertStringContainsString('Started review round '.$this->roundIds()[0].' on head '.$this->head, $this->answerOf($retried));
+        self::assertSame([2, [$this->head]], [$this->headBoots(), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')]);
+        self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+        self::assertSame([], $this->publishedOnTheForge(), 'The retry itself publishes no approval.');
+    }
+
+    public function testTheRetryCommandBootsAHeadWhoseDownloadRetriesRanOut(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        foreach ([120, 600, 1800] as $wait) {
+            $this->tickAfter($wait);
+        }
+        $parked = $this->headBoots();
+
+        $this->headBoots = true;
+        self::mockTime($this->now()->modify('+1 day'));
+        $retried = $this->askToRetry();
+
+        $this->exportAsked('manual-retry-after-downloads.txt', $retried);
+        self::assertSame([4, 5, Command::SUCCESS], [$parked, $this->headBoots(), $retried->getStatusCode()]);
+        self::assertSame([$this->head], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+    }
+
+    // Asked twice, because a head whose asked boot failed must be free to ask for again; a day of ticks between, because the ask must buy one boot and no automatic one.
+    public function testAnAskedBootThatFailsLeavesTheHeadParkedUntilItIsAskedAgain(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        foreach ([120, 600, 1800] as $wait) {
+            $this->tickAfter($wait);
+        }
+        self::mockTime($this->now()->modify('+1 hour'));
+
+        $failed = $this->askToRetry();
+        $this->tickAfter(1800);
+        $this->tickAfter(86_400);
+        $this->exportAsked('manual-retry-failed.txt', $failed);
+        $received = $this->handedOverHeads();
+        $whileParked = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), substr_count($received, $this->head)];
+        $this->headBoots = true;
+        $again = $this->askToRetry();
+
+        self::assertSame(Command::FAILURE, $failed->getStatusCode());
+        self::assertStringContainsString('did not pass its boot', $this->answerOf($failed));
+        self::assertSame([5, [], 1], $whileParked);
+        self::assertStringContainsString('the last of its 4 retries did not recover it', (string) preg_replace('/\s+/', ' ', $received));
+        self::assertSame([Command::SUCCESS, 6], [$again->getStatusCode(), $this->headBoots()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Parked without a promise, as an older release left it, so the asked boot is the first of the three that a refused download may use.
+    public function testAnAskedBootWhoseDownloadIsRefusedGetsTheRetriesThatAreLeft(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->installLog = ComposerLog::answered('HTTP/2 429 ');
+
+        $retried = $this->askToRetry();
+        $this->tickAfter(599);
+        $early = $this->headBoots();
+        $this->tickAfter(1);
+        $this->tickAfter(1800);
+        $this->tickAfter(86_400);
+
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode());
+        self::assertStringContainsString('Asked for a fresh round', $this->answerOf($retried));
+        self::assertSame([2, 4, []], [$early, $this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+        self::assertStringContainsString('the last of its 3 retries did not recover it', (string) preg_replace('/\s+/', ' ', $this->handedOverHeads()));
+    }
+
+    // The other side of testAFirstBootThatCrashesStillGetsItsRound(), because a crash says nothing about a head that already failed.
+    public function testAnAskedBootThatCrashesStartsNoRound(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->bootStepCrashes = true;
+
+        $retried = $this->askToRetry();
+
+        $this->exportAsked('manual-retry-crashed.txt', $retried);
+        self::assertSame(Command::FAILURE, $retried->getStatusCode());
+        self::assertSame([2, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+        self::assertStringContainsString('the boot step crashed', $this->handedOverHeads());
+    }
+
+    public function testAnAskedBootWaitsForAReviewSlotAndRunsOnceAtItsAdmission(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->headBoots = true;
+        $this->fillTheReviewSlots();
+
+        $retried = $this->askToRetry();
+        $this->tickAfter(60);
+        $whileFull = $this->headBoots();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode());
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($retried));
+        self::assertSame([1, 2], [$whileFull, $this->headBoots()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Asked twice, because an answer without a started round invites running the command again; the head never had a round.
+    public function testAskingAgainWhileTheAskedBootWaitsIsAnsweredAsAsked(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->headBoots = true;
+        $this->fillTheReviewSlots();
+
+        $first = $this->askToRetry();
+        $again = $this->askToRetry();
+        $whileFull = $this->headBoots();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        $this->exportAsked('manual-retry-asked-twice.txt', $again);
+        self::assertSame([Command::SUCCESS, Command::SUCCESS], [$first->getStatusCode(), $again->getStatusCode()]);
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($again));
+        self::assertSame([1, 2], [$whileFull, $this->headBoots()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the withdrawn approval is published as a failure after the second ask, so an ask for a review written by it would be dropped at the start and the head would wait for good.
+    public function testAskingAgainForAReviewedHeadLeavesNoAskForAReviewOnItsRound(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->tick();
+        $this->headBoots = true;
+        $this->fillTheReviewSlots();
+        $this->askToRetry();
+
+        $again = $this->askToRetry();
+        $this->completeTheOldRound();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        self::assertSame(Command::SUCCESS, $again->getStatusCode());
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($again));
+        self::assertCount(2, $this->storedRounds());
+    }
+
+    // The retry of a refused download is Intakt's own promise, so asking meanwhile must not cut its wait short.
+    public function testAskingForAHeadThatWaitsForItsDownloadRetryKeepsTheWait(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->headBoots = true;
+
+        $retried = $this->askToRetry();
+        $this->tickAfter(119);
+        $early = $this->headBoots();
+        $this->tickAfter(1);
+
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode());
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($retried));
+        self::assertSame([1, 2], [$early, $this->headBoots()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the push is listed by another worker while the asked boot runs and passes, so the pass is of a head the pull request no longer shows.
+    public function testAHeadReplacedWhileItsAskedBootRunsGetsNoRound(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->headBoots = true;
+        $this->whileTheHeadBoots = function (): void {
+            $this->pushAReplacement();
+            $this->tick();
+        };
+
+        $retried = $this->askToRetry();
+
+        self::assertNull($this->whileTheHeadBoots, 'The replacement was listed while the asked boot ran.');
+        self::assertSame(Command::FAILURE, $retried->getStatusCode());
+        self::assertStringContainsString('The head of 12 is '.$this->pull['head']['sha'], $this->answerOf($retried));
+        self::assertSame([2, []], [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+    }
+
+    // The failed boot withdrew the approval, and that withdrawal is published as a failure, which must not pass for a verdict that stands.
+    public function testTheRetryCommandBootsAReviewedHeadWhoseRoundTheFailedBootWithdrew(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->tick();
+        $this->completeTheOldRound();
+        self::assertSame([HeadStatus::Failure], array_column($this->publishedOnTheForge(), 1));
+
+        $this->headBoots = true;
+        $retried = $this->askToRetry();
+
+        $this->exportAsked('manual-retry-withdrawn-round.txt', $retried);
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode());
+        self::assertStringContainsString('Started review round', $this->answerOf($retried));
+        self::assertSame([1, 0], array_column($this->storedRounds(), 'verdicts_stale'));
+    }
+
+    // The first ask is for a review, and its boot fails; the start would drop that ask over the withdrawal published since, and the head would wait for good.
+    public function testAHeadParkedByItsReviewRetryIsBootedAgainByTheNextOne(): void
+    {
+        $this->headBoots = true;
+        $this->tick();
+        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
+        $this->headBoots = false;
+        $parking = $this->askToRetry();
+        $this->completeTheOldRound();
+
+        $this->headBoots = true;
+        $retried = $this->askToRetry();
+
+        self::assertSame(Command::FAILURE, $parking->getStatusCode());
+        self::assertStringContainsString('did not pass its boot', $this->answerOf($parking));
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode());
+        self::assertStringContainsString('Started review round', $this->answerOf($retried));
+        self::assertCount(2, $this->storedRounds());
+    }
+
+    // Forced order: the ask comes while a tick boots the parked head for its relisting, whose hand-back would otherwise be written after the ask and end it.
+    public function testAParkedHeadATickIsBootingIsRefusedAndLeavesNoAsk(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $retried = null;
+        $this->whileTheHeadBoots = function () use (&$retried): void {
+            $retried = $this->askToRetry();
+        };
+
+        $this->tick();
+
+        self::assertInstanceOf(CommandTester::class, $retried);
+        self::assertSame(Command::FAILURE, $retried->getStatusCode());
+        self::assertStringContainsString('try again in a moment', $this->answerOf($retried));
+        self::assertSame([null, null], array_column($this->payloadsOf(LedgerEventKind::HeadRed), 'read_again_at'));
+    }
+
     public function testAFailedBootInTheTickQueuesNoRound(): void
     {
         $this->tick();
@@ -1215,6 +1459,33 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         $lines = array_map(static fn (LedgerEventKind $kind, array $payloads): string => sprintf("%s lines: %d\n%s", $kind->value, count($payloads), implode('', array_map(static fn (array $payload): string => '  '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $payloads))), $kinds = [LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued, LedgerEventKind::ProbesUnavailable], array_map($this->payloadsOf(...), $kinds));
         new Filesystem()->dumpFile($folder.'/'.$file, sprintf("boot jobs of heads: %d\ncanary probes at heads: %d\n%s\n$ bin/console intakt:lanes:handed-over\n%s", $this->headBoots(), count($this->probesOfTheHead()), implode('', $lines), $this->handedOverHeads()));
+    }
+
+    private function askToRetry(): CommandTester
+    {
+        $kernel = self::$kernel;
+        self::assertInstanceOf(KernelInterface::class, $kernel);
+        $tester = new CommandTester(new Application($kernel)->find('intakt:review:retry'));
+        $tester->execute(['change' => '12']);
+
+        return $tester;
+    }
+
+    // Opt-in like exportEvidence(), so the pull request's evidence shows the command's answer above what the ledger and the Maintainer's list hold after it.
+    private function exportAsked(string $file, CommandTester $retried): void
+    {
+        $this->exportRetry($file);
+        $folder = getenv(self::EVIDENCE_VARIABLE);
+
+        if (is_string($folder) && '' !== $folder) {
+            new Filesystem()->dumpFile($folder.'/'.$file, sprintf("$ bin/console intakt:review:retry 12\n%s\nexit code: %d\n\n%s", $this->answerOf($retried), $retried->getStatusCode(), new Filesystem()->readFile($folder.'/'.$file)));
+        }
+    }
+
+    // On one line, because the console wraps an error where a sentence the test looks for goes on.
+    private function answerOf(CommandTester $retried): string
+    {
+        return trim((string) preg_replace('/\s+/', ' ', $retried->getDisplay()));
     }
 
     // The newest main's row by plain SQL, because the state and the mark on disk are what a restart or an older release reads.

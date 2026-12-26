@@ -229,6 +229,11 @@ final readonly class StartedRounds
         $this->update($round, ['retryRequested' => true], []);
     }
 
+    public function dropRetry(StartedRound $round): void
+    {
+        $this->update($round, ['retryRequested' => false], []);
+    }
+
     /**
      * @param Closure(): QueuedRound $start
      */
@@ -252,7 +257,7 @@ final readonly class StartedRounds
             return false;
         }
 
-        $this->update($stored, ['retryRequested' => false], []);
+        $this->dropRetry($stored);
 
         return true;
     }
