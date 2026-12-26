@@ -2106,6 +2106,8 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   An approval counts only for the review it follows. When Intakt reviews the same head again and the new review also leaves an owner finding open, post `approve <sha>` again: a comment posted before that review was published does not count. A withdrawn review waits for nothing. The label and the board read the recorded approval: in the pass that records it, they move on from waiting on you on the same head.
 
+  Intakt never writes that approval for you. It refuses to post a GitHub comment or review that starts with `approve <full commit id>` or `changes <full commit id>`, and any GitHub review that approves or requests changes. It can still show you the words to write.
+
   A review whose record the recovery command filled before this release is not asked about until a later publication changes its owner findings: publishing the same open findings again does not make it count.
 
   A filled record stays open the same way until the forge takes the withdrawal. One exception: if that older release already posted the withdrawal itself, its record cannot show it, so the findings are stored as open. A review published before Intakt kept the status, and a record an older release overwrote after a rollback, stay unknown.

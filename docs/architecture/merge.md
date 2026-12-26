@@ -77,6 +77,8 @@ A draft (`LandingPullRequest::$isDraft`) is `pull_request_draft` at every read o
 
 A head that touches a protected path, or whose changes cannot be read, is `protected_paths` (`Git\Contract\ProtectedHeads`), whoever approved it, until the owner's approval of a protected head is built (T64).
 
+Part of that approval is built already: the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` a later part reads can come from Intakt (issue #6022).
+
 The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
 
 A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off` or an edit in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).

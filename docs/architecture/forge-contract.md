@@ -92,6 +92,22 @@ GitHub cannot update a body conditionally. So Intakt takes its installation toke
 
 On that second read, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
 
+### Owner decisions are never written
+
+Only the owner's own account approves a head or sends it back ([Merge](../design/05-architecture/08-merge.md)). So `GitHubCalls::asInstallation()`, which every REST call with the installation's token passes, asks `OwnerOnlyWrites::refuseRequest()` first (issue #6022). A refusal is `ForgeWriteFailed`, and that write is not sent.
+
+- **Reviews:** any write to a pull request's reviews whose `event` is not `COMMENT` is refused: an approval, a request for changes, a missing event (GitHub keeps such a review pending), a pending review's submission and a dismissal. `postReview()` always sends `COMMENT`.
+- **Texts:** a review or comment, new or edited, whose text is an `OwnerDecision` is refused.
+- **Not judged:** reads, and the text of issues and pull requests, because no approval is read from there. GraphQL calls only read.
+
+An `OwnerDecision` is a text that starts with `approve` or `changes` and a full commit id of 40 or 64 hexadecimal digits, in any letter case, with or without a note after it. White space and HTML comments before or between the words do not hide it, so a marker Intakt adds changes nothing.
+
+A command that is quoted, shown as code or named later in a text is no decision, so a [push request](workflow-risk-scan.md#holding-the-push) can show the owner what to write. A text PCRE cannot finish reading counts as a decision.
+
+`publishVerdict()` checks the verdict comment and every part of the owner ask before its first post, so a refused later part leaves nothing on the pull request.
+
+Tests: `OwnerDecisionTest` for the texts, `OwnerOnlyWritesTest` for the requests, the test of each writer, and `OwnerDecisionWritesOnSqliteTest` for the container's writers on a migrated install, all in `tests/Plugin/GitHubForge/`.
+
 ### References to other projects
 
 `Plugin/GitHubForge/Domain/OtherProjectLinks` puts references to another project's issue, pull request or commit in backticks, because GitHub links a plain one and adds a lasting entry to that project's timeline. Every description, review, comment and issue body Intakt writes to GitHub goes through it before the write:
