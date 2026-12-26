@@ -2757,7 +2757,11 @@ The job runs the same steps as [the check before a push](#the-check-before-a-pus
 
 Without `--check-command`, Intakt keeps what the check's analysers found out in `var/gates-caches`, also when the tests then fail or run out of time. It keeps the newest 3 of each project, and longer any that a running check uses. Later checks start from a copy of them, and only a check of main ever saves one. When Intakt itself runs in a container, mount `/app/var/gates-caches` at the same path ([the folders](#running-intakt-in-docker-with-job-containers)).
 
-It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts. Nothing runs this check on its own yet.
+It prints the last 40 lines of the check's output, then `passed` (exit 0) or `failed:` with the reason (exit 1). A path that is no folder, or a repository without a commit on main, is one error line with exit 1, before any job starts.
+
+Intakt also runs this check on its own. Every five minutes it looks whether main moved, and checks its new head when the saved results are older, one project at a time. The check keeps one queue worker busy while it runs. This needs a `review_job` image and a GitHub repository for the project. A red main is checked too, once per head.
+
+On an install from a clone, keep `php bin/console messenger:consume scheduler_main_check` and `php bin/console messenger:consume async` running.
 
 ## Measured use of subscription windows
 
