@@ -6,18 +6,10 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
 use Doctrine\DBAL\Exception\RetryableException;
-use Intakt\Core\Review\Contract\ChangeDecision;
-use Intakt\Core\Review\Contract\Decision;
-use Intakt\Core\Review\Contract\PanelVerdict;
-use Intakt\Core\Review\Contract\QuorumPolicy;
-use Intakt\Core\Review\Contract\ReviewLane;
-use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\RoundReviewer;
-use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
-use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Symfony\Component\Uid\Uuid;
 
-// Decides when a reviewer whose own model cannot be served goes to a substitute, because beside a rejection the head goes back to the builder whatever a substitute says and its review would only cost.
+// Decides when a reviewer whose own model cannot be served goes to a substitute, because beside a certain rejection the head goes back to the builder whatever a substitute says and its review would only cost.
 final readonly class SubstituteTurns
 {
     public const string SKIPPED = 'its own model could not be served, and no substitute was asked because another reviewer already asked for changes';
@@ -25,9 +17,7 @@ final readonly class SubstituteTurns
     public function __construct(
         private ReviewerPanels $panels,
         private ReviewerLeases $leases,
-        private StoredVerdicts $verdicts,
-        private RoundLedgerReading $ledger,
-        private ChangeDecision $decision,
+        private CertainRejection $rejection,
     ) {
     }
 
@@ -85,49 +75,13 @@ final readonly class SubstituteTurns
      */
     private function turnOf(RoundReviewer $reviewer, array $panel): SubstituteTurn
     {
-        if ($this->sendsTheHeadBack($reviewer->round()->id(), $panel)) {
+        if ($this->rejection->standsIn($reviewer->round(), $panel)) {
             return SubstituteTurn::Skipped;
         }
 
         $othersAreSettled = array_all($panel, static fn (RoundReviewer $one): bool => $one->id()->equals($reviewer->id()) || $one->isFinished() || $one->needsSubstitute());
 
         return $othersAreSettled ? SubstituteTurn::Now : SubstituteTurn::Later;
-    }
-
-    // Decided as the round itself will be, with an approval for every answer still open, so a rejection the quorum may outvote does not take away the vote that could outvote it; not skipped without a recorded quorum, because a policy must never be guessed.
-    /**
-     * @param list<RoundReviewer> $panel
-     */
-    private function sendsTheHeadBack(Uuid $roundId, array $panel): bool
-    {
-        $votes = array_map($this->bestVoteOf(...), $panel);
-        $rejections = array_filter($votes, static fn (PanelVerdict $vote): bool => Decision::Changes === $vote->verdict->verdict);
-        // The quorum only beside a rejection, because reading it reads the start of every round.
-        $quorum = [] === $rejections ? null : $this->ledger->quorumOf($roundId->toRfc4122());
-
-        if (!$quorum instanceof QuorumPolicy) {
-            return false;
-        }
-
-        $asked = array_merge([], ...array_map(static fn (PanelVerdict $vote): array => $vote->verdict->findings, array_values($rejections)));
-
-        return Decision::Changes === $this->decision->published($this->decision->of($quorum, $votes), $asked);
-    }
-
-    private function bestVoteOf(RoundReviewer $reviewer): PanelVerdict
-    {
-        return new PanelVerdict($reviewer->tier(), $this->bestVerdictOf($reviewer), ReviewLane::ofRole($reviewer->roleName()));
-    }
-
-    // A changes verdict the verdict step may still count as an approval is taken as one, because the head goes back only when a finding is left to act on.
-    private function bestVerdictOf(RoundReviewer $reviewer): Verdict
-    {
-        $given = $this->verdicts->ofReviewer($reviewer);
-
-        return match (true) {
-            !$reviewer->isFinished(), true === $given?->mayCountAsApproval() => new Verdict(Decision::Approve, [], [], []),
-            default => $given ?? new Verdict(Decision::Blocked, [], [], []),
-        };
     }
 
     /**

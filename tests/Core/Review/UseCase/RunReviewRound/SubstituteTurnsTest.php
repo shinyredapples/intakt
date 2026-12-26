@@ -4,19 +4,27 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\Contract\SearchTargetKind;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
+use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\AwaitingReviewerAnswers;
+use Intakt\Core\Review\UseCase\RunReviewRound\CertainRejection;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewedHeads;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
@@ -35,9 +43,12 @@ use RuntimeException;
 // The deliveries are made one by one in the order each test names, so no order of the reviewers' answers depends on timing.
 #[Group('persistence')]
 #[CoversClass(SubstituteTurns::class)]
+#[CoversClass(CertainRejection::class)]
+#[CoversClass(ReviewedHeads::class)]
 #[CoversClass(AwaitingReviewerAnswers::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(RoundReviewer::class)]
+#[UsesClass(CountedVotes::class)]
 #[UsesClass(ReviewerLeases::class)]
 #[UsesClass(ReviewerPanels::class)]
 #[UsesClass(SubstituteRequired::class)]
@@ -52,7 +63,7 @@ final class SubstituteTurnsTest extends KernelTestCase
     public function testAReviewerOutBesideARejectionEndsBlockedWithoutASubstitute(): void
     {
         $this->fixture->start(2);
-        $vendor = $this->outFor([self::SECOND], [self::FIRST => $this->changes(Severity::P2)]);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => self::changes(Severity::P2)]);
 
         $this->deliver(0, $vendor);
         $this->deliver(1, $vendor);
@@ -93,7 +104,7 @@ final class SubstituteTurnsTest extends KernelTestCase
     public function testARejectionAfterTheWaitBeganEndsTheWaitingReviewerWithoutASubstitute(): void
     {
         $this->fixture->start(2);
-        $vendor = $this->outFor([self::FIRST], [self::SECOND => $this->changes(Severity::P2)]);
+        $vendor = $this->outFor([self::FIRST], [self::SECOND => self::changes(Severity::P2)]);
         $this->waitOf(0, $vendor);
 
         $this->deliver(1, $vendor);
@@ -150,7 +161,7 @@ final class SubstituteTurnsTest extends KernelTestCase
     public function testASubstitutesRejectionSparesTheOtherReviewersSubstituteToo(): void
     {
         $this->fixture->start(2);
-        $vendor = $this->outFor([self::FIRST, self::SECOND], [self::SECOND => $this->changes(Severity::P2)]);
+        $vendor = $this->outFor([self::FIRST, self::SECOND], [self::SECOND => self::changes(Severity::P2)]);
         $this->waitOf(0, $vendor);
 
         $this->deliver(1, $vendor);
@@ -163,7 +174,7 @@ final class SubstituteTurnsTest extends KernelTestCase
     public function testAReviewerWhoseOwnModelIsBackAnswersItselfBesideTheRejection(): void
     {
         $this->fixture->start(2);
-        $vendor = $this->outFor([self::FIRST], [self::SECOND => $this->changes(Severity::P2)]);
+        $vendor = $this->outFor([self::FIRST], [self::SECOND => self::changes(Severity::P2)]);
         $this->waitOf(0, $vendor);
         $this->deliver(1, $vendor);
         $vendor->out = [];
@@ -200,7 +211,7 @@ final class SubstituteTurnsTest extends KernelTestCase
     public function testAP2RejectionAMajorityMayOutvoteKeepsTheSubstituteWhoseVoteDecides(): void
     {
         $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
-        $vendor = $this->outFor([self::THIRD], [self::FIRST => $this->changes(Severity::P2)]);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => self::changes(Severity::P2)]);
         $this->deliver(0, $vendor);
         $this->waitOf(2, $vendor);
 
@@ -213,7 +224,7 @@ final class SubstituteTurnsTest extends KernelTestCase
     public function testASecondRejectionAMajorityCannotOutvoteSkipsTheSubstitute(): void
     {
         $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
-        $vendor = $this->outFor([self::THIRD], [self::FIRST => $this->changes(Severity::P2), self::SECOND => $this->changes(Severity::P2)]);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => self::changes(Severity::P2), self::SECOND => self::changes(Severity::P2)]);
         $this->deliver(0, $vendor);
         $this->deliver(1, $vendor);
 
@@ -227,13 +238,77 @@ final class SubstituteTurnsTest extends KernelTestCase
     public function testAP1RejectionSkipsTheSubstituteUnderAMajorityToo(): void
     {
         $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::HEAD, QuorumPolicy::Majority);
-        $vendor = $this->outFor([self::THIRD], [self::FIRST => $this->changes(Severity::P1)]);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => self::changes(Severity::P1)]);
         $this->deliver(0, $vendor);
 
         $this->deliver(2, $vendor);
 
         self::assertSame([], $vendor->substituted);
         self::assertSame([ReviewerState::Verdict, ReviewerState::Queued, ReviewerState::Blocked], $this->states());
+    }
+
+    public function testALoneProvenP2RejectionOnTheSecondHeadKeepsTheSubstituteWhoseApprovalConverges(): void
+    {
+        $this->judgeAFirstHead();
+        $this->fixture->startAtHead(RoundFixture::CHANGE, SampleIdentity::NEW_HEAD);
+        $vendor = $this->outFor([self::FIRST], [self::SECOND => self::proven(Severity::P2)]);
+        $this->waitOf(2, $vendor);
+
+        $this->deliver(3, $vendor);
+        $this->deliver(2, $vendor);
+        $this->judgeLast($vendor);
+
+        self::assertSame([self::FIRST], $vendor->substituted);
+        self::assertSame([Decision::Approve, Decision::Approve], $this->countedVotes());
+    }
+
+    public function testAProvenP2RejectionOnTheFirstHeadSkipsTheSubstitute(): void
+    {
+        $this->fixture->start(2);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => self::proven(Severity::P2)]);
+
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+    }
+
+    // The split takes none of these for an approval, so the head goes back whatever a substitute says.
+    #[DataProvider('rejectionsNoSplitTurns')]
+    public function testARejectionTheSplitCannotTurnSkipsTheSubstituteOnTheSecondHead(Verdict $rejection): void
+    {
+        $this->judgeAFirstHead();
+        $this->fixture->startAtHead(RoundFixture::CHANGE, SampleIdentity::NEW_HEAD);
+        $vendor = $this->outFor([self::SECOND], [self::FIRST => $rejection]);
+
+        $this->deliver(2, $vendor);
+        $this->deliver(3, $vendor);
+
+        self::assertSame([], $vendor->substituted);
+        self::assertSame(ReviewerState::Blocked, $this->reviewer(3)->state());
+    }
+
+    /**
+     * @return iterable<string, array{Verdict}>
+     */
+    public static function rejectionsNoSplitTurns(): iterable
+    {
+        yield 'a P2 without a proof that the reviewer read the change' => [self::changes(Severity::P2)];
+        yield 'a proven P1' => [self::proven(Severity::P1)];
+        yield 'a proven tagged P2' => [self::proven(Severity::P2, FindingTag::Security)];
+    }
+
+    public function testTwoProvenP2RejectionsOnTheSecondHeadSkipTheSubstitute(): void
+    {
+        $this->judgeAFirstHead();
+        $this->fixture->startAtHeadUnder(RoundFixture::CHANGE, SampleIdentity::NEW_HEAD, QuorumPolicy::All);
+        $vendor = $this->outFor([self::THIRD], [self::FIRST => self::proven(Severity::P2), self::SECOND => self::proven(Severity::P2)]);
+        $this->deliver(2, $vendor);
+        $this->deliver(3, $vendor);
+
+        $this->deliver(4, $vendor);
+
+        self::assertSame([], $vendor->substituted);
     }
 
     public function testAnOnlyReviewerGoesToItsSubstituteAtOnce(): void
@@ -268,9 +343,41 @@ final class SubstituteTurnsTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer());
     }
 
-    private function changes(Severity $severity): Verdict
+    // Names a requirement, because without one a finding new on a later head is lowered to a P3.
+    private static function changes(Severity $severity, FindingTag ...$tags): Verdict
     {
-        return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []);
+        return new Verdict(Decision::Changes, [new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null, tags: array_values($tags))], [], []);
+    }
+
+    private static function proven(Severity $severity, FindingTag ...$tags): Verdict
+    {
+        return self::changes($severity, ...$tags)->provedBy(ApprovalProof::CheckoutRead);
+    }
+
+    private function judgeAFirstHead(): void
+    {
+        $this->fixture->start(2);
+        $vendor = new VerdictPerRole([self::FIRST => self::changes(Severity::P1)]);
+        $this->deliver(0, $vendor);
+        $this->deliver(1, $vendor);
+        $this->judgeLast($vendor);
+    }
+
+    private function judgeLast(Vendor $vendor): void
+    {
+        $judging = array_last($this->fixture->judgings());
+        self::assertInstanceOf(DecideRound::class, $judging);
+        $this->fixture->judge($vendor)($judging);
+    }
+
+    /**
+     * @return list<Decision>
+     */
+    private function countedVotes(): array
+    {
+        $reading = new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
+
+        return array_values($reading->votesOf($this->reviewer(3)->round()->id()->toRfc4122()));
     }
 
     /**

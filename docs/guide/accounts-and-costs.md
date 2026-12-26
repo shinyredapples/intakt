@@ -61,7 +61,7 @@ flowchart TD
 
   A build's start picks among your Claude accounts in the same order; with none left, it fails. For now Intakt [refuses every build](../reference/user-manual.md#building-one-task).
 
-  Reviews are the exception: a reviewer stays with its company, its paid accounts too. Only when all are out, and no other reviewer rejected, does a substitute take its place (a catch-up review is then owed).
+  Reviews are the exception: a reviewer stays with its company, its paid accounts too. Only when all are out, and no rejection already stands, does a substitute take its place (a catch-up review is then owed).
 
   When a router model's pinned provider is limited, a free fallback of the same model at another router provider comes first and owes no catch-up. Otherwise the substitute, another model at any company, is the first with room in the order you listed for that reviewer's tier.
 

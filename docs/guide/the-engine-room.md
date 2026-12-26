@@ -141,7 +141,7 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 - A **fallback** is the same model at another router provider you listed. It answers while the first one is paused, and owes nothing.
 - A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
 
-  With none named, the reviewer waits. A substitute reviews last, and not at all once another reviewer rejects.
+  With none named, the reviewer waits. A substitute reviews last, and not beside a rejection it cannot change.
 
   A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
 
