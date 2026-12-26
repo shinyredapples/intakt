@@ -228,18 +228,6 @@ final class EgressProxyImageTest extends TestCase
     /**
      * @return array<string, string>
      */
-    private function filesInLastContext(): array
-    {
-        $tar = $this->folder.'/sent.tar';
-        new Filesystem()->dumpFile($tar, $this->engine->images->lastContext());
-        new PharData($tar)->extractTo($this->folder.'/sent');
-
-        return $this->filesIn($this->folder.'/sent');
-    }
-
-    /**
-     * @return array<string, string>
-     */
     private function filesIn(string $folder): array
     {
         $files = [];
@@ -249,5 +237,17 @@ final class EgressProxyImageTest extends TestCase
         }
 
         return $files;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function filesInLastContext(): array
+    {
+        $tar = $this->folder.'/sent.tar';
+        new Filesystem()->dumpFile($tar, $this->engine->images->lastContext());
+        new PharData($tar)->extractTo($this->folder.'/sent');
+
+        return $this->filesIn($this->folder.'/sent');
     }
 }

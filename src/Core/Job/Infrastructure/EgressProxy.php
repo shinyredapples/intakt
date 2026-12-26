@@ -62,6 +62,11 @@ final readonly class EgressProxy
         return 'intakt-job-'.$job->value;
     }
 
+    private function routeOn(string $network): EgressRoute
+    {
+        return EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT));
+    }
+
     // The refusals are read before the proxy is removed, because the engine keeps its log only as long as the proxy.
     /**
      * @param array<string, mixed>    $definition
@@ -125,11 +130,6 @@ final readonly class EgressProxy
         }
 
         return $refusals;
-    }
-
-    private function routeOn(string $network): EgressRoute
-    {
-        return EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT));
     }
 
     // A proxy the engine refused to remove stays attached, so the engine refuses the network too; the first failure is the cause and stays the one reported.

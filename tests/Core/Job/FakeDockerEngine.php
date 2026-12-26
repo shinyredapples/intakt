@@ -316,6 +316,16 @@ final class FakeDockerEngine
     }
 
     /**
+     * @return array<int|string, mixed>
+     */
+    private function queryOf(string $url): array
+    {
+        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
+
+        return $query;
+    }
+
+    /**
      * @param array<string, mixed> $options
      */
     private function answerOnContainers(string $method, string $url, array $options): MockResponse
@@ -405,16 +415,6 @@ final class FakeDockerEngine
     }
 
     /**
-     * @return array<int|string, mixed>
-     */
-    private function queryOf(string $url): array
-    {
-        parse_str((string) parse_url($url, PHP_URL_QUERY), $query);
-
-        return $query;
-    }
-
-    /**
      * @param array<string, mixed> $options
      */
     private function onContainer(string $idOrName, string $call, array $options): MockResponse
@@ -437,13 +437,7 @@ final class FakeDockerEngine
 
     private function idOf(string $idOrName): string
     {
-        foreach ($this->containers as $id => $container) {
-            if ($container->name === $idOrName) {
-                return $id;
-            }
-        }
-
-        return $idOrName;
+        return array_find_key($this->containers, static fn (FakeContainer $container): bool => $container->name === $idOrName) ?? $idOrName;
     }
 
     private function start(FakeContainer $container): MockResponse
