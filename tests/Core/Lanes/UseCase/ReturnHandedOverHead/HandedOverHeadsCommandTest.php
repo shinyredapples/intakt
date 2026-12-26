@@ -66,6 +66,7 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         self::assertStringContainsString(self::HANDED_OVER, $printed);
         self::assertStringContainsString(sprintf('%s %s %s', self::QUEUED, str_repeat('2', 40), self::BOOT_FAILURE), $printed);
         self::assertStringContainsString('push a fix to the change', $printed);
+        self::assertStringContainsString('intakt:review:retry <change>', $printed);
     }
 
     public function testAFailedBootsReasonIsListedWithTheFormattingTagsItNames(): void
@@ -95,7 +96,9 @@ final class HandedOverHeadsCommandTest extends KernelTestCase
         $exit = $this->command('alpha', self::QUEUED);
 
         self::assertSame(Command::FAILURE, $exit);
-        self::assertStringContainsString('push a fix to the change instead', (string) preg_replace('/\s+/', ' ', $this->output->fetch()));
+        $refusal = (string) preg_replace('/\s+/', ' ', $this->output->fetch());
+        self::assertStringContainsString('push a fix to the change instead', $refusal);
+        self::assertStringContainsString('intakt:review:retry <change>', $refusal);
         self::assertSame([self::BOOT_FAILURE, '2027'], [$this->heads()->queued('alpha', new ChangeId(self::QUEUED))?->bootFailure, $this->heads()->queued('alpha', new ChangeId(self::QUEUED))?->lookAgainAt->format('Y')]);
     }
 

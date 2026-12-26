@@ -943,6 +943,62 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
+    // Asked again while the first ask waits, as an answer without a started round invites; the head never had a round.
+    public function testAskingAgainWhileTheAskedBootWaitsIsAnsweredAsAsked(): void
+    {
+        $this->failItsInstallWith('Required package "foo/bar" is not present in the lock file.');
+        $this->headBoots = true;
+        $this->fillTheReviewSlots();
+
+        $first = $this->askToRetry();
+        $again = $this->askToRetry();
+        $whileFull = $this->headBoots();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        $this->exportAsked('manual-retry-asked-twice.txt', $again);
+        self::assertSame([Command::SUCCESS, Command::SUCCESS], [$first->getStatusCode(), $again->getStatusCode()]);
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($again));
+        self::assertSame([1, 2], [$whileFull, $this->headBoots()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the withdrawn approval is published as a failure after the second ask, so an ask for a review written by it would be dropped at the start and the head would wait for good.
+    public function testAskingAgainForAReviewedHeadLeavesNoAskForAReviewOnItsRound(): void
+    {
+        $this->relistAReviewedHeadWithoutALaneRowThatFailsToBoot();
+        $this->tick();
+        $this->headBoots = true;
+        $this->fillTheReviewSlots();
+        $this->askToRetry();
+
+        $again = $this->askToRetry();
+        $this->completeTheOldRound();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        self::assertSame(Command::SUCCESS, $again->getStatusCode());
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($again));
+        self::assertCount(2, $this->storedRounds());
+    }
+
+    // The retry of a refused download is Intakt's own promise, so asking meanwhile must not cut its wait short.
+    public function testAskingForAHeadThatWaitsForItsDownloadRetryKeepsTheWait(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->headBoots = true;
+
+        $retried = $this->askToRetry();
+        $this->tickAfter(119);
+        $early = $this->headBoots();
+        $this->tickAfter(1);
+
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode());
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($retried));
+        self::assertSame([1, 2], [$early, $this->headBoots()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
     // Forced order: the push is listed by another worker while the asked boot runs and passes, so the pass is of a head the pull request no longer shows.
     public function testAHeadReplacedWhileItsAskedBootRunsGetsNoRound(): void
     {

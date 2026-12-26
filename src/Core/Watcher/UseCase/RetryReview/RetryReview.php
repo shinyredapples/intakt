@@ -75,7 +75,12 @@ final readonly class RetryReview
             throw ReviewRetryRefused::headMoved($open, $head);
         }
 
-        $asked = $this->parked->holds($project, $open) ? $this->parked->askForABoot($project, $open) : $this->askForARound($project, $open);
+        // Owed asked first, because a tick may turn the promise into a hand-back between the two reads, which the second then still sees.
+        $asked = match (true) {
+            $this->parked->owesABoot($project, $open) => $this->parked->alreadyAsked($project, $open),
+            $this->parked->holds($project, $open) => $this->parked->askForABoot($project, $open),
+            default => $this->askForARound($project, $open),
+        };
         $this->logger->info('A fresh review round was asked for a head.', ['project' => $project, 'change' => $open->id->value, 'head' => $open->head->hash, 'replaces' => $asked->replaced, 'boot_asked' => $asked->bootAsked]);
 
         return $asked;

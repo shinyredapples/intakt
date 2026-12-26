@@ -17,7 +17,7 @@ final readonly class RetriedHead
         // Null when the head had no round yet, because a head whose first boot failed was parked without one.
         public ?string $replaced,
         public ?string $fresh = null,
-        // Only a head parked for a failed boot, because its ask lives in the ledger and not on the round's row.
+        // Only a head parked for a failed boot or owed a boot retry, because its ask lives in the ledger and not on the round's row.
         public bool $bootAsked = false,
     ) {
     }

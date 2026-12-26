@@ -711,6 +711,10 @@ A head parked for a failed boot is the exception (issue #5970): it may have no r
 
 A published verdict still refuses such a head, unless its round was withdrawn (`StartedRound::withdrawalWasRequested()`), because the failed boot itself withdrew that verdict. The refusal `headInWork` means that a tick is settling the head right now. An earlier `retry_requested` is dropped, since the start would hold it against the withdrawn verdict.
 
+The exemption reads the watcher's row, not the round that published. A round started outside the watcher after the withdrawal is therefore not told apart: its published verdict does not refuse the command either.
+
+A head that still waits for a boot retry gets neither ask: the command makes it due and runs the tick, with or without a row.
+
 For any other head, in one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
 
 In that tick an ended row with `retry_requested` counts as replaceable, like a stale one and only once its queued line is recorded (`StartedRound::isReplaceable()`): `hasStartedAt()` is false, so `offerEach()` queues the head in the review lane again, and the start runs the whole admission, slot, cycle, budget and boot path. Inside `startOnce()`'s transaction `StartedRounds` asks `ReviewRetries` again. For an admitted head that runs within `startWithCyclesLeft()`, so the change's publications are held.
