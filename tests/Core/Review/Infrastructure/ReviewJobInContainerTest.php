@@ -188,7 +188,10 @@ final class ReviewJobInContainerTest extends TestCase
 
     public function testTheContainerOfAClaudeCodeReviewHoldsNoLoginAndItsProxyDoes(): void
     {
-        $this->reviewInContainer(probes: new JobProbes(), login: new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login'));
+        $this->reviewInContainer(
+            probes: new JobProbes(),
+            login: new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'PLANT-login'),
+        );
 
         self::assertNotNull($this->ran);
         $container = json_encode($this->engine->definitionOf($this->ran->id->value), JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
