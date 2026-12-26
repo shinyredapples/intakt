@@ -60,6 +60,8 @@ So no command of the Developer can read the login or publish it. Intakt still lo
 
 While the job runs, at most an hour, the commands can use your account through the proxy. No real login has been tried yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
+If Claude turns the login down, the build fails. Intakt sets that account aside for a minute and reports it once; a build started meanwhile uses another account.
+
 ## Where it stops
 
 The command stops at the first step that fails. It prints the steps that passed, then the step that failed and why, and runs nothing after it. Nothing is retried: fix the cause and run the command again.

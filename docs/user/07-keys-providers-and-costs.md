@@ -83,6 +83,8 @@ With no free account, a fallback of the same model at another router provider an
 
 The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 
+When Claude rejects a login during a build, that account pauses for a minute and is reported to you once. A build started meanwhile uses another account. Renew the login, because later builds can try it again.
+
 ## Reading the cost
 
 Every review page shows the tokens and the cost of each round. It counts only that round's calls, however long your install has run. The cost is an estimate: Intakt multiplies the tokens by the prices you set, in US dollars per million tokens.

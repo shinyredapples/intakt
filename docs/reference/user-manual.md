@@ -1845,7 +1845,7 @@ Each cooldown is recorded in the ledger as an `account_cooled_down` event with t
 
 A rejected key or login is an account error only you can fix, so it is also reported to you once, as an `account_error_reported` event in the ledger with the account and the moment: the same error is not reported again while it lasts, however often the account is tried after its cooldown.
 
-Once the account answers a call sent after that report, its next error is reported again; an answer to a call sent before the report does not count. Cooldowns and these reports are kept in Symfony's cache, so `php bin/console cache:clear` ends them (an account error that lasts is then reported once more).
+Once the account answers a call sent after that report, its next error is reported again; an answer to a call sent before the report does not count, and neither does one given inside a build or review job. Cooldowns and these reports are kept in Symfony's cache, so `php bin/console cache:clear` ends them (an account error that lasts is then reported once more).
 
 A key the provider rejects (revoked or wrong) puts its account into cooldown for a minute like a limit, so the call moves on to the next account of the provider; the reviewer ends `failed` when every account of the provider rejected its key (now or in a cooldown still running, also for a review that starts during that cooldown, without sending a call), and waits when another account is only cooling down from a limit.
 
@@ -3814,7 +3814,7 @@ The build job signs in with your Claude subscription. It uses the login of one `
 
 So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the two kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way. No real login has been tried yet, so do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
-With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`; `intakt:team` shows why each account was left out and until when.
+With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`, or `Every key of provider "claude_code" was rejected.` while each one is paused for a rejected login; `intakt:team` shows why each account was left out and until when.
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
@@ -3827,6 +3827,8 @@ A question that breaks the question rule fails the step. So does one that holds 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
 When the account the build ran on reached its usage limit before the Developer finished, the step fails with `the build stopped at a usage limit of the account it ran on`. Nothing of that build is pushed. Carrying it on with another account is planned.
+
+When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
 
 Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
 
