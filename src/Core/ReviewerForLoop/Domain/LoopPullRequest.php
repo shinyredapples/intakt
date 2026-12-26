@@ -15,6 +15,8 @@ final readonly class LoopPullRequest
     public function __construct(
         private PastPullRequest $pull,
         private LoopHeads $heads,
+        // Of Intakt's reviews that counted for the loop, because the ledger holds nothing else the loop spent.
+        public TaskTokens $tokens,
     ) {
     }
 
@@ -34,6 +36,14 @@ final readonly class LoopPullRequest
     public function mergedAt(): ?DateTimeImmutable
     {
         return $this->pull->mergedAt;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function causesHandedOverIn(Week $week): array
+    {
+        return $this->heads->causesHandedOverIn($week);
     }
 
     // A pull request closed before the week cannot be sent back in it, so what is unknown of it leaves the week's count exact.

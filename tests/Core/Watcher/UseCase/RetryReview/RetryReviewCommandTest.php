@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Watcher\UseCase\RetryReview;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -20,9 +21,13 @@ use Intakt\Core\Review\Contract\ReviewRetries;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Infrastructure\StoredReviewRetries;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Domain\FailedBoot;
+use Intakt\Core\Watcher\Domain\HeadAdmission;
+use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Core\Watcher\UseCase\RetryReview\ParkedHeads;
 use Intakt\Core\Watcher\UseCase\RetryReview\RetriedHead;
 use Intakt\Core\Watcher\UseCase\RetryReview\RetryReview;
 use Intakt\Core\Watcher\UseCase\RetryReview\RetryReviewCommand;
@@ -30,9 +35,13 @@ use Intakt\Core\Watcher\UseCase\RetryReview\ReviewRetryRefused;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
@@ -55,6 +64,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 // The installed command over a recorded pull request and real watcher ticks, with an untrusted author so no head is booted, because what counts is the round the tick stores for the head.
 #[CoversClass(RetryReviewCommand::class)]
 #[CoversClass(RetryReview::class)]
+#[CoversClass(ParkedHeads::class)]
 #[CoversClass(RetriedHead::class)]
 #[CoversClass(ReviewRetryRefused::class)]
 #[CoversClass(StartedRounds::class)]
@@ -215,6 +225,45 @@ final class RetryReviewCommandTest extends KernelTestCase
         self::assertSame([0, 1], [$this->startedRows(), $this->storedRounds()]);
     }
 
+    // Refused like any head without a round, because a failed boot of an earlier commit says nothing about the head the pull request shows now.
+    public function testAFailedBootOfAnotherCommitDoesNotMakeTheHeadEligible(): void
+    {
+        $this->entities()->getConnection()->executeStatement('DELETE FROM watcher_started_round');
+        $this->parkForAFailedBoot(str_repeat('e', 40));
+
+        $tester = $this->retry([self::CHANGE]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('started no round', $tester->getDisplay());
+    }
+
+    // A verdict of a round nobody withdrew, as one started by hand leaves it, because only the withdrawn ones of a failed boot no longer stand.
+    public function testAParkedHeadWhosePublishedVerdictWasNotWithdrawnIsRefused(): void
+    {
+        $this->publish(HeadStatus::Success);
+        $this->entities()->getConnection()->executeStatement('DELETE FROM watcher_started_round');
+        $this->parkForAFailedBoot($this->head);
+
+        $tester = $this->retry([self::CHANGE]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('status success', $tester->getDisplay());
+        self::assertSame([0, 1], [$this->startedRows(), $this->storedRounds()]);
+    }
+
+    // A parked head that cannot be booted has not recovered, although the same author's fresh head is reviewed unbooted.
+    public function testAParkedHeadOfAnUntrustedAuthorGetsNoRoundWithoutABoot(): void
+    {
+        $this->entities()->getConnection()->executeStatement('DELETE FROM watcher_started_round');
+        $this->parkForAFailedBoot($this->head);
+
+        $tester = $this->retry([self::CHANGE]);
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('did not pass its boot', (string) preg_replace('/\s+/', ' ', $tester->getDisplay()));
+        self::assertSame([0, 1], [$this->startedRows(), $this->storedRounds()]);
+    }
+
     protected function setUp(): void
     {
         $this->repository = new TemporaryRepository();
@@ -279,6 +328,12 @@ final class RetryReviewCommandTest extends KernelTestCase
         $rounds->recordPublication($rounds->stored($this->first), $status, OwnerFindings::None);
     }
 
+    private function parkForAFailedBoot(string $head): void
+    {
+        $open = new OpenChange(new ChangeId(self::CHANGE), new CommitId($head), new DateTimeImmutable('2026-11-01T00:00:00+00:00'));
+        $this->service(WatcherLedger::class)->headDecided(self::PROJECT, new HeadDecision($open, HeadAdmission::Green)->sentBackFor(new FailedBoot('composer install failed.')));
+    }
+
     /**
      * @param list<string> $arguments
      */
@@ -314,6 +369,7 @@ final class RetryReviewCommandTest extends KernelTestCase
             $this->service(FindChangedPullRequests::class),
             $this->service(ReviewRetries::class),
             $this->service(StartedRounds::class),
+            $this->service(ParkedHeads::class),
             $this->service(PendingHeads::class),
             $this->entities(),
             $publishing,
