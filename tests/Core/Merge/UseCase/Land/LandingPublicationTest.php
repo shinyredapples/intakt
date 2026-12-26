@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Merge\UseCase\Land;
 use Closure;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainConflicts;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Git\UseCase\PushBranch\MergeMainIntoBranch;
 use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
@@ -25,7 +26,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
 
-// Real git on a bare remote behind recorded forge answers, because only the remote's own branches show what a landing pushed, how often, and that main stayed (test_fixpass_git.py).
+// Real git on a bare remote behind recorded forge answers, because only the remote's own branches show what a landing pushed, how often, and when main moved (test_fixpass_git.py).
 #[Group('persistence')]
 #[CoversClass(LandHandler::class)]
 #[CoversClass(MergedHead::class)]
@@ -73,11 +74,9 @@ final class LandingPublicationTest extends KernelTestCase
 
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
         self::assertNull($this->rig->deliver($landFirst));
-        self::assertSame(['8', $main], [$this->rig->holderOf('alpha'), $this->scenario->tipOf('main')]);
-
-        // Moved by the test, because the landing updates main only with part 4 of #344.
         $firstMerged = $this->scenario->tipOf('task');
-        $this->scenario->move('main', $firstMerged);
+        self::assertSame(['8', $firstMerged], [$this->rig->holderOf('alpha'), $this->scenario->tipOf('main')]);
+
         $this->rig->world->mergedCi = [CiRunState::Unfinished];
         self::assertNotNull($this->rig->deliver($landSecond));
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
@@ -88,11 +87,13 @@ final class LandingPublicationTest extends KernelTestCase
         self::assertSame([
             'landing_slot_taken alpha 7',
             'landing_merge_prepared alpha 7',
-            'landing_handed_off alpha 7',
+            'landing_attempted alpha 7',
+            'head_landed alpha 7',
             'landing_slot_released alpha 7 merged',
             'landing_slot_taken alpha 8',
             'landing_merge_prepared alpha 8',
-            'landing_handed_off alpha 8',
+            'landing_attempted alpha 8',
+            'head_landed alpha 8',
             'landing_slot_released alpha 8 merged',
         ], $this->rig->lines());
     }
@@ -113,7 +114,7 @@ final class LandingPublicationTest extends KernelTestCase
         self::assertNull($this->deliverWithCi($landSecond, CiRunState::Succeeded));
 
         self::assertSame([[$first, $main], [$second, $main]], [$this->scenario->parentsOf($firstMerged), $this->scenario->parentsOf($this->scenario->tipOf('task'))]);
-        self::assertSame([2, 2, $firstMerged, $main], [count($this->rig->world->prepared), $this->rig->world->publications, $this->scenario->tipOf('other'), $this->scenario->tipOf('main')]);
+        self::assertSame([2, 2, $firstMerged, $this->scenario->tipOf('task')], [count($this->rig->world->prepared), $this->rig->world->publications, $this->scenario->tipOf('other'), $this->scenario->tipOf('main')]);
         self::assertEquals([new MergeLeftUnlanded('alpha', '8', $firstMerged)], $this->rig->unlanded);
         self::assertSame([
             'landing_slot_taken alpha 8',
@@ -121,7 +122,8 @@ final class LandingPublicationTest extends KernelTestCase
             'landing_slot_released alpha 8 merged_head_ci_failed',
             'landing_slot_taken alpha 7',
             'landing_merge_prepared alpha 7',
-            'landing_handed_off alpha 7',
+            'landing_attempted alpha 7',
+            'head_landed alpha 7',
             'landing_slot_released alpha 7 merged',
         ], $this->rig->lines());
     }
@@ -153,7 +155,7 @@ final class LandingPublicationTest extends KernelTestCase
 
         self::assertSame([$merged, $updates], [$this->scenario->tipOf('task'), $this->scenario->updatesOf('task')]);
         self::assertSame([1, 1], [count($this->rig->world->prepared), $this->rig->world->publications]);
-        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7', 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
+        self::assertSame(['landing_slot_taken alpha 7', 'landing_merge_prepared alpha 7', 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged'], $this->rig->lines());
     }
 
     // Moved forward onto a commit that still holds the approved head, because a check for lost commits alone would let the push through (test_fixpass_git.py).
@@ -206,6 +208,7 @@ final class LandingPublicationTest extends KernelTestCase
         $this->rig->world->mainTip = fn (): string => $this->scenario->tipOf('main');
         $this->rig->world->preparing = fn (BranchMerge $merge): PreparedMerge|MainConflicts => $this->scenario->merges()->prepare($merge, $this->scenario->remote);
         $this->rig->world->publishing = fn (PreparedMerge $merge) => $this->scenario->merges()->publish($merge, $this->scenario->remote);
+        $this->rig->world->movingMain = fn (BranchMerge $landing): MainStanding => $this->scenario->advances()->advance($landing, $this->scenario->remote);
     }
 
     protected function tearDown(): void

@@ -102,7 +102,7 @@ You can first [give Intakt a share of the tasks](11-giving-intakt-a-labelled-sha
 
 ## Holding work
 
-`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds only new builds (merge holds planned). `intakt:resume`, `intakt:undrain` end each. A deploy (planned) refuses `intakt:drain` and `intakt:undrain` and, once idle, holds reviews ([details](../reference/user-manual.md#draining-and-undraining)).
+`intakt:pause "tomorrow 08:00"` (UTC) holds builds and reviews; `intakt:drain` holds new builds and merges. `intakt:resume`, `intakt:undrain` end each. A deploy (planned) refuses `intakt:drain` and `intakt:undrain` and, once idle, holds reviews ([details](../reference/user-manual.md#draining-and-undraining)).
 
 A drain held over two hours puts a card on **You**: check whether its update stalled ([details](../reference/user-manual.md#the-dashboard)).
 

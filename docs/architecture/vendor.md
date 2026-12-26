@@ -72,6 +72,8 @@ The semaphore's key is `VendorAccountLimit::semaphoreKey(<provider>)` (`vendor-a
 
 `SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
 
+A `ReviewJobFailed` with an account error is turned into the same exceptions by that error (`TypedProviderFailure`), once the job's usage is settled; without one it is thrown as it is ([Review job](review-job.md#account-errors-of-a-codex-job)).
+
 The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text.
 
 The fallback pair is read from the same chosen model, by `ResolvedModel::isPinnedFallbackOf()`, the rule `TierPlatform` ranks pinned fallbacks by: the same model naming another router provider than the configured one (an unpinned alias, a routing policy such as `:fastest` or the own pin with other `?options` is none). It is set only on a verdict the model gave, never on a review blocked by a cut stream, whose evidence already names the call.
@@ -86,7 +88,7 @@ When a tier has substitutes (`TierResolver::hasSubstitutes()`, asked first, so a
 
 A carried wait that no store holds is thrown as `ProviderRateLimited` with that wait instead (see "Pinned provider cooldowns" in [AI providers](ai-providers.md)).
 
-Without substitutes, a `ProviderRejectedTheKey` throws `VendorAccountOut` only when its previous exception is `Core/Ai/Contract/KeyRejected`, which `AccountFailoverPlatform` throws while another account of the provider is free.
+Without substitutes, a `ProviderRejectedTheKey` throws `VendorAccountOut` only when its previous exception is `Core/Ai/Contract/KeyRejected`, which `AccountFailoverPlatform` throws, and `CodexCliAccountErrors` gives for a review job, while another account of the provider is free.
 
 Any other rejection (`EveryKeyRejected`, or the provider's own, also on a provider not listed under `accounts:`, which has its one `default` account) is rethrown and ends the reviewer as `failed`, because only `KeyRejected` proves that another account is free and a cooldown reading is not that proof, so a rejected key is never called again at once.
 

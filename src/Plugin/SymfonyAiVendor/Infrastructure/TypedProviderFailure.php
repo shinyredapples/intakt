@@ -6,6 +6,9 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryProviderOut;
+use Intakt\Core\Review\Contract\JobVerdict;
+use Intakt\Core\Review\Contract\ReviewJobFailed;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderFailedTransiently;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -23,6 +26,12 @@ final class TypedProviderFailure
     // Matched on the exception type because the provider's text can change and carries anything (plan T5).
     public static function of(Throwable $failure): Throwable
     {
+        // Before the match, because a review job's CLI meets its account's limit outside any platform call, and the callers know only the account error itself.
+        $accountError = $failure instanceof ReviewJobFailed ? $failure->accountError() : null;
+        if ($accountError instanceof Throwable) {
+            return self::of($accountError);
+        }
+
         return match (true) {
             $failure instanceof RateLimitExceededException => new ProviderRateLimited($failure->getRetryAfter(), $failure),
             $failure instanceof EveryProviderOut => new NoProviderLeft($failure->getMessage(), $failure),
@@ -32,5 +41,15 @@ final class TypedProviderFailure
             $failure instanceof TransportExceptionInterface => new ProviderUnreachable($failure),
             default => $failure,
         };
+    }
+
+    // Asked once the job's usage is settled, because a job that ended on its account's limit may have spent tokens all the same.
+    public static function verdictIn(JobVerdict $answer): Verdict
+    {
+        try {
+            return $answer->verdict();
+        } catch (ReviewJobFailed $failed) {
+            throw self::of($failed);
+        }
     }
 }

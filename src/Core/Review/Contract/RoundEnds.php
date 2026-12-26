@@ -10,4 +10,5 @@ enum RoundEnds: string
     case Judged = 'judged';
     case JudgingFailed = 'judging_failed';
     case NoOutcomeInTime = 'no_outcome_in_time';
+    case HeadReplaced = 'head_replaced';
 }

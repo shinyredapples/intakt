@@ -197,7 +197,7 @@ A trusted author's head runs `composer install` (with the plugins the commit all
 
 `tests/Core/Watcher/UseCase/WatchPullRequests/WatchTickWithFailedBootTest.php` runs one whole tick of the installed watcher (the container's `WatchPullRequestsHandler`, its `BootGate` and `BootResults`, the boot query handlers and the SQLite ledger) over a `WATCHER_RECORDING` pull request.
 
-Only the job runner, the image lookup, the panel and the forge's labels and authorship are scripted, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
+Every test scripts the job runner, the image lookup, the panel and the forge's labels and authorship, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
 
 It also scripts main's install log with a 429 from `codeload.github.com`: main boots once within the back-off and passes after it, the next head boots before its round, and a head with an owed retry keeps it until both boot. With `WATCH_TASK_EVIDENCE` set, it writes main's row and the ledger lines to `main-refused.txt`, `main-recovered.txt`, `main-definite.txt`, `owed-retry-kept.txt` and `owed-retry-recovered.txt`.
 
@@ -259,6 +259,20 @@ For the completion, the test judges the round with every reviewer approving and 
 It also forces the order of issue #5419: the same, but A has no lane entry when it is relisted and its boot gives no answer within 30 seconds with a server log. The receipt, the withdrawal and what a later passing status and the old round leave are the same, and A is not booted again.
 
 Also in that order: a withdrawal Review refuses stays owed beside the one receipt and is taken on the next try. Red CI and a rewritten text create no receipt. A head B listed while A boots leaves A without a receipt. A push of B after the hand-back removes the receipt, and B gets its own round. With `WATCH_TASK_EVIDENCE` set, each order writes its own file.
+
+### The published boot hand-over
+
+Where Intakt publishes its reviews (`Watcher/Contract/PublishedReviews`), the pull request shows the hand-back too (issue #5969). After each pass has settled its heads, `RecoverBootHandOver` asks `HandedBackBoots` for every open pull request: is the newest `head_red` line a failed boot of this head without a `read_again_at`, and has no round of the head been queued since? When the forge does not show the answer yet, it queues `PublishBootHandOver`.
+
+A head that still waits for a retry shows nothing, also while [main waits for a refused download](#the-boot-retries), because its line names the time of that retry.
+
+Only the newest hand-over of a head stands, so no two answers overwrite each other's status. A later hand-over by the review lane ([cycle limit](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) or a missed CI start) ends the hand-back, and a later hand-back ends the lane's. Red CI after a hand-back brings no older answer back.
+
+So a head parked by an older release is caught up as well. `PublishBootHandOverHandler` decides again under the change's publication lock. It then posts one comment with the recorded reason and the `intakt/review` status `error`, `This head failed to boot; handed over to the Maintainer`. A verdict of the head published after the hand-back, unless withdrawn, keeps both from being posted.
+
+The head's code can word the reason. `BootHandOverAnswer` therefore redacts it, cuts it from the middle to 10,000 characters and quotes it in a code block without backticks or comment openers. The status never holds it. A reason the secret scan refuses is left out, and the comment names `intakt:lanes:handed-over` instead.
+
+Tests: `PublishBootHandOverTest`, `RecoverBootHandOverTest`, `HandedBackBootsTest` and, for the three hand-overs together over several passes, `NewestHandOverTest`. `WatchTickWithFailedBootTest` follows a refused download and a definite install failure from the tick to the published comment and status, with the project in `reviewer-for-loop` mode and a recording forge. With `WATCH_TASK_EVIDENCE` set, it writes both to files ending in `-on-the-pull-request.txt`.
 
 ## How a commit boots
 

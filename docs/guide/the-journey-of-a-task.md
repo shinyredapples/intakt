@@ -184,7 +184,7 @@ flowchart TD
 
 - **It merges exactly the version that was reviewed.** If anything was pushed in between, the merge refuses and the new version is reviewed. Two pushes keep the reviews for the parts they did not touch, so only the touched parts are reviewed again: a merge of main without conflicts, and a change that touches only documentation.
 - **A finished change goes first.** A change that is approved, has green checks and needs nothing else is merged before Intakt starts reviewing anything new, whatever its priority, because waiting only makes more work.
-- **Changes to the rules** follow the approval rules in [What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt).
+- **Changes to the rules** are yours to merge today ([What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)).
 - After merging, it **reads the result back** and only then closes the task.
 - **A merged pull request always shows as merged**: Intakt deletes the branch only after the forge confirms the merge.
 
@@ -206,6 +206,6 @@ flowchart TD
 | A version, even reviewed, will not start | with green CI, refused downloads or silent starts retry first; then the Maintainer gets it with the reason (`intakt:lanes:handed-over`) |
 | CI was cancelled | Intakt judges the newer checks that replaced it (a push or a restart). Without any (timed out or stopped for good), it counts as failing checks; the ledger says cancelled |
 | The change conflicts with main | the Developer merges main in and resolves it, or the Maintainer takes over with no build tries left. Planned: when the clash is only in shared lists that many changes add lines to (named in your settings, such as version pins), Intakt combines them and runs the checks; the change goes back the same way when combining means choosing a side (both changed the same line), can't rebuild the version pins, or the checks fail. A dependency bot's clashing change waits for the bot's next version, never joined or sent to a Developer |
-| A check fails on main itself | when the audit fails, Intakt files a `blocker` issue and reviews its fix first; changes failing only the audit wait, then merge main. The Security engineer owns the fix until it merges (planned). The Maintainer watches every blocker and tells you what holds one idle 30 minutes after its checks passed |
+| A check fails on main itself | when the audit fails, Intakt files a `blocker` issue, and reviews and merges its marked fix first; changes failing only the audit wait, then merge main. The Security engineer owns the fix until merged (planned). The Maintainer watches blockers and names what holds one idle 30 minutes after its checks passed |
 | The same problem keeps coming back | a stronger model, then the Maintainer |
 | Something needs a real decision | you get one message with the options and a recommendation |

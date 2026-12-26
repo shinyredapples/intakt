@@ -17,7 +17,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 // The lane's door to the landing step until the review worker reads readiness itself (the later parts of #344), so a person can hand a head whose checks they confirmed.
-#[AsCommand(name: 'intakt:lanes:land', description: 'Hand a head that is ready to land to its project\'s landing queue; the oldest ready head takes the landing slot when it is free')]
+#[AsCommand(name: 'intakt:lanes:land', description: 'Hand a head that is ready to land to its project\'s landing queue; a free landing slot goes to a marked blocker first, then to the oldest ready head')]
 final readonly class HandToLandingCommand
 {
     /**

@@ -31,29 +31,60 @@ final class LoginGatewayTest extends TestCase
     #[TestWith(['X-Api-Key: '.self::PASS], 'the pass as a key')]
     public function testARequestWithoutThePassOfTheJobIsRefusedAndNeverReachesTheVendor(string $header): void
     {
-        $answer = $this->answerTo('GET /v1/models', $header);
+        $answer = $this->answerTo('POST /v1/messages', $header);
 
         $this->assertRefused(401, 'the request does not carry the pass of this job', $answer);
     }
 
+    #[TestWith(['/v1/messages'], 'a message')]
+    #[TestWith(['/v1/messages?beta=true'], 'a message as the CLI asks for it')]
+    #[TestWith(['/v1/messages/count_tokens'], 'a token count')]
+    #[TestWith(['/v1/messages/count_tokens?beta=true'], 'a token count as the CLI asks for it')]
+    public function testAnOperationTheCliNeedsReachesTheVendorSignedIn(string $target): void
+    {
+        $answer = $this->answerTo('POST '.$target, self::SIGNED_IN);
+
+        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $answer);
+        self::assertSame(
+            [['POST', $target, 'Bearer '.self::LOGIN]],
+            array_map(static fn (array $request): array => [$request['method'], $request['path'], $request['headers']['authorization'] ?? null], $this->vendorRequests()),
+        );
+    }
+
+    #[TestWith(['GET /v1/messages'], 'a read of messages')]
+    #[TestWith(['DELETE /v1/messages'], 'a deletion')]
+    #[TestWith(['OPTIONS /v1/messages/count_tokens'], 'another method on the token count')]
     #[TestWith(['TRACE /v1/messages'], 'an echo of the request')]
-    #[TestWith(['GET http://other.example/v1/models'], 'an address of another host')]
+    #[TestWith(['GET /v1/models'], 'the list of models')]
+    #[TestWith(['POST /v1/files'], 'an upload')]
+    #[TestWith(['POST /v1/messages/batches'], 'a batch, which outlives the job')]
+    #[TestWith(['GET /api/oauth/profile'], 'the profile of the account')]
+    #[TestWith(['POST /v1/oauth/token'], 'a new login')]
+    #[TestWith(['POST /'], 'no operation')]
+    #[TestWith(['POST /v1/messages/'], 'a slash more')]
+    #[TestWith(['POST //v1/messages'], 'a slash more in front')]
+    #[TestWith(['POST /V1/Messages'], 'another letter case')]
+    #[TestWith(['POST /v1/%6dessages'], 'an encoded letter')]
+    #[TestWith(['POST /v1/messages%3Fbeta=true'], 'an encoded question mark')]
+    #[TestWith(['POST /v1/messages/../files'], 'a way out of an allowed path')]
+    #[TestWith(['POST /v1/files?/v1/messages'], 'an allowed path in the query')]
+    #[TestWith(['POST /v1/messages#files'], 'a fragment')]
+    #[TestWith(['POST //other.example/v1/messages'], 'another host in the path')]
+    #[TestWith(['POST http://other.example/v1/messages'], 'an address of another host')]
     #[TestWith(['OPTIONS *'], 'no path')]
-    public function testATraceOrATargetThatIsNoPathIsRefusedAlsoWithThePass(string $request): void
+    public function testAnyOtherOperationIsRefusedAlsoWithThePassAndNeverReachesTheVendor(string $request): void
     {
         $answer = $this->answerTo($request, self::SIGNED_IN);
 
-        $this->assertRefused(400, 'the gateway does not forward this request', $answer);
+        $this->assertRefused(403, 'the gateway does not forward this operation', $answer);
     }
 
     public function testTheVendorGetsTheLoginInPlaceOfWhatTheJobSentAndOnlyOnItsOwnHost(): void
     {
-        $answer = $this->answerTo('GET //other.example/v1/models', self::SIGNED_IN, 'X-Api-Key: key-of-the-job', 'Proxy-Authorization: Basic abc', 'Anthropic-Beta: some-beta');
+        $answer = $this->answerTo('POST /v1/messages', self::SIGNED_IN, 'X-Api-Key: key-of-the-job', 'Proxy-Authorization: Basic abc', 'Anthropic-Beta: some-beta');
 
-        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $answer);
         self::assertStringContainsString('{"answered":true}', $answer);
         [$request] = $this->vendorRequests();
-        self::assertSame(['GET', '//other.example/v1/models'], [$request['method'], $request['path']]);
         self::assertSame(['Bearer '.self::LOGIN, 'some-beta'], [$request['headers']['authorization'] ?? null, $request['headers']['anthropic-beta'] ?? null]);
         self::assertStringStartsWith('127.0.0.1:', $request['headers']['host'] ?? '');
         self::assertSame([], array_intersect(['x-api-key', 'proxy-authorization'], array_keys($request['headers'])));
@@ -62,29 +93,29 @@ final class LoginGatewayTest extends TestCase
     // Unframed, the body would be read as a second request, which the gateway never judged.
     public function testABodyWithoutALengthReachesTheVendorAsTheBodyOfItsOneRequest(): void
     {
-        $body = "TRACE /v1/second HTTP/1.1\r\nHost: x\r\n\r\n";
+        $body = "GET /v1/models HTTP/1.1\r\nHost: x\r\n\r\n";
 
-        $this->answerTo('GET /v1/first', self::SIGNED_IN, 'Transfer-Encoding: chunked', '', sprintf("%x\r\n%s\r\n0", strlen($body), $body));
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN, 'Transfer-Encoding: chunked', '', sprintf("%x\r\n%s\r\n0", strlen($body), $body));
 
-        self::assertSame([['/v1/first', $body]], array_map(static fn (array $request): array => [$request['path'], $request['body']], $this->vendorRequests()));
+        self::assertSame([['/v1/messages', $body]], array_map(static fn (array $request): array => [$request['path'], $request['body']], $this->vendorRequests()));
     }
 
     public function testAnAnswerArrivesWhileTheVendorStillWritesItAndARequestGivenUpEndsAtTheVendor(): void
     {
-        $connection = $this->sent('GET /held', self::SIGNED_IN);
+        $connection = $this->sent('POST /v1/messages?held', self::SIGNED_IN);
 
         self::assertStringContainsString('first part', $this->readUntil('first part', $connection));
         self::assertSame([], $this->proxy->requests());
 
         fclose($connection);
 
-        self::assertSame(['{"gone":"/held"}'], $this->awaitedRequests());
+        self::assertSame(['{"gone":"/v1/messages?held"}'], $this->awaitedRequests());
     }
 
     // Without the last chunk, so the CLI sees a broken answer and never takes a part of one for the whole.
     public function testAnAnswerTheVendorBreaksOffReachesTheJobAsBrokenOff(): void
     {
-        $answer = $this->answerTo('GET /broken', self::SIGNED_IN);
+        $answer = $this->answerTo('POST /v1/messages?broken', self::SIGNED_IN);
 
         self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $answer);
         self::assertStringEndsNotWith("0\r\n\r\n", $answer);
@@ -95,7 +126,7 @@ final class LoginGatewayTest extends TestCase
         $this->proxy->stopVendor();
 
         foreach (['first', 'second'] as $request) {
-            $answer = $this->answerTo('GET /v1/'.$request, self::SIGNED_IN);
+            $answer = $this->answerTo('POST /v1/messages?'.$request, self::SIGNED_IN);
 
             self::assertStringStartsWith("HTTP/1.1 502 Bad Gateway\r\n", $answer, $request);
             self::assertStringContainsString('the vendor cannot be reached', $answer);

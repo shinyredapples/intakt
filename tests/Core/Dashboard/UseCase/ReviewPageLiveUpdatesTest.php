@@ -38,6 +38,9 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\ReadAnswer;
 use Intakt\Core\Review\Contract\ReadFinding;
 use Intakt\Core\Review\Contract\ReviewTool;
+use Intakt\Core\Review\Contract\RoundEnding;
+use Intakt\Core\Review\Contract\RoundEndings;
+use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Core\Review\Contract\RoundProgress;
 use Intakt\Core\Review\Contract\RoundUpdates;
 use Intakt\Core\Review\Contract\SessionSummaries;
@@ -53,6 +56,7 @@ use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Mcp\Contract\McpServerClient;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Support\FixedRoundEndings;
 use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
@@ -138,6 +142,22 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
 
         self::assertStringNotContainsString('review%2Frounds', (string) $crawler->filter('turbo-mercure-stream-source')->attr('src'));
         self::assertSame('Checked.', $crawler->filter('#round-round-1-state')->text());
+    }
+
+    public function testARoundEndedByAReplacedHeadListensOnlyWhileOneOfItsReviewersCanBeStopped(): void
+    {
+        self::getContainer()->set(RoundEndings::class, new FixedRoundEndings(new RoundEnding(RoundEnds::HeadReplaced, 'A newer push replaced the head.')));
+        $this->browser->disableReboot();
+        $this->givenARunningRound();
+
+        $working = $this->browser->request('GET', '/reviews/round-1/record');
+        $this->ledger->answer('round-1', 'correctness', 0);
+        $answered = $this->browser->request('GET', '/reviews/round-1/record');
+
+        self::assertStringContainsString('match=review%2Frounds%2Fround-1', (string) $working->filter('turbo-mercure-stream-source')->attr('src'));
+        self::assertCount(1, $working->filter('#round-round-1-reviewer-round-1-correctness-stop form.stop-reviewer'));
+        self::assertStringNotContainsString('review%2Frounds', (string) $answered->filter('turbo-mercure-stream-source')->attr('src'));
+        self::assertCount(0, $answered->filter('th.stop, form.stop-reviewer'));
     }
 
     public function testThePageHoldsTheElementsTheStreamsReplaceAndAppendTo(): void

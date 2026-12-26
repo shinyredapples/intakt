@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\PublishSizeHandOver;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Watcher\Contract\HandedBackBoot;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 
@@ -42,7 +43,7 @@ final readonly class SizeHandOvers
     {
         $newest = $this->newestDecisionOn($command);
         if (!$newest instanceof RecordedEvent || LedgerEventKind::HeadSplitRequested !== $newest->event->kind) {
-            $explained->info('The newest decision of the lane on {head} is not a hand-over for its size, so the queued answer is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'newest' => $newest?->event->kind->value]);
+            $explained->info('The newest decision on {head} is not a hand-over for its size, so the queued answer is not published.', ['project' => $command->project, 'change' => $command->change, 'head' => $command->head, 'newest' => $newest?->event->kind->value]);
 
             return null;
         }
@@ -61,12 +62,12 @@ final readonly class SizeHandOvers
         return $claim;
     }
 
-    // A size within the limit counts as a decision too, because the lane records one only for a head it takes up again.
+    // A size within the limit counts as a decision too, because the lane records one only for a head it takes up again; a hand-back for a failed boot as well, because its answer and this one would otherwise overwrite each other's status on every pass.
     private function newestDecisionOn(PublishSizeHandOver $command): ?RecordedEvent
     {
-        $decisions = $this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::HeadSplitRequested, LedgerEventKind::HeadSized, LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver);
+        $decisions = $this->ledger->readOfKindsMentioning(new Mentions($command->head), LedgerEventKind::HeadSplitRequested, LedgerEventKind::HeadSized, LedgerEventKind::ReviewCyclesHandedOver, LedgerEventKind::CiStartHandedOver, LedgerEventKind::HeadRed);
 
-        return array_last(array_values(array_filter([...$decisions], static fn (RecordedEvent $decision): bool => self::names($decision, $command))));
+        return array_last(array_values(array_filter([...$decisions], static fn (RecordedEvent $decision): bool => self::names($decision, $command) && (LedgerEventKind::HeadRed !== $decision->event->kind || HandedBackBoot::isRecordedBy($decision)))));
     }
 
     private static function names(RecordedEvent $decision, PublishSizeHandOver $command): bool

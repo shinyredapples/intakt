@@ -56,6 +56,19 @@ final class StoredLandingBoardsTest extends KernelTestCase
         );
     }
 
+    public function testTheBoardListsAWaitingBlockerBeforeTheHeadsThatWereReadyFirst(): void
+    {
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+        $this->rig->hand('alpha', '8', LandingRig::SECOND);
+        $this->rig->clock->sleep(60);
+        $this->rig->hand('alpha', '9', LandingRig::THIRD);
+        $this->rig->markBlocker('alpha', '9', LandingRig::THIRD);
+
+        $board = $this->rig->boards()->of('alpha');
+
+        self::assertSame(['7', ['9', '8']], [$board->holder?->change->value, array_map(static fn (LandingHead $head): string => $head->change->value, $board->waiting)]);
+    }
+
     /**
      * @return iterable<string, array{string, string, string}>
      */
