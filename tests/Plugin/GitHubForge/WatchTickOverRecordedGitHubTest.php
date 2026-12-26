@@ -26,6 +26,7 @@ use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\BootHandOverRecovery;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeRequests;
@@ -974,7 +975,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         }
         $approvals = self::createStub(OwnerApprovals::class);
         $approvals->method('approvesHead')->willReturnCallback(fn (): bool => $this->ownerApproves);
-        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
+        $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger), self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
         $slowChecks = new SlowCheckLedger($ledgerStore);
         $slowCheckIssue = new SlowCheckIssue($this->alerts ?? self::createStub(MainCheckAlerts::class), $slowChecks, $locks, $logger);

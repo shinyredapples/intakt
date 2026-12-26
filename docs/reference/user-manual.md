@@ -1066,6 +1066,8 @@ When main's own download was refused, a head that waits for a retry keeps it and
 
 Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix.
 
+In a `reviewer-for-loop` project, or on a pull request handed to Intakt, the pull request shows it too: the status `intakt/review` becomes `error` with `This head failed to boot; handed over to the Maintainer`, and one comment quotes the boot's reason. A reason that looks like it holds a secret is left out of the comment.
+
 A withdrawal the forge refuses is retried on later ticks, and the head is listed meanwhile; the line above the list says so.
 
 A later passing `instance/boot` status, or the old review finishing, brings back no approval and does not take the head off the list. When the pull request was closed or got a newer head while the old one was booting, the old head is not listed.
@@ -2070,7 +2072,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A new commit runs out of cycles too: the change goes to the Maintainer.
 
-  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, a newer one for the head's size (below) shows that size instead, and a newer hand-over for a CI that never started publishes nothing.
+  Only the newest hand-over of the head is published: if a newer one is recorded before the answer goes out, the answer shows its limit, a newer one for the head's size (below) or for its failed boot shows that instead, and a newer hand-over for a CI that never started publishes nothing.
 
   A hand-over recorded before Intakt kept its limit cannot be published until you confirm that limit: its delivery writes nothing, the log warns with the ledger event id and the hand-over time, and you add `<event id>: <limit>` under `intakt.review.verified_cycle_limits` in `config/services.yaml`, the limit as a whole number of at least 1 without quotes (a quoted or lower value is skipped with a warning).
 
