@@ -2149,7 +2149,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   If one of your reviews of that version is dismissed, every approval you gave there up to that review no longer counts, also one Intakt already recorded, and the pull request waits on you again if it did before. Approve again. Recorded as `owner_approvals_voided`. A recorded send-back stays until you approve.
 
-  The label and the board stop waiting on you in the pass that records your decision. A send-back of a pull request Intakt built lets [`intakt:build:rework`](#reworking-a-sent-back-pull-request) build again with your note, also when CI is green and every review approved. Nothing starts that command on its own yet. On any other pull request a send-back is only recorded.
+  The label and the board stop waiting on you in the pass that records your decision. A send-back of a pull request Intakt built lets [`intakt:build:rework`](#reworking-a-sent-back-pull-request) build again with your note, also when CI is green and every review approved. Nothing starts that command on its own yet. For a pull request the Maintainer's App opened, [`intakt:maintainer:sent-back`](#printing-the-pull-requests-sent-back-to-the-maintainer) prints your note. On any other pull request a send-back is only recorded.
 
   Intakt never writes that approval for you. It refuses to post a GitHub comment or review that starts with `approve <full commit id>` or `changes <full commit id>`, and any GitHub review that approves or requests changes. It can still show you the words to write.
 
@@ -2429,6 +2429,14 @@ Run `php bin/console intakt:maintainer:flow-report <project>` to print the plain
 3. `Priority mix of the open tasks`: the count and share per priority. When the urgent share is above the `maintainer.urgent_share` setting (more than a third when left out, see [The Maintainer's urgent share](#the-maintainers-urgent-share)), a line names that share and says it is a finding for the session. No label is changed.
 
 When the list of open issues comes back incomplete, or a read of comments, milestones, pull requests or write access fails, no report is printed (also when GitHub counts open items in a milestone and then lists none, so a milestone is never offered to close on a read that contradicts itself): the command writes an error to standard error and exits with a failure; the log holds the reason as a warning.
+
+### Printing the pull requests sent back to the Maintainer
+
+Run `php bin/console intakt:maintainer:sent-back <project>` to print the Maintainer's input for its own open pull requests you [sent back](#reviewer-for-loop-mode): each one's address, head and your note, fenced. `<project>` is its name in the configuration. It starts no session and nothing runs it on its own yet.
+
+A pull request is the Maintainer's when the App named in `GITHUB_MAINTAINER_APP_SLUG` opened it, so while that is empty none is printed. A send-back counts from the watcher pass that records it.
+
+Standard output holds the input only, with a note's control characters written as `\x1B` or `\u{9B}`. With nothing to print, `No open pull request of the Maintainer is sent back.` goes to standard error and the command succeeds. For a project that is not configured, or when a GitHub read fails or is rate limited, it prints the reason to standard error, no input, and fails.
 
 ### Closing finished umbrellas
 
