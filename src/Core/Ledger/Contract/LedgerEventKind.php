@@ -99,6 +99,7 @@ enum LedgerEventKind: string
     case OwnerFindingsPublished = 'owner_findings_published';
     case OwnerApprovedHead = 'owner_approved_head';
     case LandingSlotTaken = 'landing_slot_taken';
+    // No longer written since a landing moves main (HeadLanded), but kept because stored rows carry it.
     case LandingHandedOff = 'landing_handed_off';
     case LandingSlotReleased = 'landing_slot_released';
     case MainCheckMeasured = 'main_check_measured';

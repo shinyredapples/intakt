@@ -123,15 +123,15 @@ With the live connection down, a list still shows everything written down. A run
 
   Point at a label and it says where the numbers come from; the labels are not stops when you move through the page with the keyboard.
 
-  A round the judge never decided ends with the same reason your assistant is told: as **Failed**, with "Failed: the judging failed" under its heading, when the judge could not finish, or as **Blocked**, with "Blocked: no outcome in time", when the round did not end within its time limit (often because no review worker was running; start it and review again).
+  A round the judge never decided gives its reason under its heading. "Failed: the judging failed" means the judge could not finish. "Blocked: no outcome in time" means the time limit ran out, often because no review worker was running: start it and review again. "Blocked: a newer push replaced the head under review" means new changes arrived first.
 
-  Such a round stops counting as running: the "Now" box, the live log, the Stop button and each reviewer's "Stop this reviewer" button go away. Once the judge is done, the round's heading says its outcome (Approved, Changes requested, Blocked, or Failed when every reviewer failed), worked out by the same rule as the command line.
+  Such a round stops counting as running: the "Now" box, the live log, the Stop button and each reviewer's "Stop this reviewer" button go away. After a newer push, a reviewer still working keeps its button. Once the judge is done, the round's heading says its outcome (Approved, Changes requested, Blocked, or Failed when every reviewer failed).
 
   A reviewer that failed says so in plain words, such as "stopped at its output limit", and the round says how many failed: a failed reviewer never counts as an approval, so two Code reviewers never quietly become one. A working reviewer has a button to stop it: the reviewer ends as blocked, the page marks it as stopped and the button goes away.
 
   While the latest round is in review, a **Stop** button at the top of the page stops the whole round the same way: every reviewer working at that moment is asked to stop (one that has not started yet is not, and the judge is not stopped). It asks you to click again first.
 
-  It stays while the judge works (pressed then, it stops nothing and says so), and it goes away by itself once the judge decides or the round ends. If the round has already ended, even when an open page still shows the button, Intakt refuses the press and stops nothing.
+  It stays while the judge works (pressed then, it stops nothing and says so) and goes away once the judge decides. On a page left open after the round ended, Intakt refuses the press, unless a newer push ended it and a reviewer still works.
 
   The whole page works with the keyboard alone: Tab moves through the "Now" box, its links to the problems, the round headings, the Timeline and Live log switch on a phone and the Stop button, and whatever has the keyboard shows a ring around it.
 

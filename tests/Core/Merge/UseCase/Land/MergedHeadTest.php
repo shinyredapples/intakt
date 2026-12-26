@@ -133,7 +133,7 @@ final class MergedHeadTest extends KernelTestCase
 
         self::assertNull($this->rig->deliver($this->job));
 
-        self::assertSame([...self::WAITING, 'landing_handed_off alpha 7', 'landing_slot_released alpha 7 merged', 'landing_slot_taken alpha 8'], $this->rig->lines());
+        self::assertSame([...self::WAITING, 'landing_attempted alpha 7', 'head_landed alpha 7', 'landing_slot_released alpha 7 merged', 'landing_slot_taken alpha 8'], $this->rig->lines());
     }
 
     public function testFailedCiOnTheMergedHeadReleasesTheSlotAndPromotesTheNextHead(): void
@@ -509,15 +509,40 @@ final class MergedHeadTest extends KernelTestCase
         self::assertSame(self::WAITING, $this->rig->lines());
     }
 
-    // Its author's branch gets no push, because the pull request cannot land by moving main and a bot rebases its own branch.
-    public function testAPullRequestIntaktDidNotOpenGetsNoPushToItsBranch(): void
+    // Its author's branch gets no push either, because the pull request cannot land by moving main and a bot rebases its own branch.
+    public function testAPullRequestIntaktDidNotOpenGetsNoPushToItsBranchOrToMain(): void
     {
         $this->rig->world->pullOpenedByIntakt = false;
 
         self::assertNull($this->rig->deliver($this->job));
 
-        self::assertSame(0, $this->rig->world->publications);
+        self::assertSame([0, []], [$this->rig->world->publications, $this->rig->world->moved]);
         self::assertSame(['landing_slot_taken alpha 7', 'landing_refused alpha 7 not_opened_by_intakt', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    // Forced while CI is read, because CI tested the merge of the earlier main and says nothing about this one.
+    public function testMainThatMovedWhileTheMergedHeadWaitedForCiStopsTheLanding(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        $this->rig->world->duringCiRead = function (): void { $this->rig->world->mainTip = static fn (): string => LandingRig::SECOND; };
+
+        self::assertNull($this->rig->deliver($this->job));
+
+        self::assertSame([], $this->rig->world->moved);
+        self::assertSame([...self::WAITING, 'landing_refused alpha 7 main_moved', 'landing_slot_released alpha 7 no_longer_ready', 'landing_slot_taken alpha 8'], $this->rig->lines());
+    }
+
+    // As the release before leaves it, because an update can come in while a merged head waits for its CI.
+    public function testAMergeRecordedWithoutTheMainItHoldsDoesNotLand(): void
+    {
+        $this->rig->deliver($this->job);
+        $this->rig->connection()->executeStatement('UPDATE landing_slot SET merged_main = NULL');
+
+        $this->deliverWithCi(CiRunState::Succeeded);
+
+        self::assertSame([], $this->rig->world->moved);
+        self::assertContains('landing_refused alpha 7 main_moved', $this->rig->lines());
     }
 
     // Forced at the lock of the push, because that is the last moment another worker can still end the turn.

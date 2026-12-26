@@ -6,28 +6,29 @@ namespace Intakt\Core\Merge\UseCase\Land;
 
 use DateTimeImmutable;
 use Intakt\Core\Budget\Contract\StartGuard;
-use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Core\Merge\Infrastructure\LandingJobLocks;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
-use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Symfony\Component\Clock\ClockInterface;
 
-// One delivery takes the head as far as the forge allows and a held job comes back for the rest, because CI on the merged head outlasts any worker's turn; the fast-forward of main comes with part 4 of #344.
+// One delivery takes the head as far as the forge allows and a held job comes back for the rest, because CI on the merged head outlasts any worker's turn.
 #[AsCommandHandler(handles: Land::class)]
 final readonly class LandHandler
 {
     public function __construct(
         private LandingSlots $slots,
-        private LandingTurns $turns,
         private LandingJobLocks $locks,
         private ClockInterface $clock,
         private StartGuard $guard,
         private LastMergeOfMain $lastMerge,
         private MergedHead $mergedHead,
+        private MainPush $mainPush,
+        private TurnEnd $ends,
     ) {
     }
 
@@ -65,6 +66,9 @@ final readonly class LandHandler
         } catch (ForgeRateLimited $limit) {
             // Kept in the slot, because a rate limit says nothing about the head.
             $this->comeBackLater($land, LandingHeld::untilReset($limit, $land->project, $this->clock->now()));
+        } catch (ForgeWriteFailed) {
+            // Kept too, because a push to main or a read of it that could not run says nothing about the head either.
+            $this->comeBackLater($land, LandingHeld::untilMainAnswers($land->project));
         }
     }
 
@@ -78,8 +82,17 @@ final readonly class LandHandler
     }
 
     // A turn that already recorded its merge goes on with it, so a job delivered again never merges main twice.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     * @throws LandingTurnEnded
+     */
     private function landInItsTurn(Land $land, DateTimeImmutable $readyAt, ?string $merged): void
     {
+        if ($this->mainPush->settlesAnEarlierPush($land)) {
+            return;
+        }
+
         $head = $merged ?? $this->lastMerge->into($land, $readyAt);
         if (null === $head) {
             return;
@@ -89,7 +102,12 @@ final readonly class LandHandler
     }
 
     // Null while CI of the merged head is undecided, so the job waits for it outside the worker.
-    private function endOrComeBack(Land $land, LandingRefusal|LandingRelease|null $outcome): void
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     * @throws LandingTurnEnded
+     */
+    private function endOrComeBack(Land $land, BranchMerge|LandingRefusal|LandingRelease|null $outcome): void
     {
         if (null === $outcome) {
             $this->comeBackLater($land, LandingHeld::untilTheMergedHeadIsDecided($land->project));
@@ -97,32 +115,22 @@ final readonly class LandHandler
             return;
         }
 
-        $this->giveTheSlotBack($land, $outcome);
-    }
+        if (!$outcome instanceof BranchMerge) {
+            $this->slots->inTurnOf($land->project, fn () => $this->ends->giveTheSlotBack($land, $outcome));
 
-    // Commit the record and release together so a retry after a crash cannot record the outcome twice.
-    private function giveTheSlotBack(Land $land, LandingRefusal|LandingRelease $outcome): void
-    {
-        $this->slots->inTurnOf($land->project, function () use ($land, $outcome): void {
-            $holder = $this->slots->holderOf($land->project);
-            if ($holder?->turn !== $land->turn || !$this->slots->freeTurn($land->project, $land->turn)) {
-                return;
-            }
-
-            $this->recordTheOutcome($land, $outcome);
-            $this->turns->handOnFreed($holder, $outcome instanceof LandingRefusal ? LandingRelease::NoLongerReady : $outcome);
-        });
-    }
-
-    // A failed merged head has no line of its own, because its release already names the reason.
-    private function recordTheOutcome(Land $land, LandingRefusal|LandingRelease $outcome): void
-    {
-        if ($outcome instanceof LandingRefusal) {
-            $this->turns->record(LedgerEventKind::LandingRefused, $land->project, ['change' => $land->change, 'head' => $land->head, 'cause' => $outcome->value]);
+            return;
         }
 
-        if (LandingRelease::Merged === $outcome) {
-            $this->turns->record(LedgerEventKind::LandingHandedOff, $land->project, ['change' => $land->change, 'head' => $land->head]);
+        // Asked again, because the reads and git's fetches since the job began take long enough for a drain or a halt to start.
+        $decision = $this->guard->decideMerge();
+        if (!$decision->admits()) {
+            $this->comeBackLater($land, LandingHeld::by($decision, $land->project));
+
+            return;
+        }
+
+        if (!$this->mainPush->lands($land, $outcome)) {
+            $this->comeBackLater($land, LandingHeld::untilMainAnswers($land->project));
         }
     }
 
