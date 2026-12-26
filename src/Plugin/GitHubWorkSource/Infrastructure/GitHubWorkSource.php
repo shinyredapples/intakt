@@ -19,6 +19,7 @@ use Intakt\Plugin\GitHubWorkSource\Domain\ProjectHeldByAnotherWriter;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Domain\QueueOrder;
 use Intakt\Plugin\GitHubWorkSource\Domain\WaitingTasks;
+use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
 use Intakt\Plugin\WorkSource\Contract\HeldTask;
 use Intakt\Plugin\WorkSource\Contract\NothingPicked;
 use Intakt\Plugin\WorkSource\Contract\OpenWork;
@@ -42,6 +43,7 @@ final readonly class GitHubWorkSource implements WorkSource
         private LoggerInterface $logger,
         private UmbrellaClosing $umbrellas,
         private KindsOfReworks $kinds,
+        private FollowUpFiling $followUps,
     ) {
     }
 
@@ -166,6 +168,11 @@ final readonly class GitHubWorkSource implements WorkSource
     public function failedForGood(string $project, int $number, string $reason): void
     {
         $this->store->failForGood($project, $number, $reason);
+    }
+
+    public function fileFollowUp(string $project, FollowUpTask $task): int
+    {
+        return $this->followUps->numberOf($project, $task);
     }
 
     // The close step alone, for intakt:umbrellas:close; null when the listing came back short, because then no part can count as closed.
