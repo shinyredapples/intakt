@@ -136,7 +136,11 @@ A failure to create the proxy shows no login: `DockerEngine` marks a request's o
 
 #### The owner's check
 
-No real login has been tried through the gateway, no engine has run the image with it, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these, before #5877 lets builds start and before an install that reviews in jobs takes the version that signs Claude Code reviews in here (#5975):
+Done with a made-up login (Docker Engine 29.6.1, 2026-12-26): in the container of an automated build, a command found the login in no input, environment or command line, while the same search found the branch name. Its request through the gateway came back with the vendor's own `authentication_error`, and nothing was pushed.
+
+No real login has been tried through the gateway, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these.
+
+Nothing in the code waits for the check: an automated build (#5976) and a Claude Code review in a job (#5975) sign in here as soon as an account has a login. So do it before the first of either with a real login:
 
 1. Build the image: `docker build -t intakt-egress-proxy docker/egress-proxy`.
 2. Write a file with two lines: any pass, then the real login. Start the gateway with it: `docker run --rm -i --entrypoint node -p 127.0.0.1:3129:3129 intakt-egress-proxy /usr/local/lib/intakt/login-gateway.mjs 3129 https://api.anthropic.com < <file>`.
@@ -270,4 +274,4 @@ The work area's ids ran on a real engine for #4700, outside the tests, in an ima
 
 The need for the work area's `exec` comes from a run that issue #6011 records, made on a real engine before the option was in this code: release v0.5.39 without `exec` ended `bin/check` with `Permission denied` and exit code 126, and with `exec` added and nothing else changed `bin/check --fast` ran all its gates.
 
-The definition as it is now has not run on a real engine yet. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.
+With `exec` in this code, one build job ran on a real engine ([the owner's check](#the-owners-check)), but that run does not record a file run from the work area. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.

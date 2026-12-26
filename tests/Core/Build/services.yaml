@@ -13,8 +13,6 @@ parameters:
     env(REWORK_THREAD): ''
     # Empty unless a run of intakt:build:rework names the file that holds main's commit.
     env(REWORK_MAIN): ''
-    # On for the tests alone, because every login they hold is a dummy.
-    !php/const Intakt\Core\Build\Contract\BuildServices::AUTOMATED_BUILDS: !php/enum Intakt\Core\Build\Contract\AutomatedBuilds::WithADummyLogin
 
 services:
     Intakt\Tests\Core\Build\RecordedMainBranch:
