@@ -121,7 +121,9 @@ It also fails on a tracked `.gitignore` you changed or deleted without staging: 
 
 For a project with a `github` entry, the `--remote` of `intakt:build:task` must be that GitHub repository's `https://github.com/<owner>/<name>` address, or the command refuses it ([options](../reference/user-manual.md#building-one-task)).
 
-Before it hands a change back, the Developer can run Intakt's own check in the build job (`sh /input/precheck.sh`). It reports the refusals Intakt would otherwise give after the hand-back: no new commit on the task's branch, a branch that is not a fast-forward, a new merge commit, a commit git cannot write and a missing `PR.md`. The Developer fixes them in the same session. Intakt's own check after the hand-back still decides ([the builder's own check](../architecture/build-job.md#the-builders-own-check)).
+Before handing back, the Developer can run Intakt's check in the build job (`sh /input/precheck.sh`). It reports refusals early: no new commit on the task's branch, a branch that is not a fast-forward, a new merge commit, a commit git cannot write and a missing `PR.md`. Intakt's check after the hand-back still decides ([the builder's own check](../architecture/build-job.md#the-builders-own-check)).
+
+A `PR.md` the branch held before counts only when the Developer changed it, so old text cannot finish a build.
 
 A task with the `bug` label describes the bug in four parts: When, Today, Expected and Must keep working. If one is missing or empty, Intakt builds nothing and parks the task with a question that names the missing part, shown on the task's page in the dashboard ([bug tasks](../reference/user-manual.md#bug-tasks)).
 
