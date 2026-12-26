@@ -4,7 +4,19 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
+use Intakt\Plugin\GitHubForge\Domain\PushApproval;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubHeadPushes;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerReviews;
+use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\HttpClient\Response\MockResponse;
+use Symfony\Contracts\HttpClient\ResponseInterface;
 
 // The comments, the reviews, the head branch and the branch's pushes of one pull request in the shapes GitHub answers them, paged as GitHub pages them, so a test reads the owner's decision through the real adapter.
 final class RecordedOwnerDecisions
@@ -47,6 +59,11 @@ final class RecordedOwnerDecisions
         $this->comments[] = ['user' => ['login' => $author, 'type' => 'User'], 'body' => $body, 'created_at' => $at, 'updated_at' => $at, 'performed_via_github_app' => null];
     }
 
+    public function editedByTheOwner(string $body, string $postedAt, string $editedAt): void
+    {
+        $this->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => $body, 'created_at' => $postedAt, 'updated_at' => $editedAt, 'performed_via_github_app' => null];
+    }
+
     /**
      * @param array<string, mixed> $other
      */
@@ -61,6 +78,18 @@ final class RecordedOwnerDecisions
     public function push(string $after, string $at): array
     {
         return ['before' => str_repeat('0', 40), 'after' => $after, 'ref' => 'refs/heads/feat/'.$this->number, 'timestamp' => $at, 'activity_type' => 'push'];
+    }
+
+    // The real adapter over these answers, for the owner a test names.
+    public function reader(string $owner = self::OWNER): GitHubOwnerApprovals
+    {
+        $identity = new RecordedTrust(TrustChecks::clock());
+        $wiring = TrustChecks::wiring(new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->answer((string) parse_url($url, PHP_URL_PATH), (string) parse_url($url, PHP_URL_QUERY)) ?? $identity->answer($url, $options), 'https://api.github.com'));
+        $repositories = new WatchedRepositories(['alpha' => ['github' => $this->repository]]);
+        $reads = new PullRequestReads($wiring->calls, $wiring->tokens, new NextLinks());
+        $moments = new GitHubMoments();
+
+        return new GitHubOwnerApprovals(new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubOwnerReviews($reads, $moments), new GitHubHeadPushes($reads, $moments), $repositories, new PushApproval(), new OwnerSendBack(), $moments, $owner);
     }
 
     public function answer(string $path, string $query): ?MockResponse

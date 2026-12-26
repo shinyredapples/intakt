@@ -9,6 +9,7 @@ use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(OwnerHeadDecision::class)]
@@ -36,5 +37,16 @@ final class OwnerHeadDecisionTest extends TestCase
         yield 'the same approval read again' => [$approval, $approval, false];
         yield 'the same send-back read again' => [$changes, $changes, false];
         yield 'a send-back a second before an approval' => [new OwnerHeadDecision(OwnerDecisionKind::Changes, new DateTimeImmutable('2026-11-25T08:59:59+00:00')), $approval, false];
+    }
+
+    #[TestWith([OwnerDecisionKind::Approval, '2026-11-25T09:00:00+00:00', true])]
+    #[TestWith([OwnerDecisionKind::Approval, '2026-11-25T08:59:59+00:00', false])]
+    #[TestWith([OwnerDecisionKind::Approval, null, false])]
+    #[TestWith([OwnerDecisionKind::Changes, '2026-11-25T09:00:01+00:00', false])]
+    public function testOnlyAnApprovalGivenUpToTheVoidedMomentIsVoided(OwnerDecisionKind $kind, ?string $until, bool $voided): void
+    {
+        $decision = new OwnerHeadDecision($kind, new DateTimeImmutable('2026-11-25T09:00:00+00:00'));
+
+        self::assertSame($voided, $decision->isVoidedBy(null === $until ? null : new DateTimeImmutable($until)));
     }
 }

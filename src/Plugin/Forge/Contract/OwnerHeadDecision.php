@@ -25,4 +25,10 @@ final readonly class OwnerHeadDecision
             -1 => false,
         };
     }
+
+    // An approval of that very second too, because a dismissed approving review keeps its own time; never a send-back, because only the owner's later approval lifts one.
+    public function isVoidedBy(?DateTimeImmutable $approvalsVoidedUntil): bool
+    {
+        return OwnerDecisionKind::Approval === $this->kind && $approvalsVoidedUntil instanceof DateTimeImmutable && $this->decidedAt <= $approvalsVoidedUntil;
+    }
 }

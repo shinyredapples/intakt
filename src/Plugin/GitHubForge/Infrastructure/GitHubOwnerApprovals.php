@@ -10,6 +10,7 @@ use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -35,11 +36,11 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
     ) {
     }
 
-    public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): ?OwnerHeadDecision
+    public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): NewestOwnerDecision
     {
         // Before any read, because an install that names no owner has nobody whose word could count.
         if ('' === $this->owner) {
-            return null;
+            return new NewestOwnerDecision(null);
         }
 
         $address = PullRequestAddress::of($change);
@@ -49,9 +50,12 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
 
         $comments = $this->comments->of(new TaskIssue($project, $address->number));
         $reviews = $this->reviews->on($change, $head, $this->owner);
-        $newest = $this->newestOf([...$this->approvalsIn($comments, $change, $head), ...$this->sendBacksIn($comments, $head), ...$reviews['decisions']]);
+        // Every approval up to the newest dismissed review, because GitHub no longer says what that review decided, and an account other than the owner's can dismiss it, so it may have been the send-back that replaced the approval; the owner approves again.
+        $voidedUntil = [] === $reviews['dismissed'] ? null : max($reviews['dismissed']);
+        $decisions = [...$this->approvalsIn($comments, $change, $head), ...$this->sendBacksIn($comments, $head), ...$reviews['decisions']];
+        $counting = array_filter($decisions, static fn (OwnerHeadDecision $decision): bool => !$decision->isVoidedBy($voidedUntil));
 
-        return $this->isVoidedBy($reviews['dismissed'], $newest) ? null : $newest;
+        return new NewestOwnerDecision($this->newestOf($counting), $voidedUntil);
     }
 
     // Only one written after the push, because an approval written before it approved nothing the owner could read there. The push is read only when such a comment exists, so a pull request without one costs no further read.
@@ -78,7 +82,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
         return array_values(array_filter($approvals, static fn (OwnerHeadDecision $approval): bool => $approval->decidedAt > $pushed));
     }
 
-    // Whenever it was written, unlike an approval, because sending a head back early can only stop it.
+    // Whenever it was written, unlike an approval, because sending a head back early can only stop it; from its last edit, because an owner who turns an older comment into a send-back, or corrects its note, decides at that moment.
     /**
      * @param list<IssueComment> $comments
      *
@@ -94,7 +98,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
             $note = $this->sendBack->noteIn($comment, $this->owner, $head->hash);
 
             if (null !== $note) {
-                $sentBack[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moments->parse($comment->postedAt), $note);
+                $sentBack[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moments->parse($comment->editedAt ?? $comment->postedAt), $note);
             }
         }
 
@@ -102,19 +106,10 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
     }
 
     /**
-     * @param list<OwnerHeadDecision> $decisions
+     * @param array<int, OwnerHeadDecision> $decisions
      */
     private function newestOf(array $decisions): ?OwnerHeadDecision
     {
         return array_reduce($decisions, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $decision): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $decision->overrides($newest) ? $decision : $newest);
-    }
-
-    // GitHub no longer says what a dismissed review decided, and an account other than the owner's can dismiss it, so it may have been the send-back that replaced this approval; the owner approves again.
-    /**
-     * @param list<DateTimeImmutable> $dismissed
-     */
-    private function isVoidedBy(array $dismissed, ?OwnerHeadDecision $newest): bool
-    {
-        return OwnerDecisionKind::Approval === $newest?->kind && array_any($dismissed, static fn (DateTimeImmutable $submitted): bool => $submitted >= $newest->decidedAt);
     }
 }

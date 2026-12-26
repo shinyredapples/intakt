@@ -138,6 +138,12 @@ final readonly class WatcherLedger
         };
     }
 
+    // Up to the forge's time and not of one recorded approval, because an older forge read that ends later may still carry an approval this voids.
+    public function ownerApprovalsVoided(string $project, OpenChange $change, DateTimeImmutable $until): void
+    {
+        $this->append(LedgerEventKind::OwnerApprovalsVoided, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'voided_until' => $until->format(DATE_ATOM)]);
+    }
+
     public function changeHandedToIntakt(string $project, OpenChange $change): void
     {
         $this->append(LedgerEventKind::ChangeHandedToIntakt, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash]);

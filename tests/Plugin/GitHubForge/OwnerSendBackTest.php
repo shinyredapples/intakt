@@ -42,7 +42,7 @@ final class OwnerSendBackTest extends TestCase
         self::assertSame('Fixed a typo.', new OwnerSendBack()->noteIn(new IssueComment(
             'Owner',
             byPerson: true,
-            edited: true,
+            editedAt: '2026-11-25T09:05:00Z',
             byThisApp: false,
             body: 'changes '.self::HEAD.' Fixed a typo.',
             postedAt: '2026-11-25T09:00:00Z',
@@ -54,7 +54,7 @@ final class OwnerSendBackTest extends TestCase
         $app = new IssueComment(
             'owner',
             byPerson: false,
-            edited: false,
+            editedAt: null,
             byThisApp: true,
             body: 'changes '.self::HEAD,
             postedAt: '2026-11-25T09:00:00Z',
@@ -68,7 +68,7 @@ final class OwnerSendBackTest extends TestCase
         return new IssueComment(
             'owner',
             byPerson: true,
-            edited: false,
+            editedAt: null,
             byThisApp: false,
             body: $body,
             postedAt: '2026-11-25T09:00:00Z',

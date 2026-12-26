@@ -126,6 +126,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
+use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
@@ -978,7 +979,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             $latest->method('of')->willReturnCallback(fn (): ReviewStatus => $this->roundStatus);
         }
         $approvals = self::createStub(OwnerApprovals::class);
-        $approvals->method('newestDecisionOn')->willReturnCallback(fn (): ?OwnerHeadDecision => $this->ownerDecides);
+        $approvals->method('newestDecisionOn')->willReturnCallback(fn (): NewestOwnerDecision => new NewestOwnerDecision($this->ownerDecides));
         $statuses = new StatusMirrors($find, $rounds, new RoundStatusMirror($latest, $locks, $logger, $this->statusLabels()), new OwnerApprovedHeads(new WatchedHeads($ledgerStore), $approvals, new ChangePublications(new LockFactory(new InMemoryStore())), $ledger, $redactor, new OwnerDecisionReads(new ArrayAdapter(), $clock)), self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
 
         $slowChecks = new SlowCheckLedger($ledgerStore);

@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Domain;
 
-// The owner's `changes <sha>` with the note after it. An edited comment counts here, unlike an approval (PushApproval), because a send-back can only stop a head, and an owner who corrects their note must not lose it.
+// The owner's `changes <sha>` with the note after it. An edited comment counts here, unlike an approval (PushApproval), because a send-back can only stop a head, and an owner who corrects their note must not lose it; it counts from its last edit (GitHubOwnerApprovals).
 final readonly class OwnerSendBack
 {
     // The full commit id only, as for an approval, and nothing after it that would make it another id.

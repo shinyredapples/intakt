@@ -134,6 +134,19 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
         self::assertSame(['Waiting on you 0 tasks', 'Done 1 task'], [$this->switchIn('waiting-on-you'), $this->switchIn('done')]);
     }
 
+    public function testAnApprovalTheForgeVoidedPushesTheBoardBackToWaitingOnYou(): void
+    {
+        $change = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $approved = new DateTimeImmutable('2026-11-02T09:30:00+00:00');
+        $this->watcherLedger()->ownerDecided(self::PROJECT, $change, new OwnerHeadDecision(OwnerDecisionKind::Approval, $approved));
+        $this->updates->published();
+
+        $this->watcherLedger()->ownerApprovalsVoided(self::PROJECT, $change, $approved);
+        $this->updates->published();
+
+        self::assertSame([2, 'Waiting on you 1 task'], [count($this->pushed()), $this->switchIn('waiting-on-you')]);
+    }
+
     public function testAListingThatFailsBeforeItsCommitKeepsTheOldHeadAndPushesNothing(): void
     {
         $this->forge->opens(self::PROJECT, RecordedForge::change('7', 'b', '2026-11-02T10:00:00Z'));
@@ -256,7 +269,9 @@ final class BoardWatcherUpdatesOnSqliteTest extends KernelTestCase
 
     private function ownerStillWaits(): bool
     {
-        return str_repeat('a', 40) === $this->listedHead() && [] === array_intersect(['owner_approved_head', 'owner_sent_back_head'], array_map(static fn (LedgerEventKind $kind): string => $kind->value, $this->ledger->kinds()));
+        $newest = array_find(array_reverse($this->ledger->kinds()), static fn (LedgerEventKind $kind): bool => in_array($kind, [LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided], true));
+
+        return str_repeat('a', 40) === $this->listedHead() && (null === $newest || LedgerEventKind::OwnerApprovalsVoided === $newest);
     }
 
     // The board starts as an open one shows it: the pull request listed at its first head, its card waiting on the owner and already pushed once, so a later push is only sent for a board that differs.

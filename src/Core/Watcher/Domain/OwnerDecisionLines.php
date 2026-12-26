@@ -25,24 +25,50 @@ final readonly class OwnerDecisionLines
     ) {
     }
 
-    // The newest one, or null. A line without its time is an older release's approval of one round, so it decides nothing about the head.
+    // The newest one that still counts, or null. A line without its time is an older release's approval of one round, so it decides nothing about the head.
     public function standing(): ?OwnerHeadDecision
     {
-        return array_last(array_filter(array_map($this->decisionIn(...), $this->lines)));
+        return array_last(array_filter(array_map($this->decisionIn(...), $this->counting())));
     }
 
     // The first ask of the head decides, because a later round of the head records none.
     public function ask(): ?ProtectedAsk
     {
-        foreach ($this->lines as $position => $line) {
+        $counting = $this->counting();
+
+        foreach ($counting as $position => $line) {
             $round = LedgerEventKind::OwnerAsked === $line->event->kind ? PayloadFields::of($line)->text('round') : null;
 
             if (null !== $round) {
-                return new ProtectedAsk($round, $this->answerTo($round, array_slice($this->lines, $position + 1)));
+                return new ProtectedAsk($round, $this->answerTo($round, array_slice($counting, $position + 1)));
             }
         }
 
         return null;
+    }
+
+    // The lines without the approvals the forge voided. An older release's approval goes with any void, because it names no time to compare, and the watcher records the owner's approval again with its time when it still counts.
+    /**
+     * @return list<RecordedEvent>
+     */
+    public function counting(): array
+    {
+        $until = $this->approvalsVoidedUntil();
+
+        if (!$until instanceof DateTimeImmutable) {
+            return $this->lines;
+        }
+
+        return array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => !$this->isVoided($line, $until)));
+    }
+
+    // The latest moment and not the newest line's, because a void is never taken back.
+    public function approvalsVoidedUntil(): ?DateTimeImmutable
+    {
+        $voids = array_filter($this->lines, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerApprovalsVoided === $line->event->kind);
+        $moments = array_filter(array_map(fn (RecordedEvent $line): ?DateTimeImmutable => $this->momentIn($line, 'voided_until'), $voids));
+
+        return [] === $moments ? null : max($moments);
     }
 
     private function decisionIn(RecordedEvent $line): ?OwnerHeadDecision
@@ -52,10 +78,21 @@ final readonly class OwnerDecisionLines
             LedgerEventKind::OwnerSentBackHead => OwnerDecisionKind::Changes,
             default => null,
         };
-        $fields = PayloadFields::of($line);
-        $decided = DateTimeImmutable::createFromFormat(DATE_ATOM, $fields->text('decided_at') ?? '', new DateTimeZone('UTC'));
+        $decided = $this->momentIn($line, 'decided_at');
 
-        return null === $kind || false === $decided ? null : new OwnerHeadDecision($kind, $decided, $fields->text('note') ?? '');
+        return null === $kind || !$decided instanceof DateTimeImmutable ? null : new OwnerHeadDecision($kind, $decided, PayloadFields::of($line)->text('note') ?? '');
+    }
+
+    private function momentIn(RecordedEvent $line, string $field): ?DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat(DATE_ATOM, PayloadFields::of($line)->text($field) ?? '', new DateTimeZone('UTC'));
+
+        return false === $moment ? null : $moment;
+    }
+
+    private function isVoided(RecordedEvent $line, DateTimeImmutable $until): bool
+    {
+        return LedgerEventKind::OwnerApprovedHead === $line->event->kind && ($this->decisionIn($line)?->isVoidedBy($until) ?? true);
     }
 
     // The standing decision answers the ask, also one given before it, because the owner decides about the head; an older release's approval answers only the round it names, and only after the ask.

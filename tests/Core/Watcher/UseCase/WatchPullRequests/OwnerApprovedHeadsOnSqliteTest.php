@@ -29,6 +29,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
@@ -64,7 +65,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
 
     private LockFactory $locks;
 
-    /** @var Closure(): ?OwnerHeadDecision */
+    /** @var Closure(): (NewestOwnerDecision|OwnerHeadDecision|null) */
     private Closure $forge;
 
     private int $reads = 0;
@@ -137,6 +138,48 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         self::assertSame(['owner_sent_back_head 09:10:00'], $this->decisions());
     }
 
+    public function testAVoidedApprovalOpensTheOwnerFindingsAndTheAskAgain(): void
+    {
+        $this->askedForProtectedHead();
+        $found = $this->publishedWithOpenOwnerFindings();
+        $this->forge = $this->approvedAt(...);
+        $this->pass();
+        $this->forge = fn (): NewestOwnerDecision => new NewestOwnerDecision(null, $this->moment('09:00:00'));
+
+        $this->pass();
+        $this->pass();
+
+        self::assertSame([$found, ProtectedAskState::Open], [$this->awaitedRound(), $this->protectedAsk()?->state]);
+        self::assertSame(['owner_approved_head 09:00:00', 'owner_approvals_voided 09:00:00'], $this->decisions());
+    }
+
+    public function testAnOlderReadOfAnApprovalTheForgeVoidedSinceRecordsNoApproval(): void
+    {
+        // The second pass inside the first one's forge read, because that forces the void to be recorded before the older read takes the lock.
+        $this->forge = function (): OwnerHeadDecision {
+            $this->forge = fn (): NewestOwnerDecision => new NewestOwnerDecision(null, $this->moment('09:00:00'));
+            $this->pass();
+
+            return $this->approvedAt();
+        };
+
+        $this->pass();
+
+        self::assertSame(['owner_approvals_voided 09:00:00'], $this->decisions());
+    }
+
+    public function testAVoidAlsoTakesAnApprovalAnEarlierReleaseRecorded(): void
+    {
+        $asked = $this->askedForProtectedHead();
+        $this->recordedByAnEarlierRelease($asked);
+        $before = $this->protectedAsk()?->state;
+        $this->forge = fn (): NewestOwnerDecision => new NewestOwnerDecision(null, $this->moment('09:00:00'));
+
+        $this->pass();
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::Open], [$before, $this->protectedAsk()?->state]);
+    }
+
     public function testTwoOverlappingPassesRecordOneApproval(): void
     {
         $this->forge = function (): OwnerHeadDecision {
@@ -175,7 +218,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $asked = $this->askedForProtectedHead();
         $found = $this->publishedWithOpenOwnerFindings();
-        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerApprovedHead, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $this->head(), 'round' => $asked], JSON_THROW_ON_ERROR)))->succeeded());
+        $this->recordedByAnEarlierRelease($asked);
 
         self::assertSame([ProtectedAskState::Approved, $found], [$this->protectedAsk()?->state, $this->awaitedRound()]);
     }
@@ -313,6 +356,12 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         return $round;
     }
 
+    // With its round and without a time, as a release before the decision per head wrote it.
+    private function recordedByAnEarlierRelease(string $round): void
+    {
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerApprovedHead, json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $this->head(), 'round' => $round], JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
     private function publish(string $round, OwnerFindings $ownerFindings): void
     {
         $rounds = $this->fixture->transactions();
@@ -342,10 +391,11 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $ledger = $this->fixture->ledger();
         $approvals = self::createStub(OwnerApprovals::class);
-        $approvals->method('newestDecisionOn')->willReturnCallback(function (): ?OwnerHeadDecision {
+        $approvals->method('newestDecisionOn')->willReturnCallback(function (): NewestOwnerDecision {
             ++$this->reads;
+            $answer = ($this->forge)();
 
-            return ($this->forge)();
+            return $answer instanceof NewestOwnerDecision ? $answer : new NewestOwnerDecision($answer);
         });
         $redactor = self::createStub(Redactor::class);
         $redactor->method('redact')->willReturnCallback(static fn (string $text): string => str_replace('hunter2', '[redacted]', $text));
@@ -388,9 +438,9 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
      */
     private function decisions(): array
     {
-        $lines = iterator_to_array($this->fixture->ledger()->readOfKindsMentioning(new Mentions($this->head()), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead), false);
+        $lines = iterator_to_array($this->fixture->ledger()->readOfKindsMentioning(new Mentions($this->head()), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided), false);
 
-        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.substr(PayloadFields::of($line)->text('decided_at') ?? '', 11, 8), $lines);
+        return array_map(static fn (RecordedEvent $line): string => $line->event->kind->value.' '.substr(PayloadFields::of($line)->text('decided_at') ?? PayloadFields::of($line)->text('voided_until') ?? '', 11, 8), $lines);
     }
 
     private function head(): string

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -21,12 +22,12 @@ final class RecordedOwnerApprovals implements OwnerApprovals
     /** @var list<string> */
     public array $unreadable = [];
 
-    public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): ?OwnerHeadDecision
+    public function newestDecisionOn(string $project, ChangeId $change, CommitId $head): NewestOwnerDecision
     {
         if (in_array($change->value, $this->unreadable, true)) {
             throw new ForgeReadFailed('The comments of '.$change->value.' could not be read.');
         }
 
-        return in_array($change->value, $this->approved, true) ? new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-02T09:30:00+00:00')) : null;
+        return new NewestOwnerDecision(in_array($change->value, $this->approved, true) ? new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-11-02T09:30:00+00:00')) : null);
     }
 }

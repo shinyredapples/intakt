@@ -16,10 +16,8 @@ use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubHeadPushes;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
-use Intakt\Plugin\GitHubForge\Infrastructure\GitHubMoments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerReviews;
-use Intakt\Plugin\GitHubForge\Infrastructure\NextLinks;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -27,8 +25,6 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\HttpClient\MockHttpClient;
-use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubOwnerApprovals::class)]
 #[CoversClass(GitHubOwnerReviews::class)]
@@ -150,6 +146,26 @@ final class GitHubOwnerApprovalsTest extends TestCase
         yield 'an approval before a review somebody dismissed' => [[['approve', '09:00:00'], ['DISMISSED', '09:10:00']], null];
         yield 'an approval after a review somebody dismissed' => [[['DISMISSED', '09:00:00'], ['approve', '09:10:00']], 'approval 09:10:00 '];
         yield 'a send-back before a review somebody dismissed' => [[['changes', '09:00:00'], ['DISMISSED', '09:10:00']], 'changes 09:00:00 '];
+        yield 'a send-back before an approval that a dismissed review voids' => [[['changes', '09:00:00'], ['approve', '09:10:00'], ['DISMISSED', '09:15:00']], 'changes 09:00:00 '];
+    }
+
+    public function testApprovalsAreVoidedUpToTheNewestReviewSomebodyDismissed(): void
+    {
+        $this->pull->reviewed('DISMISSED', '2026-11-25T09:10:00Z');
+        $this->pull->reviewed('DISMISSED', '2026-11-25T09:00:00Z');
+        $this->pull->reviewed('DISMISSED', '2026-11-25T09:20:00Z', ['commit_id' => self::OTHER]);
+
+        $newest = $this->pull->reader()->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
+
+        self::assertSame('09:10:00', $newest->approvalsVoidedUntil?->format('H:i:s'));
+    }
+
+    public function testAnEditedSendBackCountsFromItsLastEdit(): void
+    {
+        $this->pull->editedByTheOwner('changes '.self::HEAD.' Stop.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
+        $this->pull->reviewed('APPROVED', '2026-11-25T09:00:00Z');
+
+        self::assertSame('changes 09:05:00 Stop.', $this->newest());
     }
 
     public function testADecisionOnTheSecondPageOfTheCommentsAndOfTheReviewsIsRead(): void
@@ -244,7 +260,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
     {
         $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
 
-        self::assertSame([null, []], [$this->approvals('')->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD)), $this->pull->read]);
+        self::assertSame([null, []], [$this->pull->reader('')->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD))->decision, $this->pull->read]);
     }
 
     public function testAPullRequestOutsideTheProjectsRepositoryIsRefusedBeforeAnyRead(): void
@@ -252,7 +268,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
         $this->expectException(ChangeNotFound::class);
 
         try {
-            $this->approvals(self::OWNER)->newestDecisionOn('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new CommitId(self::HEAD));
+            $this->pull->reader()->newestDecisionOn('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new CommitId(self::HEAD));
         } finally {
             self::assertSame([], $this->pull->read);
         }
@@ -266,7 +282,7 @@ final class GitHubOwnerApprovalsTest extends TestCase
     // The kind, the time of day and the note in one line, so a test names all three at once.
     private function newest(): ?string
     {
-        $decision = $this->approvals(self::OWNER)->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
+        $decision = $this->pull->reader()->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD))->decision;
 
         return $decision instanceof OwnerHeadDecision ? $this->inOneLine($decision->kind, $decision->decidedAt, $decision->note) : null;
     }
@@ -274,16 +290,5 @@ final class GitHubOwnerApprovalsTest extends TestCase
     private function inOneLine(OwnerDecisionKind $kind, DateTimeImmutable $decidedAt, string $note): string
     {
         return sprintf('%s %s %s', $kind->value, $decidedAt->format('H:i:s'), $note);
-    }
-
-    private function approvals(string $owner): GitHubOwnerApprovals
-    {
-        $identity = new RecordedTrust(TrustChecks::clock());
-        $wiring = TrustChecks::wiring(new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => $this->pull->answer((string) parse_url($url, PHP_URL_PATH), (string) parse_url($url, PHP_URL_QUERY)) ?? $identity->answer($url, $options), 'https://api.github.com'));
-        $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widget']]);
-        $reads = new PullRequestReads($wiring->calls, $wiring->tokens, new NextLinks());
-        $moments = new GitHubMoments();
-
-        return new GitHubOwnerApprovals(new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), new GitHubOwnerReviews($reads, $moments), new GitHubHeadPushes($reads, $moments), $repositories, new PushApproval(), new OwnerSendBack(), $moments, $owner);
     }
 }
