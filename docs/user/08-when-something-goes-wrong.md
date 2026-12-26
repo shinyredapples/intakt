@@ -119,9 +119,9 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## A pull request's head does not boot
 
-- **What you see:** a missing or withdrawn review; `intakt:lanes:handed-over` lists head and reason. Where Intakt publishes reviews (a `reviewer-for-loop` project, or a pull request handed to it), the pull request shows `intakt/review` as `error` and one comment with the reason, left out if it may hold a secret.
+- **What you see:** a missing or withdrawn review; `intakt:lanes:handed-over` lists head and reason. Where Intakt publishes reviews (`reviewer-for-loop` projects, or pull requests handed to it), the pull request shows `intakt/review` `error` and one comment with the reason unless it may hold a secret.
 - **Why:** only main started. Empty-log timeouts retry once, refused downloads three times.
-- **What to do:** push a fix; after a refused download, any new commit.
+- **What to do:** push a fix; after a refused download, any commit.
 
 ## Main does not boot: "Operation not permitted"
 
@@ -149,7 +149,7 @@ On another device, the server's address shows a page asking you to open the dash
 2. From another device, open a tunnel first: `ssh -L 7781:localhost:7781 you@your-server`.
 3. Keep that terminal open and open `http://localhost:7781` on the device.
 
-With another published port, replace every `7781` with it.
+With another published port, replace `7781` everywhere.
 
 ## The page waits for live updates
 
@@ -161,7 +161,7 @@ With another published port, replace every `7781` with it.
 
 When the run cannot play, `/demo` shows the reason in place of **Play the demo run**, such as "No demo recording is installed" or "The demo run is in the ledger", and what to do.
 
-After **Play the demo run**, "The demo run is starting" shows above the title, then changes to "The demo run did not play."
+After **Play the demo run**, "The demo run is starting" shows above the title, then "The demo run did not play."
 
 - **What you see:** that line, with a reason such as "The demo recording could not be read.", "Another review in the ledger already used a model call of the demo recording." or one below.
 - **Why:** the reason says it. The model call reason: a review in your ledger (another project's, or of another recording you played) already uses a model call id of this recording, so the review list has no run of it.
@@ -198,5 +198,7 @@ A check that could not run still exits 2 and writes `report.json`, with one fail
 When `GITHUB_REPOSITORY=owner/name` and `GH_TOKEN` are set, the check reports itself through `bin/journey-alarm`: one urgent task per failing step, updated while it keeps failing, closed when it passes.
 
 The check only updates or closes tasks the token's account opened. A workflow's or a GitHub App's token also needs `INSTALL_CHECK_ALARM_ACCOUNT`, the account the issues are filed as; without it the check files nothing and exits 2 ([details](../architecture/install-check.md)). Without `GITHUB_REPOSITORY` it only prints.
+
+The `install-check` workflow also runs it daily and by hand.
 
 Next: [Running it for a team](09-running-it-for-a-team.md)
