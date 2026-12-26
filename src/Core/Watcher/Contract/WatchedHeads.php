@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\Contract;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -12,6 +13,9 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 
 // Read from the watcher's own lines, because the watch tick writes what CI said of a pull request's head only there.
 final readonly class WatchedHeads
@@ -55,36 +59,42 @@ final readonly class WatchedHeads
         };
     }
 
-    // The round whose open owner findings still wait on the owner at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before; an approval settles it only when it names that round and comes after its publication line in append order, so an approval of an earlier publication, even in the same second, settles nothing.
-    public function ownerFindingsOpenAt(string $project, string $change, string $head): ?string
+    // Null while the owner decided nothing here, because a decision counts for exactly one head.
+    public function ownerDecisionOn(ListedHead $listed): ?OwnerHeadDecision
     {
-        $open = null;
-
-        foreach ($this->ledger->readOfKindsMentioning(ChangeMentions::of($project, $change), LedgerEventKind::OwnerFindingsPublished, LedgerEventKind::OwnerApprovedHead) as $line) {
-            if ($this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head')) {
-                $open = $this->awaitedAfter($line, $open);
-            }
-        }
-
-        return $open;
+        return $this->ownerLinesOf($listed)->standing();
     }
 
-    // The owner's ask for this head, or null when none was recorded. The first ask of the head decides, because a later round of the head records none, and an approval settles it only when it names the ask's round and comes after the ask in append order. Found by the head, because the ask and the approval write the pull request's address with different escaping.
-    public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
+    // The moment up to which the forge voided every approval of the head, or null, because the watcher must not record an approval that an older read of the forge still carries.
+    public function ownerApprovalsVoidedUntil(ListedHead $listed): ?DateTimeImmutable
     {
-        $round = null;
-        $approved = false;
+        return $this->ownerLinesOf($listed)->approvalsVoidedUntil();
+    }
 
-        foreach ($this->askLinesOf($project, $change, $head) as $line) {
-            $named = PayloadFields::of($line)->text('round');
-            if (LedgerEventKind::OwnerAsked === $line->event->kind) {
-                $round ??= $named;
-            }
+    // The round whose owner findings are open at this head, or null. The newest publication line of the head decides, so a later round, or a withdrawal, of the same head replaces the one before. The owner's standing approval of the head settles every round of it, also one published later, because no review voids it; a send-back, or an approval the forge voided, leaves the findings open. An older release's approval names its round, and settles only that one, after its publication line in append order.
+    public function ownerFindingsOpenAt(string $project, string $change, string $head): ?string
+    {
+        $lines = $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerFindingsPublished);
 
-            $approved = $approved || (LedgerEventKind::OwnerApprovedHead === $line->event->kind && null !== $round && $round === $named);
+        if (OwnerDecisionKind::Approval === $lines->standing()?->kind) {
+            return null;
         }
 
-        return null === $round ? null : new ProtectedAsk($round, $approved ? ProtectedAskState::Approved : ProtectedAskState::Open);
+        return array_reduce($lines->counting(), fn (?string $open, RecordedEvent $line): ?string => $this->awaitedAfter($line, $open));
+    }
+
+    // Null when no ask was recorded for this head, because a pending status alone proves none.
+    public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
+    {
+        return $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked)->ask();
+    }
+
+    // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because an ask and an approval write the pull request's address with different escaping, and only few lines name one head.
+    private function ownerLinesOf(ListedHead $listed, LedgerEventKind ...$others): OwnerDecisionLines
+    {
+        $lines = $this->ledger->readOfKindsMentioning(new Mentions($listed->head), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided, ...array_values($others));
+
+        return new OwnerDecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head'))));
     }
 
     private function newestCiLineOn(ListedHead $listed): ?RecordedEvent
@@ -98,16 +108,6 @@ final readonly class WatchedHeads
         }
 
         return $newest;
-    }
-
-    /**
-     * @return list<RecordedEvent>
-     */
-    private function askLinesOf(string $project, string $change, string $head): array
-    {
-        $lines = $this->ledger->readOfKindsMentioning(new Mentions($head), LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead);
-
-        return array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change) && $head === PayloadFields::of($line)->text('head')));
     }
 
     // A failed boot is left out before the newest line is taken, because a red line with a cause is a head that failed to boot: no CI result, so it neither is red CI nor replaces the red CI before it.
@@ -159,10 +159,10 @@ final readonly class WatchedHeads
         $payload = PayloadFields::of($line);
         $round = $payload->text('round');
 
-        if (LedgerEventKind::OwnerApprovedHead === $line->event->kind) {
-            return $round === $open ? null : $open;
-        }
-
-        return 'open' === $payload->text('findings') ? $round : null;
+        return match ($line->event->kind) {
+            LedgerEventKind::OwnerFindingsPublished => 'open' === $payload->text('findings') ? $round : null,
+            LedgerEventKind::OwnerApprovedHead => $round === $open ? null : $open,
+            default => $open,
+        };
     }
 }

@@ -8,4 +8,5 @@ enum ProtectedAskState: string
 {
     case Open = 'open';
     case Approved = 'approved';
+    case SentBack = 'sent_back';
 }

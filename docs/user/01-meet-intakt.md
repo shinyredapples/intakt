@@ -62,7 +62,7 @@ While such a fix is open, a pull request whose only failure is that audit is not
 
 Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks include it. If the fix closes unmerged or anything else fails, it goes back as usual.
 
-When a review leaves a finding only you can settle, comment `approve <sha>` on the pull request after Intakt's review comment, and Intakt notes it once. A new review of the same version asks again: an earlier comment does not count. The label and the board do not show it yet.
+When a review leaves a finding only you can settle, approve that version on the pull request, with a review or the comment `approve <sha>`. Once is enough: it also counts for later reviews of the same version.
 
 Building tasks on its own is planned; for now you can check one task by hand, and Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)). This guide sticks to what works now.
 

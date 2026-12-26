@@ -21,6 +21,7 @@ use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Symfony\Component\Uid\Uuid;
 
 // From the status the forge took, because until then the people on the pull request cannot see the verdict, and after it an approval waits for CI or the merge while a request for changes waits for the builder.
@@ -72,7 +73,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
 
         if (null !== $waiting) {
-            return $this->heads->isListedHeadRedSince($waiting['listed'], $waiting['round']) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
+            return $this->statusWithOwnerFindingsOpen($waiting['listed'], $waiting['round']);
         }
 
         // Before the verdict, because red CI on the head is the builder's to fix whatever the reviewers said, and nobody else can act until it is green again.
@@ -122,7 +123,15 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return null === $head || null === $round ? null : ['round' => $round, 'listed' => new ListedHead($project, $change, $head)];
     }
 
-    // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's approval of that head is recorded, then approved like any approval; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
+    // A send-back leaves the findings open but ends the wait on the owner, because the owner has answered for this head.
+    private function statusWithOwnerFindingsOpen(ListedHead $listed, string $round): ReviewStatus
+    {
+        $sentBack = OwnerDecisionKind::Changes === $this->heads->ownerDecisionOn($listed)?->kind;
+
+        return $sentBack || $this->heads->isListedHeadRedSince($listed, $round) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
+    }
+
+    // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's decision on that head is recorded, then approved like any approval, or with the builder once the owner sent it back; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
     private function protectedStatusOf(string $project, string $change): ReviewStatus
     {
         $head = $this->listedHeadOf($project, $change);
@@ -132,6 +141,10 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return ReviewStatus::InReview;
         }
 
-        return ProtectedAskState::Approved === $ask->state ? ReviewStatus::Approved : ReviewStatus::WaitingOnYou;
+        return match ($ask->state) {
+            ProtectedAskState::Approved => ReviewStatus::Approved,
+            ProtectedAskState::SentBack => ReviewStatus::WithBuilder,
+            ProtectedAskState::Open => ReviewStatus::WaitingOnYou,
+        };
     }
 }

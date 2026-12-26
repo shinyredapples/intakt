@@ -31,6 +31,8 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Support\KernelTestCase;
@@ -128,6 +130,27 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->ownerApproved(self::HEAD_A, Uuid::v7()->toRfc4122());
 
         self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAProtectedHeadTheOwnerSentBackIsWithTheBuilderUntilTheOwnerApprovesItLater(): void
+    {
+        $this->askedRound();
+        $this->ownerDecides(OwnerDecisionKind::Changes, '12:00:00');
+        $sentBack = $this->latestStatus()->of('alpha', self::PULL);
+
+        $this->ownerDecides(OwnerDecisionKind::Approval, '12:10:00');
+
+        self::assertSame([ReviewStatus::WithBuilder, ReviewStatus::Approved], [$sentBack, $this->latestStatus()->of('alpha', self::PULL)]);
+    }
+
+    public function testAHeadWithAnOpenOwnerFindingThatTheOwnerSentBackIsWithTheBuilder(): void
+    {
+        $this->ownerRound(HeadStatus::Success);
+        $this->listedAt(self::HEAD_A);
+
+        $this->ownerDecides(OwnerDecisionKind::Changes, '12:00:00');
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
     }
 
     public function testAReplacementHeadEndsTheWaitBeforeAnyCiLineOfItArrives(): void
@@ -826,9 +849,18 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         return $roundId;
     }
 
+    // Naming the round, because an earlier release wrote it so and its lines stay in the ledger.
     private function ownerApproved(string $head, string $roundId): void
     {
-        new WatcherLedger($this->fixture->ledger())->ownerApprovedHead('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC'))), $roundId);
+        $this->watcherLine(LedgerEventKind::OwnerApprovedHead, self::PULL, ['head' => $head, 'round' => $roundId]);
+    }
+
+    private function ownerDecides(OwnerDecisionKind $kind, string $time): void
+    {
+        $open = new OpenChange(new ChangeId(self::PULL), new CommitId(self::HEAD_A), new DateTimeImmutable('2026-12-15 12:00:00', new DateTimeZone('UTC')));
+        $decidedAt = DateTimeImmutable::createFromFormat(DATE_ATOM, '2026-12-15T'.$time.'+00:00', new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $decidedAt);
+        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $open, new OwnerHeadDecision($kind, $decidedAt));
     }
 
     // Shaped as the watcher writes its state lines, because WatchedHeads reads the project and the pull request from the payload.

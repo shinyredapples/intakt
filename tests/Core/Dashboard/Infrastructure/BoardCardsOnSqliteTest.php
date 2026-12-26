@@ -49,6 +49,8 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\SampleIdentity;
@@ -222,10 +224,10 @@ final class BoardCardsOnSqliteTest extends KernelTestCase
     public function testTheOwnersApprovalAtTheSameHeadMovesTheLabelAndTheColumnOn(HeadStatus $published, array $labels, BoardColumn $column): void
     {
         $fixture = new RoundFixture(self::getContainer());
-        $roundId = $this->ownerRound($fixture, $published);
+        $this->ownerRound($fixture, $published);
         $this->listedAt(self::HEAD_A);
 
-        new WatcherLedger($fixture->ledger())->ownerApprovedHead('alpha', $this->openAt(self::HEAD_A), $roundId);
+        new WatcherLedger($fixture->ledger())->ownerDecided('alpha', $this->openAt(self::HEAD_A), new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-15T12:00:00+00:00')));
 
         self::assertSame([$labels, 0], $this->labelAndWaitingCards($fixture));
         self::assertSame(1, $this->everyCardPriced($this->pages()->cardRead())->countOf($column));

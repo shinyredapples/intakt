@@ -16,7 +16,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-// Every pass, not only one whose heads changed, because a write skipped on a busy lock or a read that failed is repaired only by a later pass over the same listing; the owner's approval of a head is read in the same pass, because it is posted as a comment that changes no head.
+// Every pass, not only one whose heads changed, because a write skipped on a busy lock or a read that failed is repaired only by a later pass over the same listing; the owner's decision on a head is read in the same pass, because it is a comment or a review that changes no head.
 final readonly class StatusMirrors
 {
     public function __construct(
@@ -81,10 +81,10 @@ final readonly class StatusMirrors
         }
     }
 
-    // The label and the owner's approval apart, so a forge read of the approval that fails costs the label nothing, and the other way round. The approval first, so the label written after it already shows the status moving on, at the same head and in the same pass.
+    // The label and the owner's decision apart, so a forge read of the decision that fails costs the label nothing, and the other way round. The decision first, so the label written after it already shows the status moving on, at the same head and in the same pass.
     private function reconcileOne(string $project, OpenChange $change): ?Throwable
     {
-        $approval = $this->recordOwnerApprovalOf($project, $change);
+        $decision = $this->recordOwnerDecisionOf($project, $change);
         $label = $this->reconcileLabelOf($project, $change);
         $recovery = $this->recoverHandOverOf($project, $change);
         $size = $this->recoverSizeHandOverOf($project, $change);
@@ -92,18 +92,18 @@ final readonly class StatusMirrors
         $verdict = $this->recoverVerdictOf($project, $change);
         $round = $this->recoverRoundOf($project, $change);
 
-        return $approval ?? $label ?? $recovery ?? $size ?? $boot ?? $verdict ?? $round;
+        return $decision ?? $label ?? $recovery ?? $size ?? $boot ?? $verdict ?? $round;
     }
 
-    private function recordOwnerApprovalOf(string $project, OpenChange $change): ?Throwable
+    private function recordOwnerDecisionOf(string $project, OpenChange $change): ?Throwable
     {
         try {
             $this->approvals->recordFor($project, $change);
 
             return null;
-            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the approval again.
+            // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the decision again.
         } catch (Throwable $failure) {
-            $this->logger->error('The owner approval of {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
+            $this->logger->error('The owner decision on {change} of {project} was not read: {reason}', ['change' => $change->id->value, 'project' => $project, 'reason' => $failure->getMessage(), 'exception' => $failure]);
 
             return $failure;
         }

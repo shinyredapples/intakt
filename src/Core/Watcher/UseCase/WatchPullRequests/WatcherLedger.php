@@ -30,6 +30,8 @@ use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Uid\Uuid;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -125,10 +127,21 @@ final readonly class WatcherLedger
         }
     }
 
-    // Names the round, because an approval settles only the findings that round published (WatchedHeads::ownerFindingsOpenAt()).
-    public function ownerApprovedHead(string $project, OpenChange $change, string $round): void
+    // With the forge's time of the decision, because the watcher compares it with a decision it reads later; no round, because the owner decides about the head and not about one review of it.
+    public function ownerDecided(string $project, OpenChange $change, OwnerHeadDecision $decision): void
     {
-        $this->append(LedgerEventKind::OwnerApprovedHead, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'round' => $round]);
+        $line = ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'decided_at' => $decision->decidedAt->format(DATE_ATOM)];
+
+        match ($decision->kind) {
+            OwnerDecisionKind::Approval => $this->append(LedgerEventKind::OwnerApprovedHead, $line),
+            OwnerDecisionKind::Changes => $this->append(LedgerEventKind::OwnerSentBackHead, $line + ['note' => $decision->note]),
+        };
+    }
+
+    // Up to the forge's time and not of one recorded approval, because an older forge read that ends later may still carry an approval this voids.
+    public function ownerApprovalsVoided(string $project, OpenChange $change, DateTimeImmutable $until): void
+    {
+        $this->append(LedgerEventKind::OwnerApprovalsVoided, ['project' => $project, 'change' => $change->id->value, 'head' => $change->head->hash, 'voided_until' => $until->format(DATE_ATOM)]);
     }
 
     public function changeHandedToIntakt(string $project, OpenChange $change): void

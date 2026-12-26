@@ -24,7 +24,7 @@ final readonly class PushApproval
     private function approves(IssueComment $comment, string $owner, string $head): bool
     {
         return $comment->byPerson
-            && !$comment->edited
+            && null === $comment->editedAt
             && 0 === strcasecmp($comment->author, $owner)
             && self::COMMAND.strtolower($head) === strtolower(trim($comment->body));
     }
