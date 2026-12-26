@@ -507,19 +507,17 @@ final class BuildTaskTest extends TestCase
     private array $weekEvents = [];
 
     /**
-     * @param array<string, string> $handedBack
-     * @param list<string>          $missing
+     * @param array<string, ?string> $handedBack the job's output files that differ from a built job's, null for one it does not hand back
      */
-    #[TestWith([[], [], BuildStep::HandBackCheck, false], 'a job that built')]
-    #[TestWith([[RunBuildJob::QUESTION => '{"question":"Which name?","choices":["a","b"],"recommendation":"a"}'], [], BuildStep::BuildJob, true], 'a job that asked')]
-    #[TestWith([[], [RunBuildJob::BUNDLE], BuildStep::BuildJob, false], 'a job that failed')]
-    public function testABuildJobThatEndedRecordsOneShareForTheAccountOfItsLogin(array $handedBack, array $missing, BuildStep $last, bool $parked): void
+    #[TestWith([[], BuildStep::HandBackCheck, false], 'a job that built')]
+    #[TestWith([[RunBuildJob::QUESTION => '{"question":"Which name?","choices":["a","b"],"recommendation":"a"}'], BuildStep::BuildJob, true], 'a job that asked')]
+    #[TestWith([[RunBuildJob::BUNDLE => null], BuildStep::BuildJob, false], 'a job that failed')]
+    public function testABuildJobThatEndedRecordsOneShareForTheAccountOfItsLogin(array $handedBack, BuildStep $last, bool $parked): void
     {
         foreach ($handedBack as $name => $content) {
-            new Filesystem()->dumpFile($this->output.'/'.$name, $content);
+            null === $content ? new Filesystem()->remove($this->output.'/'.$name) : new Filesystem()->dumpFile($this->output.'/'.$name, $content);
         }
 
-        new Filesystem()->remove(array_map(fn (string $name): string => $this->output.'/'.$name, $missing));
         $this->measureWeeks();
 
         $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
