@@ -26,7 +26,7 @@ The `job_ended` rows of the check job are not used, because they name neither th
 - A job whose end the ledger did not record still counts with its seconds, and so does one whose bundle file could not be removed afterwards; both fail the step. A job that hit its time or memory limit ends with a verdict, not an exception, so it counts.
 - The regression-test jobs of a `bug` task and the pull request text round are not part of the seconds.
 - `pre_push_check` rows recorded before this field existed have no `check_seconds` and are not counted.
-- A [check of main's head](check-job.md#check-of-mains-head) (`intakt:check:main`) belongs to no task and writes no step row, so it is not counted.
+- A [check of main's head](check-job.md#check-of-mains-head) (`intakt:check:main`, or the scheduled one) belongs to no task and writes no step row, so it is not counted.
 - Only Intakt's own steps are counted: a check a builder runs inside its build job, and CI on the pushed head, are not.
 
 ## Tests

@@ -1,0 +1,2 @@
+## Symfony AI Platform
+| `RateLimitExceededException` for a spent Claude Code plan in a review job | a Claude Code review job whose result names its plan's limit hands the vendor the same typed exception as a platform call, so its reviewer goes to a substitute or another account, or waits; no new Symfony AI feature | in progress | #5990 (part 2 of #5982), `src/Core/Review/Infrastructure/JobAccountErrors.php`, `src/Core/Review/Infrastructure/ClaudeCodeJobEvents.php` |

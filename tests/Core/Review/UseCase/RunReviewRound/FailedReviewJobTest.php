@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
@@ -246,7 +247,7 @@ final class FailedReviewJobTest extends KernelTestCase
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones(new Filesystem(), $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-06 10:00:00'), self::createStub(CodexAccountErrors::class), __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-06 10:00:00'), self::createStub(CodexAccountErrors::class), self::createStub(AccountCooldowns::class), __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
             $logins,
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),

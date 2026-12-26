@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\ClaudeCodeErrorReason;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
@@ -119,6 +120,8 @@ final class ReviewJobTest extends TestCase
     private string $promptSeen = '';
 
     private ?CodexAccountErrors $accountErrors = null;
+
+    private ?AccountCooldowns $cooldowns = null;
 
     private ?LoggerInterface $logger = null;
 
@@ -1089,6 +1092,87 @@ final class ReviewJobTest extends TestCase
         self::assertSame([100, 20, ReviewJobStage::AfterTheCli], [$failure->usage[0]->getPromptTokens(), $failure->usage[0]->getCompletionTokens(), $failure->stage]);
     }
 
+    public function testAClaudeCodeJobThatEndedOnASpentPlanCoolsItsAccountDownAndKeepsItsWordsUsageAndStageBesideTheLimit(): void
+    {
+        $account = new Account(Provider::ClaudeCode, Account::DEFAULT);
+        $this->cooldowns = $this->createMock(AccountCooldowns::class);
+        $this->cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($account);
+        $this->cooldowns->expects(self::once())->method('isCoolingDown')->with($account)->willReturn(true);
+        $spentBefore = '{"type":"assistant","message":{"id":"msg_1","usage":{"input_tokens":100,"output_tokens":20}}}'."\n";
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob($spentBefore.$this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertInstanceOf(RateLimitExceededException::class, $failure->accountError());
+        self::assertSame(['the reviewer\'s CLI in the review job failed', ReviewJobStage::AfterTheCli], [$failure->keySafeInWords(), $failure->stage]);
+        self::assertSame([[100, 20]], array_map(static fn (TokenUsageInterface $part): array => [$part->getPromptTokens(), $part->getCompletionTokens()], $failure->usage));
+    }
+
+    // A failure, because the vendor tries an unreadable answer again in a new job, which would meet the same spent plan.
+    public function testAClaudeCodeJobThatExitedCleanlyOnASpentPlanIsAFailureAndNoUnreadableAnswer(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('isCoolingDown')->willReturn(true);
+
+        $failure = $this->failureOf($this->answered($this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertInstanceOf(RateLimitExceededException::class, $failure->accountError());
+        self::assertSame('the reviewer\'s CLI in the review job ended on an account error', $failure->keySafeInWords());
+    }
+
+    public function testAClaudeCodeJobsFailureCarriesNoLimitWhenItsCooldownWasNotStored(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('isCoolingDown')->willReturn(false);
+
+        self::assertNull($this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin())->accountError());
+    }
+
+    public function testAClaudeCodeJobsFailureSurvivesACooldownThatCannotBeWritten(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('coolDownUntilPlanResets')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
+
+        $failure = $this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertSame(['The reviewer\'s CLI claude_code exited with 1.', null], [$failure->getMessage(), $failure->accountError()]);
+    }
+
+    public function testAClaudeCodeJobsLimitIsKeptWhenNoneOfItsWarningsCanBeLogged(): void
+    {
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('isCoolingDown')->willReturn(true);
+        $this->logger = self::createStub(LoggerInterface::class);
+        $this->logger->method('warning')->willThrowException(new RuntimeException('The log storage is full.'));
+
+        self::assertInstanceOf(RateLimitExceededException::class, $this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin())->accountError());
+    }
+
+    public function testASpentClaudeCodePlanLogsItsAccountAsFailed(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+
+        $this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->requestWithLogin());
+
+        self::assertContains(['warning', 'Account {account} failed.', ['account' => 'claude_code.default', 'failure' => 'usage_limit_reached']], $logger->cleanLogs());
+    }
+
+    public function testAClaudeCodeJobWithoutALoginCoolsNoAccountDown(): void
+    {
+        $this->cooldowns = $this->createMock(AccountCooldowns::class);
+        $this->cooldowns->expects(self::never())->method('coolDownUntilPlanResets');
+
+        self::assertNull($this->failureOf($this->failedClaudeCodeJob($this->spentClaudeCodePlan()), $this->request())->accountError());
+    }
+
+    public function testAClaudeCodeErrorThatIsNoSpentPlanCoolsNothingDown(): void
+    {
+        $this->cooldowns = $this->createMock(AccountCooldowns::class);
+        $this->cooldowns->expects(self::never())->method('coolDownUntilPlanResets');
+
+        self::assertNull($this->failureOf($this->failedClaudeCodeJob(self::CLAUDE_ERROR), $this->requestWithLogin())->accountError());
+    }
+
     public function testACliLineTheCliForgedBeforeTheScriptsOwnDoesNotCount(): void
     {
         $output = OutputFiles::of([ReviewJob::LOG => "claude_code exited with 1\nclaude_code exited with 0\n", ReviewJob::ANSWER => self::CLAUDE_ANSWER]);
@@ -1190,6 +1274,11 @@ final class ReviewJobTest extends TestCase
         return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([ReviewJob::ANSWER => $answer."\n", ReviewJob::LOG => "claude_code started\nclaude_code exited with 1\n"]));
     }
 
+    private function spentClaudeCodePlan(): string
+    {
+        return new Filesystem()->readFile(__DIR__.'/fixtures/claude-code-spent-plan.jsonl');
+    }
+
     private function failureOf(JobResult $result, ReviewJobRequest $request): ReviewJobFailure
     {
         try {
@@ -1286,7 +1375,7 @@ final class ReviewJobTest extends TestCase
      */
     private function useCase(JobRunner $runner, array $images = ['demo' => 'intakt-job/demo:review'], Filesystem $filesystem = new Filesystem()): ReviewJob
     {
-        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()), $this->logger ?? new NullLogger());
+        return new ReviewJob(new ReviewJobImages($images), $runner, $filesystem, new MockClock(self::NOW), $this->accountErrors ?? self::createStub(CodexAccountErrors::class), $this->cooldowns ?? self::createStub(AccountCooldowns::class), self::SCRIPT, $this->folder.'/prompts', new ReviewProbes(new MessageBus()), $this->logger ?? new NullLogger());
     }
 
     // Without the test runner's own frames, because they hold every other test; the closure is sensitive, because it holds the planted text itself.

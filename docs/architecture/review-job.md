@@ -17,7 +17,7 @@ Plan task T58, the review job's script (#1923, part 2 of #1861) and its runner (
 
 ## The job
 
-`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words unless the job ended on [an account error](#account-errors-of-a-codex-job); `ReviewerInJob` turns an unreadable answer from a CLI that exited cleanly into a key-safe `VerdictUnreadable`, which the vendor tries again in a new job (see [Review flow](review-flow.md)).
+`Core/Review/Infrastructure/ReviewJob::run(ReviewJobRequest)` (marked `#[NoDiscard]`) returns a `ReviewJobAnswer` or throws `ReviewJobFailure` or `UnreadableJobAnswer` (both `ReportableFailure`s). Only `ReviewJobFailure` is a `ReviewJobFailed`, recorded as a reviewer failure in fixed words unless the job ended on [an account error](#account-errors-of-a-job); `ReviewerInJob` turns an unreadable answer from a CLI that exited cleanly into a key-safe `VerdictUnreadable`, which the vendor tries again in a new job (see [Review flow](review-flow.md)).
 
 The request (`Core/Review/Contract/ReviewJobRequest`) holds the project, the checkout's path, the head, the reviewer's role name, the resolved model (`ResolvedModel`: provider and model), the job's time limit (`ReviewJobRequest::$seconds`, step 5), the name of the diff file when the prompt cut the diff (`ReviewJobRequest::$diffFile`, [The cut diff as a file](#the-cut-diff-as-a-file)), the review's probes (`ReviewJobRequest::$probes`, a `JobProbes`, [The probe tool](#the-probe-tool)) and the prompt text, which is passed as it is, so its untrusted parts are fenced by whoever writes it.
 
@@ -111,19 +111,21 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
 What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule as for a call in Intakt's own process ([AI providers](ai-providers.md)). As for Codex below, a line that is no event is skipped, and a logger that throws is ignored.
 
-### Account errors of a Codex job
+### Account errors of a job
+
+**Spent Claude Code plan** (#5990). When a `claude_code` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJobAnswer::showsASpentClaudeCodePlan()` reads the last `result` event of `answer`. Only `is_error` true together with `api_error` `usage_limit_reached` counts, as in a captured result (`tests/Core/Review/Infrastructure/fixtures/claude-code-spent-plan.jsonl`). The text, the `subtype` (`success` here too) and the HTTP status alone decide nothing.
+
+`JobAccountErrors::afterASpentClaudeCodePlan()` then logs `Account {account} failed.` at warning level, cools the account until the plan resets (`AccountCooldowns::coolDownUntilPlanResets()`) and adds a `RateLimitExceededException` to the job's failure. The reset time in the text is not read. Any other error of that CLI, a lost login too, cools nothing and fails the reviewer.
 
 **Codex account errors.** When a `codex` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `ReviewJob` reads the messages of the CLI's own `error` and `turn.failed` events (`ReviewJobAnswer::codexErrorsIn()`, redacted, never an agent message). `JobAccountErrors` hands each distinct message to `Ai/Contract/CodexAccountErrors::coolDownAfter()` until one counts.
 
-**A spent plan is no failed reviewer** (#5982). `coolDownAfter()` returns the error typed as the platform's own, and `ReviewJobFailure::onAccountError()` adds it to the job's failure (`ReviewJobFailed::accountError()`) beside the job's usage and stage. An `UnreadableJobAnswer` becomes a failure here too, so the vendor tries no new job on the same account.
+**A spent plan is no failed reviewer** (#5982). For both CLIs the error is typed as the platform's own (for Codex by `coolDownAfter()`), and `ReviewJobFailure::onAccountError()` adds it to the job's failure (`ReviewJobFailed::accountError()`) beside the job's usage and stage. An `UnreadableJobAnswer` becomes a failure here too, so the vendor tries no new job on the same account.
 
 `SymfonyAiVendor` first settles the call, then throws that error instead of the job's failure (`TypedProviderFailure`). `AccountLimitedVendor` handles it as for a call in the app's own process ([Vendor](vendor.md)):
 
-- **Spent plan:** with a substitute on the tier or another free Codex account, the reviewer starts again at once in the same round; a substitute owes a catch-up review. Otherwise it waits until an account is free, and the round stays open.
-- **Lost login, or a model outside the plan:** `EveryKeyRejected` when every Codex account is rejected, `KeyRejected` when another account is free, or `EveryAccountCoolingDown` when another one only cools down. So the reviewer goes to a substitute or the free account, or waits; with neither, it fails as `ProviderRejectedTheKey`.
+- **Spent plan:** with a substitute on the tier or another free account of the provider, the reviewer starts again at once in the same round; a substitute owes a catch-up review. Otherwise it waits until an account is free, and the round stays open.
+- **Lost login, or a model outside the plan (Codex only):** `EveryKeyRejected` when every Codex account is rejected, `KeyRejected` when another account is free, or `EveryAccountCoolingDown` when another one only cools down. So the reviewer goes to a substitute or the free account, or waits; with neither, it fails as `ProviderRejectedTheKey`.
 - **No stored cooldown:** when the cooldown cannot be stored, the failure carries no account error and fails the reviewer in its fixed words, because a new start would meet the same account at once.
-
-This covers `codex` only. A `claude_code` job that ends on its plan's limit still fails its reviewer, because no output of that CLI at its limit has been captured to recognize it by.
 
 **Expired Codex token.** The backend can expire an access token about 50 hours after its refresh, well before the seven-day age rule. When one of those messages is `unexpected status 401 Unauthorized: ` followed by a JSON body whose `error.code` is `token_expired` (`ReviewJobAnswer::anExpiredCodexTokenAmong()`), `ReviewJob` cools nothing down and throws `CodexTokenExpired`. It holds the job's failure, the login and the redacted messages. Any other 401, a nested code or a body that is no JSON stays a lost login.
 
@@ -397,11 +399,13 @@ With probes, `ReviewJobInContainerTest` also shows that the proxy still allows t
 
 For Claude Code errors, `ReviewJobTest` shows the reason logged with the project, the reviewer and the unchanged failure, also with a line that is no event beside it and when the CLI exited with 0. The login is redacted from it, a result without a reported error logs nothing, and the failure keeps its usage and stage when the logger throws.
 
+For a spent Claude Code plan, `ReviewJobAnswerTest` recognizes the captured result and refuses each near miss (the limit's text alone, another API error, an error flag that is not true, an earlier result). `ReviewJobTest` shows the cooldown and the limit beside the unchanged words, usage and stage, also when the CLI exited with 0. A job without a login, another error and a cooldown that was not stored carry no limit.
+
 For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in the CLI's events cools the login's account down, also with a line that is no event beside it; an agent message quoting one, or a turn that completed after it, cools nothing; a cooldown that cannot be written is logged, and the job's failure keeps its usage and stage, also when the warning fails too, and carries no account error.
 
 It also shows that a stopped job and one whose CLI exited with 0 carry the limit. `CodexCliAccountErrorsTest` covers the lost login, the model outside the plan and the type each gets with one account, a free second one and a limited second one.
 
-`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted: a spent plan with a substitute, one without that waits and then gives its own verdict, a lost login with a substitute, and a CLI failure that is no account error. `JobReviewVendorTest` covers the settled usage and the thrown types.
+`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute. `JobReviewVendorTest` covers the settled usage and the thrown types.
 
 For an expired token, `ReviewJobTest` shows that a `token_expired` 401 throws `CodexTokenExpired` and cools nothing, that another 401 still cools the account, and that an agent message quoting the expiry asks for no refresh. `ReviewJobAnswerTest` pins which messages count.
 

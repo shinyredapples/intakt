@@ -62,6 +62,8 @@ framework:
             Intakt\Core\Build\Contract\BuildClaimedTask: async
             # Queued on the same transport as its fill because the release and its fill commit together, so a killed consumer leaves both or neither, and a release handed out again after its commit leaves the slot alone.
             Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async
+            # A check of main runs for minutes, so a queue worker runs it, never the scheduler's process, which watches the pull requests.
+            Intakt\Core\HandBack\UseCase\CheckMovedMains\CheckMovedMains: async
             # Queued in the transaction that gave its head the landing slot, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.
             Intakt\Core\Merge\UseCase\Land\Land: async
             # Queued in the transaction that records the push to main, so a worker killed during the push leaves a job that reads main back.
