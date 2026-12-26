@@ -72,7 +72,7 @@ The semaphore's key is `VendorAccountLimit::semaphoreKey(<provider>)` (`vendor-a
 
 `SymfonyAiVendor` turns `EveryAccountCoolingDown` into `ProviderRateLimited` with its wait (the exception stays its cause, so `AccountLimitedVendor` reads that wait, which includes a pinned router provider's pause, before the model's own windows), `EveryProviderOut` into `Plugin/Vendor/Contract/NoProviderLeft` (the message is the reason) and an `AuthenticationException`, `EveryKeyRejected` included, into `ProviderRejectedTheKey` (no provider text).
 
-A `ReviewJobFailed` with an account error is turned into the same exceptions by that error (`TypedProviderFailure`), once the job's usage is settled; without one it is thrown as it is ([Review job](review-job.md#account-errors-of-a-codex-job)).
+A `ReviewJobFailed` with an account error is turned into the same exceptions by that error (`TypedProviderFailure`), once the job's usage is settled; without one it is thrown as it is ([Review job](review-job.md#account-errors-of-a-job)).
 
 The substitute is the chosen model and its provider when `ResolvedModel::isTheSameModelAs()` says it is not the tier's own model (`TierResolver::configured()`; another model on the tier's own provider counts, a pinned fallback of the same model does not, so a disabled own provider counts too), never read from text.
 
@@ -83,6 +83,8 @@ An approval (or a `changes` of only P3 and search target findings, which the quo
 A `claude_code` call in a [review job](review-job.md) has no review server: its approval counts when the job's CLI stream confirms a successful read of a regular file of the head (`JobVerdict::$readTheCheckout`). A `codex` call in a review job has none either and reads no file of the checkout: its approval counts when its answer cites a line the diff in its prompt adds or removes (`JobVerdict::$citedAChangedLine`), otherwise it is `Verdict::uncitedApproval()`.
 
 A call with that server counts only when one of the attempt's rounds also reports a completed read through it (`Core/Ai/Contract/ReviewServerReads`, see [AI providers](ai-providers.md)); otherwise it is `Verdict::unreadApproval()`. The `Vendor` service is `AccountLimitedVendor`, which wraps `SymfonyAiVendor` (in the test environment it is the journeys' `ScriptedJourneyVendor`, which answers as `JourneyVendor` unless a process has a script directory and then is `SymfonyAiVendor` itself, see [Journeys](journeys.md); tests of these classes build them directly).
+
+When the chosen model is a substitute and `ReviewRequest::$substitution` is `Substitution::NotYet`, `SymfonyAiVendor` throws `SubstituteRequired` before it reserves usage or calls a model; the round decides whether to ask again ([A substitute's turn](review-rounds.md)).
 
 When a tier has substitutes (`TierResolver::hasSubstitutes()`, asked first, so a disabled own provider is never resolved), it throws `VendorAccountOut` for `ProviderRateLimited`, `ProviderFailedTransiently` and `ProviderRejectedTheKey` even when every account of the provider is out, so a review cut off before its first answer delta starts again from the beginning, in a new conversation, on whichever provider `answering()` chooses then, or ends in `NoProviderLeft`.
 

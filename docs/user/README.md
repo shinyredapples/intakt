@@ -47,7 +47,7 @@ Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a
 2. The task stays open as their umbrella, with one comment naming the parts. It is never built itself: `intakt:queue:show` lists it as held, and the parts as tasks. Editing it later does not size it again.
 3. If the command stops halfway, run it again. It finishes from the plan and files no part twice.
 4. A task is split only once, and a part is never split again ([details](../reference/user-manual.md#sizing-a-new-task)).
-5. Once the last part is closed, the umbrella closes too, with a comment naming the parts. Until Intakt picks tasks on its own, `intakt:umbrellas:close <project>` does this step ([details](../reference/user-manual.md#closing-finished-umbrellas)).
+5. Once the last part is closed, the umbrella closes too, with a comment naming the parts. A worker filling a build slot does this, or `intakt:umbrellas:close <project>` ([details](../reference/user-manual.md#closing-finished-umbrellas)).
 
 ## Which tier a build runs on
 
@@ -63,7 +63,7 @@ These inputs decide a built task's tier; the first that applies wins:
 
 `intakt.build.slots` sets the slots. `intakt:lanes:fill <project>` queues fills; a worker gives free slots to urgent tasks, then the furthest-behind project, one per branch, no new task past its `heads_in_flight` limit, and builds fresh tasks, not reworks yet. `intakt:lanes:release <project> <task> <reason>` frees a slot; builds keep theirs ([details](../reference/user-manual.md#running-a-build)).
 
-`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, too big, unbootable: push a fix), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
+`intakt:lanes:handed-over` lists stuck heads (CI unstarted, cycles used, too big, unbootable: fix or `intakt:review:retry`), requeues one with cycles ([details](../architecture/lanes.md#a-missed-ci-start)).
 
 `intakt:check:pull-request-text` checks a pull request text before pushing: which task Evidence items it does not name, and whether the body is too long. It records nothing ([the command and an example](../reference/user-manual.md#the-check-before-a-push)).
 
@@ -105,7 +105,7 @@ Strings, YAML `run: |` blocks and shell here-documents do not count; a comment a
 
 A `TODO(#123): <reason>` comment naming an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
-`intakt:build:task` runs these steps, stopping at a failure (for now by the build job): task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
+`intakt:build:task` runs these steps, stopping at a failure: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
 
 With an open Intakt pull request, an issue's second run stops at the task step, on any branch.
 

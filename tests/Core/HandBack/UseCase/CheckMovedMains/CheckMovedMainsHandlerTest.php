@@ -52,9 +52,9 @@ final class CheckMovedMainsHandlerTest extends TestCase
 {
     private const string INSTALLED = "\$ composer install\n";
 
-    private const string STATIC_GATES_ENDED = "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n";
+    private const string EVERY_GATE_ENDED = "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n{\"gate\":\"phpstan\",\"ok\":true}\n";
 
-    private const string RED_TESTS = "{\"gate\":\"tests\",\"ok\":false}\n{\"result\":\"fail\",\"failed\":[\"tests\"]}\n";
+    private const string RED_PHPSTAN = "{\"gate\":\"cs\",\"ok\":true}\n{\"gate\":\"rector\",\"ok\":true}\n{\"gate\":\"phpstan\",\"ok\":false}\n{\"result\":\"fail\",\"failed\":[\"phpstan\"]}\n";
 
     private BuildHistory $history;
 
@@ -115,7 +115,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
             $this->look($this->passing());
             self::assertNotContains($moved, $this->checked);
 
-            return self::checkEndedWith(self::STATIC_GATES_ENDED, "passed\n");
+            return self::checkEndedWith(self::EVERY_GATE_ENDED, "passed\n");
         }));
 
         self::assertSame(1, $lookedAgain);
@@ -130,7 +130,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
         $this->look($this->runner(function () use (&$moved): JobResult {
             $moved = $this->whenMainMoves('Main moves during the check');
 
-            return self::checkEndedWith(self::STATIC_GATES_ENDED, "passed\n");
+            return self::checkEndedWith(self::EVERY_GATE_ENDED, "passed\n");
         }));
 
         $this->look($this->passing());
@@ -138,7 +138,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
         self::assertSame([$main, $moved], $this->checked);
     }
 
-    public function testTheCacheFollowsAMainWhoseTestsStayRed(): void
+    public function testTheCacheFollowsAMainWithAGateThatStaysRed(): void
     {
         $first = $this->givenMainLocks();
         $this->look($this->red());
@@ -313,7 +313,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
             'check.log' => self::INSTALLED.$gateOutput,
             'check-step' => strlen(self::INSTALLED)."\n",
             'check-result' => $result,
-            'static-gates' => "{\"static\":[\"cs\",\"rector\"],\"order\":[\"cs\",\"phpstan\",\"rector\",\"tests\"]}\n",
+            'gates-cache-used' => '',
         ]));
     }
 
@@ -343,7 +343,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
 
     private function passing(): JobRunner
     {
-        return $this->runner(static fn (): JobResult => self::checkEndedWith(self::STATIC_GATES_ENDED, "passed\n"));
+        return $this->runner(static fn (): JobResult => self::checkEndedWith(self::EVERY_GATE_ENDED, "passed\n"));
     }
 
     // A handler of its own each time, with its own lock handles, because two workers share the lock folder and nothing else.
@@ -387,7 +387,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
 
     private function red(): JobRunner
     {
-        return $this->runner(static fn (): JobResult => self::checkEndedWith(self::STATIC_GATES_ENDED.self::RED_TESTS, "failed 1\n"));
+        return $this->runner(static fn (): JobResult => self::checkEndedWith(self::RED_PHPSTAN, "failed 1\n"));
     }
 
     private function stoppedEarly(): JobRunner
@@ -409,7 +409,7 @@ final class CheckMovedMainsHandlerTest extends TestCase
             $this->checked[] = substr($spec->id->value, strlen('check-'));
 
             if ($spec->kept instanceof JobKeptFolder) {
-                new Filesystem()->dumpFile($spec->kept->hostPath.'/cs.cache', "results\n");
+                new Filesystem()->dumpFile($spec->kept->hostPath.'/php-cs-fixer-0a1b.cache', "results\n");
             }
 
             return $check();

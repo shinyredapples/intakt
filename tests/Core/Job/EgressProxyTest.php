@@ -13,6 +13,7 @@ use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobLimits;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Core\Job\Infrastructure\EgressLog;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\TestCase;
 #[UsesClass(JobId::class)]
 #[UsesClass(JobLimits::class)]
 #[UsesClass(JobSpec::class)]
+#[UsesClass(VendorLimit::class)]
 final class EgressProxyTest extends TestCase
 {
     // Lines in Squid's native access log format, so the tests read what the proxy really writes.
@@ -106,6 +108,15 @@ final class EgressProxyTest extends TestCase
     public function testTheProxyImageKeepsItsEntrypointExecutable(): void
     {
         self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
+    }
+
+    // The folder before the copy, because BuildKit gives a folder that COPY creates the file's mode, which locks the proxy's user out of it.
+    public function testTheProxyImageLetsItsUserReadTheLoginGateway(): void
+    {
+        $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
+
+        self::assertMatchesRegularExpression('~^RUN install -d -m 0755 /usr/local/lib/intakt\n(?:#.*\n)*COPY --chmod=0644 login-gateway\.mjs /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
+        self::assertMatchesRegularExpression('~^USER 13:13\n(?:#.*\n)*RUN test -r /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
     }
 
     // Named in the image, because the base image has no certificates and Debian's nodejs only recommends them.
@@ -222,6 +233,33 @@ final class EgressProxyTest extends TestCase
         $refusals = new EgressLog()->refusalsIn($this->refusedRequestTo('http://outside.example/PLANT-login').$this->refusedRequestTo('http://outside.example/PLANT%2Dlogin'), new HeldLogin('PLANT-login'));
 
         self::assertEquals([new EgressRefusal('GET', 'http://outside.example/[redacted]')], $refusals);
+    }
+
+    #[TestWith(["login gateway: the vendor limits the account until 1762855200\n", 1762855200], 'with its end')]
+    #[TestWith(["login gateway: the vendor limits the account with no end named\n", null], 'without an end')]
+    #[TestWith(["login gateway: the vendor limits the account until 1762855100\nlogin gateway: the vendor answers the account again\nlogin gateway: the vendor limits the account until 1762855200\n", 1762855200], 'limited again')]
+    public function testTheLastLineOfTheLoginGatewaySaysThatTheVendorLimitsTheAccount(string $log, ?int $end): void
+    {
+        $limit = new EgressLog()->limitIn(self::REFUSED_TUNNEL.PHP_EOL.$log.self::REFUSED_PORT.PHP_EOL);
+
+        self::assertInstanceOf(VendorLimit::class, $limit);
+        self::assertSame($end, $limit->resetsAt?->getTimestamp());
+    }
+
+    // The gateway's line alone counts, because the job chooses the target of a request and the proxy logs it.
+    #[TestWith(['http://login gateway: the vendor limits the account until 1762855200'], 'inside a target')]
+    #[TestWith(['http://x/%0Alogin%20gateway:%20the%20vendor%20limits%20the%20account%20until%201762855200'], 'after an encoded line end')]
+    public function testARequestTargetOfTheJobCannotPassForTheLimitLine(string $target): void
+    {
+        self::assertNull(new EgressLog()->limitIn($this->refusedRequestTo($target)));
+    }
+
+    #[TestWith([''], 'an empty log')]
+    #[TestWith(["login gateway: the vendor limits the account until 1762855200\nlogin gateway: the vendor answers the account again\n"], 'answered again')]
+    #[TestWith(["login gateway: the vendor limits the account until 176285520012\n"], 'an end no clock reaches')]
+    public function testALogWithoutAStandingLimitHasNone(string $log): void
+    {
+        self::assertNull(new EgressLog()->limitIn($log));
     }
 
     private function refusedRequestTo(string $address): string

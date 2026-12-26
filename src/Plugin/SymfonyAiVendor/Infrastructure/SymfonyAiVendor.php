@@ -38,6 +38,7 @@ use Intakt\Core\Review\Contract\VerdictStepRequest;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
 use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\ProviderUnreachable;
+use Intakt\Plugin\Vendor\Contract\SubstituteRequired;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -75,6 +76,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
     /**
      * @throws LockedBeforeTheCall
+     * @throws SubstituteRequired
      * @throws VendorAccountBusy
      */
     #[Override]
@@ -84,6 +86,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
         $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier));
         $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
+        SubstituteRequired::unlessAllowed($request, $this->substituteOf($configured, $answering));
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
         $attempt = fn (ResolvedModel $model, ReviewRequest $asked): Verdict => $this->verdictOn($model, $reserved($model, $asked), $asked);
         $unstreamed = fn (ReviewRequest $asked): Verdict => $this->unstreamedVerdictOn($answering, $reserved($answering, $asked), $asked);
@@ -149,6 +152,13 @@ final readonly class SymfonyAiVendor implements Vendor
         }
     }
 
+    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
+    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
+    {
+        // Not a pinned fallback, because the same model owes no catch-up.
+        return $answering->isTheSameModelAs($configured) ? null : $answering;
+    }
+
     private function verdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
         // Checked after the usage is settled, so retriedOnce() asks once more and the call's tokens still count.
@@ -196,7 +206,7 @@ final readonly class SymfonyAiVendor implements Vendor
             return $request;
         }
 
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds));
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds), $request->substitution);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -234,7 +244,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
     private function inConversation(ReviewRequest $request, ReviewerConversation $conversation): ReviewRequest
     {
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job);
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job, $request->substitution);
     }
 
     // A second cut keeps the first cut's reason, so the reviewer ends as it did before the retry; a provider failure of the retry follows its own rule, so an outage is handled as one, and no other failure of it is retried, because retriedOnce() catches only the first try's.
@@ -284,13 +294,6 @@ final readonly class SymfonyAiVendor implements Vendor
         $fallback = $answering->isPinnedFallbackOf($configured);
 
         return new VendorReview($verdict, $substitute?->provider, $substitute?->model, $fallback ? $answering->model : null, $fallback ? $configured->model : null);
-    }
-
-    // Read from the model chosen before the review, never from its text, so a reviewer cannot claim to be a substitute; against the configured model, because a disabled one is substituted too.
-    private function substituteOf(ResolvedModel $configured, ResolvedModel $answering): ?ResolvedModel
-    {
-        // Not a pinned fallback, because the same model owes no catch-up.
-        return $answering->isTheSameModelAs($configured) ? null : $answering;
     }
 
     // Kept on the finding, because the message alone cannot tell a provider that cut the stream from a platform or an Intakt check that misread a complete one (issue #1964); every try asks the same provider and model.

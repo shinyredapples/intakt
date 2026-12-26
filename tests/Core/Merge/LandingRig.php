@@ -88,6 +88,9 @@ final class LandingRig implements MessageBusInterface
 
     private readonly Connection $connection;
 
+    /** @var list<object> */
+    public array $dispatched = [];
+
     public function __construct(TestContainer $container)
     {
         EmptyDatabase::in($container);
@@ -117,6 +120,8 @@ final class LandingRig implements MessageBusInterface
         if ($message instanceof MergeLeftUnlanded) {
             $this->unlanded[] = $message;
         }
+
+        $this->dispatched[] = $message;
 
         return new Envelope($message);
     }
@@ -294,6 +299,6 @@ final class LandingRig implements MessageBusInterface
         $fields = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
         assert(is_array($fields));
 
-        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true, 'merged' => true, 'main' => true, 'identity' => true])));
+        return $recorded->event->kind->value.' '.implode(' ', array_map(static fn (mixed $value): string => is_scalar($value) ? (string) $value : '', array_diff_key($fields, ['head' => true, 'merged' => true, 'main' => true, 'identity' => true, 'turn' => true])));
     }
 }

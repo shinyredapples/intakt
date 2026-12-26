@@ -83,7 +83,9 @@ Otherwise another caller refreshed it already, and the kept login is copied as i
 
 The same read rule applies to a `codex` `changes` whose findings are each a P3 or a search target (`name`, `file` or `test`), which `Verdict::mayCountAsApproval()` also accepts, because a refuted claim can let it count as approval.
 
-**The same errors in a review job** (#5982). No platform sees a job's CLI, so `CodexCliAccountErrors` matches its messages against `CodexAccountFailure`, stores the same cooldown and returns the same typed error. The reviewer then goes to a substitute or another account, or waits, as after a call in the app's own process ([Review job](review-job.md#account-errors-of-a-codex-job)).
+**The same errors in a review job** (#5982). No platform sees a job's CLI, so `CodexCliAccountErrors` matches its messages against `CodexAccountFailure`, stores the same kind of cooldown and returns the same typed error. For a spent plan it also hands on the message, whose reset can end the cooldown (#5983, see "Limit marks" below). The reviewer then goes to a substitute or another account, or waits, as after a call in the app's own process ([Review job](review-job.md#account-errors-of-a-job)).
+
+A `claude_code` job whose result names a spent plan in its own `api_error` value cools its account down the same way, through `coolDownUntilPlanResets()` with the result's text (#5990, #5983, `JobAccountErrors`).
 
 **Files read for a cut diff** (#5191). `CompletedCodexTurn` also implements `Contract\ReviewFileReads`: `filesReadThrough(access, tool)` lists, each once, the `path` argument of every call of the named tool that counts as a read by the rule above (a refused, failed, unfinished or other-server call names none).
 
@@ -180,9 +182,26 @@ A cooldown lasts the reset the provider sent; without one (`coolDownLimited()` o
 
 **Limit marks (issue #4437).** A provider's 429 cools the account through `coolDownLimited()` (or `coolDownUntilPlanResets()`); a retryable failure such as a 503 goes through `coolDown()`. Only the 429 path saves a limit mark (`account-cooldown-limited-<account>`, beside the rejection mark), once the window itself was saved, expiring with the window and holding the instant read once the window's save returned. `isLimited(Account, readAt)` and `isEveryAccountLimited(Provider, readAt)` read it; the rule and its cases are in [Provider failure cases](provider-failure-cases.md#telling-a-rate-limit-from-an-outage).
 
-`AccountPlatform::coolDownLimited()` calls `coolDownUntilPlanResets()` instead for a `RateLimitExceededException` without a reset on an account whose provider `spendsAPlan()` (`claude_code`, `codex`; issue #1749: a spent Codex plan, `CodexAccountFailure::UsageLimitReached`, names no reset). That cooldown lasts until the latest `resetsAt` still ahead among the account's windows whose last reading through `Budget\Contract\MeasuredUse::of()` is at or above 100 percent, else 60 seconds.
+`AccountPlatform::coolDownLimited()` calls `coolDownUntilPlanResets()` instead for a `RateLimitExceededException` without a reset on an account whose provider `spendsAPlan()` (`claude_code`, `codex`; issue #1749: a spent Codex plan, `CodexAccountFailure::UsageLimitReached`, names no reset).
 
-A read that throws is logged at warning level (`The measured readings of account {account} could not be read.`) and keeps the 60 seconds, so the provider's limit still reaches the caller. Only the demo's `Budget\UseCase\ReplayDay\DayReplay` records readings today, so outside the demo that cooldown is 60 seconds too. An outage or other retryable error without a reset keeps 60 seconds whatever the readings say (`tests/Core/Ai/Infrastructure/AccountPlatformCooldownTest.php`).
+That cooldown lasts, at most a day (#5983):
+
+1. until the latest `resetsAt` still ahead among the account's windows whose last reading through `Budget\Contract\MeasuredUse::of()` is at or above 100 percent;
+2. else until the reset the CLI of a [review job](review-job.md#account-errors-of-a-job) names in its message, when it is readable and ahead;
+3. else 60 seconds.
+
+`Infrastructure\CliPlanReset::in()` reads that message. It knows only the forms the pinned CLIs write; any other text, an impossible date and a reset that is not ahead count as none:
+
+| CLI | Forms | Zone | What a missing part means |
+|---|---|---|---|
+| Codex | `try again at Jan 2nd, 2027 9:00 AM.` or `try again at 3:00 PM.`, at the end of the message | UTC, which `review.sh` sets for the job | no day: today |
+| Claude Code | `resets 9am (UTC)`, `resets Dec 29, 6:30am (UTC)` or `resets Jan 3, 2027, 6:05am (UTC)` | the one in the parentheses | no year: this year; no day: the next such time |
+
+A Claude Code time without a day that passed less than an hour ago is the reset that just came, not tomorrow's, so it counts as none.
+
+A read of the measured use that throws is logged at warning level (`The measured readings of account {account} could not be read.`) and counts as no measured reset, so the provider's limit still reaches the caller. Only the demo's `Budget\UseCase\ReplayDay\DayReplay` records readings today.
+
+So outside the demo a review job's cooldown follows the CLI's message. One in the app's own process is 60 seconds, because the platform's typed exception carries no message. An outage or other retryable error without a reset keeps 60 seconds whatever the readings say (`tests/Core/Ai/Infrastructure/AccountPlatformCooldownTest.php`).
 
 A reset of zero or less starts no cooldown in the store, so `AccountPlatform::coolDownLimited()` raises a limit's reset of zero or less to one second before it cools the pin alone, or the account when the model pins nothing or the pin write fails. A second limit while one runs keeps the first.
 

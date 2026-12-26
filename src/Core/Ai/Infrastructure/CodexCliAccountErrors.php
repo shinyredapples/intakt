@@ -34,9 +34,9 @@ final readonly class CodexCliAccountErrors implements CodexAccountErrors
         }
 
         $this->logger->warning('Account {account} failed.', ['account' => $account->key(), 'failure' => $failure->value]);
-        // A spent plan's limit comes without a reset, so it waits for the plan's measured reset; a lost login or a model outside the plan is a rejection.
+        // A spent plan's limit comes without a reset of its own field, so the message goes along, which may name one; a lost login or a model outside the plan is a rejection.
         match ($failure) {
-            CodexAccountFailure::UsageLimitReached => $this->cooldowns->coolDownUntilPlanResets($account),
+            CodexAccountFailure::UsageLimitReached => $this->cooldowns->coolDownUntilPlanResets($account, $error),
             CodexAccountFailure::ModelNotInPlan, CodexAccountFailure::LoginLost => $this->cooldowns->coolDownRejected($account),
         };
 

@@ -1,6 +1,6 @@
 # Work intake from GitHub issues
 
-Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` holds the GitHub implementation, `Infrastructure\GitHubWorkSource`: its rules (`Domain\IntakeRules`), its stored state, the complete-listing sync that keeps that state, the pick and the close of a finished split's umbrella (all below). Its callers so far are the `intakt:queue:show` command ([below](#the-intaktqueueshow-command)) and the `intakt:umbrellas:close` command ([below](#closing-an-umbrella)); no build starts from it yet. The rules are those of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 1, eligible, and step 5, prioritized) and [Labels](../design/05-architecture/04-labels.md).
+Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` holds the GitHub implementation, `Infrastructure\GitHubWorkSource`: its rules (`Domain\IntakeRules`), its stored state, the complete-listing sync that keeps that state, the pick and the close of a finished split's umbrella (all below). Its callers are the fill of a build slot ([The build lane](lanes.md#build-slots)), the `intakt:queue:show` command ([below](#the-intaktqueueshow-command)) and the `intakt:umbrellas:close` command ([below](#closing-an-umbrella)). The rules are those of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 1, eligible, and step 5, prioritized) and [Labels](../design/05-architecture/04-labels.md).
 
 ## Contract (`Plugin/WorkSource/Contract`)
 
@@ -14,6 +14,7 @@ Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` ho
 - `WorkSource::openPullRequestCount(project)` answers the number of the project's open pull requests the in-flight limit counts (every one, whoever opened it; drafts are not counted), or null for a short listing or a failed read ([In-flight limit](lanes.md#in-flight-limit)).
 - `WorkSource::stillLists(project, number)` runs the pick's rule (eligible: listed, steered by `SteeringCheck`, no open pull request, not failed for good) and answers the checked revision's update time (to the second) when it passes, `false` when not, or null when a read could not answer; a lane build checks it before it starts ([The build of a taken claim](lanes.md#the-build-of-a-taken-claim)).
 - `WorkSource::failedForGood(project, number, reason)` records that a task failed for good, so the tasks that wait on it are held with that reason.
+- `WorkSource::fileFollowUp(project, FollowUpTask)` files one issue without a label per `FollowUpTask::$key` and answers its number. `Infrastructure\FollowUpFiling` scans the text (`GitHubForge\Contract\OutgoingTextScan`; a hit throws `ReviewTextHoldsSecret` and files nothing) and files it through `TaskParts::fileOnce()` ([Filing split parts](forge-contract.md#filing-split-parts)), so sizing never splits it. Its caller is the [round budget](review-flow.md#the-round-budget)'s follow-up.
 
 ## The `eligibility_label` key
 

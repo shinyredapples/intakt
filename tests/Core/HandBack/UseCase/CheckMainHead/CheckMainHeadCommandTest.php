@@ -44,7 +44,8 @@ final class CheckMainHeadCommandTest extends TestCase
 {
     private BuildHistory $history;
 
-    public function testTheJobGetsMainsCommitAndTheGatesStepsWithTheLimitsAndNetworkOfThePrePushCheck(): void
+    // A main without a lock file, because its check runs the same step also when it gets no folder for a cache.
+    public function testTheJobGetsMainsCommitAndTheStepThatFillsTheCacheWithTheLimitsAndNetworkOfThePrePushCheck(): void
     {
         $this->history->checkout('main');
         $main = $this->history->commitFile('added-on-main.txt', "on main\n", 'Move main');
@@ -60,10 +61,10 @@ final class CheckMainHeadCommandTest extends TestCase
         $this->executed($runner, $this->history->mirror);
 
         self::assertCount(1, $ran);
-        self::assertSame(['intakt-check', '/input/mirror', '--main', $main, '--no-gates-cache', '--', 'composer install --no-interaction --no-progress', 'bin/check --fast'], array_slice([...$ran[0]->command], 3));
+        self::assertSame(['intakt-check', '/input/mirror', '--main', $main, '--no-gates-cache', '--', 'composer install --no-interaction --no-progress', 'bin/check --only=cs,phpstan,rector'], array_slice([...$ran[0]->command], 3));
         self::assertEquals([new JobInput((string) realpath($this->history->mirror), '/input/mirror')], $ran[0]->inputs);
         self::assertEquals(new JobLimits(4 * 1024 ** 3, 2.0, 1800), $ran[0]->limits);
-        self::assertSame(['repo.packagist.org', 'api.github.com', 'codeload.github.com'], [...$ran[0]->egress->hosts]);
+        self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com'], [...$ran[0]->egress->hosts]);
     }
 
     public function testAConfiguredCheckCommandReplacesTheGatesStepsInACheckOfMain(): void

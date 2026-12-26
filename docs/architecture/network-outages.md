@@ -37,7 +37,7 @@ The rule lives in `ReviewWithReviewerHandler`, and only `isOffline()` there asks
 
 - `Vendor::review()` throws something the typed catches do not take, and the handler's last catch (`Throwable`) calls `recordEndedWithoutResult()`. The typed catches keep their own outcomes: a rate limit or a busy account queues the reviewer again, `NoProviderLeft` blocks it, a full account moves it to another account, `VerdictUnreadable` fails it, because the agent did answer, and `ReviewJobFailed` fails it in its fixed words, because Intakt saw its review job fail or time out.
 
-  A `codex` job that ended on a spent plan is the rate limit or the full account here ([Review job](review-job.md#account-errors-of-a-codex-job)).
+  A `codex` or `claude_code` job that ended on a spent plan is the rate limit or the full account here ([Review job](review-job.md#account-errors-of-a-job)).
 
   A demo reviewer (project `sample`) is the exception to the queued rate limit. When every provider carries the limit mark (`ReviewerLimits`, read through `isRateLimited` only), it fails at once as `DemoProviderBusy`. Providers cooling down after transient failures (no limit mark, also a limit beside a transient failure) leave a demo reviewer blocked with the outage, never failed as busy.
 - `Vendor::review()` returns Intakt's own blocked verdict for a cut stream (`Verdict::isCutBeforeItsResult()`). `SymfonyAiVendor` turns a Claude Code or Codex CLI that exits before its final result into that verdict. Online, it is recorded as before.

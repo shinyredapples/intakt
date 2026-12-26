@@ -22,7 +22,7 @@ final readonly class ReviewJobWarnings
     ) {
     }
 
-    // Logged only, because the failure is recorded in fixed words that hold none of the CLI's text, so nothing else would tell an account limit from an outage.
+    // Logged only, because the failure is recorded in fixed words that hold none of the CLI's text, so nothing else would tell a lost login from an outage.
     public function ofAClaudeCodeError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobOutput $output, ReviewJobFailure|UnreadableJobAnswer $failure): void
     {
         if (Provider::ClaudeCode !== $request->model->provider) {
@@ -34,6 +34,12 @@ final readonly class ReviewJobWarnings
         if (null !== $reason) {
             $this->warned('The reviewer\'s Claude Code CLI in the review job of {project} reported an error: {reason}', ['project' => $request->project, 'reviewer' => $request->reviewer, 'reason' => $reason, 'exception' => $failure]);
         }
+    }
+
+    // In the words of every other failed account, because the owner looks for one line whichever way the account was used.
+    public function ofASpentPlan(Account $account): void
+    {
+        $this->warned('Account {account} failed.', ['account' => $account->key(), 'failure' => ClaudeCodeJobEvents::SPENT_PLAN]);
     }
 
     public function ofAnUnwrittenCooldown(Account $account, Throwable $unwritten): void

@@ -60,7 +60,19 @@ gantt
 
 ## Queues: who is next
 
-There are two queues: tasks **waiting to be built** and finished work **waiting to be reviewed**. They are sorted differently. *(Planned:)* Intakt does not yet take tasks from the queue on its own. Today two commands run the intake rules: `php bin/console intakt:queue:show <project>` prints the order they compute (see [the journey of a task](the-journey-of-a-task.md)), and `intakt:umbrellas:close <project>` closes a split task once all its parts are closed. That order still puts priority before the milestone. The designed build queue goes milestone by milestone: `urgent` tasks come first, then the tasks of the milestone due soonest (tasks with no milestone, or a milestone without a due date, come last, unless an earlier milestone waits on them: then they are built with the earliest milestone that needs them), and only within one milestone does priority decide (`high`, then `normal`, then `low`; a task with no priority counts as `normal`), then the oldest task. Milestones due on the same day, or with no due date, count as one stage: priority decides between their tasks. So a later milestone only gets build time when every ready task of the earlier one is taken or blocked. One exception in the build queue: a task whose pull request is already open (it needs a fix or an update) goes before any task not started yet, even an `urgent` one, so open work lands before new work begins (the order `intakt:queue:show` prints already does this); an approved one goes first of all. *(Planned:)* A task or open pull request that has waited counts one priority step higher every few days (5 by default, per project), never up to `urgent` and never into another milestone; [the journey of a task](the-journey-of-a-task.md) explains it. A task held back because its files are in use never lets a later milestone go ahead (see [the journey of a task](the-journey-of-a-task.md)). Today the review queue goes priority first (`urgent`, `high`, `normal`, `low`), then age. *(Planned:)* Pull requests waiting for review move up the same way, one priority step every few days, never up to `urgent`. One exception in the review queue: a change that is approved, has green checks and needs nothing else is merged before any new review starts, whatever its priority, because waiting only creates more work.
+There are two queues: tasks **waiting to be built** and finished work **waiting to be reviewed**. They are sorted differently.
+
+Once you [start it](#lanes-and-slots-the-workbenches), the build lane takes tasks from the first queue and builds the new ones. `php bin/console intakt:queue:show <project>` prints a project's order (see [the journey of a task](the-journey-of-a-task.md)), which still puts priority before the milestone. `intakt:umbrellas:close <project>` closes a split task once all its parts are closed.
+
+*(Planned:)* The designed build queue goes milestone by milestone: `urgent` tasks come first, then the tasks of the milestone due soonest. Tasks with no milestone, or a milestone without a due date, come last, unless an earlier milestone waits on them: then they are built with the earliest milestone that needs them. Only within one milestone does priority decide (`high`, then `normal`, then `low`; a task with no priority counts as `normal`), then the oldest task.
+
+Milestones due on the same day, or with no due date, count as one stage: priority decides between their tasks. So a later milestone only gets build time when every ready task of the earlier one is taken or blocked.
+
+One exception in the build queue: a task whose pull request is already open (it needs a fix or an update) goes before any task not started yet, even an `urgent` one, so open work lands before new work begins (the order `intakt:queue:show` prints already does this); an approved one goes first of all.
+
+*(Planned:)* A task or open pull request that has waited counts one priority step higher every few days (5 by default, per project), never up to `urgent` and never into another milestone; [the journey of a task](the-journey-of-a-task.md) explains it. A task held back because its files are in use never lets a later milestone go ahead (see [the journey of a task](the-journey-of-a-task.md)).
+
+Today the review queue goes priority first (`urgent`, `high`, `normal`, `low`), then age. *(Planned:)* Pull requests waiting for review move up the same way, one priority step every few days, never up to `urgent`. One exception in the review queue: a change that is approved, has green checks and needs nothing else is merged before any new review starts, whatever its priority, because waiting only creates more work.
 
 Planned: within one priority and milestone, a task that more other tasks wait on, counted down the whole chain, goes before an older one; among finished changes waiting for review, the same holds within one priority (the review queue does not look at milestones). For builds it never moves a task ahead of a higher priority or an earlier milestone; for reviews it never moves one ahead of a higher priority. A follow-up made from a reviewer's nice-to-have note joins the next milestone instead of its original's, unless it fixes something that blocked the original or no later milestone is open. That is the default: you can put it on the list of settings the Maintainer may try out within limits you set ([a weekly look at speed and quality](how-intakt-works.md#a-weekly-look-at-speed-and-quality-planned)).
 
@@ -74,7 +86,7 @@ Only work waiting for a reviewer, or being read by one, counts (work being read 
 
 By default the limit is the number of build slots, and 0 turns it off. The project page shows the open pull requests against it. It keeps the pile of unmerged work small: every piece may clash with the others when merged and needs its checks run.
 
-Model time expiring unused lifts the limit while above one typical build per new task started past it and still running, plus one. Until #4539 measures it, the limit holds.
+Model time expiring unused, counted in typical builds, lifts the limit while above one per new task started past it and running, plus one. Unmeasured, as today, the limit holds.
 
 ## Ticks, events and deadlines: what makes things move
 
@@ -139,9 +151,9 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 - The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
 - When a reviewer's account is over its limit, the same company's next account takes over, if you added one. That is just a move to another account: the same reviewer, no catch-up owed.
 - A **fallback** is the same model at another router provider you listed. It answers while the first one is paused, and owes nothing.
-- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A substitute you named, a model from another company or another model at the same one, then reviews in its place. The first one that can answer takes over; when none can, the review ends blocked.
+- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
 
-  Without a named substitute the reviewer waits instead.
+  With none named, the reviewer waits. A substitute reviews last, and not beside a rejection it cannot change.
 
   A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
 

@@ -11,7 +11,9 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountErrorReported;
+use Intakt\Core\Ai\Infrastructure\CliPlanReset;
 use Intakt\Core\Ai\Infrastructure\PoolRememberingItsSave;
+use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
 use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
@@ -27,6 +29,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\MockClock;
@@ -41,6 +44,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(Account::class)]
 #[UsesClass(Provider::class)]
 #[UsesClass(AccountErrorReported::class)]
+#[UsesClass(CliPlanReset::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(UsageWindow::class)]
 #[UsesClass(WindowReading::class)]
@@ -206,6 +210,62 @@ final class AccountCooldownWindowsTest extends TestCase
         $this->cooldowns()->coolDownUntilPlanResets($this->default());
 
         self::assertEqualsWithDelta(60, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    public function testTheResetAClisMessageNamesDecidesTheCooldownWithoutAMeasuredOne(): void
+    {
+        $this->cooldownsAtNoon()->coolDownUntilPlanResets($this->default(), 'You\'ve hit your usage limit. Try again at 3:00 PM.');
+
+        self::assertSame(['2026-11-02T15:00:00+00:00'], array_column($this->ledger->payloads(), 'until'));
+    }
+
+    // On both sides of exactly a day ahead, because from there on the cap decides and not the named reset.
+    #[TestWith(['Nov 3rd, 2026 11:59 AM', '2026-11-03T11:59:00+00:00'])]
+    #[TestWith(['Nov 3rd, 2026 12:00 PM', '2026-11-03T12:00:00+00:00'])]
+    #[TestWith(['Nov 3rd, 2026 12:01 PM', '2026-11-03T12:00:00+00:00'])]
+    #[TestWith(['Nov 9th, 2026 9:00 AM', '2026-11-03T12:00:00+00:00'])]
+    public function testANamedResetFurtherThanADayAwayCoolsTheAccountDownForADay(string $named, string $until): void
+    {
+        $this->cooldownsAtNoon()->coolDownUntilPlanResets($this->default(), 'You\'ve hit your usage limit. Try again at '.$named.'.');
+
+        self::assertSame([$until], array_column($this->ledger->payloads(), 'until'));
+    }
+
+    #[TestWith(['You\'ve hit your usage limit. Try again at Nov 1st, 2026 9:00 AM.'], 'a reset in the past')]
+    #[TestWith(['You\'ve hit your usage limit. Try again at Nov 31st, 2026 9:00 AM.'], 'a date that cannot be read')]
+    #[TestWith(['You\'ve hit your usage limit. Try again later.'], 'no date')]
+    #[TestWith([null], 'no message')]
+    public function testAMessageWithoutAResetAheadLeavesTheDefaultMinute(?string $message): void
+    {
+        $this->cooldownsAtNoon()->coolDownUntilPlanResets($this->default(), $message);
+
+        self::assertSame(['2026-11-02T12:01:00+00:00'], array_column($this->ledger->payloads(), 'until'));
+    }
+
+    // Both ways round, so neither the later nor the earlier of the two decides, but the measured one.
+    #[TestWith([3600])]
+    #[TestWith([14400])]
+    public function testAMeasuredResetWinsOverTheResetTheMessageNames(int $measuredInSeconds): void
+    {
+        $this->measured(UsageWindow::FiveHour, 100.0, $measuredInSeconds);
+        $named = $this->now()->setTimezone(new DateTimeZone('UTC'))->modify('+2 hours')->format('M jS, Y g:i A');
+
+        $this->cooldowns()->coolDownUntilPlanResets($this->default(), 'You\'ve hit your usage limit. Try again at '.$named.'.');
+
+        self::assertEqualsWithDelta($measuredInSeconds, $this->secondsUntilFree($this->default()), 1);
+    }
+
+    public function testReadingsThatCannotBeReadLeaveTheResetTheMessageNames(): void
+    {
+        $unreadable = self::createStub(MeasuredUse::class);
+        $unreadable->method('of')->willThrowException(new RuntimeException('The readings are unavailable.'));
+        $logger = new BufferingLogger();
+        $cooldowns = new AccountCooldownWindows($unreadable, $this->pool, new LockFactory(new InMemoryStore()), new MockClock('2026-11-02 12:00:00 UTC'), $this->ledger, $logger, StoredSerializerFactory::create(), $this->accounts());
+
+        $cooldowns->coolDownUntilPlanResets($this->default(), 'You\'ve hit your 5-hour limit · resets 3pm (UTC)');
+
+        self::assertSame(['2026-11-02T15:00:00+00:00'], array_column($this->ledger->payloads(), 'until'));
+        self::assertSame(['The measured readings of account {account} could not be read.'], array_column($logger->cleanLogs(), 1));
     }
 
     public function testALimitWithoutAResetIgnoresAnExhaustedReadingAndCoolsDownForOneMinute(): void
@@ -843,6 +903,12 @@ final class AccountCooldownWindowsTest extends TestCase
     private function cooldowns(): AccountCooldownWindows
     {
         return $this->cooldownsAt(new NativeClock());
+    }
+
+    // A fixed clock, so a named date is ahead whatever day the test runs; the end is read from the ledger, because the limiter dates its windows by the system time.
+    private function cooldownsAtNoon(): AccountCooldownWindows
+    {
+        return $this->cooldownsAt(new MockClock('2026-11-02 12:00:00 UTC'));
     }
 
     // The instant a wait would be read after everything a test did, on the store's own clock.

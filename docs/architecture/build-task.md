@@ -44,15 +44,13 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    Any other such question parks the task: `run()` calls `ParkedTasks::park(<the run>, <question>, <the job's outcome>)` (a `BuildRun` with the project, the issue and the run id, and in a rework its `PullRequestHead`), which records this step as `asked` (see [The parked-task record](#the-parked-task-record)), and the run ends there without a failure and runs no later step.
 
-   A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`).
+   A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`). A job that ended unfinished at its account's limit fails it with `BuildJobOutcome::AT_A_LIMIT` instead ([Build job](build-job.md)).
 
    A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or is not on `claude_code` (`TierResolutionFailure`, `DeveloperNotOnClaudeCode`), no Claude Code account to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
 
    The tier's provider is checked before a login is picked, so a tier on another provider fails with `DeveloperNotOnClaudeCode` also without a Claude Code account.
 
-   Then `BuildLogin` refuses the build with `BuildLoginUnprotected`, before it picks an account, because the model's commands could still use the account through the job's login gateway, though they cannot read the login (#5877). The container parameter `intakt.build.automated_builds` (`BuildServices::AUTOMATED_BUILDS`) is `AutomatedBuilds::Refused` in every install; only the tests' services set it, for a dummy login.
-
-   Otherwise the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)).
+   Then the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)). The login goes to the job's proxy alone, so the commands the model runs cannot read it, but they can use the account until the job ends ([The login gateway](job-containers.md#the-login-gateway)).
 
    A failing engine (`DockerEngineFailed`) or a job event the ledger did not record (`JobEventNotRecorded`) after the runner was called reaches `BuildTask` as `BuildJobEndFailed`, which fails it with the original's unchanged message and the job's stop cause.
 
@@ -173,13 +171,13 @@ A failed hand-back check or pre-push check records an [outcome cause](outcome-ca
 
 ## The account of a build start
 
-Issue #5181. `BuildTask::jobOf()` asks `BuildLogin::pick()` for the login, for a first build and a rework alike. `AccountLogins::claudeCode()` answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
+Issue #5181. `BuildTask::jobOf()` asks `AccountLogins::claudeCode()` for the login, for a first build and a rework alike. It answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
 
 The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stays behind the Ai module's contract; Build never calls it.
 
 - **One row per start:** `LoginPick` calls `AccountRanking::record()` once, before the job, so the ledger gets one `account_picked` row with the picked account and each left-out one with its cause and reset.
 - **Every account left out:** the row names no pick, `EveryAccountCoolingDown` fails the build job step, and no job starts. The run ends there and does not wait for the reset.
-- **No row:** a build refused with `BuildLoginUnprotected`, no account to sign in with (`NoAccountEnabled`) or every key rejected (`EveryKeyRejected`).
+- **No row:** no account to sign in with (`NoAccountEnabled`) or every key rejected (`EveryKeyRejected`).
 
 `LoginPick` decides again after it wrote the row, so an account that another worker's limit, reading or rejected key closes during the write is not used; the row then still names the earlier pick.
 
@@ -428,6 +426,8 @@ Tests:
 - `BuildLoginOnSqliteTest`, the job's login: in nothing a command of the session can read, while the vendor gets the request signed in; redacted in a commit message, refused in a file, the pull request text and the remainder, with nothing pushed, and refused in a question's text, a choice, the recommendation and a JSON-escaped copy, with nothing parked; a question without it parked.
 - `BuildLoginOnSqliteTest`, the account, on stored weekly readings of two Claude Code accounts: with the first at its ceiling, the job's one request to the vendor is signed with the second's login, and one `account_picked` row names the second as picked and the first as left out; with both at their ceiling, no job starts, nothing is pushed and the one row names no pick.
 - `WeeklyShareOfBuildTest`, the share of the account's week: recorded for the login's account whatever the verdict, none without a gateway pass or a login, a refused write logged without failing the build.
+- `BuildLoginOnSqliteTest`, the recorded shares, with fixed readings during the job and a pinned clock: two builds that start on two accounts each leave one row, for their own account, although both accounts are read during both jobs. Shares of 2%, 8% and 5% on one account give a median of 0.05, and the account without a build has none.
+- `BuildLoginOnSqliteTest`, no share: no reading at the start, no newer one at the end, one older than 1800 seconds at either end, and a weekly reset inside the build each leave no row and no median, while a newer reading of the same use leaves a row of 0.
 - `BuildTaskParksOnSqliteTest`, a question holding the login: the failed row keeps the job's usage and names nothing of the question.
 - `BuildTaskTest`, the hand-back check: an unreadable bundle and a bundle of another branch refused at the hand-back check, a scanner that cannot run, a bundle folder that cannot be made, a bundle that cannot be written leaving no file behind, a bundle file that cannot be removed after a refused and after an accepted bundle, a git call killed in the hand-back check and while the clone takes the head.
 - The size stop (#5410): `HandBackCheckTest` (a head of 120001 characters failing the checks with the clone never taking it, one of exactly 120000 taken, one that cannot be measured stopping before the clone), `BuildTaskTest` (a small rework that takes the whole branch above the target leaving the published head), and `BuildSizeOnSqliteTest` (`persistence`: `intakt:build:task` on SQLite with a scripted builder and `LocalChangeOpening`, one character above the target pushing nothing and opening no pull request, exactly the target opening one).
