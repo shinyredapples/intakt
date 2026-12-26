@@ -1873,6 +1873,8 @@ A reviewer whose provider is not listed under `accounts:` (so it has its default
 
 The dashboard then names the reviewer by the substitute's model when the event names one, also in a row an open review page already shows, so the model and the substitute name the same provider (an event without a model leaves the model the reviewer started on). A move to another account of the same provider owes nothing. The catch-up review itself is planned.
 
+The substitute's verdict counts in the round's decision in the reviewer's place: its approval can complete the panel, and its request for changes counts against the head. An owed catch-up review does not hold the head back, so an approved head can be handed to landing at once.
+
 When every provider of the tier is out, the substitutes too, the reviewer ends `blocked` with the reason (`Every provider of the tier is out: anthropic disabled, openai keys rejected, openai_compatible for 60 s.`: a wait in seconds, or why no wait helps), shown in the `reviewer_blocked` event, and the round completes without waiting.
 
 **Output limit.** Each tier has a `max_output` (a whole number of at least 1, the most tokens one answer may have), so a long verdict is not cut off by a model's or a provider's own default. When you leave it out, `strong` gets 16000, `standard` 8000 and `light` 4000; a substitute of a tier uses the tier's limit.
