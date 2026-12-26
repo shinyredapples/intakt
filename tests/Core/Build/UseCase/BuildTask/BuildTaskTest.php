@@ -506,8 +506,9 @@ final class BuildTaskTest extends TestCase
     /** @var list<string> */
     private array $weekEvents = [];
 
+    // Only the output files that differ from a built job's, so null stands for a file the job does not hand back.
     /**
-     * @param array<string, ?string> $handedBack the job's output files that differ from a built job's, null for one it does not hand back
+     * @param array<string, ?string> $handedBack
      */
     #[TestWith([[], BuildStep::HandBackCheck, false], 'a job that built')]
     #[TestWith([[RunBuildJob::QUESTION => '{"question":"Which name?","choices":["a","b"],"recommendation":"a"}'], BuildStep::BuildJob, true], 'a job that asked')]
