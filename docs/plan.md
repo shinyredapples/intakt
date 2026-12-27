@@ -683,7 +683,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
 - **Waits for:** T65. **Size:** M. **Labels:** `class:core`, `priority:high`.
 
 ### T66 Catch-up reviews
-- **Description:** When the T14 substitution replaced a reviewer whose vendor was out, the round records an owed catch-up review, and the landing of its head makes it due. When that vendor has room again, catch-ups run one at a time, merges touching sensitive paths first, then oldest, never ahead of a live head waiting for that reviewer ([Reviews](design/05-architecture/07-reviews.md)). The record is written before the publish, so a crash neither loses nor doubles a catch-up.
+- **Description:** When the T14 substitution replaced a reviewer whose vendor was out, the round records an owed catch-up review, and the landing of its head makes it due. When that vendor has room again, catch-ups run one at a time, merges touching sensitive paths first, then oldest, never ahead of a live head waiting for that reviewer ([Reviews](design/05-architecture/07-reviews.md)). The reviewer gets the task and the merged change, not the substitute's review. The record is written before the publish, so a crash neither loses nor doubles a catch-up.
 
   A rejecting catch-up files a task naming the merged pull request, with the review inside an external block, redacted and scanned like review text (a hit files nothing and is a failed catch-up); the task inherits no steering label and is built only once a person labels it.
 
