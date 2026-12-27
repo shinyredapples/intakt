@@ -149,9 +149,9 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 ## Reviewers, substitutes and catch-ups
 
 - The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
-- When a reviewer's account is over its limit, the same company's next account takes over, if you added one. That is just a move to another account: the same reviewer, no catch-up owed.
+- When a reviewer's account is over its limit, the same company's next account takes over, if you added one. That is only a move: the same reviewer, no catch-up owed.
 - A **fallback** is the same model at another router provider you listed. It answers while the first one is paused, and owes nothing.
-- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
+- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit or lacks its Codex login, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
 
   With none named, the reviewer waits. A substitute reviews last, and not beside a rejection it cannot change.
 
@@ -160,7 +160,7 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
   If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that is cut too, the review ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
 
   A reviewer that asks for changes, or says it is blocked, without naming a single problem gets one more chance, and fails if it names none again.
-- A **stand-in** is something else: a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so a stand-in never has the last word.
+- A **stand-in** is a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so a stand-in never has the last word.
 - A **catch-up review** is the missing reviewer's review, done later once its company is available again. Today Intakt only notes it: as owed when a substitute reviews, and as due once it lands that change.
 
   Planned: Intakt runs it by itself and checks the change as it was merged. It will never block a merge. A real problem becomes a new task, which waits for your label; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
