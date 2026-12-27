@@ -79,7 +79,9 @@ A blocker waits for a head that already holds the slot. The landing step below n
 
 The task and the pull request must not have an update time after the head's `ready_at`: a later one is `task_edited` or `pull_request_edited`. A comment, a label and a rewritten text all move the pull request's time.
 
-After Intakt's own hand-over, `ready_at` is the pull request's update time as the watcher last read it. So a comment or an edit after that read stops the landing, also when it came before the hand-over (#6113). The forge stamped both times, so its clock and Intakt's are never compared. A verdict the watcher read does not stop it.
+After Intakt's own hand-over, `ready_at` is the pull request's update time as the watcher last read it. So a comment or an edit after that read stops the landing, also when it came before the hand-over (#6113). The forge stamped both times, so landing never compares its clock with Intakt's. A verdict the watcher read does not stop it.
+
+A change later in the same second has the same time, so landing cannot see it. The hand-over therefore waits for a read of the owner's decision that began two minutes or more after that update ([what the watcher last read](forge-contract.md#what-the-watcher-last-read)).
 
 It returns a `LandingRefusal` cause, or a `Git\Contract\BranchMerge` of the pull request's branch, the handed head, main's name and the main commit it read; a pull request whose `LandingPullRequest::$branch` is null (a head in another repository) is `branch_unavailable`.
 

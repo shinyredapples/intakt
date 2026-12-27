@@ -202,12 +202,12 @@ It leaves a head out when:
 - an owner P1 or P2 is open, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
 - an escalation still has no outcome an hour after the judging;
 - the message is handled 55 minutes or more after the publication, because the send-back may be about to start;
-- nothing was published an hour after the judging, and the watcher has not read the owner's decision since the pull request last changed.
+- nothing was published, and the owner's decision is still unread an hour after the judging and after the pull request's newest listed change (asked last, so any other reason is the one recorded).
 
 The head is ready as of the watcher's last read of the pull request, not as of the hand-over (#6113), so landing refuses every change that read did not see ([The landing step](merge.md#the-landing-step)). `Watcher\Contract\LastRead` holds that read. The message comes back every minute (`HandOffNotDue`) until the read is far enough:
 
 - **The verdict is in it.** A published verdict's comment and label are changes too. So where verdicts are published, the watcher's listing must begin a minute or more after the publication (`LastRead::beganAtOrAfter()`). When nothing is published an hour after the judging, the handler stops waiting for a publication. A later one counts as an edit.
-- **The owner's decision is in it.** A listing shows that something changed, not what. So the status pass must have read the owner's decision at exactly the listed update time (`LastRead::coversTheOwnersDecision()`). A send-back it finds leaves the head out.
+- **The owner's decision is in it.** A listing shows that something changed, not what. So the status pass must have read the owner's decision at exactly the listed update time (`LastRead::coversTheOwnersDecision()`), in a read that began two minutes or more after it: a send-back can share the listed second. One it finds leaves the head out.
 
 An edit of the text that this read did see does not stop the landing. The watcher stores both times with its [listing](forge-contract.md#what-the-watcher-last-read).
 
