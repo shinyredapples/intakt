@@ -144,6 +144,8 @@
 
   It does not go for a project Intakt only reviews, when a newer head replaced it, while an owner finding is open (the owner's approval of the head settles it), after the owner sent it back, or when the Maintainer holds the change. A hand-over that comes too late is dropped.
 
+  The head is ready as of the last time Intakt read its pull request, so a comment or an edit that read did not see stops the landing. Reason: the owner's word just before the hand-over must count.
+
   While the hand-over is pending, and while landing has the head, its review sends nothing back. Landing makes the same checks as for an approved head. A head that is left out or refused is sent back as before.
 
   Both outcomes are recorded with the verdict step, beside the counted votes, so every reader takes the same route.

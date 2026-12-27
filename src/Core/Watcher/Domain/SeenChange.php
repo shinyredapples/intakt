@@ -41,6 +41,14 @@ final class SeenChange
     #[ORM\Column(length: 64, nullable: true)]
     public private(set) ?string $greenHead = null;
 
+    // When the newest listing that names this pull request began, written by SeenListings' plain statement also for an unchanged one, because a write of Intakt's own is known to be listed only by a listing that began after it.
+    #[ORM\Column(length: 26, nullable: true)]
+    public private(set) ?string $listedAt = null;
+
+    // The update time at which the watcher last read the owner's decision on this head, kept as that time and not as a mark, because the release before moves the update time without clearing it, and a rollback keeps the database.
+    #[ORM\Column(length: 26, nullable: true)]
+    public private(set) ?string $ownerReadUpdatedAt = null;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -52,6 +60,18 @@ final class SeenChange
     ) {
         $this->head = $seen->head->hash;
         $this->updatedAt = $this->momentOf($seen);
+    }
+
+    public static function momentIn(string $text): DateTimeImmutable
+    {
+        $moment = DateTimeImmutable::createFromFormat(self::MOMENT, $text, new DateTimeZone('UTC'));
+
+        return false === $moment ? throw new LogicException(sprintf('The seen moment "%s" is not a moment.', $text)) : $moment;
+    }
+
+    public static function textOf(DateTimeImmutable $moment): string
+    {
+        return $moment->setTimezone(new DateTimeZone('UTC'))->format(self::MOMENT);
     }
 
     public function isStillAt(OpenChange $open): bool
@@ -112,9 +132,7 @@ final class SeenChange
 
     public function asOpenChange(): OpenChange
     {
-        $moment = DateTimeImmutable::createFromFormat(self::MOMENT, $this->updatedAt, new DateTimeZone('UTC'));
-
-        return new OpenChange(new ChangeId($this->change), new CommitId($this->head), false === $moment ? throw new LogicException(sprintf('The seen moment "%s" is not a moment.', $this->updatedAt)) : $moment);
+        return new OpenChange(new ChangeId($this->change), new CommitId($this->head), self::momentIn($this->updatedAt));
     }
 
     public function project(): string
@@ -129,6 +147,6 @@ final class SeenChange
 
     private function momentOf(OpenChange $open): string
     {
-        return $open->updatedAt->setTimezone(new DateTimeZone('UTC'))->format(self::MOMENT);
+        return self::textOf($open->updatedAt);
     }
 }

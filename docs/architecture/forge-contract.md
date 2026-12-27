@@ -628,6 +628,17 @@ A moment counts only while `green_head` is the listed head. After a rollback the
 
 After the listing's flush, `SeenListings::record()` clears the moment of each pull request whose head moved with one more `UPDATE`. `record()` runs both in one transaction of its own (a savepoint inside the tick's), so no other worker sees the new head with the old moment, and a failure in between keeps the old head. `intakt:status` reads it for its overdue heads ([Status read model](status.md)).
 
+<a id="what-the-watcher-last-read"></a>**What the watcher last read** (#6113). Two more columns say how far the watcher's knowledge of an open pull request goes (migration `Version20261227090000`, both empty until the first tick after it):
+
+- `listed_at`: when the newest listing began. The tick stamps every open pull request of the project in the listing's transaction, also when the listing was unchanged (HTTP 304).
+- `owner_read_updated_at`: the update time up to which the status pass knows the owner's decision on the listed head. `StatusMirrors` writes it when `OwnerApprovedHeads::recordFor()` answers true, never after a failed read or a busy lock.
+
+`recordFor()` answers true only for a read that began `QUIET_SECONDS` (120 seconds) or more after the listed update. GitHub's update times hold whole seconds, so a send-back posted later in the listed second changes no time; an earlier read could miss it and nothing would show it. The 120 seconds also cover a clock of Intakt's that runs up to about two minutes ahead of the forge's. A decision an earlier read finds is still recorded.
+
+The column is a time and not a flag, because a listing that shows a later update makes the read stale without a write, also under the release before after a rollback. A new head clears it, because a push can share the update time of the head before. The write names the head and the update time it read, so an older pass that ends last changes nothing.
+
+`Watcher\Contract\ListedHeads::lastReadOf()` returns both with the pull request as a `LastRead`. The hand-over to landing at [the round budget](review-flow.md#the-round-budget) waits for them. Tests: `ListedHeadsTest` and `WatchPullRequestsHandlerTest`.
+
 `Plugin/Forge/Contract/ChangeHeads::isHeadOf(project, ChangeId, CommitId)` (#4792) tells whether a change is still open on that head.
 
 `GitHubWatchReads` reads `GET /repos/{owner}/{name}/pulls/<n>` of a pull request in the project's own repository (another address is `ForgeReadFailed`, with no request) and asks `BudgetReserve` for no listing slot, so the reserve cannot leave the head pending. A closed pull request answers false. Tests: `tests/Plugin/GitHubForge/GitHubWatchReadsTest.php`.
@@ -747,11 +758,11 @@ It refuses a head without a `watcher_started_round` row (`noRoundStarted`), beca
 
 A head parked for a failed boot is the exception (issue #5970): it may have no row at all. `ParkedHeads` then asks for a boot in the ledger instead of on the row ([Boot step](boot-step.md#a-boot-someone-asks-for)), and only a boot that passes starts the round.
 
-A published verdict still refuses such a head, unless its round was withdrawn (`StartedRound::withdrawalWasRequested()`), because the failed boot itself withdrew that verdict. The refusal `headInWork` means that a tick is settling the head right now. An earlier `retry_requested` is dropped, since the start would hold it against the withdrawn verdict.
+A published verdict still refuses such a head, unless its round was withdrawn (`StartedRound::withdrawalWasRequested()`), because the failed boot itself withdrew that verdict. The refusal `headInWork` means that a tick is settling the head right now. An earlier `retry_requested` is dropped, because the asked boot replaces it.
 
 The exemption reads the watcher's row, not the round that published. A round started outside the watcher after the withdrawal is therefore not told apart: its published verdict does not refuse the command either.
 
-A head that still waits for a boot retry is not asked about its verdict and gets neither ask: the command only makes it due and runs the tick, with or without a row.
+A head that still waits for a boot retry gets neither ask: the command only makes it due and runs the tick, with or without a row (`ParkedHeads::alreadyAsked()`). Its verdict is read only when the row carries `retry_requested` from before the failed boot. A verdict that ends that ask (below) is then the refusal `verdictStands`, because the promised boot would start no round.
 
 For any other head, in one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
 
@@ -759,13 +770,17 @@ In that tick an ended row with `retry_requested` counts as replaceable, like a s
 
 A head the lane does not admit, for example because it conflicts with main, is not booted and keeps the flag, so it boots once and gets its round when the lane admits it ([Boot step](boot-step.md#in-the-watcher), issue #6003).
 
-Every row with the flag is checked, a stale one too. A verdict that stands clears the flag and starts nothing; otherwise the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
+Every row with the flag is checked, a stale one too. A verdict that stands starts nothing and clears the flag, except on a withdrawn round (below). A withdrawn verdict keeps the ask (`HeadVerdict::leavesAnAskedRetryOpen()`, issue #6132), because a boot that failed after the ask withdrew it, and the head would be left without a review.
+
+When the start goes ahead, the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
+
+A withdrawn round (`StartedRound::withdrawalWasRequested()`) keeps the flag also when a standing verdict stops the start. Its row is stale and so replaceable without the flag, and the promised boot stays owed in the ledger, because neither a round nor a hand-back follows it. The flag therefore makes every later tick and command read the verdict again. They start nothing while it stands; once it is withdrawn too, the next command starts the round.
 
 After the tick, the command reads the project's recorded listing again and refuses a pull request it no longer lists (`notOpen`) or lists on another head (`headMoved`), because the tick listed the forge after the command's first read.
 
-It then reads the row again: a new round id is started. A head that is parked for its boot now is the refusal `headNotBooted`, because no later tick starts it. After an ask on the row, a cleared flag on the old round is the refusal `verdictPublishedSince`. Anything else waits for a later tick.
+It then reads the row again: a new round id is started. A head that is parked for its boot now is the refusal `headNotBooted`, because no later tick starts it. After an ask on the row, a cleared flag on the old round, or a verdict that ends the ask, is the refusal `verdictPublishedSince`. Anything else waits for a later tick.
 
-Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick).
+Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick). `WatchTickWithFailedBootTest` covers an asked retry whose boot meets a refused download: asked once, asked again, stopped by another review's verdict, and asked again after that stop.
 
 ### Verdict identity
 
@@ -879,7 +894,7 @@ A failure of one is logged (`The owner decision on {change} of {project} was not
 
 A head costs its comment and review reads, and the edit read of a send-back comment, only when `OwnerDecisionReads` says it is due. A comment or review moves the pull request's update time, so a head read at its listed time is read again only when that time moves, or after `SETTLED_SECONDS` (600 seconds).
 
-A head updated less than `QUIET_SECONDS` (120 seconds) ago stays due, because two decisions can share one second. So does one whose decision met a busy lock. The due times are in the cache pool `intakt.watcher.owner_decision_reads` (`cache.app`); a cleared pool only reads each head once more. The ledger is read only when the forge gives a decision or a void.
+A head whose read began less than `QUIET_SECONDS` (120 seconds) after its update stays due, because two decisions can share one second. So does one whose decision met a busy lock. The due times are in the cache pool `intakt.watcher.owner_decision_reads` (`cache.app`); a cleared pool only reads each head once more. The ledger is read only when the forge gives a decision or a void.
 
 A tick that starts while the network is offline skips all of this, the status pass included ([Network outages](network-outages.md#the-watcher-waits-while-offline)).
 
