@@ -759,7 +759,9 @@ In that tick an ended row with `retry_requested` counts as replaceable, like a s
 
 A head the lane does not admit, for example because it conflicts with main, is not booted and keeps the flag, so it boots once and gets its round when the lane admits it ([Boot step](boot-step.md#in-the-watcher), issue #6003).
 
-Every row with the flag is checked, a stale one too. A verdict that stands starts nothing and clears the flag, except on a withdrawn round (below). A withdrawn verdict keeps the ask (`HeadVerdict::leavesAnAskedRetryOpen()`, issue #6132), because a boot that failed after the ask withdrew it, and the head would be left without a review. While the ask stays, the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
+Every row with the flag is checked, a stale one too. A verdict that stands starts nothing and clears the flag, except on a withdrawn round (below). A withdrawn verdict keeps the ask (`HeadVerdict::leavesAnAskedRetryOpen()`, issue #6132), because a boot that failed after the ask withdrew it, and the head would be left without a review.
+
+When the start goes ahead, the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
 
 A withdrawn round (`StartedRound::withdrawalWasRequested()`) keeps the flag also when a standing verdict stops the start. Its row is stale and so replaceable without the flag, and the promised boot stays owed in the ledger, because neither a round nor a hand-back follows it. The flag therefore makes every later tick and command read the verdict again. They start nothing while it stands; once it is withdrawn too, the next command starts the round.
 

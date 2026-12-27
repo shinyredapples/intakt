@@ -140,7 +140,9 @@ The promise counts against the same budget. A head whose retries ran out is ther
 
 A head that still waits for a boot retry (`BootRetries` answers `Owed`: an earlier ask, or a retry Intakt promised itself) gets no second ask. The command only makes it due and runs the tick, and the retry keeps its time. It never sets `retry_requested`.
 
-That flag may be set already: someone asked for a [review retry](forge-contract.md#retrying-a-review), and the boot before the fresh round met a refused download (issue #6132). The failed boot then withdraws the old round, which publishes a `failure`. The flag outlives that withdrawal, so the promised boot, once it passes, starts one fresh round. Only a published verdict that still stands, other than `error`, stops the round. The command refuses with it during the wait and after the promised boot, because the flag then stays on the withdrawn round.
+That flag may be set already: someone asked for a [review retry](forge-contract.md#retrying-a-review), and the boot before the fresh round met a refused download (issue #6132). The failed boot then withdraws the old round, which publishes a `failure`. The flag outlives that withdrawal, so the promised boot, once it passes, starts one fresh round.
+
+Only a published verdict that still stands, other than `error`, stops the round. The command refuses with it during the wait and after the promised boot, because the flag then stays on the withdrawn round.
 
 `HeadLocks::whileFree()` writes the ask under the lock a tick holds while it settles the head. Otherwise a tick that boots the head right then would write its hand-back after the ask and end it. A lock that is taken refuses the command.
 
