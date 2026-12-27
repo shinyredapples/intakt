@@ -83,7 +83,9 @@ Otherwise another caller refreshed it already, and the kept login is copied as i
 
 The same read rule applies to a `codex` `changes` whose findings are each a P3 or a search target (`name`, `file` or `test`), which `Verdict::mayCountAsApproval()` also accepts, because a refuted claim can let it count as approval.
 
-**The same errors in a review job** (#5982). No platform sees a job's CLI, so `CodexCliAccountErrors` matches its messages against `CodexAccountFailure`, stores the same kind of cooldown and returns the same typed error. For a spent plan it also hands on the message and the job's start, because the reset named there can end the cooldown (#5983, #6086, see "Limit marks" below). The reviewer then goes to a substitute or another account, or waits, as after a call in the app's own process ([Review job](review-job.md#account-errors-of-a-job)).
+**The same errors in a review job** (#5982). No platform sees a job's CLI, so `CodexCliAccountErrors` matches its messages against `CodexAccountFailure`, stores the same kind of cooldown and returns the same typed error.
+
+For a spent plan it also hands on the message and the job's start, because the reset named there can end the cooldown (#5983, #6086, see "Limit marks" below). The reviewer then goes to a substitute or another account, or waits, as after a call in the app's own process ([Review job](review-job.md#account-errors-of-a-job)).
 
 A `claude_code` job whose result names a spent plan in its own `api_error` value cools its account down the same way, through `coolDownUntilPlanResets()` with the result's text and the job's start (#5990, #5983, #6086, `JobAccountErrors`).
 
