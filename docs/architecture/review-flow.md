@@ -452,6 +452,8 @@ A reviewer's later review of a change is shown only the delta from the head it l
 
 `ReReviewScope::of()` also keeps the whole diff when the lane's part of the delta is empty, because an approval must cite a changed line, or not shorter than the whole diff. The Technical writer's docs part is cut from the delta the same way as from the whole diff.
 
+The options git writes the delta with are `Plugin/Forge/Contract/GitDiffFormat::PATCH`, the ones the local forge writes the whole diff with and a [catch-up review](review-rounds.md) reads the landed change with, so a reviewer reads one form.
+
 A delta shorter than the whole diff stays scoped, even when it is close in size. The delta has no size limit of its own: `ReviewerPrompt` cuts whichever diff the reviewer is shown with the same `PromptCut`.
 
 `ReviewerPrompt`, through `ReReviewMessages`, then names the diff "The delta since your last review:" and adds `RE_REVIEW_INTRO` with the earlier verdict fenced as `UntrustedSource::EarlierVerdict` ([Reviewer agent](reviewer-agent.md)).
@@ -1285,7 +1287,7 @@ A send-back recorded before a voided approval stands again. An approval line of 
 
 Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed, and wait again when the approval is voided ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
-A send-back of a task's head makes it a sent-back rework, with the note fenced for the Developer ([Rework](build-rework.md#the-owners-send-back), issue #6024); one of the Maintainer's own pull request is recorded, and `intakt:maintainer:sent-back` prints it with the note fenced (issue #6025). A head that waited on the owner reads as in review while its send-back stands. A head without open owner findings or an owner ask keeps its status.
+A send-back of a task's head makes it a sent-back rework, with the note fenced for the Developer ([Rework](build-rework.md#the-owners-send-back), issue #6024); one of the Maintainer's own pull request is recorded, and `intakt:maintainer:sent-back` prints it with the note fenced (issue #6025). Landing [refuses a sent-back head](merge.md#a-head-the-owner-sent-back) (issue #6098). A head that waited on the owner reads as in review while its send-back stands. A head without open owner findings or an owner ask keeps its status.
 
 Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
 
