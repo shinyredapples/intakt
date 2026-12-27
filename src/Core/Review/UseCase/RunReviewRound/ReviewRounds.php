@@ -167,7 +167,7 @@ final readonly class ReviewRounds
     /**
      * @param array<string, true> $roundIds
      *
-     * @return list<array{string, string}> project and canonical change, each pair once
+     * @return list<array{string, string}>
      */
     public function changesOf(array $roundIds): array
     {

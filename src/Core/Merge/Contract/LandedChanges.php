@@ -6,7 +6,7 @@ namespace Intakt\Core\Merge\Contract;
 
 interface LandedChanges
 {
-    // A change the forge lists matches however its pull request address is spelled.
+    // Matched however the pull request address is spelled, because the forge and the review rounds spell it differently.
     /**
      * @return list<ChangeLanded>
      */

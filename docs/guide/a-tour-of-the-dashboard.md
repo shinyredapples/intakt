@@ -59,6 +59,8 @@ With the live connection down, a list still shows everything written down. A run
 
   Add `?project=name` to the address to pick that project in the project filter at the top (see below). Click anywhere on a row to open its review. The round's long id is in small type under the row; click it once to select it for copying.
 
+  **Merged at the review budget** is a table above the rounds. A change gets only so many reviewed versions. When they are used up and nothing proven and risky is left, it merges with the other findings still open. The table lists each such merge once it has happened, newest first. It is for your information: you have nothing to approve.
+
   Above the rounds, under "Pull requests that failed", a card for each pull request that failed when Intakt last tried it names it, says whether Intakt waits to retry or handed it to the Maintainer, then why it failed (in red), how often in a row, and the next try; a card saying "CI cancelled" gives the recorded reason instead. It goes once its pull request moves on or closes.
 
   At the top, "Forge budget this hour" shows, for each GitHub installation, how many calls Intakt has used and has left this hour, and says when the reserve is in force, that is when Intakt holds back its routine reads so the calls it cannot do without still have room.
