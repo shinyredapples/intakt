@@ -233,8 +233,9 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
 
     public function testAnOwnerApprovalDoesNotTakeAHeadWithAnOwnerFindingFromTheMaintainer(): void
     {
+        $findings = [$this->ownerFinding(), $this->p1(self::REVIEWED_FILE, 'The bus loses the order.')];
         $this->sameP1OnHeads(1, 2);
-        $this->rejected(3, $this->p1(self::REVIEWED_FILE, 'The bus loses the order.'), $this->ownerFinding());
+        $this->rejected(3, ...$findings);
         $this->review->list(self::PULL, LandingRig::THIRD);
         $this->ownerDecided(LedgerEventKind::OwnerApprovedHead);
 

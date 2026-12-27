@@ -70,14 +70,14 @@ final class RetryFailedHandOffTest extends TestCase
         yield 'a hand-off whose retries are used up' => [new Envelope(self::handOff(), [$received, new FailedHandOffs(2)]), self::refused()];
     }
 
-    private static function handOff(): HandBudgetHeadToLanding
-    {
-        return new HandBudgetHeadToLanding('round', new DateTimeImmutable('2026-12-22 09:00:00Z'));
-    }
-
     private static function refused(): LandingNotChanged
     {
         return LandingNotChanged::of('alpha', new RuntimeException('the queue refused the job'));
+    }
+
+    private static function handOff(): HandBudgetHeadToLanding
+    {
+        return new HandBudgetHeadToLanding('round', new DateTimeImmutable('2026-12-22 09:00:00Z'));
     }
 
     private function failureOf(Envelope $envelope, Throwable $failure): HandlerFailedException
