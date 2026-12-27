@@ -37,27 +37,42 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
 
     public function testAResetDropsATriggerATestLeftBehind(): void
     {
-        $this->connection()->executeStatement(sprintf('CREATE TRIGGER cooldown_no_delete BEFORE DELETE ON budget_account_cooldown %s', $this->onSqlite()
-            ? "BEGIN SELECT RAISE(ABORT, 'kept'); END"
-            : "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'kept'"));
+        if ($this->onPostgresql()) {
+            $this->connection()->executeStatement("CREATE OR REPLACE FUNCTION pg_temp.keep_cooldown() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'kept'; END $$");
+        }
+        $this->connection()->executeStatement(sprintf('CREATE TRIGGER cooldown_no_delete BEFORE DELETE ON budget_account_cooldown %s', match (true) {
+            $this->onSqlite() => "BEGIN SELECT RAISE(ABORT, 'kept'); END",
+            $this->onPostgresql() => 'FOR EACH ROW EXECUTE FUNCTION pg_temp.keep_cooldown()',
+            default => "FOR EACH ROW SIGNAL SQLSTATE '45000' SET MESSAGE_TEXT = 'kept'",
+        }));
         $this->writeCooldown();
 
         EmptyDatabase::rowsIn(self::getContainer());
 
         self::assertEquals(0, $this->connection()->fetchOne('SELECT COUNT(*) FROM budget_account_cooldown'));
-        self::assertEquals(0, $this->connection()->fetchOne($this->onSqlite()
-            ? "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'"
-            : 'SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()'));
+        self::assertEquals(0, $this->connection()->fetchOne(match (true) {
+            $this->onSqlite() => "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger'",
+            $this->onPostgresql() => 'SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = current_schema()',
+            default => 'SELECT COUNT(*) FROM information_schema.triggers WHERE trigger_schema = DATABASE()',
+        }));
     }
 
     public function testAResetLeavesForeignKeyChecksAsTheyWere(): void
     {
-        foreach ([0, 1] as $enforced) {
-            $this->connection()->executeStatement(sprintf($this->onSqlite() ? 'PRAGMA foreign_keys = %d' : 'SET SESSION foreign_key_checks = %d', $enforced));
+        // By the role on PostgreSQL, because its foreign key checks are triggers and only the replica role turns them off.
+        [$values, $set, $read] = match (true) {
+            $this->onSqlite() => [[0, 1], 'PRAGMA foreign_keys = %s', 'PRAGMA foreign_keys'],
+            $this->onPostgresql() => [['replica', 'origin'], 'SET session_replication_role = %s', 'SHOW session_replication_role'],
+            default => [[0, 1], 'SET SESSION foreign_key_checks = %s', 'SELECT @@SESSION.foreign_key_checks'],
+        };
+
+        foreach ($values as $enforced) {
+            $this->connection()->executeStatement(sprintf($set, $enforced));
+            $this->writeCooldown();
 
             EmptyDatabase::rowsIn(self::getContainer());
 
-            self::assertEquals($enforced, $this->connection()->fetchOne($this->onSqlite() ? 'PRAGMA foreign_keys' : 'SELECT @@SESSION.foreign_key_checks'));
+            self::assertEquals($enforced, $this->connection()->fetchOne($read));
         }
     }
 
@@ -69,7 +84,7 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
         $this->unmarkTheBuiltSchema();
         if (!$this->onSqlite()) {
             self::assertSame($mapped, $this->mark());
-            $this->connection()->executeStatement("ALTER TABLE watcher_boot_result COMMENT = 'kept'");
+            $this->commentOnTheTable('kept');
         }
 
         EmptyDatabase::rowsIn(self::getContainer());
@@ -79,20 +94,34 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        if ($this->connection()->getDatabasePlatform() instanceof PostgreSQLPlatform) {
-            self::markTestSkipped('PostgreSQL rebuilds the schema for every test.');
-        }
-
         EmptyDatabase::rowsIn(self::getContainer());
     }
 
-    // SQLite counts its schema changes. MySQL and MariaDB do not, so a table gets a comment the mapping does not have, remembered as part of the schema: only a rebuild can remove it.
+    private function onPostgresql(): bool
+    {
+        return $this->connection()->getDatabasePlatform() instanceof PostgreSQLPlatform;
+    }
+
+    private function connection(): Connection
+    {
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(Connection::class, $connection);
+
+        return $connection;
+    }
+
+    private function onSqlite(): bool
+    {
+        return $this->connection()->getDatabasePlatform() instanceof SQLitePlatform;
+    }
+
+    // SQLite counts its schema changes. The servers do not, so a table gets a comment the mapping does not have, remembered as part of the schema: only a rebuild can remove it.
     private function markTheBuiltSchema(): mixed
     {
         if (!$this->onSqlite()) {
             $entities = $this->entities();
-            $this->connection()->executeStatement("ALTER TABLE watcher_boot_result COMMENT = 'kept'");
-            new KeptMysqlSchema($this->connection(), new SchemaTool($entities)->getCreateSchemaSql($entities->getMetadataFactory()->getAllMetadata()))->remember();
+            $this->commentOnTheTable('kept');
+            EmptyDatabase::keptSchema($this->connection(), new SchemaTool($entities)->getCreateSchemaSql($entities->getMetadataFactory()->getAllMetadata()))->remember();
             self::assertSame('kept', $this->mark());
         }
 
@@ -108,31 +137,25 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
 
     private function mark(): mixed
     {
-        return $this->connection()->fetchOne($this->onSqlite()
-            ? 'PRAGMA schema_version'
-            : "SELECT table_comment FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'watcher_boot_result'");
+        return $this->connection()->fetchOne(match (true) {
+            $this->onSqlite() => 'PRAGMA schema_version',
+            $this->onPostgresql() => "SELECT COALESCE(obj_description('watcher_boot_result'::regclass, 'pg_class'), '')",
+            default => "SELECT table_comment FROM information_schema.tables WHERE table_schema = DATABASE() AND table_name = 'watcher_boot_result'",
+        });
     }
 
     // The remembered schema has the mark, so the reset meets another one and rebuilds.
     private function unmarkTheBuiltSchema(): void
     {
         if (!$this->onSqlite()) {
-            $this->connection()->executeStatement("ALTER TABLE watcher_boot_result COMMENT = ''");
+            $this->commentOnTheTable('');
             EmptyDatabase::rowsIn(self::getContainer());
         }
     }
 
-    private function connection(): Connection
+    private function commentOnTheTable(string $comment): void
     {
-        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
-        self::assertInstanceOf(Connection::class, $connection);
-
-        return $connection;
-    }
-
-    private function onSqlite(): bool
-    {
-        return $this->connection()->getDatabasePlatform() instanceof SQLitePlatform;
+        $this->connection()->executeStatement(sprintf($this->onPostgresql() ? "COMMENT ON TABLE watcher_boot_result IS '%s'" : "ALTER TABLE watcher_boot_result COMMENT = '%s'", $comment));
     }
 
     private function entities(): EntityManagerInterface

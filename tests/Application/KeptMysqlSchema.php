@@ -6,10 +6,8 @@ namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
-use Symfony\Component\Filesystem\Exception\IOException;
-use Symfony\Component\Filesystem\Filesystem;
 
-final readonly class KeptMysqlSchema
+final readonly class KeptMysqlSchema implements KeptSchema
 {
     /**
      * @param list<string> $mapping
@@ -18,7 +16,6 @@ final readonly class KeptMysqlSchema
     {
     }
 
-    // Read from the server, because a test may have altered a table, added a trigger or left a table behind, and only a rebuild undoes that.
     /**
      * @return array<string, string>
      */
@@ -35,26 +32,17 @@ final readonly class KeptMysqlSchema
         return $definitions;
     }
 
-    // A file that is missing, unreadable or left by another server only costs a rebuild, because it is compared with what the server holds now.
     /**
      * @param array<string, string> $definitions
      */
     public function isTheOneLastBuilt(array $definitions): bool
     {
-        try {
-            return new Filesystem()->readFile($this->fingerprintFile()) === $this->fingerprint($definitions);
-        } catch (IOException) {
-            return false;
-        }
+        return $this->file()->holds($this->fingerprint($definitions));
     }
 
     public function remember(): void
     {
-        try {
-            new Filesystem()->dumpFile($this->fingerprintFile(), $this->fingerprint($this->definitions()));
-        } catch (IOException) {
-            // Not a failed test, because a fingerprint that was not written only makes the next reset rebuild.
-        }
+        $this->file()->write($this->fingerprint($this->definitions()));
     }
 
     // Truncated, because a delete leaves marked rows whose gap locks the lock tests would meet; only tables a test used, because a truncate costs about as much as creating the table.
@@ -80,12 +68,9 @@ final readonly class KeptMysqlSchema
         return $this->connection->getDatabasePlatform()->quoteSingleIdentifier($table);
     }
 
-    // A file and not a table, because an account may have rights on its test database only and a table there would show up in every comparison of the schema with the mapping.
-    private function fingerprintFile(): string
+    private function file(): SchemaFingerprintFile
     {
-        $database = $this->connection->fetchNumeric('SELECT @@hostname, @@port, DATABASE()');
-
-        return sprintf('%s/intakt-kept-schema-%s', sys_get_temp_dir(), hash('sha256', json_encode($database, JSON_THROW_ON_ERROR)));
+        return new SchemaFingerprintFile($this->connection->fetchNumeric('SELECT @@hostname, @@port, DATABASE()'));
     }
 
     /**
