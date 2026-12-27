@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Throwable;
 
 // Decides and records only, because the command builds and hands over around it: nothing here merges, reviews, labels or schedules (#4394, D5).
@@ -38,6 +39,7 @@ final readonly class DecideRework
         private PushedHeadSizing $sizing,
         private BlockerMergeRequests $blockerMerges,
         private RedHeadBehindMain $redHeads,
+        private RunningReworks $running,
     ) {
     }
 
@@ -178,22 +180,7 @@ final readonly class DecideRework
         try {
             $this->confirmUnmoved($request, $change);
 
-            // Before every other answer, because a head past the split tier goes to the Maintainer for a split: it spends no run, starts no job and is never held (docs/design/05-architecture/07-reviews.md).
-            if (!$this->withinSizeLimit($request, $change)) {
-                return $this->refusedPastSplitTier($request, $change);
-            }
-
-            // Before nothing_to_rework and the run limit, because a later approval leaves the hand-over in force and no build starts while that head is the latest (docs/design/05-architecture/07-reviews.md#review-convergence).
-            if ($this->handedOverAtReviewBudget($request, $change)) {
-                return $this->refusedAtReviewBudget($request, $change);
-            }
-
-            // Under the lock a release takes, before the run count, so a held head uses up no run and a hold released meanwhile is read whole.
-            if ($this->holds->isHeld($request->project, $change)) {
-                return $this->refuse($request, $change, ReworkRefusal::Held);
-            }
-
-            return $decision();
+            return $this->unlessItsHeadIsBuilt($request, $change, $decision);
         } finally {
             $lock->release();
         }
@@ -212,6 +199,63 @@ final readonly class DecideRework
         if (!$current instanceof OpenChange || !ChangeAddress::sameChange($current->id->value, $checked->id->value) || !$current->head->equals($checked->head)) {
             throw ReworkNotDecided::moved($request);
         }
+    }
+
+    // Before every other answer, because a refusal at a limit would hand the task over while its last run still builds; only an accepted run keeps the lock.
+    /**
+     * @param Closure(): ReworkDecision $decision
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ReworkNotDecided
+     */
+    private function unlessItsHeadIsBuilt(ReworkRequest $request, OpenChange $change, Closure $decision): ReworkDecision
+    {
+        $run = $this->running->start($request, $change);
+
+        if (!$run instanceof LockInterface) {
+            return $this->refuse($request, $change, ReworkRefusal::AlreadyRunning);
+        }
+
+        $accepted = false;
+
+        try {
+            $decided = $this->unlessStopped($request, $change, $decision);
+            $accepted = !$decided->refusal instanceof ReworkRefusal;
+
+            return $accepted ? $decided->holdingItsHead($run) : $decided;
+        } finally {
+            if (!$accepted) {
+                $run->release();
+            }
+        }
+    }
+
+    /**
+     * @param Closure(): ReworkDecision $decision
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ReworkNotDecided
+     */
+    private function unlessStopped(ReworkRequest $request, OpenChange $change, Closure $decision): ReworkDecision
+    {
+        // First, because a head past the split tier goes to the Maintainer for a split: it spends no run, starts no job and is never held (docs/design/05-architecture/07-reviews.md).
+        if (!$this->withinSizeLimit($request, $change)) {
+            return $this->refusedPastSplitTier($request, $change);
+        }
+
+        // Before nothing_to_rework and the run limit, because a later approval leaves the hand-over in force and no build starts while that head is the latest (docs/design/05-architecture/07-reviews.md#review-convergence).
+        if ($this->handedOverAtReviewBudget($request, $change)) {
+            return $this->refusedAtReviewBudget($request, $change);
+        }
+
+        // Under the lock a release takes, before the run count, so a held head uses up no run and a hold released meanwhile is read whole.
+        if ($this->holds->isHeld($request->project, $change)) {
+            return $this->refuse($request, $change, ReworkRefusal::Held);
+        }
+
+        return $decision();
     }
 
     // Undecided when the head cannot be measured or a push replaced it, because it may be past the split tier.
