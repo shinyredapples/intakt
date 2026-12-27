@@ -10,7 +10,7 @@ use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\HeldLogin;
 use Intakt\Core\Job\Contract\VendorLimit;
 
-// Reads Squid's native access log format (https://wiki.squid-cache.org/Features/LogFormat) and the limit lines of the login gateway beside it, because that is what the proxy's container writes.
+// Reads Squid's native access log format (https://wiki.squid-cache.org/Features/LogFormat) and the login gateway's lines about the account beside it, because that is what the proxy's container writes.
 final readonly class EgressLog
 {
     // The last lines only, because the job decides how much the proxy logs and the orchestrator holds the log in memory.
@@ -25,21 +25,24 @@ final readonly class EgressLog
     private const string REFUSAL = '#^\d+\.\d{3} +-?\d+ +\S+ +TCP_DENIED/\d{3} +\d+ +([A-Z]+) +([\x21-\x7E]+) #m';
 
     // A line of its own from its start, because Squid starts each of its lines with a time and encodes a line end in what the job asked for.
-    private const string LIMIT = '/^login gateway: the vendor (?:limits the account (?:until (?<end>\d{1,11})|with no end named)|(?<over>answers the account again))$/m';
+    private const string STANDING = '/^login gateway: the vendor (?:(?<limited>limits the account (?:until (?<end>\d{1,11})|with no end named))|(?<rejected>rejects the login of the account)|answers the account again)$/m';
 
-    // The last word of the job's login gateway (docker/egress-proxy/login-gateway.mjs), because the vendor can answer the account again after a short limit.
     public function limitIn(string $log): ?VendorLimit
     {
-        preg_match_all(self::LIMIT, $log, $lines, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
-        $last = array_last($lines);
+        $last = $this->lastStandingIn($log);
 
-        if (null === $last || null !== $last['over']) {
+        if (null === ($last['limited'] ?? null)) {
             return null;
         }
 
         $end = null === $last['end'] ? null : DateTimeImmutable::createFromFormat('U', $last['end'], new DateTimeZone('UTC'));
 
         return new VendorLimit($end instanceof DateTimeImmutable ? $end : null);
+    }
+
+    public function rejectsTheLoginIn(string $log): bool
+    {
+        return null !== ($this->lastStandingIn($log)['rejected'] ?? null);
     }
 
     /**
@@ -57,5 +60,17 @@ final readonly class EgressLog
         }
 
         return array_slice(array_values($refusals), 0, self::MAX_REFUSALS);
+    }
+
+    // The last word of the job's login gateway (docker/egress-proxy/login-gateway.mjs), because the vendor can answer the account again after a short limit or a passing rejection.
+    /**
+     * @return array{limited: string|null, end: string|null, rejected: string|null}|null
+     */
+    private function lastStandingIn(string $log): ?array
+    {
+        preg_match_all(self::STANDING, $log, $lines, PREG_SET_ORDER | PREG_UNMATCHED_AS_NULL);
+        $last = array_last($lines);
+
+        return null === $last ? null : ['limited' => $last['limited'], 'end' => $last['end'], 'rejected' => $last['rejected']];
     }
 }

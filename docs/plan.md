@@ -685,10 +685,16 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
 - **Waits for:** T65. **Size:** M. **Labels:** `class:core`, `priority:high`.
 
 ### T66 Catch-up reviews
-- **Description:** When the T14 substitution replaced a reviewer whose vendor was out, the merge records an owed catch-up review; when that vendor has room again, catch-ups run one at a time, merges touching sensitive paths first, then oldest, never ahead of a live head waiting for that reviewer ([Reviews](design/05-architecture/07-reviews.md)). The record is written before the publish, so a crash neither loses nor doubles a catch-up. A rejecting catch-up files a task naming the merged pull request, with the review inside an external block, redacted and scanned like review text (a hit files nothing and is a failed catch-up); the task inherits no steering label and is built only once a person labels it. An approval's follow-ups go to the follow-up inbox. A catch-up that returns `blocked` or no valid verdict is retried once on another account of the same vendor, then handed to the maintainer agent, and given up after three attempts with one owner notice. Each catch-up's state is on the dashboard.
+- **Description:** When the T14 substitution replaced a reviewer whose vendor was out, the round records an owed catch-up review, and the landing of its head makes it due. When that vendor has room again, catch-ups run one at a time, merges touching sensitive paths first, then oldest, never ahead of a live head waiting for that reviewer ([Reviews](design/05-architecture/07-reviews.md)). The record is written before the publish, so a crash neither loses nor doubles a catch-up.
+
+  A rejecting catch-up files a task naming the merged pull request, with the review inside an external block, redacted and scanned like review text (a hit files nothing and is a failed catch-up); the task inherits no steering label and is built only once a person labels it.
+
+  This task does not build the follow-up inbox. Until it exists, an approval's follow-ups are kept with the catch-up's record in the ledger and shown with its state on the dashboard, and no issue is filed for them.
+
+  A catch-up that returns `blocked` or no valid verdict is retried once on another account of the same vendor, then handed to the maintainer agent, and given up after three attempts with one owner notice. Each catch-up's state is on the dashboard.
 - **Reference:** `test_gpt_substitute.py` (the substitute's verdict counts and the head merges; a rejection beside an out vendor goes to the builder without a substitute; a crash retry finds only its own issue), `test_reviewer_accounts.py`.
-- **Acceptance:** each case above; a rejecting catch-up files one task that stays unbuilt until it is labelled; a secret-scan hit files nothing; a catch-up's follow-ups reach the inbox; the failed path ends in one notice.
-- **Evidence:** a catch-up run after a substituted merge on the test repository.
+- **Acceptance:** each case above; a rejecting catch-up files one task that stays unbuilt until it is labelled; a secret-scan hit files nothing; an approving catch-up's follow-ups are kept with its record and shown with its state; the failed path ends in one notice.
+- **Evidence:** the path from a substituted merge to its catch-up run, with recorded forge answers and scripted reviewer answers; a live run on the test repository (owner).
 - **Waits for:** T62. **Size:** M. **Labels:** `class:core`, `priority:normal`.
 
 ### T67 Hand-overs, causes and notices

@@ -9,6 +9,7 @@ use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressRefusal;
 use Intakt\Core\Job\Contract\JobId;
 use Intakt\Core\Job\Contract\JobSpec;
+use SensitiveParameter;
 use Symfony\Component\Clock\ClockInterface;
 use Throwable;
 
@@ -22,13 +23,14 @@ final readonly class EgressProxy
     public function __construct(
         private DockerEngine $engine,
         private EgressProxyDefinition $definition,
+        private EgressProxyImage $image,
         private EgressLog $log,
         private JobLedger $ledger,
         private ClockInterface $clock,
     ) {
     }
 
-    // Each resource is removed by the id its create returned and only once that create succeeded, so a create the engine refuses for a name another install uses never removes that install's resource; the proxy and the job attach by that id too, because the engine does not keep network names unique.
+    // The image comes first, so a build that fails or takes minutes leaves no network behind. Each resource is removed by the id its create returned and only once that create succeeded, so a create the engine refuses for a name another install uses never removes that install's resource; the proxy and the job attach by that id too, because the engine does not keep network names unique.
     /**
      * @param Closure(EgressRoute): ContainerEnd $run
      */
@@ -38,10 +40,11 @@ final readonly class EgressProxy
             return $run(EgressRoute::none());
         }
 
+        $image = $this->image->ready();
         $networkId = $this->engine->createNetwork($this->networkOf($spec->id), $spec->id);
 
         try {
-            $result = $this->throughProxy($spec, $networkId, $run);
+            $result = $this->throughProxy($spec, $this->definition->of($spec, $networkId, $image), fn (): ContainerEnd => $run($this->routeOn($networkId)));
             // Boundary: the run's own failure, rethrown after a network cleanup that cannot replace it.
         } catch (Throwable $failure) {
             $this->removeNetworkAfterFailure($networkId);
@@ -59,23 +62,31 @@ final readonly class EgressProxy
         return 'intakt-job-'.$job->value;
     }
 
+    private function routeOn(string $network): EgressRoute
+    {
+        return EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT));
+    }
+
     // The log is read before the proxy is removed, because the engine keeps it only as long as the proxy.
     /**
-     * @param Closure(EgressRoute): ContainerEnd $run
+     * @param array<string, mixed>    $definition
+     * @param Closure(): ContainerEnd $run
      */
-    private function throughProxy(JobSpec $spec, string $network, Closure $run): ContainerEnd
+    private function throughProxy(JobSpec $spec, #[SensitiveParameter] array $definition, Closure $run): ContainerEnd
     {
         $proxy = $this->proxyOf($spec->id);
-        $proxyId = $this->engine->create($proxy, $this->definition->of($spec, $network));
+        $proxyId = $this->engine->create($proxy, $definition);
 
         try {
             $this->engine->start($proxyId);
             $this->awaitHealthy($proxy);
-            $ended = $run(EgressRoute::through($network, sprintf('http://%s:%d', EgressProxyDefinition::ALIAS, EgressProxyDefinition::PORT)));
+            $ended = $run();
 
             $log = $this->engine->logs($proxy, EgressLog::LINES);
 
-            return $ended->withEgressRefusals($this->recordedRefusals($spec, $log))->limitedBy($this->log->limitIn($log));
+            $read = $ended->withEgressRefusals($this->recordedRefusals($spec, $log))->limitedBy($this->log->limitIn($log));
+
+            return $this->log->rejectsTheLoginIn($log) ? $read->withItsLoginRejected() : $read;
         } finally {
             $this->engine->remove($proxyId);
         }

@@ -663,9 +663,10 @@ final readonly class RoundFixture
         Assert::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::OwnerAsked, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)))->succeeded());
     }
 
-    public function recordingLedger(): RoundLedger
+    // Over another ledger when a test hands one in, because a test of a refused record scripts the refusal there.
+    public function recordingLedger(?Ledger $ledger = null): RoundLedger
     {
-        return $this->roundLedger($this->ledger);
+        return $this->roundLedger($ledger ?? $this->ledger);
     }
 
     public function ledgerPayloads(): LedgerPayloads

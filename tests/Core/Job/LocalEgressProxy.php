@@ -12,7 +12,7 @@ use Symfony\Component\Process\Process;
 // The egress proxy's own entrypoint and login gateway on this machine, before a local stand-in for the vendor; only Squid is a stand-in too, because no test machine needs one installed.
 final readonly class LocalEgressProxy
 {
-    // Beside the folder and not in it, because the scripted build job removes the folder before each job and the account stays limited; JSON of each limited `Authorization` value and the headers of its 429.
+    // Beside the folder and not in it, because the scripted build job removes the folder before each job and the account stays refused; JSON of each refused `Authorization` value and the headers of its 429, or of another status under `:status`.
     public const string LIMITS = '-limits.json';
 
     private const string IMAGE_DIRECTORY = __DIR__.'/../../../docker/egress-proxy';
