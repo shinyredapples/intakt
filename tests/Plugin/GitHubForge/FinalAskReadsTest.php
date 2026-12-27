@@ -16,7 +16,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 
-// The two answers GitHub gives before the owner is asked: whether the head merges into main, and whether a dependency bot opened its pull request.
+// Whether the head merges into main and whether a dependency bot opened its pull request, because GitHub's answer alone decides both before the owner is asked.
 #[CoversClass(GitHubPullRequestBranches::class)]
 #[CoversClass(GitHubChangeAuthorship::class)]
 #[CoversClass(OutcomeCause::class)]

@@ -66,21 +66,21 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
     // A pull request into another branch than the default one never counts, because `mergeable` speaks of its own base, so its conflict says nothing about main.
     public function conflictsAtHead(string $project, ChangeId $change, CommitId $head): bool
     {
-        [$conflicts, $intoMain] = $this->standingAt($project, $change, $head);
+        ['conflicts' => $conflicts, 'intoMain' => $intoMain] = $this->standingAt($project, $change, $head);
 
         return $conflicts && $intoMain;
     }
 
     public function mergesIntoMain(string $project, ChangeId $change, CommitId $head): bool
     {
-        [$conflicts, $intoMain] = $this->standingAt($project, $change, $head);
+        ['conflicts' => $conflicts, 'intoMain' => $intoMain] = $this->standingAt($project, $change, $head);
 
         return !$conflicts && $intoMain;
     }
 
     // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
     /**
-     * @return array{bool, bool} whether it conflicts with its base, and whether that base is main
+     * @return array{conflicts: bool, intoMain: bool}
      *
      * @throws ChangeNotFound
      */
@@ -94,7 +94,10 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
 
         $answer = $this->openAt($repository->path().'/pulls/'.$address->number, $address->number, $head);
 
-        return [$this->conflictsIn($answer, $address->number), $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch')];
+        return [
+            'conflicts' => $this->conflictsIn($answer, $address->number),
+            'intoMain' => $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch'),
+        ];
     }
 
     /**

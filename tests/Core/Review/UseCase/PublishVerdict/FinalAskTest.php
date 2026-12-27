@@ -11,6 +11,7 @@ use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\ProtectedChanges;
 use Intakt\Core\Git\Contract\ProtectedHeads;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -89,6 +90,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(StoredLatestRoundStatus::class)]
 #[CoversClass(WatchedHeads::class)]
 #[CoversClass(OwnerDecisionLines::class)]
+#[UsesClass(BuildSlots::class)]
 #[UsesClass(OwnerAskNotRecorded::class)]
 #[UsesClass(PublishVerdict::class)]
 #[UsesClass(ChangePublications::class)]
@@ -165,6 +167,21 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([0, [], [self::DEFERRED], ReviewStatus::InReview], $before);
         self::assertSame([1, [[$roundId, 'protected_paths']], [self::DEFERRED, self::WAITS], ReviewStatus::WaitingOnYou], [$this->askComments(), $this->ownerAsks(), $this->descriptions(), $this->shownStatus()]);
         self::assertSame(['pending', 'pending'], $this->states());
+    }
+
+    public function testAHeadThatWaitsForTheOwnerTakesNoBuildSlot(): void
+    {
+        $slots = self::getContainer()->get(BuildSlots::class);
+        $slots->open(1);
+
+        $this->readiness->merges = false;
+        $this->publish($this->approvedRound());
+        $free = [$slots->isFree(1)];
+        $this->readiness->merges = true;
+        $this->passAfterMinutes(5);
+        $free[] = $slots->isFree(1);
+
+        self::assertSame([[true, true], 1, ReviewStatus::WaitingOnYou], [$free, $this->askComments(), $this->shownStatus()]);
     }
 
     public function testAHeadThatStaysUnreadyIsLookedAtEveryFiveMinutesAndWrittenToOnce(): void
@@ -296,10 +313,10 @@ final class FinalAskTest extends KernelTestCase
     public function testAnApprovalWithdrawnAfterTheRequestWaitsAgainWithoutASecondRequest(): void
     {
         $this->publish($this->approvedRound());
-        $this->ownerDecides(OwnerDecisionKind::Approval, '2026-12-20T10:10:00+00:00');
+        $this->ownerDecides(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-20T10:10:00+00:00'));
         $approved = $this->shownStatus();
 
-        $this->withdraw('2026-12-20T10:20:00+00:00');
+        $this->withdraw(new DateTimeImmutable('2026-12-20T10:20:00+00:00'));
         $this->passAfterMinutes(120);
         $this->publish($this->approvedRound());
 
@@ -319,7 +336,7 @@ final class FinalAskTest extends KernelTestCase
     #[DataProvider('earlyAnswers')]
     public function testAHeadTheOwnerAnsweredBeforeTheRequestIsNotAskedAbout(OwnerDecisionKind $kind, ReviewStatus $status): void
     {
-        $this->ownerDecides($kind, '2026-12-20T09:50:00+00:00');
+        $this->ownerDecides($kind, new DateTimeImmutable('2026-12-20T09:50:00+00:00'));
 
         $this->publish($this->approvedRound());
         $this->passAfterMinutes(120);
@@ -329,10 +346,10 @@ final class FinalAskTest extends KernelTestCase
 
     public function testAnEarlyApprovalWithdrawnBeforeAnyRequestIsAskedForOnce(): void
     {
-        $this->ownerDecides(OwnerDecisionKind::Approval, '2026-12-20T09:50:00+00:00');
+        $this->ownerDecides(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-20T09:50:00+00:00'));
         $this->publish($this->approvedRound());
 
-        $this->withdraw('2026-12-20T10:01:00+00:00');
+        $this->withdraw(new DateTimeImmutable('2026-12-20T10:01:00+00:00'));
         $this->passAfterMinutes(5);
         $this->passAfterMinutes(120);
 
@@ -357,7 +374,7 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([1, ['pending'], ReviewStatus::WaitingOnYou], [$this->askComments(), $this->states(), $this->shownStatus()]);
     }
 
-    // The project's quorum decides what an approval is for this head as for any other, and the review comment above the request lists every vote.
+    // Asked although one reviewer is outvoted, because the project's quorum decides what an approval is for this head as for any other.
     public function testAnApprovalByTheProjectsQuorumIsAskedAboutBesideAnOutvotedReviewer(): void
     {
         $finding = new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null);
@@ -392,57 +409,38 @@ final class FinalAskTest extends KernelTestCase
         return $this->judged($roundId, new VerdictPerRole());
     }
 
-    private function roundOf(QuorumPolicy $quorum, string $role, Verdict $verdict): string
-    {
-        return $this->judged($this->fixture->startAtHeadUnder(self::PULL, SampleIdentity::HEAD, $quorum), new VerdictPerRole([$role => $verdict]));
-    }
-
-    private function judged(string $roundId, VerdictPerRole $vendor): string
-    {
-        foreach ($this->fixture->bus->messages as $message) {
-            $this->fixture->deliver($message, $vendor);
-        }
-        foreach ($this->fixture->judgings() as $judging) {
-            $this->fixture->judge($vendor)($judging);
-        }
-
-        return $roundId;
-    }
-
     private function publish(string $roundId, ?Ledger $askLedger = null): void
     {
         $this->deliver(new PublishVerdict($roundId), $askLedger);
     }
 
-    private function deliver(PublishVerdict $publication, ?Ledger $askLedger = null): void
+    private function askComments(): int
     {
-        $ledger = $this->fixture->ledger();
-        $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), new RoundLedgerReading($ledger, $this->fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $mirror = new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), new RecordingStatusLabels(['status:in-review']));
-
-        // On the pinned clock, because the handler stores when the head is looked at again.
-        new PublishVerdictHandler($this->fixture->transactionsAt($this->clock), $this->published(), $verdicts, $this->asks($askLedger), $this->github->forge(), new ChangePublications($this->locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities()))($publication);
+        return count(array_filter($this->bodies(), static fn (string $body): bool => str_starts_with($body, '**Waiting for the owner**')));
     }
 
-    private function asks(?Ledger $askLedger = null): OwnerAsks
+    /**
+     * @return list<array{?string, ?string}>
+     */
+    private function ownerAsks(): array
     {
-        $heads = self::createStub(ProtectedHeads::class);
-        $heads->method('of')->willReturnCallback(fn (string $project, string $head): ProtectedChanges => $this->protectedChanges);
-
-        return $this->readiness->asks($this->fixture, $heads, $askLedger);
+        return array_map(static fn (RecordedEvent $line): array => [PayloadFields::of($line)->text('round'), PayloadFields::of($line)->text('cause')], iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerAsked), false));
     }
 
-    private function published(): PublishedReviews
+    /**
+     * @return list<mixed>
+     */
+    private function descriptions(): array
     {
-        return new PublishedReviews(new ConfiguredProjectModes([]), new HandedOverChanges($this->fixture->ledger()));
+        return array_column(array_column($this->github->writes, 1), 'description');
     }
 
-    private function recovery(): RecoverVerdictPublication
+    private function shownStatus(): ?ReviewStatus
     {
-        return new RecoverVerdictPublication($this->published(), $this->fixture->transactions(), $this->asks(), $this->clock, $this->queue);
+        return $this->fixture->latestStatus()->of('alpha', self::PULL);
     }
 
-    // One watcher pass and the worker that takes what it queued.
+    // A watcher pass together with the worker that takes what it queued, because the pass alone only queues the look.
     private function passAfterMinutes(int $minutes): void
     {
         $this->clock->pinAt($this->after($minutes));
@@ -450,12 +448,12 @@ final class FinalAskTest extends KernelTestCase
         $this->deliverQueued();
     }
 
-    private function deliverQueued(): void
+    /**
+     * @return list<string>
+     */
+    private function states(): array
     {
-        foreach (array_slice($this->queue->queued, $this->delivered) as $publication) {
-            ++$this->delivered;
-            $this->deliver($publication);
-        }
+        return array_values(array_filter(array_column(array_column($this->github->writes, 1), 'state'), is_string(...)));
     }
 
     private function after(int $minutes): string
@@ -463,14 +461,9 @@ final class FinalAskTest extends KernelTestCase
         return $this->start->modify(sprintf('+%d minutes', $minutes))->format(DATE_ATOM);
     }
 
-    private function ownerDecides(OwnerDecisionKind $kind, string $at): void
+    private function recovery(): RecoverVerdictPublication
     {
-        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $this->listedAt(SampleIdentity::HEAD), new OwnerHeadDecision($kind, new DateTimeImmutable($at)));
-    }
-
-    private function withdraw(string $until): void
-    {
-        new WatcherLedger($this->fixture->ledger())->ownerApprovalsVoided('alpha', $this->listedAt(SampleIdentity::HEAD), new DateTimeImmutable($until));
+        return new RecoverVerdictPublication($this->published(), $this->fixture->transactions(), $this->asks(), $this->clock, $this->queue);
     }
 
     private function listedAt(string $head): OpenChange
@@ -489,9 +482,12 @@ final class FinalAskTest extends KernelTestCase
         $this->entities()->flush();
     }
 
-    private function shownStatus(): ?ReviewStatus
+    private function deliverQueued(): void
     {
-        return $this->fixture->latestStatus()->of('alpha', self::PULL);
+        foreach (array_slice($this->queue->queued, $this->delivered) as $publication) {
+            ++$this->delivered;
+            $this->deliver($publication);
+        }
     }
 
     /**
@@ -502,37 +498,58 @@ final class FinalAskTest extends KernelTestCase
         return array_values(array_filter(array_column(array_column($this->github->writes, 1), 'body'), is_string(...)));
     }
 
-    private function askComments(): int
+    private function ownerDecides(OwnerDecisionKind $kind, DateTimeImmutable $at): void
     {
-        return count(array_filter($this->bodies(), static fn (string $body): bool => str_starts_with($body, '**Waiting for the owner**')));
+        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $this->listedAt(SampleIdentity::HEAD), new OwnerHeadDecision($kind, $at));
     }
 
-    /**
-     * @return list<mixed>
-     */
-    private function descriptions(): array
+    private function withdraw(DateTimeImmutable $until): void
     {
-        return array_column(array_column($this->github->writes, 1), 'description');
+        new WatcherLedger($this->fixture->ledger())->ownerApprovalsVoided('alpha', $this->listedAt(SampleIdentity::HEAD), $until);
     }
 
-    /**
-     * @return list<mixed>
-     */
-    private function states(): array
+    private function roundOf(QuorumPolicy $quorum, string $role, Verdict $verdict): string
     {
-        return array_column(array_column($this->github->writes, 1), 'state');
-    }
-
-    /**
-     * @return list<array{?string, ?string}>
-     */
-    private function ownerAsks(): array
-    {
-        return array_map(static fn (RecordedEvent $line): array => [PayloadFields::of($line)->text('round'), PayloadFields::of($line)->text('cause')], iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::OwnerAsked), false));
+        return $this->judged($this->fixture->startAtHeadUnder(self::PULL, SampleIdentity::HEAD, $quorum), new VerdictPerRole([$role => $verdict]));
     }
 
     private function entities(): EntityManagerInterface
     {
         return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    private function judged(string $roundId, VerdictPerRole $vendor): string
+    {
+        foreach ($this->fixture->bus->messages as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+        foreach ($this->fixture->judgings() as $judging) {
+            $this->fixture->judge($vendor)($judging);
+        }
+
+        return $roundId;
+    }
+
+    private function deliver(PublishVerdict $publication, ?Ledger $askLedger = null): void
+    {
+        $ledger = $this->fixture->ledger();
+        $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), new RoundLedgerReading($ledger, $this->fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
+        $mirror = new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), new RecordingStatusLabels(['status:in-review']));
+
+        // On the pinned clock, because the handler stores when the head is looked at again.
+        new PublishVerdictHandler($this->fixture->transactionsAt($this->clock), $this->published(), $verdicts, $this->asks($askLedger), $this->github->forge(), new ChangePublications($this->locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities()))($publication);
+    }
+
+    private function published(): PublishedReviews
+    {
+        return new PublishedReviews(new ConfiguredProjectModes([]), new HandedOverChanges($this->fixture->ledger()));
+    }
+
+    private function asks(?Ledger $askLedger = null): OwnerAsks
+    {
+        $heads = self::createStub(ProtectedHeads::class);
+        $heads->method('of')->willReturnCallback(fn (string $project, string $head): ProtectedChanges => $this->protectedChanges);
+
+        return $this->readiness->asks($this->fixture, $heads, $askLedger);
     }
 }
