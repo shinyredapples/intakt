@@ -73,6 +73,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         $this->rejectedAtTheBudget();
         $this->review->list(self::PULL, LandingRig::THIRD);
         $this->rig->world->pullHeads[self::PULL] = LandingRig::THIRD;
+        $this->rig->world->pullUpdatedAt = $this->rig->world->taskUpdatedAt = $this->review->clock->now();
 
         $this->deliverTheHandOffs();
         $this->rig->runQueuedJobs();
