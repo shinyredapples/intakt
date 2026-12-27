@@ -15,6 +15,8 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierProviderDisabled;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
+use Intakt\Core\Ai\Infrastructure\CodexLogins;
+use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\BranchCleanup\Contract\BranchCleanupServices;
 use Intakt\Core\Budget\Contract\BudgetServices;
@@ -43,6 +45,7 @@ use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Contract\ReviewerForLoopServices;
 use Intakt\Core\Watcher\Contract\WatcherServices;
+use Intakt\Tests\Core\Ai\Infrastructure\CodexLoginTest;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversNothing;
@@ -50,10 +53,14 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\AI\Platform\Bridge\Anthropic\Claude;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Config\Exception\LoaderLoadException;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\DependencyInjection\ContainerInterface;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Contracts\Service\ServiceProviderInterface;
 
 // Covers nothing because the behavior is in config/packages/ai.php, which is not a class.
@@ -67,6 +74,8 @@ final class ProjectTiersTest extends KernelTestCase
     ];
 
     private string $file = '';
+
+    private string $codexDirectory = '';
 
     /** @var array<string, array{server: mixed, env: mixed, process: string|false}> */
     private array $saved = [];
@@ -536,6 +545,19 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::DISABLED_PROVIDERS));
     }
 
+    public function testATierOnCodexAccountsWithoutAKeptLoginIsAnsweredByItsSubstitute(): void
+    {
+        self::assertSame(Provider::Anthropic, $this->tiersOnTwoCodexAccounts()->answering('alpha-one', Tier::Strong)->provider);
+    }
+
+    public function testATierOnCodexAccountsStaysOnCodexWhileOneOfThemHasAKeptLogin(): void
+    {
+        $tiers = $this->tiersOnTwoCodexAccounts();
+        new Filesystem()->dumpFile($this->codexDirectory.'/logins/team/auth.json', CodexLoginTest::json('2026-11-02T12:00:00Z'));
+
+        self::assertSame(Provider::Codex, $tiers->answering('alpha-one', Tier::Strong)->provider);
+    }
+
     public function testWithoutItsSectionCodexIsLeftOutWithoutADisabledMessage(): void
     {
         $container = $this->bootedContainer();
@@ -554,6 +576,7 @@ final class ProjectTiersTest extends KernelTestCase
             $this->unsetVariable($name);
         }
 
+        $this->codexDirectory = sys_get_temp_dir().'/intakt-projects-codex-'.bin2hex(random_bytes(4));
         $this->file = sys_get_temp_dir().'/intakt-projects-'.bin2hex(random_bytes(4)).'.yaml';
         file_put_contents($this->file, <<<'YAML'
             projects:
@@ -592,7 +615,7 @@ final class ProjectTiersTest extends KernelTestCase
 
         parent::tearDown();
         $this->containers->restoreTheSharedCache();
-        new Filesystem()->remove($this->file);
+        new Filesystem()->remove([$this->file, $this->codexDirectory]);
     }
 
     /**
@@ -617,6 +640,27 @@ final class ProjectTiersTest extends KernelTestCase
         }
 
         self::fail('The tier was expected to wait for its cooling accounts.');
+    }
+
+    // The logins live in a folder of the test's own, set before anything reads them, because the container's own folder is the checkout's and can hold real ones.
+    private function tiersOnTwoCodexAccounts(): TierPlatform
+    {
+        file_put_contents($this->file, <<<'YAML'
+            codex: { model: gpt-6.2-sol, effort: high }
+            accounts:
+                codex: [default, team]
+            projects:
+                alpha-one:
+                    tiers:
+                        strong: { provider: codex, model: gpt-6.2-sol, substitutes: [{ provider: anthropic, model: big }] }
+            YAML);
+        $container = $this->bootedContainer();
+        $container->set(CodexLogins::class, new CodexLogins($this->codexDirectory, new CodexTokenRefresh(new MockHttpClient(), new MockClock()), new LockFactory(new InMemoryStore())));
+        $tiers = $container->get(TierPlatform::class);
+        self::assertInstanceOf(TierPlatform::class, $tiers);
+        $this->emptyDatabase();
+
+        return $tiers;
     }
 
     private function bootedStartGuard(): StartGuard

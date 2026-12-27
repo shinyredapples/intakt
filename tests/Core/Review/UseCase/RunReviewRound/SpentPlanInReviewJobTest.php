@@ -6,15 +6,17 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
-use Intakt\Core\Ai\Contract\AccountLogin;
-use Intakt\Core\Ai\Contract\AccountLogins;
+use Intakt\Core\Ai\Contract\EnabledAccounts;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\CliPlanReset;
 use Intakt\Core\Ai\Infrastructure\CodexAccountFailure;
 use Intakt\Core\Ai\Infrastructure\CodexCliAccountErrors;
+use Intakt\Core\Ai\Infrastructure\CodexLogins;
+use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
+use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\JobCause;
@@ -58,6 +60,7 @@ use Intakt\Plugin\SymfonyAiVendor\Infrastructure\TypedProviderFailure;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\UsageLedger;
 use Intakt\Plugin\SymfonyAiVendor\Infrastructure\VendorAccountLimit;
 use Intakt\Plugin\Vendor\Contract\Vendor;
+use Intakt\Tests\Core\Ai\Infrastructure\CodexLoginTest;
 use Intakt\Tests\Core\Ai\Infrastructure\NoPinnedProviderCooldowns;
 use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
 use Intakt\Tests\Core\Budget\PicksInMemory;
@@ -84,6 +87,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ServiceLocator;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\MessageBus;
@@ -108,6 +112,8 @@ use Symfony\Component\Validator\Validation;
 #[UsesClass(CliPlanReset::class)]
 #[UsesClass(AccountFailoverPlatform::class)]
 #[UsesClass(TierPlatform::class)]
+#[UsesClass(EnvironmentAccountLogins::class)]
+#[UsesClass(CodexLogins::class)]
 #[UsesClass(HeadClones::class)]
 final class SpentPlanInReviewJobTest extends KernelTestCase
 {
@@ -135,6 +141,9 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
 
     private string $claudeCodeResult = '';
 
+    /** @var non-empty-list<string> */
+    private array $accounts = [Account::DEFAULT];
+
     public function testASpentCodexPlanInAReviewJobIsReviewedByTheSubstituteInTheSameRoundAndOwesACatchUp(): void
     {
         $this->errors = [self::SPENT_PLAN];
@@ -149,6 +158,24 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([ReviewerState::Verdict, Provider::OpenAi, true], [$reviewer->state(), $reviewer->substitute(), $reviewer->owesCatchUp()]);
         self::assertSame(1, $this->jobs);
         self::assertSame([1, 0], [$this->recorded(LedgerEventKind::CatchUpOwed), $this->recorded(LedgerEventKind::ReviewerFailed)]);
+    }
+
+    public function testTheSubstituteReviewsWhenTheOnlyCodexAccountWithALoginIsSpentAndAnotherHasNone(): void
+    {
+        $this->accounts = [Account::DEFAULT, 'team'];
+        $this->errors = [self::SPENT_PLAN];
+        $message = $this->startedReviewer();
+        $vendor = $this->vendor([['provider' => Provider::OpenAi->value, 'model' => RoundFixture::SUBSTITUTE_MODEL]]);
+
+        $this->approveAsEveryOther($message);
+        $this->deliverMoving($message, $vendor);
+        // One more delivery alone, because a reviewer that is sent back again throws here.
+        $this->fixture->deliver($message, $vendor);
+
+        $reviewer = $this->fixture->reviewer($message->reviewerId);
+        self::assertSame([ReviewerState::Verdict, Provider::OpenAi, true], [$reviewer->state(), $reviewer->substitute(), $reviewer->owesCatchUp()]);
+        self::assertSame(1, $this->jobs);
+        self::assertSame([1, 0, 0], [$this->recorded(LedgerEventKind::CatchUpOwed), $this->recorded(LedgerEventKind::ReviewerFailed), $this->recorded(LedgerEventKind::ReviewerBlocked)]);
     }
 
     public function testASpentCodexPlanWithoutASubstituteWaitsUntilTheResetTheCliNamesAndLeavesTheRoundOpen(): void
@@ -298,7 +325,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
 
         // Its own ledger on the same database, because the fixture that holds the round's ledger takes the job reviewer, which cools accounts down.
         $ledger = new DoctrineLedger(self::getContainer()->get('doctrine'), new NativeClock());
-        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), $this->windows, new LockFactory(new InMemoryStore()), new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), [$this->cli->value => [Account::DEFAULT], Provider::OpenAi->value => [Account::DEFAULT]]);
+        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), $this->windows, new LockFactory(new InMemoryStore()), new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), [$this->cli->value => $this->accounts, Provider::OpenAi->value => [Account::DEFAULT]]);
         $this->fixture = new RoundFixture(
             self::getContainer(),
             checkoutRoot: $this->folder.'/checkout',
@@ -317,9 +344,11 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
 
     private function reviewerInJob(): ReviewerInJob
     {
-        $logins = self::createStub(AccountLogins::class);
-        $logins->method('codex')->willReturn(new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'job-login'));
-        $logins->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), 'job-login'));
+        // Kept for the default account alone, so any other account a test lists has no login.
+        new Filesystem()->dumpFile($this->folder.'/codex/logins/'.Account::DEFAULT.'/auth.json', CodexLoginTest::json(new NativeClock()->now()->format('Y-m-d\TH:i:s\Z')));
+        $enabled = self::createStub(EnabledAccounts::class);
+        $enabled->method('of')->willReturnCallback(fn (Provider $provider): array => array_map(static fn (string $name): Account => new Account($provider, $name), $this->accounts));
+        $logins = new EnvironmentAccountLogins([Account::DEFAULT => 'job-login'], $this->cooldowns, new OwnersOrderRanking(), new NativeClock(), $enabled, $this->codexLogins());
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (): JobResult {
             ++$this->jobs;
@@ -337,6 +366,11 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
             StoredSerializerFactory::create(),
         );
+    }
+
+    private function codexLogins(): CodexLogins
+    {
+        return new CodexLogins($this->folder.'/codex', new CodexTokenRefresh(new MockHttpClient(), new NativeClock()), new LockFactory(new InMemoryStore()));
     }
 
     private function failedClaudeCodeJob(): JobResult
@@ -382,7 +416,9 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
 
     private function accountsOf(Provider $provider, PlatformInterface $platform): PlatformInterface
     {
-        return new AccountFailoverPlatform($provider, [Account::DEFAULT => $platform], $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
+        $platforms = array_fill_keys($provider === $this->cli ? $this->accounts : [Account::DEFAULT], $platform);
+
+        return new AccountFailoverPlatform($provider, $platforms, $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory(), Provider::Codex === $provider ? $this->codexLogins() : null);
     }
 
     // Answered first, because a reviewer goes to its substitute only once the round's other reviewers are settled.
