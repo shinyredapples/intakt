@@ -66,7 +66,7 @@ use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Tester\ApplicationTester;
 
-// On the tables the migrations build, with a head on a bare remote and scripted reviewers, because only the whole path shows that a round a substitute completed leaves nothing that holds a handed head back; the landing's checks are scripted green, whatever status the round published (test_gpt_substitute.py).
+// With a head on a bare remote and scripted reviewers, because only the whole path shows that a round a substitute completed leaves nothing that holds a handed head back; the landing's checks are scripted green, whatever status the round published (test_gpt_substitute.py).
 #[Group('persistence')]
 #[CoversClass(RoundDecision::class)]
 #[CoversClass(ReviewWithReviewerHandler::class)]
@@ -95,6 +95,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     public function testASubstitutesApprovalCompletesTheUnanimousPanelAndTheHandedHeadLandsWithOneCatchUpOwed(): void
     {
+        $this->migrateTheInstall();
         $vendor = new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]);
 
         $round = $this->publishedRoundReviewedBy($vendor);
@@ -113,6 +114,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     public function testASubstitutesRequestForChangesRejectsAPanelWhoseOtherReviewerApproved(): void
     {
+        $this->migrateTheInstall();
         $vendor = new OwnModelOutForRole(new VerdictPerRole([self::OUT => $this->rejection()]), [self::OUT]);
 
         $round = $this->publishedRoundReviewedBy($vendor);
@@ -125,6 +127,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     public function testALandedSubstitutionMakesTheCatchUpDueForTheOriginalReviewerOnTheChangeAsItMerged(): void
     {
+        $this->migrateTheInstall();
         $round = $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         self::assertSame([], $this->payloads(LedgerEventKind::CatchUpDue));
 
@@ -137,7 +140,8 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     public function testASubstitutedHeadThatIsStillOpenOwesItsCatchUpWithoutMakingItDue(): void
     {
-        $round = $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->migrateTheInstall();
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $this->rig->world->ci = [CiRunState::Failed];
 
         $this->landTheApprovedHead();
@@ -149,7 +153,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     public function testAHeadTheOriginalReviewerCameBackToReviewLandsWithNoCatchUpDue(): void
     {
-        $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), []));
 
         $this->landTheApprovedHead();
@@ -157,24 +161,23 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame(['catch_up_owed', 'head_landed'], $this->catchUpHistory());
     }
 
-    /**
-     * @return iterable<string, array{string}>
-     */
-    public static function identitiesWithoutAReadableHead(): iterable
+    // One landing over all three, because the search for the round it belongs to starts at the newest and must pass over each.
+    public function testNewerJudgedRoundsWhoseHeadCannotBeReadHideNeitherTheLandingNorItsDueCatchUp(): void
     {
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $commit = str_repeat('a', 40);
+        $tooFewParts = $commit;
+        $headThatIsNoCommit = 'main.'.$commit.'.task.check.panel';
+        $emptyTerms = $commit.'.'.$commit.'...';
+        $damaged = [2 => $tooFewParts, 3 => $headThatIsNoCommit, 4 => $emptyTerms];
+        foreach ($damaged as $_) {
+            $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), []));
+        }
 
-        yield 'fewer parts than an identity has' => [$commit];
-        yield 'a head that is no commit' => ['main.'.$commit.'.task.check.panel'];
-        yield 'terms that are empty' => [$commit.'.'.$commit.'...'];
-    }
-
-    #[DataProvider('identitiesWithoutAReadableHead')]
-    public function testANewerJudgedRoundWhoseHeadCannotBeReadHidesNeitherTheLandingNorItsDueCatchUp(string $identity): void
-    {
-        $round = $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
-        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), []));
-        self::assertSame(1, $this->rig->connection()->update('review_round', ['verdict_identity' => $identity], ['round_number' => 2]));
+        // After the last round is judged, because judging one reads the identities of the rounds before it.
+        foreach ($damaged as $number => $identity) {
+            self::assertSame(1, $this->rig->connection()->update('review_round', ['verdict_identity' => $identity], ['round_number' => $number]));
+        }
 
         $this->landTheApprovedHead();
 
@@ -197,7 +200,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     // Main's own new commit touches a sensitive path, because a diff against the main the review saw would count it as this change's.
     public function testAHeadThatLandsAsItsMergeOfANewerMainKeepsTheReviewedHeadAndTheRangeThatMerged(): void
     {
-        $round = $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $this->main = $this->git->commitOn('main', 'src/Security/Login.php', "<?php\n\nreturn 2;\n");
         $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
         self::assertNotNull($this->rig->deliver($this->rig->queued[0]));
@@ -236,7 +239,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     #[DataProvider('changesNobodyCanJudge')]
     public function testAChangeWhoseSensitivityCannotBeJudgedStillLandsAndCountsAsSensitive(bool $readable, array $routing): void
     {
-        $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $paths = $readable ? $this->landingPaths() : new LandingPathsOfMirrors(new ChangedPaths(new HardenedGit()), new Mirrors($this->git->work->path.'/no-mirrors'));
         $this->rig->catchUps = $this->catchUpsOver($this->fixture->ledger(), $paths, new ConfiguredBuildRouting($routing, new ModelRouting()));
 
@@ -250,7 +253,8 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     // Killed between the push and its record, because that is where a second worker finds the landing and the first one comes back to it.
     public function testALandingRecoveredAfterItsWorkerDiedMakesTheCatchUpDueOnceHoweverOftenItIsReplayed(): void
     {
-        $round = $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->migrateTheInstall();
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
         $job = $this->rig->queued[0];
         $this->dieAfterThePush($job);
@@ -267,7 +271,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     public function testACatchUpTheLedgerRefusesLeavesTheLandingOpenAndTheReplayRecordsBothOnce(): void
     {
-        $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $refusing = new KindRefusingLedger($this->fixture->ledger());
         $refusing->refused = LedgerEventKind::CatchUpDue;
         $this->rig->catchUps = $this->catchUpsOver($refusing, $this->landingPaths(), $this->routing());
@@ -290,7 +294,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     // Two attempts of one reviewed head, because main holds the first push's head too once the second one landed, and both are then read back as landed.
     public function testTwoAttemptsOfOneReviewedHeadThatBothLandedMakeOneCatchUpDue(): void
     {
-        $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
         $newerMain = $this->git->commitOn('main', 'b.txt', "two\n");
 
         foreach ([$this->main, $newerMain] as $main) {
@@ -320,8 +324,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::getContainer()->set(BuildRouting::class, $this->routing());
         $this->rig = new LandingRig(self::getContainer());
         $this->fixture = new RoundFixture(self::getContainer());
-        // After both fixtures, because each empties the database into the mapping's own schema.
-        $this->migrateAnEmptyDatabase();
         $this->recordTheOpenedPullRequest();
         $this->rig->world->pullBranch = self::BRANCH;
         $this->rig->world->mainTip = fn (): string => $this->git->tipOf('main');
@@ -336,6 +338,20 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     {
         $this->git->remove();
         parent::tearDown();
+    }
+
+    // Only in the tests that prove the migrated install, because the migrations take longer than the rest of a test; the others keep the mapping's tables of the fixtures.
+    private function migrateTheInstall(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        $application = new Application(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
+        $application->setAutoExit(false);
+        $console = new ApplicationTester($application);
+        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
+        $console->assertCommandIsSuccessful($console->getDisplay());
+        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
+        $this->rig->connection()->close();
+        $this->recordTheOpenedPullRequest();
     }
 
     // Over the scenario's own mirror, because a head whose paths cannot be read counts as protected and waits for the owner.
@@ -542,18 +558,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $kinds = $this->fixture->ledger()->readOfKinds(LedgerEventKind::CatchUpOwed, LedgerEventKind::HeadLanded, LedgerEventKind::CatchUpDue);
 
         return array_values(array_map(static fn (RecordedEvent $recorded): string => $recorded->event->kind->value, iterator_to_array($kinds)));
-    }
-
-    private function migrateAnEmptyDatabase(): void
-    {
-        EmptyDatabase::in(self::getContainer());
-        $application = new Application(self::$kernel ?? self::fail('The kernel is booted in setUp().'));
-        $application->setAutoExit(false);
-        $console = new ApplicationTester($application);
-        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
-        $console->assertCommandIsSuccessful($console->getDisplay());
-        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
-        $this->rig->connection()->close();
     }
 
     // The rows a build of this install and the watcher leave behind, because the publication asks them whose pull request it is.
