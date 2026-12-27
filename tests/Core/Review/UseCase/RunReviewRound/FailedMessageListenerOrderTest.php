@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\KeepFailedHandOffsForRetry;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\KeepLockedBriefsForRetry;
 use Intakt\Core\Review\UseCase\RunReviewRound\KeepPendingVerdictForRetry;
@@ -19,12 +20,14 @@ use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
 use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
 
 #[CoversClass(BlockReviewerOfFailedMessage::class)]
+#[CoversClass(KeepFailedHandOffsForRetry::class)]
 #[CoversClass(KeepLockedBriefsForRetry::class)]
 #[CoversClass(KeepPendingVerdictForRetry::class)]
 #[UsesClass(Kernel::class)]
 final class FailedMessageListenerOrderTest extends KernelTestCase
 {
     private const array EXPECTED_ORDER = [
+        KeepFailedHandOffsForRetry::class,
         KeepLockedBriefsForRetry::class,
         KeepPendingVerdictForRetry::class,
         SendFailedMessageForRetryListener::class,
@@ -32,8 +35,8 @@ final class FailedMessageListenerOrderTest extends KernelTestCase
         SendFailedMessageToFailureTransportListener::class,
     ];
 
-    // The count of locked briefs and the pending answer first, because the retry listener sends the envelope it finds back to the queue.
-    public function testTheContainerKeepsTheCountAndTheAnswerThenDecidesTheRetryThenBlocksTheReviewerThenParksTheMessage(): void
+    // The counts and the pending answer first, because the retry listener sends the envelope it finds back to the queue.
+    public function testTheContainerKeepsTheCountsAndTheAnswerThenDecidesTheRetryThenBlocksTheReviewerThenParksTheMessage(): void
     {
         $order = $this->failureListenerClasses();
 

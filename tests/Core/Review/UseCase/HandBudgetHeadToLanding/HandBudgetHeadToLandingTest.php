@@ -18,14 +18,18 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Infrastructure\CountedRetries;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHandOffs;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHeadOutcome;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHeadSettled;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\FailedHandOffs;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLanding;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHandler;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandOffNotDue;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandOffRetried;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\LandingExclusions;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\RetryFailedHandOff;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHeads;
@@ -41,6 +45,21 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\EventDispatcher\EventDispatcher;
+use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageForRetryListener;
+use Symfony\Component\Messenger\EventListener\SendFailedMessageToFailureTransportListener;
+use Symfony\Component\Messenger\Handler\HandlersLocator;
+use Symfony\Component\Messenger\MessageBus;
+use Symfony\Component\Messenger\Middleware\HandleMessageMiddleware;
+use Symfony\Component\Messenger\Retry\RetryStrategyInterface;
+use Symfony\Component\Messenger\Stamp\DelayStamp;
+use Symfony\Component\Messenger\Stamp\RedeliveryStamp;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Symfony\Component\Messenger\Transport\Serialization\PhpSerializer;
+use Symfony\Component\Messenger\Worker;
 
 // Scripted verdicts, the real judging and the real landing queue on one database, so each test sees what an install stores.
 #[Group('persistence')]
@@ -51,6 +70,10 @@ use PHPUnit\Framework\Attributes\TestWith;
 #[CoversClass(BudgetHeadSettled::class)]
 #[CoversClass(LandingExclusions::class)]
 #[CoversClass(HandOffNotDue::class)]
+#[CoversClass(RetryFailedHandOff::class)]
+#[CoversClass(FailedHandOffs::class)]
+#[CoversClass(HandOffRetried::class)]
+#[UsesClass(CountedRetries::class)]
 #[CoversClass(DecidedRounds::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(ListedHeads::class)]
@@ -65,6 +88,10 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     private LandingRig $rig;
 
     private RoundFixture $review;
+
+    private InMemoryTransport $queue;
+
+    private InMemoryTransport $failed;
 
     public function testARejectedHeadAtTheBudgetTakesTheLandingSlotUnderTheListedAddressAndTheNextListingKeepsIt(): void
     {
@@ -163,14 +190,57 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
 
     public function testAnOpenOwnerFindingKeepsAHeadFromLandingBeforeItsVerdictIsPublished(): void
     {
-        $this->rejected(1, $this->finding(1));
-        $this->rejected(2, $this->finding(2));
-        $this->rejected(3, $this->finding(3), new Finding('O-3', Severity::P2, 'src/Part3.php', 60, null, 'Only the owner can confirm the price.', FixableBy::Owner, false, 'The task asks for it.', null));
-        $this->review->list(self::PULL, LandingRig::THIRD);
+        $this->rejectedAtTheBudgetWithAnOwnerFinding();
 
         $this->deliver();
 
         $this->assertLeftOut('owner_finding_open');
+    }
+
+    public function testAnOwnerApprovedHeadWithAPublishedOwnerFindingIsHandedOver(): void
+    {
+        $this->handedToIntakt();
+        $round = $this->rejectedAtTheBudgetWithAnOwnerFinding();
+        $this->review->transactions()->recordPublication($round, HeadStatus::Failure, OwnerFindings::Open);
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead);
+        $this->review->clock->modify('+1 minute');
+
+        $this->deliver();
+
+        self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
+    }
+
+    public function testAnOwnerApprovedHeadWhoseOwnerFindingWasNeverPublishedIsHandedOver(): void
+    {
+        $this->rejectedAtTheBudgetWithAnOwnerFinding();
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead);
+
+        $this->deliver();
+
+        self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
+    }
+
+    public function testAnApprovalTheForgeVoidedLeavesAnUnpublishedOwnerFindingOpen(): void
+    {
+        $this->rejectedAtTheBudgetWithAnOwnerFinding();
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead);
+        $this->appendOfTheHead(LedgerEventKind::OwnerApprovalsVoided, ['voided_until' => '2026-12-19T09:00:00+00:00']);
+
+        $this->deliver();
+
+        $this->assertLeftOut('owner_finding_open');
+    }
+
+    public function testAnOwnerApprovalDoesNotTakeAHeadWithAnOwnerFindingFromTheMaintainer(): void
+    {
+        $this->sameP1OnHeads(1, 2);
+        $this->rejected(3, $this->p1(self::REVIEWED_FILE, 'The bus loses the order.'), $this->ownerFinding());
+        $this->review->list(self::PULL, LandingRig::THIRD);
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead);
+
+        $this->deliver();
+
+        $this->assertLeftOut('with_the_maintainer');
     }
 
     public function testAnOwnerFindingAnEarlierRoundOfTheHeadPublishedKeepsItFromLanding(): void
@@ -328,10 +398,95 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
     }
 
+    public function testAHandOffThatWaitedThreeTimesAndMeetsOneFailureOfTheLandingQueueIsTriedAgainAndSucceeds(): void
+    {
+        $this->waitedThreeTimesThenPublished();
+        $this->rig->refusingJobsOf = 'alpha';
+
+        $this->consume();
+
+        $sentBack = array_last($this->queue->getSent());
+        self::assertSame([1, 4], [$sentBack?->last(FailedHandOffs::class)?->count, $sentBack?->last(RedeliveryStamp::class)?->getRetryCount()]);
+        // Within a tenth of the transport's first delay, because the strategy adds up to that much jitter.
+        self::assertEqualsWithDelta(1000, $sentBack?->last(DelayStamp::class)?->getDelay(), 100);
+        self::assertSame([null, []], [$this->rig->holderOf('alpha'), $this->settled()]);
+
+        $this->rig->refusingJobsOf = null;
+        $this->review->clock->sleep(1.5);
+        $this->consume();
+
+        self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
+        self::assertSame([], $this->failed->getSent());
+    }
+
+    public function testAHandOffTheLandingQueueKeepsRefusingAfterThreeWaitsIsParkedOnceItsRetriesAreUsed(): void
+    {
+        $this->waitedThreeTimesThenPublished();
+        $this->rig->refusingJobsOf = 'alpha';
+
+        $this->consume();
+        $this->review->clock->sleep(1.5);
+        $this->consume();
+        self::assertSame([], $this->failed->getSent());
+        $this->review->clock->sleep(2.5);
+        $this->consume();
+
+        self::assertCount(1, $this->failed->getSent());
+        self::assertSame([null, []], [$this->rig->holderOf('alpha'), $this->settled()]);
+    }
+
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
         $this->review = new RoundFixture(self::getContainer());
+        $this->queue = new InMemoryTransport(new PhpSerializer(), $this->review->clock);
+        $this->failed = new InMemoryTransport(new PhpSerializer(), $this->review->clock);
+    }
+
+    // The verdict appears only after the third delivery, so each one before it comes back a minute later and the fourth is due.
+    private function waitedThreeTimesThenPublished(): void
+    {
+        $this->handedToIntakt();
+        $round = $this->rejectedAtTheBudget();
+        $this->queue->send(new Envelope($this->review->queuedHandOffs()[0]));
+
+        $this->consume();
+        $this->review->clock->sleep(61);
+        $this->consume();
+        $this->review->clock->sleep(61);
+        $this->consume();
+
+        self::assertSame([3, null], [array_last($this->queue->getSent())?->last(RedeliveryStamp::class)?->getRetryCount(), array_last($this->queue->getSent())?->last(FailedHandOffs::class)]);
+        $this->review->transactions()->recordPublication($round, HeadStatus::Failure, OwnerFindings::None);
+        $this->review->clock->sleep(61);
+    }
+
+    // Symfony's own worker, retry listeners and the async transport's strategy, because only a redelivery with its stamps shows what the waits before it used up.
+    private function consume(): void
+    {
+        $strategy = self::getContainer()->get('messenger.retry.multiplier_retry_strategy.async');
+        $events = new EventDispatcher();
+        $events->addSubscriber(new SendFailedMessageForRetryListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->queue]), new ServiceLocator(['async' => static fn (): RetryStrategyInterface => $strategy])));
+        $events->addSubscriber(new SendFailedMessageToFailureTransportListener(new ServiceLocator(['async' => fn (): InMemoryTransport => $this->failed])));
+        $handler = fn (HandBudgetHeadToLanding $message) => $this->review->handOff($message, $this->rig->queue());
+        $bus = new MessageBus([new RetryFailedHandOff(new CountedRetries($strategy)), new HandleMessageMiddleware(new HandlersLocator([HandBudgetHeadToLanding::class => [$handler]]))]);
+
+        new Worker(['async' => $this->queue], $bus, $events, clock: $this->review->clock)->run(['sleep' => 0, 'stop_when_empty' => true]);
+    }
+
+    private function rejectedAtTheBudgetWithAnOwnerFinding(): ReviewRound
+    {
+        $this->rejected(1, $this->finding(1));
+        $this->rejected(2, $this->finding(2));
+        $round = $this->rejected(3, $this->finding(3), $this->ownerFinding());
+        $this->review->list(self::PULL, LandingRig::THIRD);
+
+        return $round;
+    }
+
+    private function ownerFinding(): Finding
+    {
+        return new Finding('O-3', Severity::P2, 'src/Part3.php', 60, null, 'Only the owner can confirm the price.', FixableBy::Owner, false, 'The task asks for it.', null);
     }
 
     private function rejectedAtTheBudget(): ReviewRound
@@ -397,7 +552,15 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     // Appended as the watcher writes it, because the hand-off reads the decision from the ledger and never from the forge.
     private function ownerDecided(LedgerEventKind $kind): void
     {
-        $line = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => LandingRig::THIRD, 'decided_at' => '2026-12-19T09:00:00+00:00', 'note' => ''], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        $this->appendOfTheHead($kind, ['decided_at' => '2026-12-19T09:00:00+00:00', 'note' => '']);
+    }
+
+    /**
+     * @param array<string, string> $fields
+     */
+    private function appendOfTheHead(LedgerEventKind $kind, array $fields): void
+    {
+        $line = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => LandingRig::THIRD, ...$fields], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         self::assertTrue($this->review->ledger()->append(new LedgerEvent($kind, $line))->succeeded());
     }
 
