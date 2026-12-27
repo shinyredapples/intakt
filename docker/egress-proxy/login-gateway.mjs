@@ -20,6 +20,8 @@ let notices = 0;
 // Kept between answers, because a CLI that retries gets the same refusal over and over and only a change is worth one of the notices.
 let standing = null;
 let limitedUntil = null;
+// Counted also where no line is written, because a repeated refusal is as much a reason to doubt an older request's answer as the first.
+let refusals = 0;
 
 const [port, origin] = process.argv.slice(2);
 const vendor = new URL(origin);
@@ -73,6 +75,7 @@ function operationOf(request) {
 }
 
 function forward(request, response) {
+    const refusalsWhenSent = refusals;
     let call;
     try {
         // Host and path apart, never one address resolved from both, because the target the job wrote could then choose the host.
@@ -82,7 +85,7 @@ function forward(request, response) {
         return;
     }
     call.on('response', (answered) => {
-        noteStanding(request, answered);
+        noteStanding(request, answered, refusalsWhenSent);
         response.writeHead(answered.statusCode, answered.statusMessage, without(answered.headers, PER_CONNECTION));
         // At once, because the CLI shows an answer as it grows and counts a silent connection as a stalled one.
         response.flushHeaders();
@@ -97,10 +100,17 @@ function forward(request, response) {
 
 // Tells the orchestrator that the vendor limits the account or rejects its login (Job\Infrastructure\EgressLog reads it), because only this process sees the vendor's real answer: what the CLI prints is the job's to forge.
 // On standard output, the one stream the orchestrator reads, and only when the state changes or the vendor names a clearly later end, so a CLI that retries writes one line.
-function noteStanding(request, answered) {
+function noteStanding(request, answered, refusalsWhenSent) {
     // Messages alone, because only they spend the account, and an answered token count would hide a limit that still stands.
     if (operationOf(request) !== 'POST /v1/messages') {
         return;
+    }
+    // Answers can overtake each other, so one to a request sent before the last refusal arrived says nothing about the account after it.
+    if (refusalsWhenSent !== refusals) {
+        return;
+    }
+    if (answered.statusCode === 429 || answered.statusCode === 401) {
+        refusals++;
     }
     const end = endOfLimit(answered.headers);
     if (answered.statusCode === 429 && notices < MOST_NOTICES && (standing !== 'limited' || isLaterEnd(end))) {

@@ -83,7 +83,7 @@ With no free account (Codex ones need a login file), a fallback of the same mode
 
 The ledger names a fallback and the model it replaced ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 
-When Claude rejects a login during a build, that account pauses one minute and is reported once. Builds started meanwhile use another. Renew it: later ones try it again.
+When Claude rejects a build's login and answers no later request, its account pauses one minute, reported once. Builds started meanwhile use another. Renew it: later ones retry it.
 
 ## Reading the cost
 

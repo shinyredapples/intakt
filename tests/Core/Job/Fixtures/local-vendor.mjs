@@ -3,6 +3,7 @@ import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
 const [file, refusalsFile] = process.argv.slice(2);
+let answerOlder;
 
 createServer((request, response) => {
     // Never ended here, so a test sees the first part arrive alone and what becomes of a request its sender gave up.
@@ -18,11 +19,23 @@ createServer((request, response) => {
     const parts = [];
     request.on('data', (part) => parts.push(part));
     request.on('end', () => {
-        record({ method: request.method, path: request.url, headers: request.headers, body: Buffer.concat(parts).toString() });
+        // Read before the request is recorded, because a test changes the refusals once it sees the record.
         const refusal = refusals()[request.headers.authorization];
+        record({ method: request.method, path: request.url, headers: request.headers, body: Buffer.concat(parts).toString() });
         const { ':status': status = '429', ...headers } = refusal ?? { ':status': '200' };
-        response.writeHead(Number(status), { 'content-type': 'application/json', ...headers });
-        response.end(refusal === undefined ? '{"answered":true}' : `{"type":"error","error":{"type":"dummy_error","message":"dummy ${status}"}}`);
+        const answer = () => {
+            response.writeHead(Number(status), { 'content-type': 'application/json', ...headers });
+            response.end(refusal === undefined ? '{"answered":true}' : `{"type":"error","error":{"type":"dummy_error","message":"dummy ${status}"}}`);
+        };
+        // Decided now but sent only at a request that ends with `?release`, so a test forces the order in which answers arrive.
+        if (request.url.endsWith('?older')) {
+            answerOlder = answer;
+            return;
+        }
+        if (request.url.endsWith('?release')) {
+            answerOlder();
+        }
+        answer();
     });
 }).listen(0, '127.0.0.1', function () {
     process.stdout.write(`${this.address().port}\n`);

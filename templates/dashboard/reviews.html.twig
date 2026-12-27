@@ -79,6 +79,28 @@
 {{ include('dashboard/_project_empty.html.twig', {text: 'No failed pull request for this project'}, with_context = false) }}
 </section>
 {% endif %}
+{% if budget_merges is not empty %}
+<section class="section budget-merges" id="budget-merges">
+<h2>Merged at the review budget</h2>
+<p>These merged with findings still open, because their review budget was used up. Those findings go into one follow-up task for each.</p>
+<div class="table-scroll" tabindex="0" role="region" aria-label="Merged at the review budget">
+<table class="ledger">
+    <thead><tr><th>Project</th><th>Change</th><th>Reviewed commit</th><th>Merged</th></tr></thead>
+    <tbody>
+    {% for merge in budget_merges %}
+        <tr data-project="{{ merge.project }}">
+            <td>{{ merge.project }}</td>
+            <td class="mono">{{ merge.change }}</td>
+            <td class="mono">{{ merge.reviewedHead|slice(0, 12) }}</td>
+            <td class="when"><time datetime="{{ merge.landedAt|date('c', 'UTC') }}">{{ merge.landedAt|date('Y-m-d H:i:s', 'UTC') }} UTC</time></td>
+        </tr>
+    {% endfor %}
+    </tbody>
+</table>
+</div>
+{{ include('dashboard/_project_empty.html.twig', {text: 'No merge at the review budget for this project'}, with_context = false) }}
+</section>
+{% endif %}
 {% if reviews is empty %}
 {{ include('dashboard/components/empty.html.twig', {title: 'No reviews yet', text: 'No review has started yet.', pose: enum('Intakt\\Core\\Dashboard\\Domain\\MascotPose').Waiting}, with_context = false) }}
 {% else %}
