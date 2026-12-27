@@ -3966,7 +3966,7 @@ The review lane's queue hands a change at its review cycle limit to the Maintain
 
 It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `past_split_tier`, `nothing_to_rework`, `review_budget_reached`, `held`, `run_limit_reached` or `already_running`, and exits with 1 for a refusal.
 
-`already_running` means an accepted rework of the same head is still going, so no second build starts. The refusal counts no run and hands nothing over, also during the third run. Ask again once that run ended. If its process was killed, the next request is accepted at once; the killed run still counts toward the run limit.
+`already_running` means an accepted rework of the same head is still going, so no second build starts. The refusal counts no run and hands nothing over, also during the third run. Ask again once that run ended. A run whose process was killed no longer blocks its head, so the next request is checked at once like any other. The killed run still counts toward the run limit, unless it was the merge of main after a blocker, which counts as no run. After a killed third run, a request that would start a fourth gets `run_limit_reached`, and the task goes to a person.
 
 `past_split_tier` means the whole change is longer than the project's `review_size_limit`: it is too long for one review, and the Developer cannot split a pull request that is already pushed. The refusal counts no run and hands the task over like a refusal at the limit (below).
 
@@ -4022,7 +4022,7 @@ The next request for the pull request finishes a hand-over that stopped half-way
 
 If it stops again, the command prints `not handed over:` and the reason and exits with 1 before it checks anything else; it also stops so, writing nothing to GitHub, when the project now names another repository than the pull request's. The item leaves once a build step of the task is recorded again.
 
-When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running, the size of the whole change cannot be measured, the lock file in `var/share/rework-runs` cannot be opened or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records no decision. See [Rework](../architecture/build-rework.md).
+When the forge cannot be read, the pull request closed or got another head while it was checked, another decision of the same pull request is running, the size of the whole change cannot be measured, the lock file in `rework-runs` of the install's share directory (`var/share/prod/rework-runs/` in production by default) cannot be opened or the ledger refuses the record, it prints `rework not decided: <message>`, exits with 1 and records no decision. See [Rework](../architecture/build-rework.md).
 
 For a size that cannot be measured, the message starts with `The size of the head of pull request <n>` and ends with the cause when one is known. The request counts no run, builds nothing and does not hand the task over, because the head may still fit the limit.
 
