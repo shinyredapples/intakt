@@ -133,7 +133,7 @@ With the live connection down, a list still shows everything written down. A run
 
   While the latest round is in review, a **Stop** button at the top of the page stops the whole round the same way: every reviewer working at that moment is asked to stop (one that has not started yet is not, and the judge is not stopped). It asks you to click again first.
 
-  It stays while the judge works (pressed then, it stops nothing and says so) and goes away once the judge decides or a newer push ends the round. After any other end, Intakt refuses the press.
+  It stays while the judge works (pressed then, it stops nothing and says so) and goes once the judge decides or a newer push ends the round. After any other end, Intakt refuses the press.
 
   The whole page works with the keyboard alone: Tab moves through the "Now" box, its links to the problems, the round headings, the Timeline and Live log switch on a phone and the Stop button, and whatever has the keyboard shows a ring around it.
 
