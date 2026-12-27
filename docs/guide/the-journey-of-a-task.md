@@ -210,7 +210,7 @@ flowchart TD
 - **Follow-ups:** P3 notes that need their own design, tests or files outside the change become a follow-up task. The Maintainer checks each note against the code, drops what's already fixed, and turns the rest into small buildable tasks. Planned: such a follow-up waits for the next stage (milestone) instead of the one being finished, unless it fixes something that blocked the original or no later stage is open; it says which stage it came from, so you can move it back. That is the default: you can list it as a setting the Maintainer's weekly review may try other values for, within limits you set. Planned: a task that is itself a follow-up or a cleanup task files no further follow-ups for its own nice-to-have notes. They are listed in the merge note and dropped, so follow-ups stop breeding follow-ups. A real problem a reviewer itself noted for later (not a nice-to-have) is still filed; one the judge would put off is not filed, it stays on the Developer's to-fix list.
 - **Project memory:** what was learned (a fixed finding, a recurring failure and its cause) goes into the project memory, so the next Developer and reviewers are briefed.
 - **Unblocking:** tasks that said `Waits for` this one become eligible.
-- **Tidying up:** the task's branch is cleaned up.
+- **Tidying up:** the task's branch is cleaned up. If someone pushes a new commit to it at the last moment, the branch stays, with that commit.
 
 ## When things go wrong
 
