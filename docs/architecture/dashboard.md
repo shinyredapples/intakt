@@ -737,7 +737,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The `GET` routes include `dashboard_list_waiting` at `/waiting` (`UseCase/ListWaiting/ListWaitingController`, see Waiting on you page above), `dashboard_list_projects` at `/projects` (`UseCase/ListProjects/ListProjectsController`) and `dashboard_show_health` at `/projects/health` (`UseCase/ShowHealth/ShowHealthController`, see Health page above), and the routes of the review list, the review page, the board and the status below.
 
-  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round and failing head stays on the page, so the filter can switch to any project it offers.
+  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round, budget merge and failing head stays on the page, so the filter can switch to any project it offers.
+
+  `#budget-merges` ("Merged at the review budget") shows `Review\Contract\LandedBudgetMerges::newestFirst()`: project, change, the first 12 characters of the reviewed commit and the landing time, one table row each. The section is left out while the list is empty. What qualifies is on the [review flow page](review-flow.md#the-round-budget). Tests: `BudgetMergesPageTest`.
 
   The controller reads `LedgerFailingHeads::snapshot()` once, so `failing` and `cancelled` (`Domain/CancelledCiHead`) come from one ledger read and a pull request is never in both. The newest watcher line per project and pull request decides: a `head_red` line with cause `ci_cancelled` shows its recorded `reason` as a "CI cancelled" card in `#failing-heads`, and any later watcher line for that pull request clears it. `in()` and the board banners are unchanged. Tests: `LedgerFailingHeadsTest`, `ListReviewsControllerTest`.
 
@@ -935,7 +937,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It also adds the configured projects of `Infrastructure/ConfiguredProjects` (the watcher's and `TierResolver::projects()`), so a card's link finds its project before the first review. `PublishProjectFilter` pushes the same options to listening pages when a project's first round opens, see Project filter in [Live updates](live-updates.md).
 
-  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews` and the `article` around each failing-head card on `/reviews`.
+  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews`, the table row of each budget merge and the `article` around each failing-head card on `/reviews`.
 
   Beside the rounds and beside the failing-head cards, `reviews.html.twig` renders `_project_empty.html.twig`: a `div[data-project-empty]` with `hidden` around the `column_empty` line ("No review for this project yet", "No failed pull request for this project"). The filter shows it when it hides every row of its section (#1214; `ListReviewsControllerTest`, `shell.test.mjs`).
 
@@ -1067,7 +1069,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `review.html.twig` heads each `section.round` still running or ended with its number and that chip (a judged round's summary names its state as muted text instead, see below), then a `meta` line of the round id (mono) and its start.
 
-  The reviewers and tokens are `table.ledger` (counts right-aligned through `.num`) and the findings are cards (see A judged round's findings as cards below), each table in a `.table-scroll` that scrolls sideways on a narrow screen. The wrapper is a keyboard stop (`tabindex="0"`, `role="region"`, named "Reviewers of round <id>" or "Tokens and cost of round <id>"; on `/reviews` "Forge budget this hour"), so a table wider than the screen can be scrolled with the arrow keys.
+  The reviewers and tokens are `table.ledger` (counts right-aligned through `.num`) and the findings are cards (see A judged round's findings as cards below), each table in a `.table-scroll` that scrolls sideways on a narrow screen. The wrapper is a keyboard stop (`tabindex="0"`, `role="region"`, named "Reviewers of round <id>" or "Tokens and cost of round <id>"; on `/reviews` by its section's title), so a table wider than the screen can be scrolled with the arrow keys.
 
   The start button is a primary `button`, Stop this reviewer a small danger `button` with the confirm words "Click again to stop" (`assets/arm.js` above, loaded on every page, so a page rendered without live updates holds back the first click too; `ReviewPageWithoutHubTest` checks that page's button and module script, and that the install serves the scripts it imports).
 

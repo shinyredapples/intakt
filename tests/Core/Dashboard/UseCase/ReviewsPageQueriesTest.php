@@ -26,12 +26,12 @@ final class ReviewsPageQueriesTest extends WebTestCase
 
     private RoundFixture $fixture;
 
-    // Thirteen, as for one round, because the endings of the unjudged rounds come from one lookup per page read, which reads the rounds a replaced head ended once for them all (#5958), the shell takes the controller's project names instead of reading them again, it reads the outage notices, the drains in effect, the handed-over tasks, the stalled blockers and the advisory alerts once each for the You count, the filter's built projects come from the kept build state (its applied position, the newest build step and its rows) instead of a read of the whole ledger (#5085), and the filter's reviewed projects come from one read of the review starts, which decides no round and so needs no endings lookup (#5267), whatever the rounds.
-    public function testTheReviewsPageWithThreeRoundsRunsThirteenQueries(): void
+    // Fourteen, as for one round, because the merges at the review budget take one read of the verdict steps while the budget merged none (#4612), the endings of the unjudged rounds come from one lookup per page read, which reads the rounds a replaced head ended once for them all (#5958), the shell takes the controller's project names instead of reading them again, it reads the outage notices, the drains in effect, the handed-over tasks, the stalled blockers and the advisory alerts once each for the You count, the filter's built projects come from the kept build state (its applied position, the newest build step and its rows) instead of a read of the whole ledger (#5085), and the filter's reviewed projects come from one read of the review starts, which decides no round and so needs no endings lookup (#5267), whatever the rounds.
+    public function testTheReviewsPageWithThreeRoundsRunsFourteenQueries(): void
     {
         $this->givenRounds(3);
 
-        self::assertSame(13, $this->queriesOfTheReviewsPage());
+        self::assertSame(14, $this->queriesOfTheReviewsPage());
     }
 
     protected function setUp(): void

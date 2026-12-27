@@ -223,6 +223,12 @@ The task lists every finding on the act list and every deferred one, by severity
 
 A rate limit brings the filing back at the reset, and a failed call every minute for an hour after the landing; then it reaches the failure transport. Tests: `FileBudgetFollowUpTest`.
 
+The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and picks their landings from `Merge\Contract\CompletedLandings::in()`: the project's `landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw. A landing is listed when the latest judged round of that commit is one of those rounds, as the follow-up filing reads it.
+
+The list has no limit, because the owner sees every such merge. So each project's landings, merges of main and judged rounds are read once, however many merges it has. `LatestJudgedRounds::idsAt()` picks the latest rounds from columns, in the order of `ReviewRounds::latestJudgedAt()`, and loads no diff (`LatestDecidedRoundTest`).
+
+The listing does not wait for the follow-up task, and it writes nothing. Tests: `BudgetMergesPageTest`.
+
 Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3 (a rejected or unmarked one does not extend), the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
 
 `ReviewedHeadBudgetRoundTest` runs scripted verdicts on SQLite: an untagged P1 records `merge` on the third reviewed head only, also under a majority approval with a P1 to act on. A demonstrated tagged P1 records `hand_over` on the fifth and refuses the build (also after a later approving round on that head).
