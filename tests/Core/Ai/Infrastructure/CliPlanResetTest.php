@@ -26,7 +26,7 @@ final class CliPlanResetTest extends TestCase
         yield 'Codex, one model' => ['You’ve hit your usage limit for gpt-5.3-codex. Switch to another model now, or try again at 12:30 PM.', '2026-12-26T12:30:00+00:00'];
         yield 'Claude Code, later the same day' => ['You\'ve hit your 5-hour limit · resets 12pm (UTC)', '2026-12-26T12:00:00+00:00'];
         yield 'Claude Code, with minutes' => ['You\'ve hit your 5-hour limit · resets 11:30am (UTC)', '2026-12-26T11:30:00+00:00'];
-        yield 'Claude Code, after midnight' => ['You\'ve hit your 5-hour limit · resets 5am (UTC)', '2026-12-27T05:00:00+00:00'];
+        yield 'Claude Code, after midnight' => ['You\'ve hit your weekly limit · resets 5am (UTC)', '2026-12-27T05:00:00+00:00'];
         yield 'Claude Code, another day' => ['You\'ve hit your weekly limit · resets Dec 29, 6am (UTC)', '2026-12-29T06:00:00+00:00'];
         yield 'Claude Code, another year' => ['You\'ve hit your weekly limit · resets Jan 3, 2027, 6:05am (UTC)', '2027-01-03T06:05:00+00:00'];
         yield 'Claude Code, another zone' => ['You\'ve hit your weekly limit · resets Dec 29, 7am (Europe/Berlin)', '2026-12-29T06:00:00+00:00'];
@@ -35,7 +35,7 @@ final class CliPlanResetTest extends TestCase
     #[DataProvider('resetsAhead')]
     public function testAResetAheadIsReadFromTheMessage(string $message, string $reset): void
     {
-        self::assertSame($reset, CliPlanReset::in($message, $this->now())?->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM));
+        self::assertSame($reset, CliPlanReset::in($message, $this->now(), $this->now())?->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM));
     }
 
     // Also the very minute and a time that just passed, because neither is ahead and read as tomorrow's it would cool an account for a day.
@@ -69,7 +69,57 @@ final class CliPlanResetTest extends TestCase
     #[DataProvider('messagesWithoutAResetAhead')]
     public function testAMessageWithoutAReadableResetAheadNamesNone(string $message): void
     {
-        self::assertNull(CliPlanReset::in($message, $this->now()));
+        self::assertNull(CliPlanReset::in($message, $this->now(), $this->now()));
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function codexTimesReadAfterMidnight(): iterable
+    {
+        yield 'just before midnight' => ['11:59 PM', '2026-12-26T23:50:00Z', '2026-12-27T00:00:20Z'];
+        yield 'a job that started right before midnight' => ['11:59 PM', '2026-12-26T23:59:59Z', '2026-12-27T00:00:00Z'];
+        yield 'later on the new day, which the next job names again' => ['3:00 PM', '2026-12-26T23:50:00Z', '2026-12-27T00:00:20Z'];
+    }
+
+    #[DataProvider('codexTimesReadAfterMidnight')]
+    public function testACodexTimeWithoutADayNeverMovesToTheDayAfterTheJobStarted(string $time, string $startedAt, string $readAt): void
+    {
+        self::assertNull(CliPlanReset::in('You\'ve hit your usage limit. Try again at '.$time.'.', new DateTimeImmutable($readAt), new DateTimeImmutable($startedAt)));
+    }
+
+    // Each read at 10:00:20, because only the job's start tells whether a time before it can still be the reset that just came.
+    /**
+     * @return iterable<string, array{string, string, string|null}>
+     */
+    public static function claudeCodeTimesThatPassed(): iterable
+    {
+        yield 'weekly, before the job started, is tomorrow\'s' => ['weekly limit · resets 9:30am', '09:50:00', '2026-12-27T09:30:00+00:00'];
+        yield 'weekly, just over five minutes before the start, is tomorrow\'s' => ['weekly limit · resets 9:44am', '09:50:00', '2026-12-27T09:44:00+00:00'];
+        yield 'weekly, exactly five minutes before the start, may be either' => ['weekly limit · resets 9:45am', '09:50:00', '2026-12-26T10:10:20+00:00'];
+        yield 'weekly, while the job ran, may be either' => ['weekly limit · resets 9:55am', '09:50:00', '2026-12-26T10:10:20+00:00'];
+        yield 'weekly, seconds ago, may be either' => ['weekly limit · resets 10am', '09:50:00', '2026-12-26T10:10:20+00:00'];
+        yield 'an unnamed limit, while the job ran, may be either' => ['usage limit · resets 9:55am', '09:50:00', '2026-12-26T10:10:20+00:00'];
+        yield 'weekly, still ahead, is today\'s' => ['weekly limit · resets 10:01am', '09:50:00', '2026-12-26T10:01:00+00:00'];
+        yield '5-hour, before the job started, has come' => ['5-hour limit · resets 9:30am', '09:50:00', null];
+        yield '5-hour, while the job ran, has come' => ['5-hour limit · resets 9:55am', '09:50:00', null];
+        yield '5-hour, at the end of a whole window' => ['5-hour limit · resets 3pm', '09:50:00', '2026-12-26T15:00:00+00:00'];
+        yield '5-hour, further ahead than its window' => ['5-hour limit · resets 3:06pm', '09:50:00', null];
+    }
+
+    #[DataProvider('claudeCodeTimesThatPassed')]
+    public function testAClaudeCodeTimeWithoutADayIsJudgedByTheJobsStartAndTheLimitItNames(string $limit, string $startedAt, ?string $until): void
+    {
+        $reset = CliPlanReset::in('You\'ve hit your '.$limit.' (UTC)', new DateTimeImmutable('2026-12-26T10:00:20Z'), new DateTimeImmutable('2026-12-26T'.$startedAt.'Z'));
+
+        self::assertSame($until, $reset?->format(DATE_ATOM));
+    }
+
+    public function testAClaudeCodeTimeAfterMidnightIsReadInItsOwnZoneFromTheEveningOfTheJob(): void
+    {
+        $reset = CliPlanReset::in('You\'ve hit your 5-hour limit · resets 1am (Europe/Berlin)', new DateTimeImmutable('2026-12-26T22:10:00Z'), new DateTimeImmutable('2026-12-26T21:50:00Z'));
+
+        self::assertSame('2026-12-27T00:00:00+00:00', $reset?->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM));
     }
 
     // Under another default zone, because the CLI wrote the time in the job's zone and not in that of the app that reads it.
@@ -78,7 +128,8 @@ final class CliPlanResetTest extends TestCase
         $zone = date_default_timezone_get();
         date_default_timezone_set('Pacific/Auckland');
         try {
-            $reset = CliPlanReset::in('You\'ve hit your usage limit. Try again at 3:00 PM.', $this->now()->setTimezone(new DateTimeZone('Pacific/Auckland')));
+            $now = $this->now()->setTimezone(new DateTimeZone('Pacific/Auckland'));
+            $reset = CliPlanReset::in('You\'ve hit your usage limit. Try again at 3:00 PM.', $now, $now);
         } finally {
             date_default_timezone_set($zone);
         }

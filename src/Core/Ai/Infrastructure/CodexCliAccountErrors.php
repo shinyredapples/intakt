@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Ai\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
@@ -26,7 +27,7 @@ final readonly class CodexCliAccountErrors implements CodexAccountErrors
     }
 
     #[Override]
-    public function coolDownAfter(Account $account, string $error): RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null
+    public function coolDownAfter(Account $account, string $error, DateTimeImmutable $jobStartedAt):RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null
     {
         $failure = Provider::Codex === $account->provider ? CodexAccountFailure::of($error) : null;
         if (!$failure instanceof CodexAccountFailure) {
@@ -36,7 +37,7 @@ final readonly class CodexCliAccountErrors implements CodexAccountErrors
         $this->logger->warning('Account {account} failed.', ['account' => $account->key(), 'failure' => $failure->value]);
         // A spent plan's limit comes without a reset of its own field, so the message goes along, which may name one; a lost login or a model outside the plan is a rejection.
         match ($failure) {
-            CodexAccountFailure::UsageLimitReached => $this->cooldowns->coolDownUntilPlanResets($account, $error),
+            CodexAccountFailure::UsageLimitReached => $this->cooldowns->coolDownUntilPlanResets($account, $error, $jobStartedAt),
             CodexAccountFailure::ModelNotInPlan, CodexAccountFailure::LoginLost => $this->cooldowns->coolDownRejected($account),
         };
 
