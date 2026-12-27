@@ -26,6 +26,8 @@ final readonly class HandOffNoteRecord
         public string $note,
         #[ORM\Column(length: 36)]
         public string $conversation,
+        #[ORM\Column]
+        public int $runNumber,
     ) {
     }
 }

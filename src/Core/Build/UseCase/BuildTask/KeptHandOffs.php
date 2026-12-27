@@ -9,6 +9,10 @@ use Doctrine\DBAL\Exception;
 use Intakt\Core\Build\Contract\HandOff;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Memory\Contract\HandOffNote;
 use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Platform\Contract\Redactor;
@@ -30,6 +34,7 @@ final readonly class KeptHandOffs
         private HandOffNotes $notes,
         private MessageStoreInterface $conversations,
         private Redactor $redactor,
+        private Ledger $ledger,
         private LoggerInterface $logger,
     ) {
     }
@@ -62,7 +67,7 @@ final readonly class KeptHandOffs
     public function drop(BuildRun $run): void
     {
         $this->unlessAStoreFails($run, function () use ($run): null {
-            $this->notes->drop($run->project, $run->task);
+            $this->notes->drop($run->project, $run->task, $this->numberOf($run));
 
             return null;
         });
@@ -120,6 +125,22 @@ final readonly class KeptHandOffs
             $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($handOff->conversation))));
         }
 
-        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation));
+        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation, $this->numberOf($run)));
+    }
+
+    // From the order of the runs' first rows in the ledger, which their start lock keeps and nothing changes later, as ParkedTasks tells a later run; the first number for a run without a row, because it then counts as the earliest.
+    private function numberOf(BuildRun $run): int
+    {
+        $runs = [];
+
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions(sprintf('"task":"%d"', $run->task)), LedgerEventKind::BuildStepEnded) as $recorded) {
+            $payload = PayloadFields::of($recorded);
+
+            if ($run->project === $payload->text('project') && (string) $run->task === $payload->text('task')) {
+                $runs[$payload->text('run') ?? ''] = true;
+            }
+        }
+
+        return (int) array_search($run->id, array_keys($runs), true);
     }
 }

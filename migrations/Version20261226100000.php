@@ -40,6 +40,7 @@ final class Version20261226100000 extends AbstractMigration
                 Column::editor()->setUnquotedName('task')->setTypeName(Types::INTEGER)->create(),
                 Column::editor()->setUnquotedName('note')->setTypeName(Types::JSON)->create(),
                 Column::editor()->setUnquotedName('conversation')->setTypeName(Types::STRING)->setLength(36)->create(),
+                Column::editor()->setUnquotedName('run_number')->setTypeName(Types::INTEGER)->create(),
             )
             ->setPrimaryKeyConstraint(
                 PrimaryKeyConstraint::editor()->setColumnNames(UnqualifiedName::unquoted('project'), UnqualifiedName::unquoted('task'))->create(),

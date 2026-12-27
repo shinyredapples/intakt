@@ -26,6 +26,7 @@ use Intakt\Core\HandBack\Contract\HandBackChecks;
 use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Tests\Core\Budget\PicksInMemory;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Psr\Log\NullLogger;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\Component\Clock\MockClock;
@@ -51,6 +52,6 @@ trait NeverLimitedBuilds
         $accounts = new NextBuildAccount($logins, $this->cooldowns ?? self::createStub(AccountCooldowns::class), new PicksInMemory(), new MockClock(), new NullLogger());
         $shares = $this->weeklyShares ?? new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger());
 
-        return new ContinuedBuildJob($builds, $work, new KeptHandOffs($this->handOffNotes ?? self::createStub(HandOffNotes::class), new InMemoryMessageStore(), self::createStub(Redactor::class), new NullLogger()), $accounts, $shares, new MockClock());
+        return new ContinuedBuildJob($builds, $work, new KeptHandOffs($this->handOffNotes ?? self::createStub(HandOffNotes::class), new InMemoryMessageStore(), self::createStub(Redactor::class), new InMemoryLedger(), new NullLogger()), $accounts, $shares, new MockClock());
     }
 }

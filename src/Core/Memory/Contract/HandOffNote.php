@@ -17,6 +17,8 @@ final readonly class HandOffNote
         public string $text,
         // The id in the message store and never the words, because the note holds only what Intakt itself knows.
         public UuidV7 $conversation,
+        // How many runs of the task started before the one that wrote it, because a run's id says nothing about the order.
+        public int $runNumber,
     ) {
     }
 }
