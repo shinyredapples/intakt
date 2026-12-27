@@ -28,6 +28,7 @@ use Intakt\Plugin\Forge\Contract\FileContent;
 use Intakt\Plugin\Forge\Contract\FileNotFoundAtHead;
 use Intakt\Plugin\Forge\Contract\Forge;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\GitDiffFormat;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
@@ -57,12 +58,6 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     // For all of one change's reads together, blobs included: eight times the size PushedHeadSize still measures, so a few megabytes of images leave the measure as they are, and low enough that the copies made of the worst change, one whose every byte is written as an escape, stay under the worker's 512 MB.
     private const int MOST_BYTES_READ = 32_000_000;
-
-    // Every file is text to git, because an attribute or git's guess from the first bytes would decide what is binary, which BinaryFiles decides from all the bytes of both blobs; submodules are never ignored, because diff.ignoreSubmodules would hide a changed submodule commit.
-    private const array DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--ignore-submodules=none'];
-
-    // Because a name that is not ASCII is then written in escapes, so a file's header is UTF-8 whatever bytes its name holds.
-    private const array QUOTED_NAMES = ['-c', 'core.quotePath=true'];
 
     // Because a merge attribute that is set picks git's own text merge, while merge.default, even "text", picks a driver the repository's config defines and git would run it.
     private const string BUILTIN_MERGE_ATTRIBUTES = __DIR__.'/builtin-merge.gitattributes';
@@ -389,8 +384,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
     // Narrowed after the two commits, because a path given to git stands behind them; options may, too.
     private function patch(CommitRange $commits, ReadAllowance $allowance, array $narrowed = []): string
     {
-        // Fixed prefixes, because diff.noprefix, diff.srcPrefix or diff.dstPrefix would change the headers the docs part of the diff is cut by.
-        return $this->readWithin($allowance, 'the patch', [...self::QUOTED_NAMES, 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, ...$this->range($commits), ...$narrowed]);
+        return $this->readWithin($allowance, 'the patch', [...GitDiffFormat::PATCH, ...$this->range($commits), ...$narrowed]);
     }
 
     /**
@@ -460,7 +454,7 @@ final readonly class LocalGitForge implements Forge, AuthorTrust
 
     private function changedFiles(CommitRange $commits, ReadAllowance $allowance): ChangedFiles
     {
-        $files = $this->nameStatus->parse($this->readWithin($allowance, 'the list of files', ['diff', '--name-status', '-z', ...self::DIFF_OPTIONS, ...$this->range($commits)]));
+        $files = $this->nameStatus->parse($this->readWithin($allowance, 'the list of files', ['diff', '--name-status', '-z', ...GitDiffFormat::OPTIONS, ...$this->range($commits)]));
 
         // Because -z gives each path's raw bytes while every path reaches prompts and payloads that must be UTF-8; an escaped path could be the valid name of another file, so it is refused.
         foreach ($files as $file) {

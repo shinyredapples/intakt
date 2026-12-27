@@ -140,9 +140,11 @@
 
   When an open P1 carries a tag and evidence (a probe's failing test or reproducing input, the finding's `evidence` with the output it printed), the task goes to the Maintainer: the rework is refused and the task handed over, and no build starts while that head is the latest.
 
-  Otherwise the change merges and everything still open goes into one follow-up task, filed once the head landed. The follow-up is built. The head goes to landing without a person, also where verdicts are not published.
+  Otherwise the change merges and everything still open goes into one follow-up task, filed once the head landed. The follow-up is built. The head goes to landing without a person, also where verdicts are not published. Once it has landed, the dashboard lists the merge for the owner ([Dashboard](13-dashboard.md#budget-merges)).
 
-  It does not go for a project Intakt only reviews, when a newer head replaced it, while an owner finding is open, after the owner sent it back, or when the Maintainer holds the change. A hand-over that comes too late is dropped.
+  It does not go for a project Intakt only reviews, when a newer head replaced it, while an owner finding is open (the owner's approval of the head settles it), after the owner sent it back, or when the Maintainer holds the change. A hand-over that comes too late is dropped.
+
+  The head is ready as of the last time Intakt read its pull request, so a comment or an edit that read did not see stops the landing. Reason: the owner's word just before the hand-over must count.
 
   While the hand-over is pending, and while landing has the head, its review sends nothing back. Landing makes the same checks as for an approved head. A head that is left out or refused is sent back as before.
 

@@ -7,6 +7,7 @@ namespace Intakt\Tests\Application;
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\TableNotFoundException;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
@@ -93,6 +94,15 @@ final class EmptyDatabaseTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
 
         self::assertFalse($this->exists('left_behind'));
+
+        // Alone on a schema that is otherwise the built one, because the table above would force the rebuild by itself; only PostgreSQL's schema tool makes sequences.
+        if ($this->connection()->getDatabasePlatform() instanceof PostgreSQLPlatform) {
+            $this->connection()->executeStatement('CREATE SEQUENCE left_behind');
+
+            EmptyDatabase::rowsIn(self::getContainer());
+
+            self::assertNull($this->connection()->fetchOne("SELECT to_regclass('left_behind')"));
+        }
     }
 
     public function testAResetRestoresAnIndexATestDropped(): void

@@ -18,19 +18,25 @@ A persistence test starts from `EmptyDatabase::rowsIn()` (`tests/Application/Emp
 
 It rebuilds the schema when the current mapping's create statements (`SchemaTool::getCreateSchemaSql()`) or the table and index definitions in `sqlite_master` differ from those of its last build, whose fingerprint of both it keeps in the file's `PRAGMA user_version` (a new file, a changed mapping, a dropped column, a schema a migration test left).
 
-It quotes the table and trigger names it deletes from and drops through the platform, and on PostgreSQL it always drops and creates the schema. The migration tests still start from `EmptyDatabase::in()`, the full drop. No wrapping transaction is used, so a test of a rollback sees a real one.
+It quotes the table and trigger names it deletes from and drops through the platform. The migration tests still start from `EmptyDatabase::in()`, the full drop. No wrapping transaction is used, so a test of a rollback sees a real one.
 
-On MySQL and MariaDB it keeps the tables too (`tests/Application/KeptMysqlSchema.php`), because about 2,900 rebuilds took half of a MySQL run. It rebuilds the schema when the mapping, a table's `SHOW CREATE TABLE`, a trigger or the list of tables differs from its last build, whose fingerprint it keeps in a file in the system's temporary directory, named by a hash of the server and the database.
+On MySQL and MariaDB it keeps the tables too (`tests/Application/KeptMysqlSchema.php`), because about 2,900 rebuilds took half of a MySQL run. It rebuilds the schema at the start of a run and when a table's `SHOW CREATE TABLE`, a trigger or the list of tables differs from its last build, whose fingerprint it keeps in a file in the system's temporary directory, named by a hash of the server and the database.
 
 The reset touches nothing on the server outside the test database, and a file that is missing or out of date only costs a rebuild.
 
 Otherwise it truncates only the tables that hold rows or whose identity counter moved. It truncates instead of deleting, because the marked rows a delete leaves would hold gap locks that the lock tests would meet.
 
+On PostgreSQL it keeps the tables as well (`tests/Application/KeptPostgresqlSchema.php`), because about 3,470 rebuilds took more than a quarter of a run. It reads the columns, indexes, constraints, triggers (the internal ones that enforce foreign keys too) and comments of every table and the settings of every sequence from the system catalog, and rebuilds at the start of a run and when they differ from the last build.
+
+Its fingerprint file is the one MySQL uses (`tests/Application/SchemaFingerprintFile.php`), which also names the run: the mapping can only change between two runs, and building its create statements took three quarters of a reset.
+
+Otherwise it truncates only the tables that hold rows, together with the tables that reference them, and restarts every sequence. The whole test database belongs to the tests: a rebuild drops the tables of every schema in it, so a truncate that follows a foreign key into another schema empties nothing a rebuild would keep.
+
 On MySQL, MariaDB and PostgreSQL, `SchemaRebuildTime` (`tests/Application/SchemaRebuildTime.php`) times each rebuild with `hrtime()`, a monotonic counter that a wall-clock step cannot skew, and appends the microseconds to a temporary file named in `INTAKT_SCHEMA_REBUILD_TIME`, so isolated tests in their own process add to the same total.
 
 The test bootstrap (`tests/bootstrap.php`) names the file and registers a shutdown function before any test, so an isolated first rebuild still adds to the PHPUnit process's total; the first rebuild creates the file, and the shutdown function after PHPUnit's summary writes the total and count to stderr once and removes the file.
 
-The report never throws, so PHPUnit's exit status stays; an unreadable file prints a line saying so. `.github/ci/persistence-engines.sh` prints each engine's output, stderr included, in its own log group, so each engine reports once there. SQLite runs record nothing. On MySQL and MariaDB only the rebuilds a changed schema forced are counted.
+The report never throws, so PHPUnit's exit status stays; an unreadable file prints a line saying so. `.github/ci/persistence-engines.sh` prints each engine's output, stderr included, in its own log group, so each engine reports once there. SQLite runs record nothing. The first build of each run is counted with the rebuilds a changed schema forced.
 
 `doctrine.dbal.server_version` comes from the `postgresql_server_version` env var processor (`src/Core/Platform/Infrastructure/PostgreSqlServerVersion.php`) applied to `DATABASE_URL`: a PostgreSQL URL (driver `pdo_pgsql`, or `pgsql` through `?driver=pgsql`) gets `12`, the version of DBAL 4's newest PostgreSQL platform, and any other URL none, so MySQL, MariaDB and SQLite detect the server on the first connection. DoctrineBundle picks a platform before it connects and refuses an empty PostgreSQL version (`upstream/doctrine-bundle-postgresql-empty-server-version`); `tests/Core/Platform/PostgreSqlServerVersionTest.php` builds the test connection for both PostgreSQL drivers and for MySQL.
 
