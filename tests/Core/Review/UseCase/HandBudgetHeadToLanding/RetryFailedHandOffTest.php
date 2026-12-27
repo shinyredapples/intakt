@@ -106,7 +106,7 @@ final class RetryFailedHandOffTest extends TestCase
                 return null;
             }
         }];
-        yield 'a failure no retry can change' =>[new Envelope(self::handOff(), [$received]), new UnrecoverableMessageHandlingException('gone')];
+        yield 'a failure no retry can change' => [new Envelope(self::handOff(), [$received]), new UnrecoverableMessageHandlingException('gone')];
         yield 'a direct call' => [new Envelope(self::handOff()), self::refused()];
         yield 'another message' => [new Envelope(new ReviewWithReviewer('reviewer'), [$received]), self::refused()];
         yield 'a hand-off whose retries are used up' => [new Envelope(self::handOff(), [$received, new FailedHandOffs(2)]), self::refused()];
