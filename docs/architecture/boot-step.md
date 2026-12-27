@@ -138,11 +138,13 @@ The ask is one more promise: a `head_red` line with cause `boot_failed`, the rea
 
 The promise counts against the same budget. A head whose retries ran out is therefore handed back at once when the asked boot fails. A head parked without a retry gets those that are left if its download is refused. After another hand-back the command may be run again.
 
-A head that still waits for a boot retry (`BootRetries` answers `Owed`: an earlier ask, or a retry Intakt promised itself) gets no second ask. The command only makes it due and runs the tick, and the retry keeps its time. It never sets `retry_requested`: the start would hold that ask against the withdrawn verdict and end the head's wait.
+A head that still waits for a boot retry (`BootRetries` answers `Owed`: an earlier ask, or a retry Intakt promised itself) gets no second ask. The command only makes it due and runs the tick, and the retry keeps its time. It never sets `retry_requested`.
+
+That flag may be set already: someone asked for a [review retry](forge-contract.md#retrying-a-review), and the boot before the fresh round met a refused download (issue #6132). The failed boot then withdraws the old round, which publishes a `failure`. The flag outlives that withdrawal, so the promised boot, once it passes, starts one fresh round. Only a published verdict that is not withdrawn ends the ask, and the command, run again meanwhile, refuses with it.
 
 `HeadLocks::whileFree()` writes the ask under the lock a tick holds while it settles the head. Otherwise a tick that boots the head right then would write its hand-back after the ask and end it. A lock that is taken refuses the command.
 
-`WatchTickWithFailedBootTest` runs the installed command on a parked head: it boots and gets its first round, fails or crashes and stays parked, waits for a review slot, is replaced while it boots, is being booted by a tick, or is asked again while it waits. With `WATCH_TASK_EVIDENCE` set, it writes files that start with `manual-retry`.
+`WatchTickWithFailedBootTest` runs the installed command on a parked head: it boots and gets its first round, fails or crashes and stays parked, waits for a review slot, is replaced while it boots, is being booted by a tick, or is asked again while it waits. With `WATCH_TASK_EVIDENCE` set, it writes files that start with `manual-retry`, and files that start with `asked-review` for a review retry that met a refused download.
 
 ### A refused download
 
