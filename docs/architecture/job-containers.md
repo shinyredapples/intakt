@@ -234,6 +234,8 @@ Every run calls it before it starts its own container, so the next job cleans up
 
 Otherwise the engine would refuse the names `intakt-job-<id>` and `intakt-egress-<id>` with 409 Conflict and a retry of that job would fail. `php bin/console intakt:job:sweep` runs it on demand and lists the containers it removed (the networks it removed are in the ledger only).
 
+The sweep leaves the kept folders (`JobKeptFolder`) alone, because their caller owns them. The next check job removes the gates cache folder of a killed check, by that folder's own lock ([The gates cache store](check-job.md#the-gates-cache-store)). The next install of the same lock files and platform removes a leftover install folder.
+
 ### The sweep at start
 
 A restart, an update or a host reboot ends the workers before they can remove their jobs, and the next job of each id would only clean up when it runs. So `docker/entrypoint.sh` runs `intakt:job:sweep --no-interaction` once, in the foreground, after the migration and the container rebuild and before the web server and any consumer start, when `INTAKT_CONTAINER_ENGINE` (read as `bin/console` sees it, `.env` files included) is `docker` ([Container image](container-image.md)).

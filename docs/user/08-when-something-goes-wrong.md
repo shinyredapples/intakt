@@ -134,7 +134,7 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 - **What you see:** a mirror update or a build clone stops with "holds new work", naming the folder, the free space and the floor. While the disk of the mirrors folder or of a project's mirror is low, the Status page (`/lanes`) says "New work is paused" too.
 - **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request held this way waits, not counted as failing.
-- **What to do:** free space on that disk, then run the step again. Of Intakt's own folders, remove only build folders no build still uses.
+- **What to do:** free space on that disk, then run the step again. Of Intakt's own folders, remove only build folders no build still uses; the next check clears what a killed check left.
 
 ## Docker says the container is unhealthy
 
