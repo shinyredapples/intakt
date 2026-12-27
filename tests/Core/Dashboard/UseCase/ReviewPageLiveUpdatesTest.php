@@ -231,6 +231,22 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         self::assertSame('Blocked: '.RoundReviewer::HEAD_REPLACED, $updated->filter('#round-'.$id.'-ending')->text());
     }
 
+    public function testTheNextRoundsPageKeepsItsJudgedPathWhenAnOlderReadOfTheReplacedHeadArrivesLast(): void
+    {
+        [$round, $id] = $this->givenAnOpenPageOfTwoWorkingReviewers();
+        $next = Uuid::v7();
+        $this->ledger->startRoundOfQuorumAll('feat/thing', $next->toRfc4122(), 2);
+        $page = $this->bothViews('/reviews/'.$next->toRfc4122());
+        $this->givenTheReplacedHeadBlocks($round, 'security', new RoundProgress(1, 2, false, [$id.'-security' => FinishedState::Blocked], 2));
+        $olderRead = $this->publishedStreams();
+        $this->published = [];
+        $this->givenTheRoundIsJudgedWith($next, ['F1' => 'act']);
+
+        $updated = $this->replaced($page, $this->publishedStreams().$olderRead);
+
+        self::assertSame('Fix', $updated->filter('#review-path li.now')->text());
+    }
+
     public function testAnOpenPageOfAReplacedHeadPutsInTheFindingsStillToFixAsAReloadDoes(): void
     {
         $this->givenRoundsEndAsListed();

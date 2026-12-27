@@ -29,6 +29,9 @@
 <turbo-stream action="replace" targets="{{ page }} #review-verdict[hidden]"><template>{{ include('dashboard/_verdict_card.html.twig', {latest: reviewed, open: review.openFindings}, with_context = false) }}</template></turbo-stream>
 <turbo-stream action="remove" targets="{{ page }} #review-state-block"></turbo-stream>
 {% if review.openFindings is not empty %}<turbo-stream action="replace" targets="{{ page }} #review-to-fix[hidden]"><template>{{ include('dashboard/_to_fix.html.twig', {open: review.openFindings, checked: review.lastCheckedRound.round}, with_context = false) }}</template></turbo-stream>{% endif %}
+{# Also only there, because the next round's page listens to this round too, and a path read before that round was judged may arrive after its judged update and would put the pass back. #}
+<turbo-stream action="replace" targets="{{ page }} #review-path"><template>{{ include('dashboard/_review_path.html.twig', {steps: review.path}, with_context = false) }}</template></turbo-stream>
+{# A round that ended without a call (blocked or judging failed) leaves no path, so the open page hides the pass it still shows as current. #}
+{% elseif (review ?? null) is not null and review.path is empty %}
+<turbo-stream action="replace" target="review-path"><template>{{ include('dashboard/_review_path.html.twig', {steps: review.path}, with_context = false) }}</template></turbo-stream>
 {% endif %}
-{# A round that ended without a call (blocked or judging failed) leaves no path, so the open page hides the pass it still shows as current; after a replaced head the path may already stand on the next round's pass. #}
-{% if (review ?? null) is not null and (replaced or review.path is empty) %}<turbo-stream action="replace" target="review-path"><template>{{ include('dashboard/_review_path.html.twig', {steps: review.path}, with_context = false) }}</template></turbo-stream>{% endif %}
