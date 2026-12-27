@@ -2294,6 +2294,10 @@ A head handed to the Maintainer because it failed to boot is accepted too, also 
 
 A head that still waits for a boot retry, because you asked before or because Intakt promised one itself, is accepted as well, also without a round. The command asks for nothing new and the retry keeps its time. It only runs the watcher's tick.
 
+A review you asked for outlives a refused download. The failed boot shows a `failure` on the pull request, because it withdraws the old round, but your request stays: when the promised boot passes, one fresh round starts. You need not ask again.
+
+Another review may publish its own verdict on that head meanwhile. While that verdict stands, no round starts, and the command says so with exit code 1, also when you run it again after the promised boot. The status `error` stops nothing, and neither does a verdict a failed boot has withdrawn.
+
 The command then runs one watcher tick of the project. The fresh round passes every check a new head passes: CI, the boot check, the budget, the review lane (a handed-over head stays with the Maintainer), the review cycles and a free review slot. It is no approval. When the tick starts the round, the command prints `Started review round <id> on head <head> of <change> (project <project>).`
 
 When the tick finds the pull request closed or on another head, the command fails with exit code 1 and the same message as before the tick.
