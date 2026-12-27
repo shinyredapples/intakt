@@ -195,9 +195,9 @@ The build that met the rejection usually fails, because the job made no commit. 
 
 Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a session ends unfinished at its account's limit (`BuildJobOutcome::stoppedAtALimit()`, [Build job](build-job.md)), another account goes on with the same step at once, in the same clone:
 
-1. **Cooldown:** `NextBuildAccount::coolDown()` cools the account down until the reset the vendor named (`coolDownLimited()`), or as its plan's readings say when it named none or one that has passed (`coolDownUntilPlanResets()`). A job that finished at a limit cools its account down too. A cooldown that cannot be stored is logged as an error, and the steps below go on.
+1. **Cooldown:** `NextBuildAccount::coolDown()` cools the account down until the reset the vendor named (`coolDownLimited()`), or as its plan's readings say when it named none or one that has passed (`coolDownUntilPlanResets()`). A job that finished at a limit cools its account down too. A cooldown that cannot be stored is logged, and the steps below go on.
 2. **Commits:** `StoppedWork` takes the session's bundle through the same `HandBackCheck` and signed `PushStep` as a finished build's, without the pre-push check and without a pull request. A conflict with main, or a merge of main the rework still owes, does not stop this push (`BuildTaskRequest::ofUnfinishedWork()`); both still hold for the finished head. Then it refreshes the mirror and moves the clone to the pushed head. A session without a commit pushes nothing; uncommitted work is lost.
-3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A store that fails there is logged and never ends the build, also when the logger fails too (`BuildErrorLog` then writes to PHP's error log): the next session gets both from memory, and only a later run misses them.
+3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A store that fails there is logged and never ends the build, also when the logger fails (`BuildErrorLog` then writes to PHP's error log): the next session gets both from memory, and only a later run misses them.
 4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again, which records its `account_picked` row, and then records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)).
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
@@ -211,7 +211,7 @@ A review round may start on a rework's unfinished head; that cost is accepted, b
 
 A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest` (the whole command), `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
+Tests: `BuildLoginOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
 
 ## The push step
 

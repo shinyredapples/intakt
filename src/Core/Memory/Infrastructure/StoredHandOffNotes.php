@@ -22,7 +22,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     ) {
     }
 
-    // Tried again when the insert meets the key, because another run may write its note before the insert and drop it before the next update; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
+    // Tried again, because another run may write its note before the insert and drop it before the next update; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
     #[Override]
     public function keep(HandOffNote $note): void
     {

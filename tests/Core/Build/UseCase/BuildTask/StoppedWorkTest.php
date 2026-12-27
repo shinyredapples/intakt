@@ -101,7 +101,6 @@ final class StoppedWorkTest extends TestCase
         $checkout ??= self::createStub(BuildCheckout::class);
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new AcceptedHandBack(null, self::CHECKED, 0));
-        $checks->method('refusalOfText')->willReturn(null);
         $files = new HandBackFile($checkout, new Filesystem(), $this->folder);
         $work = new StoppedWork(new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PushStep($branches, $checkout), $checkout);
 
