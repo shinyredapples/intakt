@@ -202,7 +202,7 @@ flowchart TD
 - **A finished change goes first.** An approved change with green checks that needs nothing else is merged before any new review starts, whatever its priority: waiting only makes more work.
 - **Changes to the rules** are yours to merge today ([What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)). A file protected while checks run counts too.
 - After merging, it **reads the result back**, then closes the task.
-- **A merged pull request always shows as merged**: Intakt deletes the branch only after the forge confirms the merge.
+- **A merged pull request always shows as merged**: Intakt deletes only an unchanged branch, once the forge confirms merging.
 
 ## 7. Afterwards
 

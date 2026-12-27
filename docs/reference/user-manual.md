@@ -991,11 +991,15 @@ Earlier waits of the message (a held or rate-limited reviewer) do not use up the
 
 When the third store also meets a lock, the reviewer is blocked with the reason "the reviewer's result was not stored, because the database stayed locked through every retry", and the round completes as for any blocked reviewer.
 
-A reviewer that meets such a lock before its model is asked goes back to the queue too, while Intakt still gathers what it will be told or prepares the call. It starts again after 1 second, then 2 seconds, and the round waits for it. Earlier waits of its message do not use up these tries.
+A reviewer that meets such a lock before its model is asked goes back to the queue too: while Intakt takes the reviewer for its worker, gathers what it will be told or prepares the call. It is tried again after 1 second, then 2 seconds, and the round waits for it.
+
+Earlier waits of its message do not use up these tries, also not the 30-second waits for the other reviewers before a substitute.
 
 A lock once the model call has started does not repeat that call: the reviewer fails, or its result is stored again as above.
 
 When the third try also meets a lock, and no other worker has started the reviewer again by then, the reviewer is blocked with the reason "the reviewer was not asked, because the database stayed locked through every retry before its model call". Its head then gets the status `error` if the round's quorum needs that reviewer. If the lock also stops Intakt from putting the reviewer back, it starts again once its hour is over.
+
+A third lock met while Intakt takes the reviewer blocks it with the same reason, unless it already finished.
 
 If the reviewer cannot be blocked for any reason (the ledger cannot store it, the reviewer is no longer in the database, the database fails), the worker logs an error naming the reviewer and keeps running.
 
@@ -1831,6 +1835,10 @@ The one exception is a subscription account (`claude_code` or `codex`) whose pla
 2. without such a reset still ahead, and in a review job only, until the date the tool's own message names;
 3. without a date Intakt can read that is still ahead, for one minute.
 
+The tools can name a time without its day. Intakt then takes the day from when the review job started, so a time written just before midnight never pauses the account for the next day. When a time Claude Code names passed while the job ran, it can also mean tomorrow. Intakt then pauses the account for ten minutes and tries again.
+
+Claude Code's 5-hour limit is the exception to both: it always resets within five hours, so Intakt looks for the time in the five hours ahead only.
+
 Today nothing outside the demo's replay records the readings of step 1. So on a real install the message's date decides in a review job, and a call in Intakt's own process cools the account down for one minute. Every reviewer on that account waits out the same cooldown, also in other workers on this computer.
 
 A limit that arrives before the first chunk of the answer sends the same call at once to the next ranked free account of the same provider, never to another provider, without waiting for the first account's reset: it stays the same reviewer, so no catch-up review is owed, and the ledger gets an `account_handed_off` event that names the account left, the cause `limit` and the account that answered.
@@ -1961,13 +1969,13 @@ The use the tool reports (input, cached input and output tokens) is recorded onc
 
 A run cut before the turn completed is not `blocked` when no outside host answers right after: the reviewer then waits for the network instead (see [Background work](#background-work)).
 
-**In a review job**, a spent Codex or Claude Code plan does not fail the reviewer either. The account is paused until the time the tool says the plan resets, at most one day, or for one minute when it names no time Intakt can read.
+**In a review job**, a spent Codex or Claude Code plan does not fail the reviewer either. The account is paused until the time the tool says the plan resets, at most one day, or for one minute when it names no time Intakt can read that is still ahead. When Claude Code names a time without a day that passed while the job ran, the pause is ten minutes ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
 
 The review starts again in the same round on another free account of the provider or the tier's substitute, which owes a catch-up review. With neither, the reviewer waits until an account is free, and the head gets no `error` status for it.
 
 For Codex, a lost login, a model outside the plan, or a refused login refresh after the job's token expired is handled there like a rejected key: the review goes to a substitute or another free account, waits when another account is only paused, and otherwise ends `failed`. When Intakt cannot store the account's pause, the reviewer ends `failed` with the job's own reason, such as `the reviewer's CLI in the review job failed`.
 
-Any other error of the `claude` tool in a review job, a lost login too, still ends its reviewer `failed`. The time its limit message names is not read yet.
+Any other error of the `claude` tool in a review job, a lost login too, still ends its reviewer `failed`.
 
 ### Capability tiers per project
 
@@ -2513,6 +2521,8 @@ Intakt uses SQLite unless you set `DATABASE_URL` (in `.env.local` or the real en
 An SQLite database keeps the journal mode it has: Intakt does not convert it.
 
 Opening a review round, starting a reviewer (also starting one over after its agent session was lost), recording a round's verdicts, or the watcher's look at the open pull requests, waits for another worker's write to finish instead of failing with `database is locked` at once. The wait is bounded by the connection's busy timeout (60 seconds by default), so a write that lasts longer than that still fails with `database is locked`.
+
+A reviewer's start that fails so is tried again twice ([Background work](#background-work)).
 
 The test environment appends `_test` to the database name, so tests against `intakt` use the database `intakt_test`. In CI, a pull request runs the tests on MySQL, MariaDB and PostgreSQL only when it touches persistence (the ledger, migrations, Doctrine's configuration, the Composer files or the CI definition under `.github/workflows/` and `.github/ci/`, or adds a line naming Doctrine in `src/`).
 
@@ -3569,7 +3579,38 @@ The command prints `new package <name>` for each new package, `owner <package or
 
 ## Intakt's GitHub App
 
-Intakt acts on GitHub as its own GitHub App, never with a personal token. Give it three values, the way you give it a provider key (Symfony secrets with `php bin/console secrets:set`, or `.env.local`, or the real environment): `GITHUB_APP_ID` (the App's id), `GITHUB_APP_INSTALLATION_ID` (the id of its installation on your account) and `GITHUB_APP_PRIVATE_KEY` (the App's private key, the whole PEM text). From the private key Intakt signs a proof of identity that lasts under ten minutes and exchanges it for an installation token that lasts an hour. It asks for a token for each call to GitHub and keeps one only while it has more than a minute to live; after that it asks GitHub for a new one. If the exchange fails (a wrong key or id, a removed installation, no network, an answer without a token or with an expiry date that does not exist, or a token that has expired or has less than a minute to live), the call fails with that reason and Intakt tries nothing else: no personal token, no `GITHUB_TOKEN`. The failure names the status or the kind of error, never the key or a token. When GitHub answers that Intakt used up its hourly allowance (a 403 with no calls left, or a 403 or 429 that says how long to wait, in seconds or as a date, or for GraphQL queries any answer with none left), Intakt makes no call of that kind with the installation's token until the reset time GitHub named, however far away it is (one minute when none was readable or the named time has already passed), and the call fails as rate limited with that time; a 429 is not retried. GitHub counts its ordinary (REST) calls and its GraphQL queries in separate pools, so each pause holds only calls of its own pool: the REST pause holds reading pull requests, posting reviews, publishing verdicts, the access checks of `intakt:forge:trust` and the repository list of `intakt:forge:installation`, and the GraphQL pause holds reading the history of an issue (who last edited it and who applied its labels), nothing else yet. When two answers of the same pool name different times, Intakt waits for the later one. Any other 403 is an ordinary refusal. Every REST answer's remaining allowance, hourly allowance and reset time are kept in the shared cache, so all workers see the latest reading; a GraphQL answer records none, because its pool is not the one the reserve below watches. Intakt keeps a reserve of the hourly allowance for the calls it cannot do without: 20% by default. To change it, set `reserve_percent` under `github:` in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names), a whole number from 0 (no reserve) to 100, and run `php bin/console cache:clear` (see `config/intakt.example.yaml`); any other value makes `cache:clear` fail with an error that names `intakt.github.reserve_percent`. While less than the reserve is left, Intakt reads each project's list of open pull requests once a minute on average: each listing makes the next one due a minute after this one was due or ran, whichever is later, and a listing that comes half a minute or more before its due time fails as rate limited with the reset time, without a call. Reading the CI of a head, reading a pull request, posting a review, publishing a verdict, the access checks and the installation check always go on. `/reviews` shows the installation's calls used and remaining this hour and whether the reserve is in force (see [The dashboard](#the-dashboard)). While GitHub's own pause holds, a watched head whose CI could not be read waits for the reset time and is not counted as failing, unless Intakt cannot save that reset time, which counts as a failure of that head and backs it off (see [Watching pull requests](#capability-tiers-per-project)). To check the installation, also set `GITHUB_APP_PERMISSIONS` (the permissions the installation must hold, as `name:level` pairs separated by commas, for example `contents:write,pull_requests:write`; each permission at most once, a name given twice is refused) and `GITHUB_APP_REPOSITORIES` (the repositories it must cover, as `owner/name` separated by commas). `php bin/console intakt:forge:installation` reads the installation back from GitHub and compares it with both lists, exactly: a permission at another level, a missing or extra permission, and a missing or extra repository each make the command fail with a message that names the difference, and, through the check Intakt runs before its first call to GitHub, every read or write on GitHub is refused until the installation matches. When all match, it prints the permissions and repositories it read and exits with success. If GitHub cannot be reached, refuses the read, or lists fewer or more repositories than it counts, the check fails with the reason and tries nothing else. The messages and logs never hold the key or a token. Intakt also runs the same check by itself before its first call to GitHub: until the installation matches, every read or write on GitHub fails with the difference named, and nothing is read from or posted to a pull request.
+Intakt acts on GitHub as its own GitHub App, never with a personal token. Give it three values, the way you give it a provider key (Symfony secrets with `php bin/console secrets:set`, or `.env.local`, or the real environment): `GITHUB_APP_ID` (the App's id), `GITHUB_APP_INSTALLATION_ID` (the id of its installation on your account) and `GITHUB_APP_PRIVATE_KEY` (the App's private key, the whole PEM text).
+
+From the private key Intakt signs a proof of identity that lasts under ten minutes and exchanges it for an installation token that lasts an hour. It asks for a token for each call to GitHub and keeps one only while it has more than a minute to live; after that it asks GitHub for a new one.
+
+If the exchange fails (a wrong key or id, a removed installation, no network, an answer without a token or with an expiry date that does not exist, or a token that has expired or has less than a minute to live), the call fails with that reason and Intakt tries nothing else: no personal token, no `GITHUB_TOKEN`. The failure names the status or the kind of error, never the key or a token.
+
+GitHub can answer that Intakt used up its hourly allowance: a 403 with no calls left, a 403 or 429 that says how long to wait (in seconds or as a date), or, for GraphQL queries, any answer with none left.
+
+Intakt then makes no call of that kind with the installation's token until the reset time GitHub named, however far away it is (one minute when none was readable or the named time has already passed). The call fails as rate limited with that time; a 429 is not retried.
+
+GitHub counts its ordinary (REST) calls and its GraphQL queries in separate pools, so each pause holds only calls of its own pool:
+
+- **REST:** reading pull requests, posting reviews, publishing verdicts, the access checks of `intakt:forge:trust` and the repository list of `intakt:forge:installation`.
+- **GraphQL:** reading the history of an issue (who last edited it and who applied its labels), checking whether your send-back comment was edited, and deleting a branch.
+
+When two answers of the same pool name different times, Intakt waits for the later one. Any other 403 is an ordinary refusal. Every REST answer's remaining allowance, hourly allowance and reset time are kept in the shared cache, so all workers see the latest reading; a GraphQL answer records none, because its pool is not the one the reserve below watches.
+
+Intakt keeps a reserve of the hourly allowance for the calls it cannot do without: 20% by default. To change it, set `reserve_percent` under `github:` in `config/intakt.yaml` (or the file `INTAKT_CONFIG` names), a whole number from 0 (no reserve) to 100, and run `php bin/console cache:clear` (see `config/intakt.example.yaml`); any other value makes `cache:clear` fail with an error that names `intakt.github.reserve_percent`.
+
+While less than the reserve is left, Intakt reads each project's list of open pull requests once a minute on average: each listing makes the next one due a minute after this one was due or ran, whichever is later, and a listing that comes half a minute or more before its due time fails as rate limited with the reset time, without a call.
+
+Reading the CI of a head, reading a pull request, posting a review, publishing a verdict, the access checks and the installation check always go on. `/reviews` shows the installation's calls used and remaining this hour and whether the reserve is in force (see [The dashboard](#the-dashboard)).
+
+While GitHub's own pause holds, a watched head whose CI could not be read waits for the reset time and is not counted as failing, unless Intakt cannot save that reset time, which counts as a failure of that head and backs it off (see [Watching pull requests](#capability-tiers-per-project)).
+
+To check the installation, also set `GITHUB_APP_PERMISSIONS` (the permissions the installation must hold, as `name:level` pairs separated by commas, for example `contents:write,pull_requests:write`; each permission at most once, a name given twice is refused) and `GITHUB_APP_REPOSITORIES` (the repositories it must cover, as `owner/name` separated by commas).
+
+`php bin/console intakt:forge:installation` reads the installation back from GitHub and compares it with both lists, exactly: a permission at another level, a missing or extra permission, and a missing or extra repository each make the command fail with a message that names the difference, and, through the check Intakt runs before its first call to GitHub, every read or write on GitHub is refused until the installation matches.
+
+When all match, it prints the permissions and repositories it read and exits with success. If GitHub cannot be reached, refuses the read, or lists fewer or more repositories than it counts, the check fails with the reason and tries nothing else. The messages and logs never hold the key or a token.
+
+Intakt also runs the same check by itself before its first call to GitHub: until the installation matches, every read or write on GitHub fails with the difference named, and nothing is read from or posted to a pull request.
 
 `php bin/console intakt:forge:trust <owner/name> <login>` shows whether an account may steer Intakt on a repository. A person counts only with write access (the admin, maintain or write role; triage and read do not), which Intakt asks GitHub with its App's token on every check. A bot account (a login ending in `[bot]`, or one GitHub marks as a bot) never steers, whatever its permission, except two: Intakt's own App, whose name Intakt asks GitHub for, and the maintainer's App, whose slug you set in `GITHUB_MAINTAINER_APP_SLUG` (leave it empty while you run no maintainer App). Those two steer only while GitHub reports write access for them on the repository, asked with the App's token like a person's; without it they count as `non-writer`. The command prints `writer`, `non-writer`, `foreign-bot`, `own-identity` or `maintainer` and whether that steers. If the token exchange fails, the installation does not match, or GitHub refuses the read or answers something Intakt cannot use, the check fails with the reason and tries no other credential. No event is checked this way so far: Intakt reads who applied an issue's labels (an App is named with `[bot]`, as here), but nothing applies the rule to them yet.
 
@@ -4223,6 +4264,8 @@ When the answer of the push is lost, Intakt keeps the slot and asks main again e
 When Intakt cannot read main for an hour after the push, the job ends in the failed messages with the reason. Fix the cause, then run `php bin/console messenger:failed:retry`.
 
 **After the landing.** Intakt closes the task with one comment that names the landed commit; a task you reopen after that stays open, also when GitHub closed it. Once GitHub reports the pull request merged, Intakt archives the branch's head and deletes the branch. You can bring it back with [`intakt:branches:restore`](../architecture/branch-cleanup.md#restore). A branch without the `intakt/` prefix stays, unless the project sets `clean_other_branches: true`.
+
+The branch is deleted only while it still points at the archived commit. GitHub checks that in the same step as the delete, so a branch you push to in the meantime stays, with your new commit.
 
 If Intakt does not see GitHub report the merge within 5 minutes, the branch stays, also when the report comes later, and the pull request gets one comment naming the head that landed.
 

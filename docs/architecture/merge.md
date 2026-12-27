@@ -229,6 +229,8 @@ Main is judged by one read. For a commit that is neither the recorded one nor th
 
 A branch that is gone, moved past the landed commit, is protected or carries another pull request that is not merged is left alone.
 
+A push that arrives during these steps is kept too: the delete names the archived commit, and GitHub refuses it when the branch [no longer points there](branch-cleanup.md#delete-on-the-github-forge). The next try sees that the branch moved and leaves it.
+
 A branch without Intakt's prefix (`intakt/`) stays too, without a comment, unless the project sets `clean_other_branches: true`. The [cleanup rules](branch-cleanup.md#cleanup-rules) answer that through `Core/BranchCleanup/Contract/CleanupBounds`.
 
 Only a report the job sees within 5 minutes after Intakt recorded the landing (`settled_at`) deletes the branch. The first look after that keeps it, whatever the forge says by then, and the pull request gets one comment naming the head that landed. So a job held up that long after it recorded the landing keeps the branch too.
