@@ -2143,11 +2143,11 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   You decide about one exact version of a pull request, at any time, also before its CI and reviews end. Intakt reads your newest decision there in the watcher pass and records it once in the ledger. Only your account (`GITHUB_OWNER_LOGIN`) counts:
 
   - **Approve:** an approving review of that version, or a comment whose whole text is `approve <full commit id of the head>`, written after the push and never edited. Recorded as `owner_approved_head`.
-  - **Send back:** a review requesting changes on that version, or a comment that starts with `changes <full commit id of the head>`, with your note after it. Recorded as `owner_sent_back_head` with the note, secrets removed.
+  - **Send back:** a review requesting changes on that version, or a comment that starts with `changes <full commit id of the head>`, with your note after it, and was never edited. Recorded as `owner_sent_back_head` with the note, secrets removed.
 
   The later of the two wins, and in the same second the send-back does. An approval stands for every later review of the same version, so you give it once; a new push needs a new one. On a fork Intakt cannot read, approve with a review.
 
-  You can edit a `changes` comment, to correct your note or to turn an older comment into a send-back: it counts from the edit. After it, only a new approval approves the version.
+  An edited comment decides nothing, also when you edited it yourself: anyone with write access can edit your comment, and it still shows you as its author. To correct a note, write a new `changes` comment. A decision Intakt already recorded stays as it was before the edit.
 
   If one of your reviews of that version is dismissed, every approval you gave there up to that review no longer counts, also one Intakt already recorded, and the pull request waits on you again if it did before. Approve again. Recorded as `owner_approvals_voided`. A recorded send-back stays until you approve.
 
@@ -3930,7 +3930,7 @@ Rework such a pull request by hand, or close it so the next build of the task op
 
 Its current head needs a failed CI run of this pull request (the newest run of each workflow and event counts), a published review of the loop asking for changes on that exact head, or your own send-back of it.
 
-Your send-back is your newest [decision on that head](#reviewing-a-branch) as the watcher last recorded it, a review requesting changes or a comment `changes <sha>`. It is enough alone, also with green CI and approving reviews. Only a later approval of yours takes it back; nobody else's does. It stays in force while the head does, and each accepted request counts toward the run limit.
+Your send-back is your newest [decision on that head](#reviewing-a-branch) as the watcher last recorded it, a review requesting changes or a comment `changes <sha>` that was never edited. It is enough alone, also with green CI and approving reviews. Only a later approval of yours takes it back; nobody else's does. It stays in force while the head does, and each accepted request counts toward the run limit.
 
 A CI run counts when it names this pull request, or when it names none and is not a pull request run: a push run or another app's check on the head. A `pull_request` or `pull_request_target` run that names no pull request does not count, because GitHub leaves out the pull request of a run from a fork, and a fork's pull request can sit on the same commit. A run of another pull request never counts.
 

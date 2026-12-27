@@ -27,6 +27,7 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
         private GitHubIssueComments $comments,
         private GitHubOwnerReviews $reviews,
         private GitHubHeadPushes $pushes,
+        private GitHubCommentEdits $edits,
         private WatchedRepositories $repositories,
         private PushApproval $approval,
         private OwnerSendBack $sendBack,
@@ -82,24 +83,22 @@ final readonly class GitHubOwnerApprovals implements OwnerApprovals
         return array_values(array_filter($approvals, static fn (OwnerHeadDecision $approval): bool => $approval->decidedAt > $pushed));
     }
 
-    // Whenever it was written, unlike an approval, because sending a head back early can only stop it; from its last edit, because an owner who turns an older comment into a send-back, or corrects its note, decides at that moment.
+    // Whenever it was written, unlike an approval, because sending a head back early can only stop it. The edits are read only when such a comment exists, so a pull request without one costs no further read.
     /**
      * @param list<IssueComment> $comments
      *
      * @return list<OwnerHeadDecision>
      *
+     * @throws ForgeRateLimited
      * @throws ForgeReadFailed
      */
     private function sendBacksIn(array $comments, CommitId $head): array
     {
+        $notes = array_filter(array_map(fn (IssueComment $comment): ?string => $this->sendBack->noteIn($comment, $this->owner, $head->hash), $comments), is_string(...));
         $sentBack = [];
 
-        foreach ($comments as $comment) {
-            $note = $this->sendBack->noteIn($comment, $this->owner, $head->hash);
-
-            if (null !== $note) {
-                $sentBack[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moments->parse($comment->editedAt ?? $comment->postedAt), $note);
-            }
+        foreach ($this->edits->neverEditedOf(array_intersect_key($comments, $notes)) as $place => $comment) {
+            $sentBack[] = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->moments->parse($comment->postedAt), $notes[$place]);
         }
 
         return $sentBack;

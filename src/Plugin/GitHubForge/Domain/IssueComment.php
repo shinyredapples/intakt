@@ -6,7 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Domain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The time of the last edit and not only that there was one, because an edited send-back counts from the edit; null for a comment nobody edited.
+// The edit is kept beside the author, because GitHub's listing names only who posted a comment, so an edited text cannot be taken for its author's. Null when the listed times are equal, which hides an edit in the second of the posting; GitHubCommentEdits asks for that one by the node id.
 #[Exclude]
 final readonly class IssueComment
 {
@@ -17,6 +17,7 @@ final readonly class IssueComment
         public bool $byThisApp,
         public string $body,
         public string $postedAt,
+        public ?string $nodeId = null,
     ) {
     }
 }

@@ -109,36 +109,36 @@ final class OwnerDecisionsRecordedOverGitHubTest extends KernelTestCase
         self::assertSame(['changes', ['owner_approved_head 2222 09:10:00', 'owner_approvals_voided 2222 09:15:00', 'owner_sent_back_head 2222 09:00:00 Rename the option.']], [$this->standing(), $this->recorded()]);
     }
 
-    public function testANoteTheOwnerCorrectsAfterItWasRecordedIsRecordedAgain(): void
+    public function testARecordedSendBackKeepsItsNoteWhenItsCommentIsEdited(): void
     {
         $this->pull->commented(self::OWNER, 'changes '.self::HEAD.' Rename it.', '2026-11-25T09:00:00Z');
         $this->pass();
         $this->pull->comments = [];
-        $this->pull->editedByTheOwner('changes '.self::HEAD.' Rename the option.', '2026-11-25T09:00:00Z', '2026-11-25T09:05:00Z');
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Drop the tests.', '2026-11-25T09:00:00Z', '2026-11-25T09:05:00Z');
         $this->pass();
         $this->pass();
 
-        self::assertSame(['owner_sent_back_head 2222 09:00:00 Rename it.', 'owner_sent_back_head 2222 09:05:00 Rename the option.'], $this->recorded());
+        self::assertSame(['changes', ['owner_sent_back_head 2222 09:00:00 Rename it.']], [$this->standing(), $this->recorded()]);
     }
 
-    public function testAnOlderCommentEditedIntoASendBackAfterARecordedApprovalSendsTheHeadBack(): void
+    public function testAnOlderCommentEditedIntoASendBackLeavesARecordedApprovalStanding(): void
     {
         $this->pull->reviewed('APPROVED', '2026-11-25T09:00:00Z');
         $this->pass();
-        $this->pull->editedByTheOwner('changes '.self::HEAD.' Stop.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Stop.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
         $this->pass();
 
-        self::assertSame(['changes', 'owner_sent_back_head 2222 09:05:00 Stop.'], [$this->standing(), array_last($this->recorded())]);
+        self::assertSame(['approval', ['owner_approved_head 2222 09:00:00']], [$this->standing(), $this->recorded()]);
     }
 
-    public function testAnApprovalAfterAnEditedSendBackWasRecordedApprovesTheHead(): void
+    public function testOnlyTheNewCommentTheOwnerWritesAfterAnEditedOneIsRecorded(): void
     {
-        $this->pull->editedByTheOwner('changes '.self::HEAD.' Stop.', '2026-11-25T08:30:00Z', '2026-11-25T08:40:00Z');
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Rename it.', '2026-11-25T08:30:00Z', '2026-11-25T08:40:00Z');
         $this->pass();
-        $this->pull->reviewed('APPROVED', '2026-11-25T09:00:00Z');
+        $this->pull->commented(self::OWNER, 'changes '.self::HEAD.' Rename the option.', '2026-11-25T09:00:00Z');
         $this->pass();
 
-        self::assertSame(['approval', ['owner_sent_back_head 2222 08:40:00 Stop.', 'owner_approved_head 2222 09:00:00']], [$this->standing(), $this->recorded()]);
+        self::assertSame(['owner_sent_back_head 2222 09:00:00 Rename the option.'], $this->recorded());
     }
 
     protected function setUp(): void
