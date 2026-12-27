@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
-use Closure;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
@@ -152,35 +151,23 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertNull($this->handOffs->of($newer));
     }
 
-    #[TestWith([0, 'mine'], 'the other run started earlier')]
-    #[TestWith([2, 'other'], 'the other run started later')]
-    public function testTheLaterRunsNoteStaysWhenAnotherIsWrittenBetweenTheUpdateAndTheInsert(int $otherRun, string $left): void
-    {
-        $other = new HandOffNote('acme', 42, 'other', new UuidV7(), $otherRun);
-        $notes = new StoredHandOffNotes($this->connection);
-
-        $this->notesInsertingBy(function (Closure $insert) use ($notes, $other): int|string {
-            $notes->keep($other);
-
-            return $insert();
-        })->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
-
-        self::assertSame($left, $notes->of('acme', 42)?->text);
-    }
-
-    #[TestWith([1, 'mine'], 'one run in between')]
-    #[TestWith([2, 'mine'], 'one before the last try')]
-    #[TestWith([3, null], 'another run at every try')]
-    public function testANoteWhoseConflictingRowIsDroppedBeforeTheRetryIsStoredOrReportedAsLost(int $conflicts, ?string $left): void
+    #[TestWith([1, 1, 'mine'], 'its note stays')]
+    #[TestWith([0, 2, 'mine'], 'its note is dropped before the last try')]
+    #[TestWith([0, 3, null], 'its note is dropped before every try')]
+    #[TestWith([2, 1, 'other'], 'it started later')]
+    public function testTheLaterRunsNoteIsLeftWhenAnotherRunWritesBetweenTheUpdateAndTheInsert(int $otherRun, int $conflicts, ?string $left): void
     {
         $notes = new StoredHandOffNotes($this->connection);
-        $racing = $this->notesInsertingBy(function (Closure $insert) use ($notes, &$conflicts): int|string {
+        $racing = self::createStub(Connection::class);
+        $racing->method('executeStatement')->willReturnCallback($this->connection->executeStatement(...));
+        $racing->method('fetchAssociative')->willReturnCallback($this->connection->fetchAssociative(...));
+        $racing->method('insert')->willReturnCallback(function (string $table, array $row, array $types) use ($notes, $otherRun, &$conflicts): int|string {
             if (0 <= --$conflicts) {
-                $notes->keep(new HandOffNote('acme', 42, 'older', new UuidV7(), 0));
+                $notes->keep(new HandOffNote('acme', 42, 'other', new UuidV7(), $otherRun));
             }
 
             try {
-                return $insert();
+                return $this->connection->insert($table, $row, $types);
             } finally {
                 $notes->drop('acme', 42, 0);
             }
@@ -190,7 +177,7 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
             $this->expectException(UniqueConstraintViolationException::class);
         }
 
-        $racing->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
+        new StoredHandOffNotes($racing)->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
 
         self::assertSame($left, $notes->of('acme', 42)?->text);
     }
@@ -232,19 +219,6 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         $redactor->method('redact')->willReturnCallback(static fn (string $text): string => new Redaction()->redact($text));
 
         return new KeptHandOffs(new StoredHandOffNotes($this->connection), $conversations ?? $this->conversations, $redactor, $this->ledger, $logger);
-    }
-
-    /**
-     * @param Closure(Closure(): (int|string)): (int|string) $around
-     */
-    private function notesInsertingBy(Closure $around): StoredHandOffNotes
-    {
-        $racing = self::createStub(Connection::class);
-        $racing->method('executeStatement')->willReturnCallback($this->connection->executeStatement(...));
-        $racing->method('fetchAssociative')->willReturnCallback($this->connection->fetchAssociative(...));
-        $racing->method('insert')->willReturnCallback(fn (string $table, array $row, array $types): int|string => $around(fn (): int|string => $this->connection->insert($table, $row, $types)));
-
-        return new StoredHandOffNotes($racing);
     }
 
     private function startedRun(string $id): BuildRun
