@@ -10,6 +10,7 @@ use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Review\Domain\FullReviewPaths;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\GitDiffFormat;
 use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
@@ -18,11 +19,6 @@ use Symfony\Component\Process\Process;
 final readonly class DeltaSinceReview
 {
     private const int GIT_SECONDS = 60;
-
-    // As LocalGitForge writes the whole diff, so the delta reads like the diff it stands in for.
-    private const array DIFF_OPTIONS = ['--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--ignore-submodules=none'];
-
-    private const array QUOTED_NAMES = ['-c', 'core.quotePath=true'];
 
     public function __construct(
         private HardenedGit $hardened = new HardenedGit(),
@@ -56,7 +52,7 @@ final readonly class DeltaSinceReview
             return null;
         }
 
-        return $this->run($this->hardened->call($checkout, ...self::QUOTED_NAMES, ...['diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', ...self::DIFF_OPTIONS, $tree, $current->head->hash]))->getOutput();
+        return $this->run($this->hardened->call($checkout, ...GitDiffFormat::PATCH, ...[$tree, $current->head->hash]))->getOutput();
     }
 
     // A rebased or rewritten branch leaves the reviewed head out of the new history, so its delta would mix the rewrite into the work.
@@ -89,7 +85,7 @@ final readonly class DeltaSinceReview
      */
     private function changedPaths(string $checkout, string $tree, CommitId $head): array
     {
-        $names = $this->run($this->hardened->call($checkout, 'diff', '--name-only', '-z', ...[...self::DIFF_OPTIONS, $tree, $head->hash]))->getOutput();
+        $names = $this->run($this->hardened->call($checkout, 'diff', '--name-only', '-z', ...[...GitDiffFormat::OPTIONS, $tree, $head->hash]))->getOutput();
 
         return array_values(array_filter(explode("\0", $names), static fn (string $path): bool => '' !== $path));
     }
