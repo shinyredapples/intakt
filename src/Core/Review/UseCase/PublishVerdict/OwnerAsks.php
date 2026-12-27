@@ -121,7 +121,7 @@ final readonly class OwnerAsks
         };
     }
 
-    // Null while the ledger holds neither a request about the head nor an answer of the owner's.
+    // Impure for the static analysis, because the watcher writes the owner's answer to the ledger while the forge is read, so two calls can differ.
     /**
      * @phpstan-impure
      */
