@@ -1160,12 +1160,13 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     public function testAStoppedReviewRetryGetsItsRoundOnceTheOtherReviewsVerdictIsWithdrawn(): void
     {
         $this->stopTheAskedReviewAtItsPromisedBoot();
+        $stopped = $this->askToRetry();
         $rounds = $this->service(ReviewRounds::class);
         array_map(static fn (string $round) => $rounds->withLockedRound(Uuid::fromString($round), static fn (ReviewRound $locked) => $locked->markVerdictsStale()), $this->roundIds());
 
         $again = $this->askToRetry();
 
-        self::assertSame(Command::SUCCESS, $again->getStatusCode());
+        self::assertSame([Command::FAILURE, Command::SUCCESS], [$stopped->getStatusCode(), $again->getStatusCode()]);
         self::assertStringContainsString('Started review round', $this->answerOf($again));
         self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
