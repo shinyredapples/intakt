@@ -32,14 +32,16 @@ final readonly class OwnerDecisionReads
         return !is_int($due) || $this->clock->now()->getTimestamp() >= $due;
     }
 
-    // A pool that refuses the write only leaves the head due, because an extra request costs less than a decision nobody reads.
+    // Asked before the read begins, because a decision made while the forge answers can share the listed second and be missing from the answer.
+    public function isQuiet(OpenChange $change): bool
+    {
+        return $this->clock->now()->getTimestamp() - $change->updatedAt->getTimestamp() >= self::QUIET_SECONDS;
+    }
+
+    // Only for a read that began while the head was quiet. A pool that refuses the write only leaves the head due, because an extra request costs less than a decision nobody reads.
     public function settled(string $project, OpenChange $change): void
     {
-        $now = $this->clock->now()->getTimestamp();
-
-        if ($now - $change->updatedAt->getTimestamp() >= self::QUIET_SECONDS) {
-            $this->settled->save($this->settled->getItem(self::keyOf($project, $change))->set($now + self::SETTLED_SECONDS)->expiresAfter(self::SETTLED_SECONDS));
-        }
+        $this->settled->save($this->settled->getItem(self::keyOf($project, $change))->set($this->clock->now()->getTimestamp() + self::SETTLED_SECONDS)->expiresAfter(self::SETTLED_SECONDS));
     }
 
     // Length-prefixed, because a project name and a change address both come from outside and a joined key could name another head.

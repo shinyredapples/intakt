@@ -10,6 +10,7 @@ use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Contract\PushedCommit;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 
 // Runs another worker's step inside the push's review, which landing calls after it recognized the push and before it releases anything, so a test can force that order.
 final readonly class AnotherWorkerDuringReview implements LandingQueue
@@ -26,6 +27,11 @@ final readonly class AnotherWorkerDuringReview implements LandingQueue
     public function handReadyHead(string $project, ChangeId $change, CommitId $head): void
     {
         $this->landing->handReadyHead($project, $change, $head);
+    }
+
+    public function handListedHead(string $project, OpenChange $listed): void
+    {
+        $this->landing->handListedHead($project, $listed);
     }
 
     public function release(string $project, ChangeId $change, LandingRelease $why): bool
