@@ -6,19 +6,24 @@ namespace Intakt\Tests\Core\Review\UseCase\RunCatchUp;
 
 use Closure;
 use DateTimeImmutable;
+use Doctrine\DBAL\Driver\PDO\Exception as DriverException;
+use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Git\Contract\BuildCheckout;
+use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
@@ -38,6 +43,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\LandedChange;
 use Intakt\Core\Review\Infrastructure\LandedChanges;
+use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpReview;
@@ -52,6 +58,7 @@ use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewedRepository;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -61,10 +68,16 @@ use Intakt\Tests\Support\KernelTestCase;
 use Mcp\Exception\ToolCallException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Override;
+use PDOException;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
+use Symfony\Component\Filesystem\Exception\IOException;
+use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Process\Exception\ProcessTimedOutException;
+use Symfony\Component\Process\Process;
 use Symfony\Component\Security\Core\Authentication\Token\Storage\TokenStorageInterface;
 use Symfony\Component\Security\Core\Authentication\Token\UsernamePasswordToken;
 use Symfony\Component\Security\Core\User\InMemoryUser;
@@ -105,6 +118,13 @@ final class RunCatchUpHandlerTest extends KernelTestCase
 
     /** @var array<string, int> */
     private array $waits = [];
+
+    /** @var list<Throwable> */
+    private array $unprepared = [];
+
+    private ?HeadClones $clones = null;
+
+    private ?string $left = null;
 
     private ?string $engine = null;
 
@@ -272,6 +292,104 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertCount(1, $this->results());
     }
 
+    /**
+     * @return iterable<string, array{Verdict|Throwable}>
+     */
+    public static function endsOfAReviewCutByAnOutage(): iterable
+    {
+        yield 'an unreadable answer' => [VerdictUnreadable::becauseKeySafe('it held no verdict.')];
+        yield 'a failed review job' => [ReviewJobFailure::withoutCli(Provider::Anthropic)];
+        yield 'a crash' => [new RuntimeException('connection reset')];
+        yield 'an answer cut before its result' => [Verdict::incompleteStream('The answer ended early.', new Evidence('stream', 'cut'))];
+    }
+
+    #[DataProvider('endsOfAReviewCutByAnOutage')]
+    public function testAReviewThatEndsWhileTheNetworkIsGoneRunsAgainOnceItIsBack(Verdict|Throwable $end): void
+    {
+        $this->due('older');
+        $this->answer = function () use ($end): Verdict {
+            $this->fixture->connectivity->answer = Reachability::Offline;
+
+            return $end instanceof Throwable ? throw $end : $end;
+        };
+        $this->worker()();
+        self::assertSame([], $this->results());
+
+        $this->fixture->connectivity->answer = Reachability::Online;
+        $this->answer = $this->approving();
+        $this->worker()();
+
+        self::assertSame(['approve'], array_column($this->results(), 'decision'));
+    }
+
+    /**
+     * @return iterable<string, array{Throwable}>
+     */
+    public static function failuresBeforeTheVendorIsAsked(): iterable
+    {
+        yield 'a locked database' => [new LockWaitTimeoutException(DriverException::new(new PDOException('database is locked')), null)];
+        yield 'a git call past its time limit' => [new ProcessTimedOutException(new Process(['git', 'diff']), ProcessTimedOutException::TYPE_GENERAL)];
+        yield 'a full disk' => [new IOException('No space left on device.')];
+        yield 'a mirror that cannot be read' => [BuildCheckoutFailed::because(new RuntimeException('no mirror'))];
+    }
+
+    #[DataProvider('failuresBeforeTheVendorIsAsked')]
+    public function testACatchUpThatCouldNotBePreparedStaysDueAndLetsTheNextOneRun(Throwable $passing): void
+    {
+        $this->due('older');
+        $this->due('newer');
+        $this->unprepared = [$passing];
+
+        $this->worker()();
+        self::assertSame(['Look at newer.'], $this->order());
+        self::assertCount(1, $this->results());
+
+        $this->worker()();
+        self::assertSame(['Look at newer.', 'Look at older.'], $this->order());
+        self::assertCount(2, $this->results());
+    }
+
+    public function testALandingWhoseCommitNamesNoneEndsItsCatchUpWithoutAskingAModel(): void
+    {
+        $this->landed = 'no-commit';
+        $this->due('older');
+
+        $this->worker()();
+        $this->worker()();
+
+        self::assertSame([], $this->asked);
+        self::assertSame([CommitIdMalformed::class], array_column($this->results(), 'reason'));
+    }
+
+    public function testACloneThatCouldNotBeRemovedIsNoLongerReadWithTheRunsCredential(): void
+    {
+        $this->due('older');
+        // The folder the application's review server reads, because its own service must refuse the credential.
+        $folder = self::getContainer()->getParameter('kernel.project_dir').'/var/review-checkouts';
+        $this->clones = new HeadClones(new class extends Filesystem {
+            #[Override]
+            public function remove(string|iterable $files): void
+            {
+                throw new IOException('The checkout is busy.');
+            }
+        }, $folder);
+        $during = '';
+        $this->answer = function (ReviewRequest $request) use (&$during): Verdict {
+            $during = $this->readAs($request->conversation->reads());
+
+            return new Verdict(Decision::Approve, [], [], []);
+        };
+
+        $this->worker()();
+
+        self::assertStringContainsString('return 1;', $during);
+        self::assertCount(1, $this->results());
+        $this->left = $folder.'/landed-'.$this->asked[0]->conversation->reads()?->toRfc4122();
+        self::assertFileExists($this->left.'/src/Thing.php');
+        $this->expectException(ToolCallException::class);
+        $this->readAs($this->asked[0]->conversation->reads());
+    }
+
     public function testAnInstallWithAContainerEngineReviewsTheLandedCommitInAJob(): void
     {
         $this->engine = 'docker';
@@ -297,6 +415,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     protected function tearDown(): void
     {
         $this->git->remove();
+        new Filesystem()->remove(array_filter([$this->left]));
         parent::tearDown();
     }
 
@@ -351,7 +470,11 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         $tiers = self::createStub(TierInvoker::class);
         $tiers->method('secondsUntilFree')->willReturnCallback(fn (ResolvedModel $model): int => $this->waits[$model->model] ?? 0);
         $mirrors = self::createStub(BuildCheckout::class);
-        $mirrors->method('mirrorOf')->willReturnCallback(fn (string $project): string => $this->git->mirrors()->pathOf($project));
+        $mirrors->method('mirrorOf')->willReturnCallback(function (string $project): string {
+            $failure = array_shift($this->unprepared);
+
+            return $failure instanceof Throwable ? throw $failure : $this->git->mirrors()->pathOf($project);
+        });
         $vendor = self::createStub(Vendor::class);
         $vendor->method('review')->willReturnCallback(function (string $project, Tier $tier, ReviewRequest $request): VendorReview {
             $this->asked[] = $request;
@@ -368,7 +491,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
             new DueCatchUps($ledger, $payloads),
             new ReviewerRoom($resolver, $tiers),
             new LiveReviewDemand($this->fixture->entities, new StoredRoundStalls($this->fixture->entities, $this->fixture->clock, new UpperWait()), new ReviewLaneHeads($this->fixture->entities), $panels, $resolver),
-            new CatchUpReview($rounds, new LandedChanges($mirrors, $container->get(HeadClones::class), $this->fixture->log), $jobs, $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
+            new CatchUpReview($rounds, new LandedChanges($mirrors, $this->clones ?? $container->get(HeadClones::class), $this->fixture->log), $jobs, $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
             $rounds,
             $this->fixture->recordingLedger(),
         );

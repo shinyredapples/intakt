@@ -32,6 +32,7 @@ final readonly class HeadClones
         #[Autowire('%kernel.project_dir%/var/review-checkouts')]
         private string $folder,
         private HardenedGit $hardened = new HardenedGit(),
+        private CloneAccess $access = new CloneAccess(),
     ) {
     }
 
@@ -55,12 +56,12 @@ final readonly class HeadClones
         return $this->cloneInto($this->pathOfRun($run), $repository, $landed);
     }
 
-    // Null for the id of a round and for a run that ended, because its checkout is removed with it.
-    public function ofRun(Uuid $run): ?string
+    // Null for the id of a round and for a run that ended or whose worker died. Asked of the run's hold and never of the folder, because a clone can stay behind.
+    public function ofLiveRun(Uuid $run): ?string
     {
         $clone = $this->pathOfRun($run);
 
-        return is_dir($clone) ? $clone : null;
+        return $this->access->isGranted($clone) ? $clone : null;
     }
 
     /**

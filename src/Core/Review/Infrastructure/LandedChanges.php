@@ -15,6 +15,7 @@ use Intakt\Plugin\Forge\Contract\BinaryFiles;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\GitDiffFormat;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Process\Exception\ExceptionInterface;
@@ -26,15 +27,13 @@ final readonly class LandedChanges
 {
     private const int GIT_SECONDS = 60;
 
-    // As LocalGitForge writes a change's diff, so the reviewer reads the merged change in the form it reads every other.
-    private const array DIFF = ['-c', 'core.quotePath=true', 'diff', '--full-index', '--src-prefix=a/', '--dst-prefix=b/', '--no-color', '--no-ext-diff', '--no-textconv', '--text', '--no-renames', '--ignore-submodules=none'];
-
     public function __construct(
         private BuildCheckout $mirrors,
         private HeadClones $clones,
         private LoggerInterface $logger,
         private HardenedGit $hardened = new HardenedGit(),
         private BinaryFiles $binaryFiles = new BinaryFiles(),
+        private CloneAccess $access = new CloneAccess(),
     ) {
     }
 
@@ -48,6 +47,7 @@ final readonly class LandedChanges
      * @throws BuildCheckoutFailed
      * @throws ExceptionInterface
      * @throws ForgeReadFailed
+     * @throws IOException
      * @throws RepositoryAttributesRefused
      */
     public function checkedOut(CatchUpDue $due, UuidV7 $run, Closure $review): mixed
@@ -56,13 +56,14 @@ final readonly class LandedChanges
         $mirror = $this->mirrors->mirrorOf($due->project);
         // Between the landing's own two commits and never against today's main, because main moves on and would show what others changed.
         $diff = $this->binaryFiles->named(
-            $this->read($mirror, ...self::DIFF, ...[$commits->base->hash, $commits->head->hash, '--']),
+            $this->read($mirror, ...GitDiffFormat::PATCH, ...[$commits->base->hash, $commits->head->hash, '--']),
             fn (string $blob): string => $this->read($mirror, 'cat-file', 'blob', $blob),
         );
         $clone = $this->clones->cloneForRun($run, $mirror, $commits->head);
 
+        // The access ends before the removal, because a removal can fail and would leave the clone readable.
         try {
-            return $review(new LandedChange($run, $commits, new Checkout($clone), $diff));
+            return $this->access->whileGranted($clone, static fn (): mixed => $review(new LandedChange($run, $commits, new Checkout($clone), $diff)));
         } finally {
             $this->removeKeepingTheResult($clone);
         }

@@ -90,7 +90,7 @@ final readonly class ReviewedRepository
     private function underReview(): array
     {
         $id = $this->credentialId();
-        $landed = Uuid::isValid($id) ? $this->clones->ofRun(Uuid::fromString($id)) : null;
+        $landed = Uuid::isValid($id) ? $this->clones->ofLiveRun(Uuid::fromString($id)) : null;
 
         if (null !== $landed) {
             return [null, new Checkout($landed)];
