@@ -23,6 +23,8 @@ use Intakt\Core\Dashboard\Infrastructure\RememberedForgeVerdict;
 use Intakt\Core\Dashboard\Infrastructure\SampleChangeSource;
 use Intakt\Core\Dashboard\Infrastructure\WaitingCount;
 use Intakt\Core\Dashboard\UseCase\RunSetup\RunSetupController;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Server\Contract\AdminApiNotOnLocalhost;
 use Intakt\Core\Server\Contract\ServerStatus;
@@ -52,6 +54,7 @@ final readonly class ShowBoardController
         private RememberedForgeVerdict $forge,
         private LedgerWaitingHeads $waitingHeads,
         private HeadBannerLines $headBannerLines,
+        private ReviewProxy $reviewProxy,
     ) {
     }
 
@@ -88,6 +91,7 @@ final readonly class ShowBoardController
             'scope' => $project ?? '',
             'paged_column' => $request->query->getString('column'),
             'linked_project' => $project,
+            'waiting_for_proxy' => $this->waitingForProxy(),
             'failing' => array_map($this->redacted(...), $this->failingHeads->in($headLines)),
             'failing_mains' => array_map($this->redactedMain(...), $this->failingMains->in($events)),
             'not_fetched' => $this->waitingHeads->notFetchedIn($headLines),
@@ -178,6 +182,17 @@ final readonly class ShowBoardController
     private function cardsOn(array $pages): array
     {
         return array_merge([], ...array_map(static fn (BoardColumnPage $page): array => $page->cards, array_values($pages)));
+    }
+
+    // Redacted because the detail can quote the engine's own words.
+    /**
+     * @return array{detail: string, command: ?string}|null
+     */
+    private function waitingForProxy(): ?array
+    {
+        $problem = $this->reviewProxy->problem();
+
+        return $problem instanceof ReviewProxyUnavailable ? ['detail' => $this->redactor->redact($problem->detail), 'command' => $problem->command] : null;
     }
 
     // Redacted because the cause quotes an exception, which can carry a credential, as the status report does.
