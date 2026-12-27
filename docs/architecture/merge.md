@@ -147,7 +147,7 @@ The head has left the queue by then, so a person hands it over again with `intak
 
 A queued head can be reviewed again on the same commit. The newest judgment decides (#6156): when it took the head's `merge` back, landing refuses the head as `review_changed` and main stays.
 
-`UseCase\Land\NewerJudgment` asks `Review\Contract\HeadJudgments::mergeWithdrawnAt()` for the time of that judgment ([The round budget](review-flow.md#the-round-budget)). It counts when it is not earlier than the head's `ready_at`. So a person who hands the head over again after the judgment decides over it.
+`UseCase\Land\NewerJudgment` asks `Review\Contract\HeadJudgments::mergeWithdrawnAt()` for the time of that judgment ([The round budget](review-flow.md#the-round-budget)). It counts when it is not earlier than the head's `ready_at`. So a person who hands the head over again after the judgment decides over it. Only a judgment whose ledger row is lost or does not name its round refuses that hand-over too, until the commit is reviewed again.
 
 `LandingReadiness` asks at every read of the pull request, before the check for an edit, because the later verdict edits the pull request too. So a head judged again while it waited gets no merge of main, and one judged again while CI runs on its merge does not land.
 

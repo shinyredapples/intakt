@@ -20,6 +20,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Override;
+use Symfony\Component\Clock\ClockInterface;
 
 // By the order of the rounds and not of the publications, because a verdict still queued for the pull request already decides (docs/architecture/review-flow.md#the-round-budget).
 final readonly class StoredHeadJudgments implements HeadJudgments
@@ -28,16 +29,23 @@ final readonly class StoredHeadJudgments implements HeadJudgments
         private ReviewRounds $rounds,
         private Ledger $ledger,
         private LedgerPayloads $payloads,
+        private ClockInterface $clock,
     ) {
     }
 
+    // Now for a newest round without a row of its own, because it may be the hand-over and nothing shows that a person decided after it.
     #[Override]
     public function mergeWithdrawnAt(string $project, string $change, string $head): ?DateTimeImmutable
     {
         $judgings = $this->judgingsOf($this->judgedRoundsAt($project, $change, $head));
         $newest = array_first($judgings);
 
-        return $newest instanceof RecordedEvent && $this->withdraws($newest, array_slice($judgings, 1)) ? $newest->recordedAt : null;
+        return match (true) {
+            [] === $judgings => null,
+            !$newest instanceof RecordedEvent => $this->clock->now(),
+            $this->withdraws($newest, array_slice($judgings, 1)) => $newest->recordedAt,
+            default => null,
+        };
     }
 
     /**
@@ -60,7 +68,7 @@ final readonly class StoredHeadJudgments implements HeadJudgments
         }
     }
 
-    // In the order of the rounds, with null for a round without a row, because an older judgment must not pass for the newest one.
+    // In the order of the rounds, with null for a round no row names (lost, or damaged where it says its round), because an older judgment must not pass for the newest one.
     /**
      * @param list<string> $rounds
      *
@@ -87,12 +95,15 @@ final readonly class StoredHeadJudgments implements HeadJudgments
         return match (true) {
             !$judged instanceof VerdictStepDone, BudgetOutcome::HandOver === $judged->budget => true,
             BudgetOutcome::Merge === $judged->budget => false,
-            default => array_any($earlier, $this->saysMerge(...)),
+            default => array_any($earlier, $this->maySayMerge(...)),
         };
     }
 
-    private function saysMerge(?RecordedEvent $judging): bool
+    // Also a judgment that is lost or cannot be read, because it may be the `merge` that queued the head.
+    private function maySayMerge(?RecordedEvent $judging): bool
     {
-        return $judging instanceof RecordedEvent && BudgetOutcome::Merge === $this->payloads->of($judging, VerdictStepDone::class)?->budget;
+        $judged = $judging instanceof RecordedEvent ? $this->payloads->of($judging, VerdictStepDone::class) : null;
+
+        return !$judged instanceof VerdictStepDone || BudgetOutcome::Merge === $judged->budget;
     }
 }

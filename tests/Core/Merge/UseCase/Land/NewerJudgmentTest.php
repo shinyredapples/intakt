@@ -130,14 +130,76 @@ final class NewerJudgmentTest extends KernelTestCase
     {
         $this->queuedByIntaktOnAMerge();
         self::assertSame(BudgetOutcome::Merge, $this->judgedAgain($this->rejection()));
-        $rows = $this->rig->connection()->fetchFirstColumn("SELECT payload FROM ledger_event WHERE kind = 'judge_done' ORDER BY recorded_at");
-        $newest = array_last($rows);
-        self::assertIsString($newest);
-        $this->rig->connection()->executeStatement('UPDATE ledger_event SET payload = ? WHERE payload = ?', [str_replace('"budget":"merge"', '"budget":"soon"', $newest), $newest]);
+        $this->damage($this->newestJudgment(), '/"budget":"merge"/', '"budget":"soon"');
 
         $this->rig->runQueuedJobs();
 
         $this->assertRefused();
+    }
+
+    #[TestWith(['/"round":"[^"]+"/', '"round":7'])]
+    #[TestWith(['/"round":"[^"]+",/', ''])]
+    #[TestWith(['/^\{/', '['])]
+    public function testAQueuedHeadWhoseLaterJudgmentDoesNotSayItsRoundIsRefused(string $part, string $damaged): void
+    {
+        $this->queuedByIntaktOnAMerge();
+        $this->judgedHandOver();
+        $this->damage($this->newestJudgment(), $part, $damaged);
+
+        $this->rig->runQueuedJobs();
+
+        $this->assertRefused();
+    }
+
+    public function testAQueuedHeadWhoseLaterRoundHasNoStoredJudgmentIsRefused(): void
+    {
+        $this->queuedByIntaktOnAMerge();
+        $this->judgedHandOver();
+        $this->loseTheNewestJudgment();
+
+        $this->rig->runQueuedJobs();
+
+        $this->assertRefused();
+    }
+
+    // Nothing says when the lost judgment fell, so only a judgment that can be read settles whether the head may land.
+    public function testAHeadWhoseJudgmentIsLostLandsOnlyAfterAnotherRoundMergesIt(): void
+    {
+        $this->queuedByIntaktOnAMerge();
+        $this->judgedHandOver();
+        $this->loseTheNewestJudgment();
+        $this->rig->runQueuedJobs();
+        $this->rig->clock->modify('2026-12-19 10:06:00');
+        $this->rig->hand('alpha', self::PULL, self::HEAD);
+        $this->rig->runQueuedJobs();
+        $this->assertRefused();
+
+        self::assertSame(BudgetOutcome::Merge, $this->judgedAgain($this->rejection()));
+        $this->rig->hand('alpha', self::PULL, self::HEAD);
+        $this->rig->runQueuedJobs();
+
+        $this->assertLanded();
+    }
+
+    public function testAQueuedHeadALaterRoundApprovesIsRefusedWhenItsEarlierJudgmentCannotBeRead(): void
+    {
+        $this->queuedByIntaktOnAMerge();
+        $this->damage($this->newestJudgment(), '/"budget":"merge"/', '"budget":"soon"');
+        self::assertNull($this->judgedAgain(new VerdictPerRole([])));
+
+        $this->rig->runQueuedJobs();
+
+        $this->assertRefused();
+    }
+
+    public function testARoundWithADamagedIdentityDoesNotKeepAQueuedHeadFromLanding(): void
+    {
+        $this->queuedByIntaktOnAMerge();
+        self::assertSame(1, $this->rig->connection()->executeStatement("UPDATE review_round SET verdict_identity = 'damaged' WHERE round_number = 1"));
+
+        $this->rig->runQueuedJobs();
+
+        $this->assertLanded();
     }
 
     public function testAnApprovedHeadAPersonHandedOverIsRefusedOnceALaterRoundHandsItOver(): void
@@ -229,6 +291,27 @@ final class NewerJudgmentTest extends KernelTestCase
         $this->review->clock->modify('2026-12-19 10:05:00');
 
         return $this->judge(self::HEAD, $vendor);
+    }
+
+    private function newestJudgment(): string
+    {
+        $newest = $this->rig->connection()->fetchOne("SELECT payload FROM ledger_event WHERE kind = 'judge_done' ORDER BY position DESC LIMIT 1");
+        self::assertIsString($newest);
+
+        return $newest;
+    }
+
+    private function damage(string $judgment, string $part, string $damaged): void
+    {
+        $payload = preg_replace($part, $damaged, $judgment, 1, $replaced);
+        self::assertSame(1, $replaced);
+
+        self::assertSame(1, $this->rig->connection()->executeStatement('UPDATE ledger_event SET payload = ? WHERE payload = ?', [$payload, $judgment]));
+    }
+
+    private function loseTheNewestJudgment(): void
+    {
+        self::assertSame(1, $this->rig->connection()->executeStatement('DELETE FROM ledger_event WHERE payload = ?', [$this->newestJudgment()]));
     }
 
     // Each finding in a file of its own, so no P1 recurs.

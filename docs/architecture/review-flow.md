@@ -226,8 +226,10 @@ A head left out, or one that leaves the queue while its pull request stays open 
 **A later round on a queued head** (#6156). The newest judgment of a commit decides, also before its verdict is published. `Infrastructure\StoredHeadJudgments` implements `Contract\HeadJudgments::mergeWithdrawnAt()`. It takes the judged rounds of exactly that commit, newest first, in every spelling of the change, and returns the time of the newest `judge_done` row when that judgment:
 
 - is a `hand_over`, whoever handed the head to landing;
-- has any other outcome than `merge` (also an approval or a blocked round), and an earlier round of the commit had `merge`;
+- has any other outcome than `merge` (also an approval or a blocked round), and an earlier round of the commit had `merge`, or its judgment is lost or cannot be read;
 - cannot be decoded, because it may be the `hand_over`.
+
+When no `judge_done` row names the newest judged round (the row is lost, is not valid JSON or has no readable `round`), the judgment counts as made at the moment of asking. So it refuses the head also after a person hands it over again, until a later round of the commit can be read.
 
 A round whose recorded identity cannot be read is passed over, because it cannot show which commit it judged.
 
