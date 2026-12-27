@@ -61,11 +61,6 @@ final readonly class JobReviews
         return $this->at($landed, $reviewer->roleName(), new JobProbes($this->targetOf($reviewer->round(), $landed), $run->toRfc4122()));
     }
 
-    private function at(CommitRange $commits, string $role, JobProbes $probes): JobReview
-    {
-        return new JobReview($commits->head, $role, $this->jobs, JobReview::LONGEST_SECONDS, $probes);
-    }
-
     // None without a recorded repository or a trusted author at the round's head, because a probe runs the head's code as a boot does (BootGate).
     private function targetOf(ReviewRound $round, CommitRange $commits): ?ProbeTarget
     {
@@ -96,5 +91,10 @@ final readonly class JobReviews
         } catch (Throwable) {
             return false;
         }
+    }
+
+    private function at(CommitRange $commits, string $role, JobProbes $probes): JobReview
+    {
+        return new JobReview($commits->head, $role, $this->jobs, JobReview::LONGEST_SECONDS, $probes);
     }
 }

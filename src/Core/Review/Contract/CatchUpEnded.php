@@ -27,7 +27,7 @@ final readonly class CatchUpEnded
         // Whole, because the change has landed and no round, checkout or act list keeps what this reviewer found.
         public array $findings = [],
         public array $followUps = [],
-        // Why there is no verdict, or why it blocks.
+        // Set for a run without a verdict and for a blocked one, because the decision alone does not say what stopped the review.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?string $reason = null,
     ) {

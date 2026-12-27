@@ -97,7 +97,6 @@ final class ReviewerPromptDocsLaneTest extends TestCase
         self::assertStringContainsString(self::NOTE, implode("\n", $this->userTexts(ReviewLane::Code)));
     }
 
-    // The notes can hold what the substitute found on this very change.
     public function testACatchUpReviewGetsNoProjectMemoryNotesBecauseTheyCanHoldTheSubstitutesFindings(): void
     {
         self::assertStringNotContainsString(self::NOTE, implode("\n", $this->userTexts(ReviewLane::Code, new UuidV7())));

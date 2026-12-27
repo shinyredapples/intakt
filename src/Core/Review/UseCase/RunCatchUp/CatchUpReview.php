@@ -10,7 +10,6 @@ use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\ReviewBrief;
-use Intakt\Core\Review\Contract\ReviewerConversation;
 use Intakt\Core\Review\Contract\ReviewJobFailed;
 use Intakt\Core\Review\Contract\ReviewLane;
 use Intakt\Core\Review\Contract\ReviewRequest;
@@ -24,6 +23,7 @@ use Intakt\Core\Review\Infrastructure\OpenFindingIds;
 use Intakt\Core\Review\UseCase\ReadVerdicts\RoundNotFound;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Plugin\Vendor\Contract\LockedBeforeTheCall;
 use Intakt\Plugin\Vendor\Contract\NoProviderLeft;
 use Intakt\Plugin\Vendor\Contract\ProviderRateLimited;
@@ -69,12 +69,6 @@ final readonly class CatchUpReview
 
         try {
             return $this->landed->checkedOut($due, $run, fn (LandedChange $landed): ?CatchUpEnded => $this->reviewed($due, $reviewer, $landed));
-        } catch (SubstituteRequired|ProviderRateLimited|NoProviderLeft|VendorAccountBusy|VendorAccountOut|ProviderRejectedTheKey|LockedBeforeTheCall $noRoom) {
-            $this->logger->info('The catch-up review of {change} by {role} stays due: {reason}', ['change' => $due->change, 'role' => $due->role, 'reason' => $noRoom::class]);
-
-            return null;
-        } catch (VerdictUnreadable|ReviewJobFailed $failed) {
-            return CatchUpEnded::withoutVerdict($due, $run->toRfc4122(), $failed->keySafeInWords());
             // Boundary: records every run that ended without a verdict, and keeps the class only, because a provider's message can echo a key.
         } catch (Throwable $ended) {
             return $this->isOffline() ? null : CatchUpEnded::withoutVerdict($due, $run->toRfc4122(), $ended::class);
@@ -95,14 +89,24 @@ final readonly class CatchUpReview
 
     private function reviewed(CatchUpDue $due, RoundReviewer $reviewer, LandedChange $landed): ?CatchUpEnded
     {
-        $request = $this->requestFor($reviewer, $landed);
-        $verdict = $this->vendor->review($due->project, $reviewer->tier(), $request)->verdict;
+        $run = $landed->run->toRfc4122();
+
+        try {
+            $request = $this->requestFor($reviewer, $landed);
+            $verdict = $this->vendor->review($due->project, $reviewer->tier(), $request)->verdict;
+        } catch (SubstituteRequired|ProviderRateLimited|NoProviderLeft|VendorAccountBusy|VendorAccountOut|ProviderRejectedTheKey|LockedBeforeTheCall $noRoom) {
+            $this->logger->info('The catch-up review of {change} by {role} stays due: {reason}', ['change' => $due->change, 'role' => $due->role, 'reason' => $noRoom::class]);
+
+            return null;
+        } catch (VerdictUnreadable|ReviewJobFailed $failed) {
+            return CatchUpEnded::withoutVerdict($due, $run, $failed->keySafeInWords());
+        }
 
         if ($verdict->isCutBeforeItsResult() && $this->isOffline()) {
             return null;
         }
 
-        return CatchUpEnded::withVerdict($due, $landed->run->toRfc4122(), $this->ids->asTheRoundCounts($request->brief, $verdict->asRecorded()));
+        return CatchUpEnded::withVerdict($due, $run, $this->ids->asTheRoundCounts($request->brief, $verdict->asRecorded()));
     }
 
     // Only the task and the change: no open finding and no earlier verdict, because each could carry what the substitute found. Never a substitute, because the catch-up exists to hear the reviewer it replaced.
@@ -115,12 +119,7 @@ final readonly class CatchUpReview
         return new ReviewRequest(
             $landed->checkout,
             new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $diff), [], self::FIRST_ROUND),
-            new ReviewerConversation(
-                $reviewer->rolePrompt(),
-                $landed->run,
-                lane: $lane,
-                catchUp: $landed->run,
-            ),
+            ReviewWithReviewerHandler::catchUpConversationOf($reviewer, $landed->run),
             job: $this->jobs->ofLanded($reviewer, $landed->commits, $landed->run),
             substitution: Substitution::NotYet,
         );

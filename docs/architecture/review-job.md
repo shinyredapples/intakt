@@ -295,6 +295,8 @@ So the tool uses the one way the app already sees the running job: its output fo
 
    A round without one gets no target, and neither does a round whose head's author is not trusted (a trust check that throws counts as untrusted), because a probe runs the head's code as a boot does: a review job never probes an untrusted author's head. Every probe is then refused as unavailable.
 
+   A catch-up review gets its `JobReview` from `JobReviews::ofLanded()`: at the landed commit, with main before the landing as the harness and a `JobProbes` of the run's own. Trust is still asked for the head the round reviewed.
+
    An install without an engine has no `JobReview`, so its reviewers in the app's own process have no probe tool.
 
 2. **Mount.** For a request with probes, `ReviewJob` makes `var/prompts/probes-<random>` (held under its file lock while the job runs, as the other inputs). `ProbeFolder` makes the folder beside it, `probes-<random>.d` (mode 0700), and copies `docker/job/run-review-probe.mjs` into it; a copy that fails removes both and fails the review.

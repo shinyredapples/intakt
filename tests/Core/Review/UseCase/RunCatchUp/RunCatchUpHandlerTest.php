@@ -90,9 +90,6 @@ final class RunCatchUpHandlerTest extends KernelTestCase
 {
     private const string STRONG_MODEL = 'strong-model';
 
-    // When each change landed and whether it touches a sensitive path.
-    private const array LANDINGS = ['newer' => ['2026-10-29 10:00:00', false], 'older' => ['2026-10-28 10:00:00', false], 'sensitive' => ['2026-10-30 10:00:00', true]];
-
     private RoundFixture $fixture;
 
     private MergeScenario $git;
@@ -162,7 +159,9 @@ final class RunCatchUpHandlerTest extends KernelTestCase
 
     public function testSensitiveMergesRunFirstThenTheOldestLandingOnePerMessage(): void
     {
-        array_map(fn (string $change): CatchUpDue => $this->due($change), array_keys(self::LANDINGS));
+        $this->due('newer');
+        $this->due('older');
+        $this->due('sensitive');
 
         $this->worker()();
         self::assertSame(['Look at sensitive.'], $this->order());
@@ -302,32 +301,46 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     }
 
     /**
-     * @return Closure(ReviewRequest): Verdict
+     * @param 'newer'|'older'|'sensitive' $change
      */
-    private function approving(): Closure
-    {
-        return static fn (): Verdict => new Verdict(Decision::Approve, [], [], []);
-    }
-
-    // As a landing leaves it: the round judged and its due row written.
     private function due(string $change, Tier $tier = Tier::Standard): CatchUpDue
     {
         $round = $this->fixture->startOnPanel(new Panel([$this->member($change, $tier)], QuorumPolicy::All), $change);
         $round->moveTo(RoundState::Judged->value);
         $this->fixture->entities->flush();
-        [$landedAt, $sensitive] = self::LANDINGS[$change];
-        $due = new CatchUpDue($round->id()->toRfc4122(), $round->reviewers()[0]->id()->toRfc4122(), $change, $tier, MergeScenario::PROJECT, $change, $this->landed, $this->main, $this->landed, new DateTimeImmutable($landedAt), $sensitive);
+        // The sensitive one landed last, so only its path can put it first.
+        $landedAt = match ($change) {
+            'older' => new DateTimeImmutable('2026-10-28T10:00:00+00:00'),
+            'newer' => new DateTimeImmutable('2026-10-29T10:00:00+00:00'),
+            'sensitive' => new DateTimeImmutable('2026-10-30T10:00:00+00:00'),
+        };
+        $due = new CatchUpDue($round->id()->toRfc4122(), $round->reviewers()[0]->id()->toRfc4122(), $change, $tier, MergeScenario::PROJECT, $change, $this->landed, $this->main, $this->landed, $landedAt, 'sensitive' === $change);
         $this->fixture->recordingLedger()->catchUpDue($due);
 
         return $due;
     }
 
+    /**
+     * @param non-empty-string $role
+     */
     private function member(string $role, Tier $tier): PanelReviewer
     {
         return new PanelReviewer(new ReviewerRole($role, 'Look at '.$role.'.'), new ReviewerModel($tier, Provider::Anthropic), 1);
     }
 
-    // New for every message over the shared locks, as each worker of an install has its own handler.
+    // Through the application's review server service, because it is what decides which checkout a credential reads.
+    private function readAs(?Uuid $id): string
+    {
+        $tokens = self::getContainer()->get(TokenStorageInterface::class);
+        self::assertInstanceOf(TokenStorageInterface::class, $tokens);
+        $tokens->setToken(new UsernamePasswordToken(new InMemoryUser((string) $id?->toRfc4122(), null, [ReviewCredential::REVIEWER_ROLE]), 'mcp_review', [ReviewCredential::REVIEWER_ROLE]));
+        $repository = self::getContainer()->get(ReviewedRepository::class);
+        self::assertInstanceOf(ReviewedRepository::class, $repository);
+
+        return $repository->readFile('src/Thing.php');
+    }
+
+    // New for every message over the shared locks, because each worker of an install has its own handler.
     private function worker(): RunCatchUpHandler
     {
         $container = self::getContainer();
@@ -361,26 +374,6 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         );
     }
 
-    // Through the application's review server service, because it is what decides which checkout a credential reads.
-    private function readAs(?Uuid $id): string
-    {
-        $tokens = self::getContainer()->get(TokenStorageInterface::class);
-        self::assertInstanceOf(TokenStorageInterface::class, $tokens);
-        $tokens->setToken(new UsernamePasswordToken(new InMemoryUser((string) $id?->toRfc4122(), null, [ReviewCredential::REVIEWER_ROLE]), 'mcp_review', [ReviewCredential::REVIEWER_ROLE]));
-        $repository = self::getContainer()->get(ReviewedRepository::class);
-        self::assertInstanceOf(ReviewedRepository::class, $repository);
-
-        return $repository->readFile('src/Thing.php');
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function order(): array
-    {
-        return array_map(static fn (ReviewRequest $request): string => $request->conversation->rolePrompt, $this->asked);
-    }
-
     /**
      * @return list<array<mixed>>
      */
@@ -394,5 +387,21 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         }
 
         return $results;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function order(): array
+    {
+        return array_map(static fn (ReviewRequest $request): string => $request->conversation->rolePrompt, $this->asked);
+    }
+
+    /**
+     * @return Closure(ReviewRequest): Verdict
+     */
+    private function approving(): Closure
+    {
+        return static fn (): Verdict => new Verdict(Decision::Approve, [], [], []);
     }
 }

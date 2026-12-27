@@ -8,7 +8,7 @@ use NoDiscard;
 
 interface HeadsForReviewers
 {
-    // True while a head of the project whose CI finished waits in the review lane for its round to start; a head handed over waits for the Maintainer and counts for no reviewer.
+    // Only a head whose CI finished and that was not handed over, because a round starts after CI and a head handed over waits for the Maintainer, so neither of the others needs a reviewer now.
     #[NoDiscard]
     public function waitIn(string $project): bool;
 }
