@@ -9,6 +9,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Domain\AccountCooldownRecord;
@@ -75,6 +76,19 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
 
             self::assertEquals($enforced, $this->connection()->fetchOne($read));
         }
+    }
+
+    // Tests that build the schema themselves leave an equal one behind, and a rebuild after each of them would cost its time again.
+    public function testAnEqualSchemaATestBuiltIsTakenForTheBuiltOne(): void
+    {
+        $manager = $this->entities();
+        $built = $this->rebuilds();
+        EmptyDatabase::in(self::getContainer());
+        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
+
+        EmptyDatabase::rowsIn(self::getContainer());
+
+        self::assertSame($built, $this->rebuilds());
     }
 
     // The mark is gone and the fingerprint is the mapped schema's again, so a schema with the mark is no longer taken for the built one.
@@ -226,5 +240,13 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
 
         return $entities;
+    }
+
+    // SQLite records no rebuild, so there it stays at none.
+    private function rebuilds(): int
+    {
+        $file = SchemaRebuildTime::ofThisRun()->file;
+
+        return is_file($file) ? count((array) file($file)) : 0;
     }
 }
