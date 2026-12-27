@@ -1831,6 +1831,10 @@ The one exception is a subscription account (`claude_code` or `codex`) whose pla
 2. without such a reset still ahead, and in a review job only, until the date the tool's own message names;
 3. without a date Intakt can read that is still ahead, for one minute.
 
+The tools can name a time without its day. Intakt then takes the day from when the review job started, so a time written just before midnight never pauses the account for the next day. When a time Claude Code names passed while the job ran, it can also mean tomorrow. Intakt then pauses the account for ten minutes and tries again.
+
+Claude Code's 5-hour limit is the exception to both: it always resets within five hours, so Intakt looks for the time in the five hours ahead only.
+
 Today nothing outside the demo's replay records the readings of step 1. So on a real install the message's date decides in a review job, and a call in Intakt's own process cools the account down for one minute. Every reviewer on that account waits out the same cooldown, also in other workers on this computer.
 
 A limit that arrives before the first chunk of the answer sends the same call at once to the next ranked free account of the same provider, never to another provider, without waiting for the first account's reset: it stays the same reviewer, so no catch-up review is owed, and the ledger gets an `account_handed_off` event that names the account left, the cause `limit` and the account that answered.
@@ -1961,13 +1965,13 @@ The use the tool reports (input, cached input and output tokens) is recorded onc
 
 A run cut before the turn completed is not `blocked` when no outside host answers right after: the reviewer then waits for the network instead (see [Background work](#background-work)).
 
-**In a review job**, a spent Codex or Claude Code plan does not fail the reviewer either. The account is paused until the time the tool says the plan resets, at most one day, or for one minute when it names no time Intakt can read.
+**In a review job**, a spent Codex or Claude Code plan does not fail the reviewer either. The account is paused until the time the tool says the plan resets, at most one day, or for one minute when it names no time Intakt can read that is still ahead. When Claude Code names a time without a day that passed while the job ran, the pause is ten minutes ([Cooldowns, pauses and outage notices](#cooldowns-pauses-and-outage-notices)).
 
 The review starts again in the same round on another free account of the provider or the tier's substitute, which owes a catch-up review. With neither, the reviewer waits until an account is free, and the head gets no `error` status for it.
 
 For Codex, a lost login, a model outside the plan, or a refused login refresh after the job's token expired is handled there like a rejected key: the review goes to a substitute or another free account, waits when another account is only paused, and otherwise ends `failed`. When Intakt cannot store the account's pause, the reviewer ends `failed` with the job's own reason, such as `the reviewer's CLI in the review job failed`.
 
-Any other error of the `claude` tool in a review job, a lost login too, still ends its reviewer `failed`. The time its limit message names is not read yet.
+Any other error of the `claude` tool in a review job, a lost login too, still ends its reviewer `failed`.
 
 ### Capability tiers per project
 
