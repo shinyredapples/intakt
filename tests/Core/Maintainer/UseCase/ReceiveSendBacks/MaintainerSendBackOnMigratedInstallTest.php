@@ -289,7 +289,7 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
         $address = new Uri(strtr($url, ['[' => '%5B', ']' => '%5D']));
         $path = $address->getPath();
         $body = is_string($options['body'] ?? null) ? $options['body'] : '';
-        // A GraphQL query is a POST that only reads; a mutation still counts as a write.
+        // Not every POST, because a GraphQL query only reads; a mutation still counts as a write.
         if ('GET' !== $method && !str_ends_with($path, '/access_tokens') && !str_starts_with($body, '{"query":"query ')) {
             $this->writes[] = $method.' '.$path;
         }
