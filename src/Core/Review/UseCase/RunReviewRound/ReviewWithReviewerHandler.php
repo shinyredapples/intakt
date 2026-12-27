@@ -100,7 +100,7 @@ final readonly class ReviewWithReviewerHandler
 
         $this->substitutes->waitForTheOthers($command->reviewerId);
 
-        $reviewer = $this->leases->take($command->reviewerId, $delivery?->getId());
+        $reviewer = BriefLocked::raisedByTaking(fn (): RoundReviewer => $this->leases->take($command->reviewerId, $delivery?->getId()));
         $roundId = $reviewer->round()->id();
 
         // Running means this worker holds it now; a finished one still tries to complete the round, because the worker that finished it may have stopped before it did.
