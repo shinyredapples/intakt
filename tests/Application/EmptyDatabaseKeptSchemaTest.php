@@ -58,6 +58,8 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
 
     public function testAResetLeavesForeignKeyChecksAsTheyWere(): void
     {
+        $this->skipWithoutTheRightToTurnForeignKeysOff();
+
         // By the role on PostgreSQL, because its foreign key checks are triggers and only the replica role turns them off.
         [$values, $set, $read] = match (true) {
             $this->onSqlite() => [[0, 1], 'PRAGMA foreign_keys = %s', 'PRAGMA foreign_keys'],
@@ -91,9 +93,71 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
         self::assertSame($mapped, $this->mark());
     }
 
+    // Moved and not used, because a counter that gave no number is easily taken for an untouched one.
+    public function testAResetRestartsACounterATestMoved(): void
+    {
+        if ($this->onPostgresql()) {
+            $sequence = $this->connection()->fetchOne("SELECT pg_get_serial_sequence('budget_account_cooldown', 'position')");
+            self::assertIsString($sequence);
+        }
+        $this->connection()->executeStatement(match (true) {
+            $this->onSqlite() => "INSERT INTO sqlite_sequence (name, seq) VALUES ('budget_account_cooldown', 41)",
+            $this->onPostgresql() => sprintf('ALTER SEQUENCE %s RESTART WITH 42', $sequence ?? ''),
+            default => 'ALTER TABLE budget_account_cooldown AUTO_INCREMENT = 42',
+        });
+
+        EmptyDatabase::rowsIn(self::getContainer());
+
+        $this->writeCooldown();
+        self::assertEquals(1, $this->connection()->fetchOne('SELECT position FROM budget_account_cooldown'));
+    }
+
+    public function testAResetGivesBackAForeignKeyATestSwitchedOff(): void
+    {
+        $this->skipWithoutTheRightToTurnForeignKeysOff();
+        $enforced = $this->enforcedForeignKeys();
+        foreach (match (true) {
+            $this->onSqlite() => ['DROP TABLE round_tool_call', 'CREATE TABLE round_tool_call (position INTEGER PRIMARY KEY)'],
+            // Keeps the constraint and disables the internal triggers that enforce it.
+            $this->onPostgresql() => ['ALTER TABLE round_tool_call DISABLE TRIGGER ALL'],
+            default => [sprintf('ALTER TABLE round_tool_call DROP FOREIGN KEY %s', $this->foreignKeyOnMysql())],
+        } as $statement) {
+            $this->connection()->executeStatement($statement);
+        }
+        self::assertNotEquals($enforced, $this->enforcedForeignKeys());
+
+        EmptyDatabase::rowsIn(self::getContainer());
+
+        self::assertEquals($enforced, $this->enforcedForeignKeys());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::rowsIn(self::getContainer());
+    }
+
+    private function skipWithoutTheRightToTurnForeignKeysOff(): void
+    {
+        if ($this->onPostgresql() && true !== $this->connection()->fetchOne('SELECT rolsuper FROM pg_roles WHERE rolname = current_user')) {
+            self::markTestSkipped('Only a superuser can turn the foreign key checks of PostgreSQL off.');
+        }
+    }
+
+    private function enforcedForeignKeys(): mixed
+    {
+        return $this->connection()->fetchOne(match (true) {
+            $this->onSqlite() => "SELECT COUNT(*) FROM pragma_foreign_key_list('round_tool_call')",
+            $this->onPostgresql() => "SELECT COUNT(*) FROM pg_trigger WHERE tgrelid = 'round_tool_call'::regclass AND tgisinternal AND tgenabled = 'O'",
+            default => "SELECT COUNT(*) FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE() AND table_name = 'round_tool_call'",
+        });
+    }
+
+    private function foreignKeyOnMysql(): string
+    {
+        $name = $this->connection()->fetchOne("SELECT constraint_name FROM information_schema.referential_constraints WHERE constraint_schema = DATABASE() AND table_name = 'round_tool_call'");
+        self::assertIsString($name);
+
+        return $name;
     }
 
     private function onPostgresql(): bool

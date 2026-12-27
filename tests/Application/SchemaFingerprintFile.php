@@ -10,7 +10,7 @@ use Symfony\Component\Filesystem\Filesystem;
 // A file and not a table, because an account may have rights on its test database only and a table there would show up in every comparison of the schema with the mapping.
 final readonly class SchemaFingerprintFile
 {
-    private string $path;
+    public string $path;
 
     // Named by the server and the database, because two engines can share one temporary directory.
     /**

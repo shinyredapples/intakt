@@ -26,15 +26,17 @@ The reset touches nothing on the server outside the test database, and a file th
 
 Otherwise it truncates only the tables that hold rows or whose identity counter moved. It truncates instead of deleting, because the marked rows a delete leaves would hold gap locks that the lock tests would meet.
 
-On PostgreSQL it keeps the tables as well (`tests/Application/KeptPostgresqlSchema.php`), because about 3,470 rebuilds took more than a quarter of a run. It reads the columns, indexes, constraints, triggers and comments of every table and the settings of every sequence from the system catalog, and rebuilds at the start of a run and when they differ from the last build.
+On PostgreSQL it keeps the tables as well (`tests/Application/KeptPostgresqlSchema.php`), because about 3,470 rebuilds took more than a quarter of a run. It reads the columns, indexes, constraints, triggers (the internal ones that enforce foreign keys too) and comments of every table and the settings of every sequence from the system catalog, and rebuilds at the start of a run and when they differ from the last build.
 
-Its fingerprint file is the one MySQL uses (`tests/Application/SchemaFingerprintFile.php`), which also names the run: the mapping can only change between two runs, and building its create statements took three quarters of a reset. Otherwise it truncates only the tables that hold rows, together with the tables that reference them, and restarts only the sequences that gave a number.
+Its fingerprint file is the one MySQL uses (`tests/Application/SchemaFingerprintFile.php`), which also names the run: the mapping can only change between two runs, and building its create statements took three quarters of a reset.
+
+Otherwise it truncates only the tables that hold rows, together with the tables that reference them, and restarts every sequence. The whole test database belongs to the tests: a rebuild drops the tables of every schema in it, so a truncate that follows a foreign key into another schema empties nothing a rebuild would keep.
 
 On MySQL, MariaDB and PostgreSQL, `SchemaRebuildTime` (`tests/Application/SchemaRebuildTime.php`) times each rebuild with `hrtime()`, a monotonic counter that a wall-clock step cannot skew, and appends the microseconds to a temporary file named in `INTAKT_SCHEMA_REBUILD_TIME`, so isolated tests in their own process add to the same total.
 
 The test bootstrap (`tests/bootstrap.php`) names the file and registers a shutdown function before any test, so an isolated first rebuild still adds to the PHPUnit process's total; the first rebuild creates the file, and the shutdown function after PHPUnit's summary writes the total and count to stderr once and removes the file.
 
-The report never throws, so PHPUnit's exit status stays; an unreadable file prints a line saying so. `.github/ci/persistence-engines.sh` prints each engine's output, stderr included, in its own log group, so each engine reports once there. SQLite runs record nothing. Only the rebuilds a changed schema forced are counted.
+The report never throws, so PHPUnit's exit status stays; an unreadable file prints a line saying so. `.github/ci/persistence-engines.sh` prints each engine's output, stderr included, in its own log group, so each engine reports once there. SQLite runs record nothing. The first build of each run is counted with the rebuilds a changed schema forced.
 
 `doctrine.dbal.server_version` comes from the `postgresql_server_version` env var processor (`src/Core/Platform/Infrastructure/PostgreSqlServerVersion.php`) applied to `DATABASE_URL`: a PostgreSQL URL (driver `pdo_pgsql`, or `pgsql` through `?driver=pgsql`) gets `12`, the version of DBAL 4's newest PostgreSQL platform, and any other URL none, so MySQL, MariaDB and SQLite detect the server on the first connection. DoctrineBundle picks a platform before it connects and refuses an empty PostgreSQL version (`upstream/doctrine-bundle-postgresql-empty-server-version`); `tests/Core/Platform/PostgreSqlServerVersionTest.php` builds the test connection for both PostgreSQL drivers and for MySQL.
 

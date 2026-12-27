@@ -9,14 +9,14 @@ use Doctrine\DBAL\Connection;
 
 final readonly class KeptPostgresqlSchema implements KeptSchema
 {
-    // One query for every table, because it runs before each test. format() and not concat_ws(), because that skips a null, so two different columns could read the same.
+    // One query for every table, because it runs before each test. format() and not concat_ws(), because that skips a null, so two different columns could read the same. With the internal triggers, because they enforce the foreign keys and a test can disable them.
     private const string TABLES = <<<'SQL'
         SELECT c.relname, format(E'%s %s %s\n%s\n%s\n%s\n%s', c.relkind, c.relpersistence, obj_description(c.oid, 'pg_class'),
             (SELECT string_agg(format('%I %s null:%s identity:%s generated:%s collation:%s default:%s comment:%s', a.attname, format_type(a.atttypid, a.atttypmod), NOT a.attnotnull, a.attidentity, a.attgenerated, a.attcollation, pg_get_expr(d.adbin, d.adrelid), col_description(c.oid, a.attnum)), E'\n' ORDER BY a.attnum)
                 FROM pg_attribute a LEFT JOIN pg_attrdef d ON d.adrelid = a.attrelid AND d.adnum = a.attnum WHERE a.attrelid = c.oid AND a.attnum > 0 AND NOT a.attisdropped),
             (SELECT string_agg(pg_get_indexdef(i.indexrelid), E'\n' ORDER BY pg_get_indexdef(i.indexrelid)) FROM pg_index i WHERE i.indrelid = c.oid),
             (SELECT string_agg(format('%I %s', k.conname, pg_get_constraintdef(k.oid)), E'\n' ORDER BY k.conname) FROM pg_constraint k WHERE k.conrelid = c.oid),
-            (SELECT string_agg(format('%s %s', t.tgenabled, pg_get_triggerdef(t.oid)), E'\n' ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid = c.oid AND NOT t.tgisinternal))
+            (SELECT string_agg(format('%s %s', t.tgenabled, pg_get_triggerdef(t.oid)), E'\n' ORDER BY t.tgname) FROM pg_trigger t WHERE t.tgrelid = c.oid))
         FROM pg_class c
         WHERE c.relnamespace = current_schema()::regnamespace AND c.relkind IN ('r', 'p') AND c.relname NOT IN (?)
         ORDER BY c.relname
@@ -32,11 +32,11 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
         ORDER BY c.relname
         SQL;
 
-    // Also a sequence whose rows were deleted or rolled back, because its counter stays where it was; one that gave no number has no last value. In a CASE, because the planner may otherwise ask a table for its last value, which is an error.
+    // Every sequence, because one that a test restarted at another number and never used reads like an untouched one in the catalog.
     private const string RESTART_SEQUENCES = <<<'SQL'
         SELECT setval(c.oid::regclass, s.seqstart, false)
         FROM pg_sequence s JOIN pg_class c ON c.oid = s.seqrelid
-        WHERE c.relnamespace = current_schema()::regnamespace AND CASE WHEN c.relkind = 'S' THEN pg_sequence_last_value(c.oid::regclass) END IS NOT NULL
+        WHERE c.relnamespace = current_schema()::regnamespace
         SQL;
 
     public function __construct(private Connection $connection)
@@ -75,7 +75,7 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     {
         $used = $this->filledTables(array_keys($definitions));
         if ([] !== $used) {
-            // Cascading, because the server refuses to truncate a table that an unlisted one references, even when that one is empty.
+            // Cascading, because the server refuses to truncate a table that an unlisted one references, even when that one is empty. It may reach another schema of the test database, whose tables a rebuild drops too.
             $this->connection->executeStatement(sprintf('TRUNCATE TABLE %s CASCADE', implode(', ', array_map($this->quoted(...), $used))));
         }
 
