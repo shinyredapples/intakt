@@ -9,8 +9,6 @@ use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
-use Intakt\Core\Watcher\Contract\ListedHead;
-use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\BranchTip;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -22,7 +20,6 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\LandingPullRequest;
 use Intakt\Plugin\Forge\Contract\LandingReads;
-use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 
 // The re-reads right before a merge (docs/design/05-architecture/08-merge.md, steps 1 and 2): a head that fails one is no longer ready, and an answer that cannot be read fails it too.
 final readonly class LandingReadiness
@@ -35,7 +32,7 @@ final readonly class LandingReadiness
         private IssueOfChange $issues,
         private HeadChecks $checks,
         private LandingSlots $slots,
-        private WatchedHeads $watched,
+        private OwnerSendBack $sendBack,
     ) {
     }
 
@@ -110,7 +107,7 @@ final readonly class LandingReadiness
         };
     }
 
-    // The merge names the branch and both commits exactly as read, because the merge of main refuses a remote that holds anything else.
+    // The send-back is asked before the edit, because the owner's comment also counts as an edit and would hide why the head was refused. The merge names the branch and both commits exactly as read, because the merge of main refuses a remote that holds anything else.
     private function pullRequestMerge(Land $land, DateTimeImmutable $readyAt, BranchTip $main): BranchMerge|LandingRefusal
     {
         $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
@@ -119,7 +116,7 @@ final readonly class LandingReadiness
 
         return match (true) {
             $refusal instanceof LandingRefusal => $refusal,
-            $this->isSentBack($land, $land->head) => LandingRefusal::OwnerSentBack,
+            $this->sendBack->standsOn($land, $land->head) => LandingRefusal::OwnerSentBack,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
@@ -140,12 +137,6 @@ final readonly class LandingReadiness
         };
     }
 
-    // Asked before the edit check, because the owner's comment also counts as an edit and would hide why the head was refused. Read anew on every look, because the owner can send a head back while git or CI runs, and from the watcher's record, because only that compares the owner's decisions of one head.
-    private function isSentBack(Land $land, string ...$heads): bool
-    {
-        return array_any($heads, fn (string $head): bool => OwnerDecisionKind::Changes === $this->watched->ownerDecisionOn(new ListedHead($land->project, $land->change, $head))?->kind);
-    }
-
     private function mainRefusal(Land $land, BranchTip $before): ?LandingRefusal
     {
         $after = $this->forge->mainOf($land->project);
@@ -162,7 +153,7 @@ final readonly class LandingReadiness
 
         return match (true) {
             $refusal instanceof LandingRefusal => $refusal,
-            $this->isSentBack($land, $land->head, $merged) => LandingRefusal::OwnerSentBack,
+            $this->sendBack->standsOn($land, $merged) => LandingRefusal::OwnerSentBack,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => new BranchMerge($land->project, $branch, $pull->head->hash, $main->name, $main->head->hash),

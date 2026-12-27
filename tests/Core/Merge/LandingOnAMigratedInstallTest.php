@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Merge;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
@@ -22,6 +23,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
+use Intakt\Core\Merge\UseCase\Land\OwnerSendBack;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -38,6 +40,7 @@ use Symfony\Component\Console\Tester\ApplicationTester;
 #[CoversClass(LandHandler::class)]
 #[CoversClass(MergedHead::class)]
 #[CoversClass(LandingReadiness::class)]
+#[CoversClass(OwnerSendBack::class)]
 #[CoversClass(FinishLandingHandler::class)]
 #[CoversClass(LandingAttempts::class)]
 final class LandingOnAMigratedInstallTest extends KernelTestCase
@@ -121,7 +124,7 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
         $head = $this->scenario->branch('intakt/task', 'b.txt', "two\n");
         $prepare = $this->rig->world->preparing;
         $this->rig->world->preparing = function (BranchMerge $merge) use ($prepare, $head): PreparedMerge|MainConflicts {
-            $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, $head, '2026-12-19T10:00:00+00:00');
+            $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, $head, '2026-12-19T10:01:00+00:00');
 
             return $prepare($merge);
         };
@@ -154,12 +157,40 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
         $job = new Land('alpha', self::PULL, $approved, 1);
         self::assertNotNull($this->rig->deliver($job));
 
-        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, $sentBack($approved, $this->scenario->tipOf('intakt/task')), '2026-12-19T10:00:00+00:00');
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, $sentBack($approved, $this->scenario->tipOf('intakt/task')), '2026-12-19T10:01:00+00:00');
         $this->rig->world->mergedCi = [CiRunState::Succeeded];
         self::assertNull($this->rig->deliver($job));
 
         self::assertSame([$before, []], [$this->scenario->tipOf('main'), $this->rig->world->moved]);
         self::assertSame($this->linesOfThePull('landing_slot_taken alpha %s', 'landing_merge_prepared alpha %s', 'landing_refused alpha %s owner_sent_back', 'landing_slot_released alpha %s no_longer_ready'), $this->rig->lines());
+    }
+
+    // The merge is the pull request's head by then, so it is handed over as a head of its own although it holds exactly the work the owner sent back.
+    public function testAMergeOfASentBackHeadIsRefusedInLaterTurnsUntilTheOwnerApprovesIt(): void
+    {
+        $approved = $this->scenario->branch('intakt/task', 'b.txt', "two\n");
+        $before = $this->scenario->commitOn('main', 'c.txt', "three\n");
+        $this->rig->hand('alpha', self::PULL, $approved);
+        $job = new Land('alpha', self::PULL, $approved, 1);
+        self::assertNotNull($this->rig->deliver($job));
+        $merged = $this->scenario->tipOf('intakt/task');
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, $approved, '2026-12-19T10:01:00+00:00');
+        self::assertNull($this->rig->deliver($job));
+
+        $this->rig->clock->modify('+10 minutes');
+        $this->rig->hand('alpha', self::PULL, $merged);
+        self::assertNull($this->rig->deliver(new Land('alpha', self::PULL, $merged, 2)));
+
+        self::assertSame([$before, []], [$this->scenario->tipOf('main'), $this->rig->world->moved]);
+        self::assertSame($this->refusedAsSentBack(), array_slice($this->rig->lines(), -3));
+
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead, $merged, '2026-12-19T10:11:00+00:00');
+        $this->rig->clock->modify('+10 minutes');
+        $this->rig->hand('alpha', self::PULL, $merged);
+        self::assertNull($this->rig->deliver(new Land('alpha', self::PULL, $merged, 3)));
+
+        self::assertSame($merged, $this->scenario->tipOf('main'));
     }
 
     protected function setUp(): void
@@ -186,9 +217,11 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
         $this->rig->world->protecting = new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => array_values($paths)])->ofLanding(...);
     }
 
-    // Shaped as the watcher writes the owner's decision, because the landing reads nothing but that record of it.
+    // Shaped as the watcher writes the owner's decision, because the landing reads nothing but that record of it. The comment that made it also changes the pull request, so a decision after the hand-over looks like an edit too.
     private function ownerDecided(LedgerEventKind $kind, string $head, string $decidedAt): void
     {
+        $this->rig->world->pullUpdatedAt = new DateTimeImmutable($decidedAt);
+        $this->rig->world->pullContent = 'commented at '.$decidedAt;
         $note = LedgerEventKind::OwnerSentBackHead === $kind ? ['note' => 'Rename the option.'] : [];
         $payload = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $head, 'decided_at' => $decidedAt] + $note, JSON_THROW_ON_ERROR);
 

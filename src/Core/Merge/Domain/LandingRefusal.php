@@ -24,7 +24,7 @@ enum LandingRefusal: string
     // Refused like hands-off, because a draft is how the owner parks a pull request (docs/design/05-architecture/03-choosing-work.md).
     case PullRequestDraft = 'pull_request_draft';
     case PullRequestHandsOff = 'pull_request_hands_off';
-    // Apart from an edit, because only the owner's later approval of the same head lifts it (docs/design/05-architecture/08-merge.md).
+    // Apart from an edit, because only the owner's later approval lifts it (docs/design/05-architecture/08-merge.md).
     case OwnerSentBack = 'owner_sent_back';
     case PullRequestEdited = 'pull_request_edited';
     case HeadMoved = 'head_moved';

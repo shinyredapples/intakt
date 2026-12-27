@@ -126,13 +126,15 @@ Queued, running or no CI, or a read that fails, clears `job_started_at` and rais
 
 ### A head the owner sent back
 
-A head whose newest owner decision is a send-back is `owner_sent_back` (#6098), also with green CI and no protected path. `LandingReadiness` asks `Watcher\Contract\WatchedHeads::ownerDecisionOn()` at every read of the pull request: in `mergeOf()`, in `landingOf()` right before main moves, and in `shownOfTheMerge()` for a recorded merge. Nothing is kept between two looks.
+A head whose newest owner decision is a send-back is `owner_sent_back` (#6098), also with green CI and no protected path. `LandingReadiness` asks `UseCase\Land\OwnerSendBack` at every read of the pull request: in `mergeOf()`, in `landingOf()` right before main moves, and in `shownOfTheMerge()` for a recorded merge. It reads `Watcher\Contract\WatchedHeads::ownerDecisionOn()`, and nothing is kept between two looks.
 
-For a recorded merge, a send-back of the approved head and one of the merged commit both count, because the pull request shows either during the turn.
+Intakt's own merge of main holds the same work, so a send-back of the approved head counts for its merge too. `OwnerSendBack` finds the heads under a merge in the `landing_merge_prepared` lines. So the send-back still counts when the turn is over and the merge is [handed over as a head of its own](#a-published-merge-that-does-not-land), and for a merge of that merge. A merge anyone else made is a new head.
 
 The check comes before the one for an edit, because the owner's comment also moves the pull request's update time. It reads the ledger and no forge, so a send-back counts from the watcher pass that records it. Until then, a comment written after the hand-over is refused as `pull_request_edited`.
 
-Only the owner's later approval of the same head lifts the refusal. The head has left the queue by then, so a person hands it over again with `intakt:lanes:land`: the hand-over at the round budget settles each round once and does not repeat. An approval lifts nothing else: a protected head stays `protected_paths`.
+Only the owner's later approval lifts the refusal: of the head sent back, or of a merge Intakt made of it. The watcher records decisions on the listed commit only, so once the merge is listed, the owner decides on the merge. An approval of the approved head never lifts a send-back of its merge, and no approval lifts anything else: a protected head stays `protected_paths`.
+
+The head has left the queue by then, so a person hands it over again with `intakt:lanes:land`: the hand-over at the round budget settles each round once and does not repeat. That hand-over asks about the listed commit only, so it can queue a merge of a sent-back head, which landing then refuses.
 
 ### While the merge is pushed
 
@@ -280,7 +282,7 @@ It also lands a marked blocker before an urgent head that was ready first, and l
 
 `LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build. It also protects a path of a recorded merge between two deliveries of its job: the merge is refused, and main on the bare remote stays.
 
-The same test hands over a green head the owner sent back: main stays, and the head lands after a later approval. It also records a send-back while git prepares the merge, and one of the approved head or of its merge while CI runs.
+The same test hands over a green head the owner sent back: main stays, and the head lands after a later approval. It also records a send-back while git prepares the merge, and one of the approved head or of its merge while CI runs, each with the edit the owner's comment makes. It hands over the merge of a sent-back head in a later turn, before and after the owner approves that merge. `OwnerSendBackTest` covers which merges and approvals count.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
