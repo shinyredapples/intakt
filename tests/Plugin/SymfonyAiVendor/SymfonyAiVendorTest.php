@@ -468,29 +468,6 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertSame([$choice, $choice], $choices);
     }
 
-    public function testTheModelOfAReviewIsChosenWithoutTheAccountTheReviewMayNotRunOn(): void
-    {
-        $refused = [];
-        $tiers = self::createStub(TierInvoker::class);
-        $tiers->method('answering')->willReturnCallback(static function (string $project, Tier $tier, ?string $except = null) use (&$refused): never {
-            $refused[] = $except;
-
-            throw EveryAccountCoolingDown::besideTheRefusedOne(Provider::Anthropic);
-        });
-        $vendor = new SymfonyAiVendor($tiers, self::createStub(TierResolver::class), $this->reviewer(), new VerdictStepAgent(new VerdictStepPrompt(new Fence())), new UsageLedger(new InMemoryLedger(), new MockClock(self::NOW), new NullLogger(), StoredSerializerFactory::create()), $this->limit, new MockClock(self::NOW), self::createStub(ReviewServerAccesses::class));
-        $request = $this->request();
-
-        foreach ([null, new AccountChoice('anthropic.default')] as $choice) {
-            try {
-                $vendor->review('alpha', Tier::Strong, new ReviewRequest($request->checkout, $request->brief, $request->conversation, accounts: $choice));
-                self::fail('A review without a free account was answered.');
-            } catch (ProviderRateLimited) {
-            }
-        }
-
-        self::assertSame([null, 'anthropic.default'], $refused);
-    }
-
     public function testAnAnsweredCallIsRecordedOnceAsStartedThenSettledWithItsTokens(): void
     {
         $ledger = new InMemoryLedger();

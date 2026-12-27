@@ -283,8 +283,8 @@ final class TierPlatformTest extends TestCase
     }
 
     /**
-     * @param non-empty-list<string>              $names
-     * @param array<string, array<string, mixed>> $strong
+     * @param non-empty-list<string>                                                                                                                $names
+     * @param array<string, array{provider: string, model: non-empty-string, substitutes?: list<array{provider: string, model: non-empty-string}>}> $strong
      */
     private function tiersOverTwoAccounts(array $names, AccountCooldowns $cooldowns, array $strong): TierPlatform
     {
