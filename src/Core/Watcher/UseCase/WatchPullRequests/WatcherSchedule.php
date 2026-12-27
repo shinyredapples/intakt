@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Watcher\Contract\WatchTick;
 use Symfony\Component\Scheduler\Attribute\AsSchedule;
 use Symfony\Component\Scheduler\RecurringMessage;
@@ -16,18 +17,15 @@ final readonly class WatcherSchedule implements ScheduleProviderInterface
 {
     public const string INTERVAL = WatchTick::INTERVAL;
 
-    public function __construct(private WatchedProjects $projects)
+    public function __construct(private WatchedProjects $projects, private SchedulesAcrossRestarts $schedules)
     {
     }
 
     public function getSchedule(): Schedule
     {
-        $schedule = new Schedule();
-
-        foreach ($this->projects->names() as $project) {
-            $schedule->add(RecurringMessage::every(self::INTERVAL, new WatchPullRequests($project)));
-        }
-
-        return $schedule;
+        return $this->schedules->repeating(...array_map(
+            static fn (string $project): RecurringMessage => RecurringMessage::every(self::INTERVAL, new WatchPullRequests($project)),
+            $this->projects->names(),
+        ));
     }
 }

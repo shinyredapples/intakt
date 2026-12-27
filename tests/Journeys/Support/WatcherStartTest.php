@@ -8,6 +8,7 @@ use DateInterval;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\GitCall;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleProject;
 use Intakt\Core\Review\UseCase\SeedSampleProject\SampleRepository;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
@@ -19,6 +20,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use RuntimeException;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
@@ -43,6 +45,7 @@ use Symfony\Component\Yaml\Yaml;
 #[UsesClass(WatcherSchedule::class)]
 #[UsesClass(WatchedProjects::class)]
 #[UsesClass(WatchPullRequests::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class WatcherStartTest extends TestCase
 {
     private const string FIXTURES = __DIR__.'/../../../fixtures/sample-repository';
@@ -275,7 +278,7 @@ final class WatcherStartTest extends TestCase
             $events->addSubscriber(new StopWorkerOnMessageLimitListener($limit));
         }
 
-        $schedule = new WatcherSchedule(new WatchedProjects([SampleProject::NAME => ['repository' => 'sample', 'base' => SampleRepository::BASE, 'task' => SampleProject::TASK]], new RecordedTitle(), new TrustedAuthors()));
+        $schedule = new WatcherSchedule(new WatchedProjects([SampleProject::NAME => ['repository' => 'sample', 'base' => SampleRepository::BASE, 'task' => SampleProject::TASK]], new RecordedTitle(), new TrustedAuthors()), new SchedulesAcrossRestarts(new ArrayAdapter()));
         new Worker(['scheduler_watcher' => new SchedulerTransport(new MessageGenerator($schedule, 'watcher', $clock))], $bus, $events, clock: $clock)
             ->run(['time_limit' => $this->optionOf($arguments, '--time-limit=')]);
 
