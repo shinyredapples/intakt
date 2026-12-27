@@ -1076,7 +1076,7 @@ Two failures of a head with green CI are tried again first, without a push and o
 
 If a retry boots, the review starts. If it crashes, cannot run or fails for another reason, or no retry is left, the head goes to the Maintainer with the reason before the last retry and what that retry said. A download that keeps being refused is named there.
 
-When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer.
+When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer. While it waits only for main, the head does not count against the review cap, so new builds still start, and it keeps its place in the review line.
 
 Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix, or to run `intakt:review:retry` when the change was not the cause.
 

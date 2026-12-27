@@ -14,6 +14,7 @@ use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\AdmittedHeadMustComeFromTheLane;
@@ -104,6 +105,7 @@ use Symfony\Component\Lock\LockInterface;
 #[UsesClass(ReviewLaneChoice::class)]
 #[UsesClass(LookedHead::class)]
 #[UsesClass(HeadLook::class)]
+#[UsesClass(HeadWait::class)]
 #[UsesClass(PushedHead::class)]
 #[UsesClass(CiState::class)]
 #[UsesClass(GitHubCiRuns::class)]
@@ -1108,6 +1110,75 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         }
     }
 
+    // Forced order: the boot of the older admission ends after the later one's, because its pull request lock can run out during a long boot.
+    public function testAnOlderAdmissionThatEndsLateKeepsTheWaitForMainALaterOneStarted(): void
+    {
+        [$older, $later] = $this->admittedTwice();
+        $this->issuer?->startWaitForMain($later);
+
+        $this->issuer?->endWaitForMain($older);
+
+        self::assertSame([HeadWait::ForMain], $this->heads()->waits());
+    }
+
+    public function testAnOlderAdmissionThatEndsLateDoesNotStartAgainTheWaitForMainALaterOneEnded(): void
+    {
+        [$older, $later] = $this->admittedTwice();
+        $this->issuer?->startWaitForMain($later);
+        $this->issuer?->endWaitForMain($later);
+
+        $this->issuer?->startWaitForMain($older);
+
+        self::assertSame([HeadWait::ForReviewer], $this->heads()->waits());
+    }
+
+    public function testAnAdmissionOfTheSameCommitBeforeItWasPushedAgainStartsNoWaitForMain(): void
+    {
+        [$older] = $this->admittedTwice(function (): void {
+            $this->queueChange('widgets', '7', self::REPLACEMENT);
+            $this->queueChange('widgets', '7', self::HEAD);
+        });
+
+        $this->issuer?->startWaitForMain($older);
+
+        self::assertSame([HeadWait::ForReviewer], $this->heads()->waits());
+    }
+
+    public function testATurnThatLeavesAWaitingHeadOutEndsItsWaitForMainForAnEarlierAdmissionToo(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+        $this->issuer?->startWaitForMain($admitted);
+        $waiting = $this->heads()->waits();
+
+        self::assertSame([], $this->issuer?->admit('widgets', [new ChangeId('7')], 0));
+        $leftOut = $this->heads()->waits();
+        $this->issuer->startWaitForMain($admitted);
+
+        self::assertSame([[HeadWait::ForMain], [HeadWait::ForReviewer], [HeadWait::ForReviewer]], [$waiting, $leftOut, $this->heads()->waits()]);
+    }
+
+    public function testATurnThatAdmitsAWaitingHeadAgainKeepsItsWaitForMainUntilItsBootEnds(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+        $this->issuer?->startWaitForMain($admitted);
+
+        self::assertCount(1, $this->issuer?->admit('widgets', [new ChangeId('7')], 1) ?? []);
+
+        self::assertSame([HeadWait::ForMain], $this->heads()->waits());
+    }
+
+    public function testACopyOfAnAdmittedHeadStartsNoWaitForMain(): void
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$admitted] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+
+        $this->expectException(AdmittedHeadMustComeFromTheLane::class);
+
+        $this->issuer?->startWaitForMain(clone $admitted);
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());
@@ -1116,6 +1187,23 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         $this->recordInMemory(PHP_INT_MAX);
         $this->cyclesCompleted([]);
         $this->handOvers = new QueuedCycleHandOvers();
+    }
+
+    // Both from one lane, because it accepts only the admissions it issued.
+    /**
+     * @param ?Closure(): void $between
+     *
+     * @return array{AdmittedReviewHead, AdmittedReviewHead}
+     */
+    private function admittedTwice(?Closure $between = null): array
+    {
+        $this->queueChange('widgets', '7', self::HEAD);
+        [$older] = $this->admitIn('widgets', [self::HEAD => self::GREEN]);
+        self::assertNotNull($this->issuer);
+        $between?->__invoke();
+        [$later] = $this->issuer->admit('widgets', [new ChangeId('7')], 1);
+
+        return [$older, $later];
     }
 
     private function recordInMemory(int $accepted): void

@@ -46,7 +46,7 @@ final readonly class ReviewLaneHeads implements HeadsForReviewers
     private const string DUE_ORDER = 'look_again_at, id';
     // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
     private const int BATCH = 500;
-    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure, held_by';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure, held_by, waits_for_main';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -361,8 +361,28 @@ final readonly class ReviewLaneHeads implements HeadsForReviewers
     public function waits(): array
     {
         return array_map(
-            static fn (mixed $finishedAt): HeadWait => null === $finishedAt ? HeadWait::ForCi : HeadWait::ForReviewer,
-            $this->connection()->fetchFirstColumn('SELECT ci_finished_at FROM review_lane_head WHERE handed_over_at IS NULL'),
+            fn (array $row): HeadWait => $this->headOf($row)->waitsFor(),
+            $this->connection()->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM review_lane_head WHERE handed_over_at IS NULL'),
+        );
+    }
+
+    // By id and only while no later look started, because a boot takes minutes: an entry a push replaced meanwhile, also by the same commit pushed again, earned no wait, and a later look decides instead of this one. A look without a number found its entry gone, and no entry matches it.
+    public function startWaitForMain(ReviewLaneHead $waiting, ?int $look): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET waits_for_main = ? WHERE id = ? AND looks = ?',
+            [true, $waiting->id, $look],
+            [Types::BOOLEAN, UuidType::NAME, Types::INTEGER],
+        );
+    }
+
+    // Guarded like startWaitForMain(), so an older look never ends a wait a later one started; only a marked entry, because every look asks and most heads never waited.
+    public function endWaitForMain(ReviewLaneHead $waited, ?int $look): void
+    {
+        $this->connection()->executeStatement(
+            'UPDATE review_lane_head SET waits_for_main = ? WHERE id = ? AND looks = ? AND waits_for_main = ?',
+            [false, $waited->id, $look, true],
+            [Types::BOOLEAN, UuidType::NAME, Types::INTEGER, Types::BOOLEAN],
         );
     }
 
@@ -510,7 +530,7 @@ final readonly class ReviewLaneHeads implements HeadsForReviewers
             [self::UTC_INSTANT, ...$types],
         );
 
-        return $chosen ? new AdmittedHead($head, $looked->look, $dueAt) : null;
+        return $chosen ? new AdmittedHead($head, $looked->look, $dueAt, $looked->number) : null;
     }
 
     // DBAL counts only the transactions it began and ended, so a commit or rollback past it is seen only on the driver's own connection (PDO, or the native pgsql driver's); a driver that cannot say confirms nothing, because a take in autocommit would remove the head even when its round start fails.
@@ -672,8 +692,10 @@ final readonly class ReviewLaneHeads implements HeadsForReviewers
         $bootFailure = $row['boot_failure'];
         /** @var ?string $heldBy */
         $heldBy = $row['held_by'];
+        $waitsForMain = $connection->convertToPHPValue($row['waits_for_main'], Types::BOOLEAN);
+        assert(is_bool($waitsForMain));
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $heldBy);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $heldBy, $waitsForMain);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable
