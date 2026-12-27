@@ -3938,7 +3938,7 @@ A CI run counts when it names this pull request, or when it names none and is no
 
 The review is the latest one the loop published for that head: a newer verdict still waiting to be published changes nothing yet. A review whose act list holds only findings you settle (at least one P1 or P2 with `fixable_by: owner` and nothing for the builder) asks the builder for nothing: it waits on you, so the request ends as `nothing_to_rework` unless CI is red or you sent the head back.
 
-The request ends the same way, with the same two exceptions, for a head the [round budget](#reviewing-a-branch) marked `merge` while the landing queue has it, waiting or landing.
+The request ends the same way, with the same two exceptions, for a head the [round budget](#reviewing-a-branch) marked `merge`, while its hand-over to landing is pending (at most an hour after the publication) and while the landing queue has it, waiting or landing.
 
 Separately from that exact-head test, Intakt can count a change's completed review cycles from its stored review history: every published review of the loop that asked for changes with a comment, on any pushed head of the change. A review still open or waiting to be published, an approval and a withdrawal count none.
 

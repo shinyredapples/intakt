@@ -25,7 +25,7 @@ final readonly class ListedHeads
     // With the address as the forge lists it, because the landing queue compares a head's address with the listing's exactly.
     public function of(string $project, string $change): ?ListedHead
     {
-        return array_find($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change));
+        return array_first(array_filter($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change)));
     }
 
     /**
