@@ -26,35 +26,50 @@ final readonly class HeldLogin
     // In any letter case and percent-encoded too, because the proxy logs a host in lower case and a client encodes what an address cannot hold.
     public function redactedIn(string $address): string
     {
-        // Each byte with its place in the address, because an encoded byte takes three characters there and one once decoded.
-        preg_match_all('/%[0-9a-f]{2}|./is', $address, $bytes, PREG_OFFSET_CAPTURE);
-        $places = [...array_column($bytes[0], 1), strlen($address)];
+        $lowered = strtolower($address);
         $spans = new RedactedSpans();
 
-        // As logged too, because decoding takes the first letters of a login after a stray "%3" as part of an encoded byte.
         foreach ($this->values->getValue() as $value) {
-            foreach ($this->startsOf($value, strtolower($address)) as $at) {
-                $spans->add($at, $at + strlen($value));
-            }
-            foreach ($this->startsOf($value, strtolower(rawurldecode($address))) as $at) {
-                $spans->add($places[$at], $places[$at + strlen($value)]);
+            // From every place that can start the login on its own, because decoding the whole address takes the first letters of a login after a stray "%3" as part of an encoded byte.
+            $starts = '%'.$value[0];
+            for ($start = strcspn($lowered, $starts); $start < strlen($lowered); $start += 1 + strcspn($lowered, $starts, $start + 1)) {
+                foreach ($this->endsOf($value, $lowered, $start) as $end) {
+                    $spans->add($start, $end);
+                }
             }
         }
 
         return $spans->replacedIn($address);
     }
 
+    // More than one end is possible, because a "%25" in the address is a percent sign of the login as it is or as encoded.
     /**
-     * @return list<int>
+     * @return array<int, int>
      */
-    private function startsOf(#[SensitiveParameter] string $value, string $address): array
+    private function endsOf(#[SensitiveParameter] string $value, string $address, int $start): array
     {
-        $starts = [];
-        $at = -1;
-        while (false !== $at = strpos($address, $value, $at + 1)) {
-            $starts[] = $at;
+        $places = [$start];
+        for ($read = 0; [] !== $places && $read < strlen($value); ++$read) {
+            $after = [];
+            foreach ($places as $place) {
+                $logged = substr($address, $place, 1);
+                if ($logged === $value[$read]) {
+                    $after[$place + 1] = $place + 1;
+                }
+                if ('%' === $logged && $this->encodedByteAt($place, $address) === $value[$read]) {
+                    $after[$place + 3] = $place + 3;
+                }
+            }
+            $places = $after;
         }
 
-        return $starts;
+        return $places;
+    }
+
+    private function encodedByteAt(int $place, string $address): ?string
+    {
+        $digits = substr($address, $place + 1, 2);
+
+        return 2 === strlen($digits) && ctype_xdigit($digits) ? strtolower(rawurldecode('%'.$digits)) : null;
     }
 }
