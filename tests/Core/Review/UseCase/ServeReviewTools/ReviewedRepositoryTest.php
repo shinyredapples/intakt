@@ -15,6 +15,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\Repository\PathNotReadable;
 use Intakt\Core\Review\Infrastructure\Repository\SearchTextEmpty;
 use Intakt\Core\Review\Infrastructure\RoundToolCalls;
@@ -152,6 +153,7 @@ final class ReviewedRepositoryTest extends KernelTestCase
 
         return new ReviewedRepository(
             new ReadableRounds($this->fixture->transactionsOn($entities)),
+            $this->service(HeadClones::class),
             $this->service(Security::class),
             $this->service(Fence::class),
             $this->service(RoundToolCalls::class),

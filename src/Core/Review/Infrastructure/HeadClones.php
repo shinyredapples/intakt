@@ -13,9 +13,10 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Exception\ProcessFailedException;
 use Symfony\Component\Process\Process;
+use Symfony\Component\Uid\Uuid;
 use Throwable;
 
-// A clone of its own for each review job, because the round's checkout is a git worktree, whose .git file the job's script refuses.
+// A clone of its own for each review job, because the round's checkout is a git worktree, whose .git file the job's script refuses, and for each catch-up review, because its round's checkout is gone.
 final readonly class HeadClones
 {
     private const int GIT_SECONDS = 300;
@@ -41,25 +42,25 @@ final readonly class HeadClones
      */
     public function cloneAt(string $checkout, CommitId $head): string
     {
-        $format = $this->objectFormatOf($checkout);
-        $this->filesystem->mkdir($this->folder, 0o700);
-        $clone = $this->folder.'/head-'.bin2hex(random_bytes(16));
+        return $this->cloneInto($this->folder.'/head-'.bin2hex(random_bytes(16)), $checkout, $head);
+    }
 
-        // Any failure, also a timeout, removes the partial clone, so no head is left on the host.
-        try {
-            $this->filesystem->mkdir($clone, 0o700);
-            $this->run($this->hardened->call($clone, '--git-dir=.git', 'init', '--quiet', '--template=', '--object-format='.$format));
-            $fetch = $this->hardened->call($clone, 'fetch', '--quiet', '--no-tags', '--depth=1', $checkout, $head->hash);
-            // Only for the fetch, because HardenedGit allows no protocol at all and the fetch reads the round's checkout by its path.
-            $this->run(new GitCall($fetch->command, $fetch->directory, $fetch->environment->with(GIT_ALLOW_PROTOCOL: 'file')));
-            $this->run($this->hardened->call($clone, '-c', 'core.autocrlf=false', '-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', $head->hash));
+    // Named by the catch-up's run, because the review server, another process, finds the checkout by the id its credential names; a run's id is new each time, so it is as unique as a random name.
+    /**
+     * @throws ProcessFailedException
+     * @throws RepositoryAttributesRefused
+     */
+    public function cloneForRun(Uuid $run, string $repository, CommitId $landed): string
+    {
+        return $this->cloneInto($this->pathOfRun($run), $repository, $landed);
+    }
 
-            // Boundary: any failure, also an unexpected one, must remove the partial clone before it ends the job.
-        } catch (Throwable $failed) {
-            $this->removeAfter($clone, $failed);
-        }
+    // Null for the id of a round and for a run that ended, because its checkout is removed with it.
+    public function ofRun(Uuid $run): ?string
+    {
+        $clone = $this->pathOfRun($run);
 
-        return $clone;
+        return is_dir($clone) ? $clone : null;
     }
 
     /**
@@ -108,6 +109,37 @@ final readonly class HeadClones
     public function remove(string $clone): void
     {
         $this->filesystem->remove($clone);
+    }
+
+    /**
+     * @throws ProcessFailedException
+     * @throws RepositoryAttributesRefused
+     */
+    private function cloneInto(string $clone, string $source, CommitId $head): string
+    {
+        $format = $this->objectFormatOf($source);
+        $this->filesystem->mkdir($this->folder, 0o700);
+
+        // Any failure, also a timeout, removes the partial clone, so no head is left on the host.
+        try {
+            $this->filesystem->mkdir($clone, 0o700);
+            $this->run($this->hardened->call($clone, '--git-dir=.git', 'init', '--quiet', '--template=', '--object-format='.$format));
+            $fetch = $this->hardened->call($clone, 'fetch', '--quiet', '--no-tags', '--depth=1', $source, $head->hash);
+            // Only for the fetch, because HardenedGit allows no protocol at all and the fetch reads the source by its path.
+            $this->run(new GitCall($fetch->command, $fetch->directory, $fetch->environment->with(GIT_ALLOW_PROTOCOL: 'file')));
+            $this->run($this->hardened->call($clone, '-c', 'core.autocrlf=false', '-c', 'advice.detachedHead=false', 'checkout', '--quiet', '--detach', $head->hash));
+
+            // Boundary: any failure, also an unexpected one, must remove the partial clone before it ends the job.
+        } catch (Throwable $failed) {
+            $this->removeAfter($clone, $failed);
+        }
+
+        return $clone;
+    }
+
+    private function pathOfRun(Uuid $run): string
+    {
+        return $this->folder.'/landed-'.$run->toRfc4122();
     }
 
     // The source's own format, because a head of a SHA-256 repository cannot be fetched into a SHA-1 one; git init refuses a format it does not know.

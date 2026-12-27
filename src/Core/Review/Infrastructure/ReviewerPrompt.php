@@ -28,6 +28,7 @@ use Symfony\AI\Platform\Message\MessageBag;
 use Symfony\AI\Platform\Message\UserMessage;
 use Symfony\AI\Platform\Result\MultiPartResult;
 use Symfony\AI\Platform\Result\ObjectResult;
+use Symfony\Component\Uid\Uuid;
 
 final readonly class ReviewerPrompt
 {
@@ -177,8 +178,8 @@ final readonly class ReviewerPrompt
             ...$reReview->earlierVerdictOf($brief->since),
         ];
 
-        // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings.
-        foreach ($docs ? [] : ($this->memory?->briefingOn($brief, $checkout) ?? []) as $briefing) {
+        // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings, and none for a catch-up review, because the notes can hold what the substitute found on this very change.
+        foreach ($docs || $conversation->catchUp instanceof Uuid ? [] :($this->memory?->briefingOn($brief, $checkout) ?? []) as $briefing) {
             $messages[] = $briefing;
         }
 
