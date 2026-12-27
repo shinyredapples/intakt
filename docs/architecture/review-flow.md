@@ -1257,7 +1257,7 @@ It then tries `PublicationHolds::tryToHold()` without waiting, the lock every pu
 
 `WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
 
-The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays when the owner deletes its comment; a later one replaces it.
+The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays, with its note, when its comment is edited or deleted; a later one replaces it.
 
 A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
@@ -1267,7 +1267,7 @@ A send-back recorded before a voided approval stands again. An approval line of 
 
 Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed, and wait again when the approval is voided ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
-A send-back of a task's head makes it a sent-back rework, with the note fenced for the Developer ([Rework](build-rework.md#the-owners-send-back), issue #6024); one of the Maintainer's own pull request is recorded only (issue #6025). A head that waited on the owner reads as in review while its send-back stands. A head without open owner findings or an owner ask keeps its status.
+A send-back of a task's head makes it a sent-back rework, with the note fenced for the Developer ([Rework](build-rework.md#the-owners-send-back), issue #6024); one of the Maintainer's own pull request is recorded, and `intakt:maintainer:sent-back` prints it with the note fenced (issue #6025). A head that waited on the owner reads as in review while its send-back stands. A head without open owner findings or an owner ask keeps its status.
 
 Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
 

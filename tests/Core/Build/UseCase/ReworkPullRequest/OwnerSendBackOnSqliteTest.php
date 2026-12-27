@@ -25,6 +25,7 @@ use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
@@ -93,6 +94,16 @@ final class OwnerSendBackOnSqliteTest extends KernelTestCase
         $display = $this->reworkAfterAWatcherPass();
 
         self::assertSame("rework refused (nothing_to_rework): the current head of pull request 9 has no red CI run, no review asking for changes and no send-back by the owner\n", $display);
+        self::assertSame(['rework_refused cccc'], $this->recorded());
+    }
+
+    #[TestWith(['2026-11-25T09:05:00Z'], 'minutes after it was posted')]
+    #[TestWith(['2026-11-25T09:00:00Z'], 'in the second it was posted')]
+    public function testACommentOfTheOwnerEditedIntoASendBackStartsNoRework(string $editedAt): void
+    {
+        $this->pull->editedOwnerComment('changes '.self::HEAD.' Rename the option.', '2026-11-25T09:00:00Z', $editedAt);
+
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $this->reworkAfterAWatcherPass());
         self::assertSame(['rework_refused cccc'], $this->recorded());
     }
 

@@ -139,6 +139,23 @@ final class ScriptedQuestionTest extends TestCase
         self::assertNull($outcome->question);
     }
 
+    // Both sessions commit a part and end, so only the bytes of the file the checkout already held tell the unfinished build from the finished one; its line endings are converted, so it holds other bytes than the commit.
+    public function testAPullRequestDescriptionTheCheckoutAlreadyHeldFinishesABuildOnlyWhenItsBytesChange(): void
+    {
+        $this->history->commitFile('.gitattributes', "PR.md text eol=crlf\n", 'chore: check the description out with other line endings');
+        $this->history->commitFile('PR.md', "feat: an earlier task\n", 'docs: keep an old description');
+
+        $this->givenTheBuildScriptRanWithTheCli('git commit --quiet --allow-empty -m "feat: build a part"');
+        $unchanged = $this->whenTheBuildJobReadsTheScriptsOutput();
+        $this->givenAJobWithoutTheEarlierOnesFiles();
+        $this->givenTheBuildScriptRanWithTheCli('git commit --quiet --allow-empty -m "feat: build the task" && echo "feat: build the task" > PR.md');
+        $changed = $this->whenTheBuildJobReadsTheScriptsOutput();
+
+        self::assertSame([BuildVerdict::NoPullRequestText, null], [$unchanged->verdict, $unchanged->pullRequestText]);
+        self::assertNotNull($unchanged->bundle);
+        self::assertSame([BuildVerdict::Built, "feat: build the task\n"], [$changed->verdict, $changed->pullRequestText]);
+    }
+
     public function testTheBuildCommandPrintsAScriptedQuestion(): void
     {
         $this->givenTheBuildScriptRanWithTheCli(<<<'SH'
@@ -209,6 +226,13 @@ final class ScriptedQuestionTest extends TestCase
     private function whenTheBuildJobReadsTheScriptsOutput(): BuildJobOutcome
     {
         return $this->builds()->run(new BuildJob('demo', $this->history->work, 'task', new BuildBrief('task', new Decisions(), null), Tier::Standard, 'intakt-job-demo:1'));
+    }
+
+    private function givenAJobWithoutTheEarlierOnesFiles(): void
+    {
+        $files = new Filesystem();
+        $files->remove([$this->output, $this->history->folder.'/job']);
+        $files->mkdir([$this->output, $this->history->folder.'/job']);
     }
 
     private function whenTheBuildCommandReadsTheScriptsOutput(): CommandTester
