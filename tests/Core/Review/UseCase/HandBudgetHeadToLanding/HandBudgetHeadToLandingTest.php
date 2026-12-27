@@ -520,7 +520,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         return new StatusMirrors($find, $rounds, new RoundStatusMirror(self::createStub(LatestRoundStatus::class), new LockFactory(new InMemoryStore()), $logger), $approvals, self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
     }
 
-    // One pass, the listing of the forge's present state and then the read of the owner's decision.
+    // One whole pass, because only the real order of the listing and the read of the owner's decision shows what the read can miss.
     private function watch(StatusMirrors $watcher): void
     {
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', self::createStub(ChangeTexts::class), self::createStub(AuthorTrust::class));
