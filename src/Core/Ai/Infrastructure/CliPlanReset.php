@@ -61,21 +61,18 @@ final readonly class CliPlanReset
         }
 
         $format = '' === $named[4] ? 'M j, Y, ga' : 'M j, Y, g:ia';
-        $hasDay = '' !== $named[1];
-        if ($hasDay) {
-            $year = '' === $named[2] ? $now->setTimezone($zone)->format('Y') : $named[2];
-            $reset = self::exactly($format, sprintf('%s, %s, %s', $named[1], $year, $named[3]), $zone);
-        } else {
-            // Subtracted in UTC, because in a zone whose clocks just went forward PHP lands in the hour they left out and moves on instead of back.
-            $earliest = $jobStartedAt->setTimezone(new DateTimeZone('UTC'))->modify('-'.self::SLACK);
-            $reset = self::firstFrom($earliest->setTimezone($zone), $format, $named[3]);
-        }
+        $year = '' === $named[2] ? $now->setTimezone($zone)->format('Y') : $named[2];
+        // Subtracted in UTC, because in a zone whose clocks just went forward PHP lands in the hour they left out and moves on instead of back.
+        $earliest = $jobStartedAt->setTimezone(new DateTimeZone('UTC'))->modify('-'.self::SLACK)->setTimezone($zone);
+        $reset = '' === $named[1]
+            ? self::firstFrom($earliest, $format, $named[3])
+            : self::exactly($format, sprintf('%s, %s, %s', $named[1], $year, $named[3]), $zone);
 
         if (str_contains($message, self::FIVE_HOUR_LIMIT)) {
             return self::withinFiveHours($reset, $now);
         }
 
-        return $hasDay ? $reset : self::aheadOrUnsure($reset, $now);
+        return '' === $named[1] ? self::aheadOrUnsure($reset, $now) : $reset;
     }
 
     private static function zone(string $name): ?DateTimeZone

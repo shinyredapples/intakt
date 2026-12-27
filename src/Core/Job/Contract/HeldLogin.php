@@ -44,32 +44,28 @@ final readonly class HeldLogin
 
     // More than one end is possible, because a "%25" in the address is a percent sign of the login as it is or as encoded.
     /**
-     * @return array<int, int>
+     * @return array<int>
      */
     private function endsOf(#[SensitiveParameter] string $value, string $address, int $start): array
     {
         $places = [$start];
         for ($read = 0; [] !== $places && $read < strlen($value); ++$read) {
-            $after = [];
-            foreach ($places as $place) {
-                $logged = substr($address, $place, 1);
-                if ($logged === $value[$read]) {
-                    $after[$place + 1] = $place + 1;
-                }
-                if ('%' === $logged && $this->encodedByteAt($place, $address) === $value[$read]) {
-                    $after[$place + 3] = $place + 3;
-                }
-            }
-            $places = $after;
+            $after = array_map(fn (int $place): array => $this->placesAfter($value[$read], $address, $place), $places);
+            $places = array_unique(array_merge(...$after));
         }
 
         return $places;
     }
 
-    private function encodedByteAt(int $place, string $address): ?string
+    /**
+     * @return list<int>
+     */
+    private function placesAfter(#[SensitiveParameter] string $byte, string $address, int $place): array
     {
-        $digits = substr($address, $place + 1, 2);
+        $asItIs = substr($address, $place, 1) === $byte ? [$place + 1] : [];
+        $spelled = substr($address, $place, 3);
+        $isEncoded = 1 === preg_match('/^%[0-9a-f]{2}$/D', $spelled) && strtolower(rawurldecode($spelled)) === $byte;
 
-        return 2 === strlen($digits) && ctype_xdigit($digits) ? strtolower(rawurldecode('%'.$digits)) : null;
+        return $isEncoded ? [...$asItIs, $place + 3] : $asItIs;
     }
 }

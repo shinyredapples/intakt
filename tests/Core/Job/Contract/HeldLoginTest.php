@@ -25,7 +25,7 @@ final class HeldLoginTest extends TestCase
         self::assertSame($redacted, new HeldLogin('PLANT-Login')->redactedIn($address));
     }
 
-    // Decoding the whole address takes the first letters of the login as part of the encoded byte before it.
+    // Cases of their own, because decoding the whole address takes the first letters of the login as part of the encoded byte before it.
     #[TestWith(['eyJhbGciOi', 'http://x/a%3eyJhbGciOi/b', 'http://x/a%3[redacted]/b'], 'after a percent sign and a digit')]
     #[TestWith(['eyJhbGciOi', 'http://x/a%3EYJHBGCIOI/b', 'http://x/a%3[redacted]/b'], 'in upper case')]
     #[TestWith(['ab-login', 'http://x/%ab-login', 'http://x/%[redacted]'], 'right after a percent sign')]

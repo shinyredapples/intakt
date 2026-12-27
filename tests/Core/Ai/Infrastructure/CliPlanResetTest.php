@@ -130,19 +130,20 @@ final class CliPlanResetTest extends TestCase
 
     // In Berlin the clocks went from 2:00 to 3:00 that night, so a local time in between does not exist.
     /**
-     * @return iterable<string, array{string, string, string, string}>
+     * @return iterable<string, array{string, string, string}>
      */
     public static function claudeCodeTimesInTheNightTheClocksGoForward(): iterable
     {
-        yield 'still ahead of a job that started at 3:02' => ['3:30am', '2026-03-29T01:02:00Z', '2026-03-29T01:10:00Z', '2026-03-29T01:30:00+00:00'];
-        yield 'before a job that started at 3:20' => ['3:10am', '2026-03-29T01:20:00Z', '2026-03-29T01:25:00Z', '2026-03-30T01:10:00+00:00'];
-        yield 'a time the day of the job did not have' => ['2:30am', '2026-03-29T08:00:00Z', '2026-03-29T08:10:00Z', '2026-03-30T00:30:00+00:00'];
+        yield 'still ahead of a job that started at 3:02' => ['3:30am', '2026-03-29T01:02:00Z', '2026-03-29T01:30:00+00:00'];
+        yield 'before a job that started at 3:20' => ['3:10am', '2026-03-29T01:20:00Z', '2026-03-30T01:10:00+00:00'];
+        yield 'a time the day of the job did not have' => ['2:30am', '2026-03-29T08:00:00Z', '2026-03-30T00:30:00+00:00'];
     }
 
     #[DataProvider('claudeCodeTimesInTheNightTheClocksGoForward')]
-    public function testAClaudeCodeTimeIsReadRightWhereTheClocksGoForward(string $time, string $startedAt, string $readAt, string $until): void
+    public function testAClaudeCodeTimeIsReadRightWhereTheClocksGoForward(string $time, string $startedAt, string $until): void
     {
-        $reset = CliPlanReset::in('You\'ve hit your weekly limit · resets '.$time.' (Europe/Berlin)', new DateTimeImmutable($readAt), new DateTimeImmutable($startedAt));
+        $start = new MockClock($startedAt)->now();
+        $reset = CliPlanReset::in('You\'ve hit your weekly limit · resets '.$time.' (Europe/Berlin)', $start->modify('+5 minutes'), $start);
 
         self::assertSame($until, $reset?->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM));
     }
