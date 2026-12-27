@@ -55,7 +55,7 @@ final class StoppedWorkTest extends TestCase
             return new PushedBranch(self::PUSHED, 'refs/heads/main', 0);
         });
 
-        $stopped = $this->workOn(self::createStub(BuildCheckout::class), $branches)->pushedOf($this->request(), $this->limited());
+        $stopped = $this->pushedTo($branches);
 
         self::assertSame([self::PUSHED, true], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
         self::assertInstanceOf(BranchPushRequest::class, $asked);
@@ -69,7 +69,7 @@ final class StoppedWorkTest extends TestCase
         $branches = self::createStub(BranchPush::class);
         $branches->method('push')->willReturn(new PushedBranch(self::PUSHED, 'refs/heads/main', 0));
 
-        $stopped = $this->workOn($checkout, $branches)->pushedOf($this->request(), $this->limited());
+        $stopped = $this->pushedTo($branches, $checkout);
 
         self::assertSame([self::PUSHED, false], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the remote is gone', $stopped->failure());
@@ -80,7 +80,7 @@ final class StoppedWorkTest extends TestCase
         $branches = self::createStub(BranchPush::class);
         $branches->method('push')->willThrowException(new BranchNotPushed('the branch moved'));
 
-        $stopped = $this->workOn(self::createStub(BuildCheckout::class), $branches)->pushedOf($this->request(), $this->limited());
+        $stopped = $this->pushedTo($branches);
 
         self::assertSame([null, false], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the branch moved', $stopped->failure());
@@ -96,23 +96,18 @@ final class StoppedWorkTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    private function workOn(BuildCheckout $checkout, BranchPush $branches): StoppedWork
+    private function pushedTo(BranchPush $branches, ?BuildCheckout $checkout = null): BuildJobOutcome
     {
+        $checkout ??= self::createStub(BuildCheckout::class);
         $checks = self::createStub(HandBackChecks::class);
         $checks->method('check')->willReturn(new AcceptedHandBack(null, self::CHECKED, 0));
         $checks->method('refusalOfText')->willReturn(null);
         $files = new HandBackFile($checkout, new Filesystem(), $this->folder);
+        $work = new StoppedWork(new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PushStep($branches, $checkout), $checkout);
 
-        return new StoppedWork(new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PushStep($branches, $checkout), $checkout);
-    }
-
-    private function request(): BuildTaskRequest
-    {
-        return new BuildTaskRequest('acme', 42, 'remote', 'feat/42', $this->folder.'/clone', 'image', mustContain: self::CHECKED);
-    }
-
-    private function limited(): BuildJobOutcome
-    {
-        return new BuildJobOutcome(BuildVerdict::NoPullRequestText, 'a bundle')->limitedBy(new AccountLimit(null, ''));
+        return $work->pushedOf(
+            new BuildTaskRequest('acme', 42, 'remote', 'feat/42', $this->folder.'/clone', 'image', mustContain: self::CHECKED),
+            new BuildJobOutcome(BuildVerdict::NoPullRequestText, 'a bundle')->limitedBy(new AccountLimit(null, '')),
+        );
     }
 }

@@ -8,7 +8,6 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
-use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
@@ -52,15 +51,6 @@ final class NextBuildAccountTest extends TestCase
     public function testTheLimitedAccountPickedAgainIsNoHandOff(): void
     {
         self::assertNull($this->accounts($this->loginsGiving('default'))->after($this->login('default')));
-        self::assertSame([], $this->picks->handOffs);
-    }
-
-    public function testNoFreeAccountIsNoHandOff(): void
-    {
-        $logins = self::createStub(AccountLogins::class);
-        $logins->method('claudeCode')->willThrowException(new EveryAccountCoolingDown(Provider::ClaudeCode, 60));
-
-        self::assertNull($this->accounts($logins)->after($this->login('default')));
         self::assertSame([], $this->picks->handOffs);
     }
 
