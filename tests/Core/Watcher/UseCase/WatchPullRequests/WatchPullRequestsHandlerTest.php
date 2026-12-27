@@ -113,6 +113,8 @@ use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
+use Intakt\Core\Watcher\Contract\LastRead;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
@@ -1342,6 +1344,29 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $logged = array_find($this->logger->logged, static fn (array $line): bool => 'The owner decision on {change} of {project} was not read: {reason}' === $line[0]);
         self::assertSame([['8'], ['status:in-review'], ['status:in-review'], '7', 'alpha'], [$this->approvedChanges(), $this->statusLabels->on('7'), $this->statusLabels->on('8'), $logged[1]['change'] ?? null, $logged[1]['project'] ?? null]);
+    }
+
+    public function testATickMarksAnOpenHeadReadOnlyWhenItsOwnersDecisionCouldBeRead(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->ownerApprovals->unreadable = ['7'];
+
+        $this->tickFailingWith('The comments of 7 could not be read.');
+
+        self::assertSame([false, true], [$this->lastReadOf('7')->coversTheOwnersDecision(), $this->lastReadOf('8')->coversTheOwnersDecision()]);
+    }
+
+    // Otherwise a hand-over to landing would wait for a listing that shows a change, although nothing changes any more.
+    public function testAnUnchangedListingRenewsTheTimeOfTheLastRead(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+1 minute');
+        $before = $this->lastReadOf('7')->beganAtOrAfter($this->clock->now());
+
+        $this->tick();
+
+        self::assertSame([1, false, true], [$this->listing->conditionalAnswers, $before, $this->lastReadOf('7')->beganAtOrAfter($this->clock->now())]);
     }
 
     public function testEveryOpenPullRequestIsAskedForItsReviewCycleHandOverWhetherOrNotItHasARound(): void
@@ -4582,6 +4607,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->entities->getConnection()->executeStatement('DELETE FROM watcher_pending_head');
         $this->entities->clear();
         $this->clock->modify('+61 seconds');
+    }
+
+    private function lastReadOf(string $change): LastRead
+    {
+        return new ListedHeads($this->entities)->lastReadOf('alpha', $change) ?? self::fail('The pull request is listed.');
     }
 
     private function tick(): void

@@ -98,7 +98,10 @@ final readonly class StatusMirrors
     private function recordOwnerDecisionOf(string $project, OpenChange $change): ?Throwable
     {
         try {
-            $this->approvals->recordFor($project, $change);
+            if ($this->approvals->recordFor($project, $change)) {
+                // After the decision is recorded, because a hand-over to landing that sees this mark takes the ledger's answer as the owner's.
+                $this->find->markOwnerRead($project, $change);
+            }
 
             return null;
             // Boundary: kept and returned like a label's failure, so the pass goes on with the next pull request and the next pass reads the decision again.

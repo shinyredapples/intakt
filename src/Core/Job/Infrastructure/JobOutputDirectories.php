@@ -44,39 +44,28 @@ final readonly class JobOutputDirectories
         return $directory;
     }
 
-    public function read(string $directory): JobOutput
+    // The optional file is read after all others, because a folder lists its entries in any order and that file must never take the room of one the result needs.
+    public function read(string $directory, ?string $optional = null): JobOutput
     {
-        try {
-            $entries = new DirectoryIterator($directory);
-        } catch (UnexpectedValueException) {
-            throw JobOutputRefused::unlisted();
+        [$needed, $last] = $this->listed($directory, $optional);
+        $files = $this->contentsOfAll($needed);
+
+        if (!$last instanceof SplFileInfo) {
+            return $this->outputOf($files);
         }
 
-        $files = [];
-        $bytes = 0;
+        // Checked before the room for it, because a link or a folder the job put there refuses the output also when no entry is left for the file.
+        $this->refuseUnlessPlain($last);
+        $left = self::MAX_BYTES - array_sum(array_map(strlen(...), $files));
+        $contents = count($files) < self::MAX_FILES ? $this->contentsWithin($last, $left) : null;
 
-        foreach ($entries as $entry) {
-            if ($this->isNoOutput($entry)) {
-                continue;
-            }
-
-            if (self::MAX_FILES === count($files)) {
-                throw JobOutputRefused::tooMany(self::MAX_FILES);
-            }
-
-            if ($bytes + $this->sizeOf($entry) > self::MAX_BYTES) {
-                throw JobOutputRefused::tooLarge($entry->getFilename(), self::MAX_BYTES);
-            }
-
-            $contents = $this->contentsOf($entry, self::MAX_BYTES - $bytes);
-            $bytes += strlen($contents);
-            $files[$entry->getFilename()] = $contents;
+        if (null === $contents) {
+            return $this->outputOf($files)->leavingOut($last->getFilename());
         }
 
-        ksort($files, SORT_STRING);
+        $files[$last->getFilename()] = $contents;
 
-        // A name of digits became an integer key above, so each name is turned back into text.
-        return new JobOutput(...array_map(static fn (string $name, string $contents): JobOutputFile => new JobOutputFile($name, $contents), array_map(strval(...), array_keys($files)), $files));
+        return $this->outputOf($files);
     }
 
     public function remove(JobId $job): void
@@ -104,17 +93,98 @@ final readonly class JobOutputDirectories
         return $this->root.'/'.$job->value;
     }
 
-    private function isNoOutput(DirectoryIterator $entry): bool
+    // Each entry as an object of its own, because the iterator is its own entry and moves on.
+    /**
+     * @return array{list<SplFileInfo>, SplFileInfo|null}
+     */
+    private function listed(string $directory, ?string $optional): array
     {
-        return $entry->isDot();
+        $needed = [];
+        $last = null;
+
+        foreach ($this->entriesIn($directory) as $entry) {
+            if ($entry->isDot()) {
+                continue;
+            }
+
+            if ($optional === $entry->getFilename()) {
+                $last = $entry->getFileInfo();
+
+                continue;
+            }
+
+            if (self::MAX_FILES === count($needed)) {
+                throw JobOutputRefused::tooMany(self::MAX_FILES);
+            }
+
+            $needed[] = $entry->getFileInfo();
+        }
+
+        return [$needed, $last];
+    }
+
+    private function entriesIn(string $directory): DirectoryIterator
+    {
+        try {
+            return new DirectoryIterator($directory);
+        } catch (UnexpectedValueException) {
+            throw JobOutputRefused::unlisted();
+        }
+    }
+
+    /**
+     * @param list<SplFileInfo> $entries
+     *
+     * @return array<array-key, string>
+     */
+    private function contentsOfAll(array $entries): array
+    {
+        $files = [];
+        $left = self::MAX_BYTES;
+
+        foreach ($entries as $entry) {
+            $contents = $this->contentsWithin($entry, $left) ?? throw JobOutputRefused::tooLarge($entry->getFilename(), self::MAX_BYTES);
+            $left -= strlen($contents);
+            $files[$entry->getFilename()] = $contents;
+        }
+
+        return $files;
+    }
+
+    /**
+     * @param array<array-key, string> $files
+     */
+    private function outputOf(array $files): JobOutput
+    {
+        ksort($files, SORT_STRING);
+
+        // A name of digits became an integer key, so each name is turned back into text.
+        return new JobOutput(...array_map(static fn (string $name, string $contents): JobOutputFile => new JobOutputFile($name, $contents), array_map(strval(...), array_keys($files)), $files));
     }
 
     // The job wrote this directory, so a link could point the orchestrator at a file of its own.
-    private function sizeOf(SplFileInfo $entry): int
+    private function refuseUnlessPlain(SplFileInfo $entry): void
     {
         if ($entry->isLink() || !$entry->isFile()) {
             throw JobOutputRefused::notAPlainFile($entry->getFilename());
         }
+    }
+
+    // Null for a file that does not fit, because the caller decides whether that refuses the output; the length is checked again after the read, because a running job's file can grow after its size was read.
+    private function contentsWithin(SplFileInfo $entry, int $left): ?string
+    {
+        if ($this->sizeOf($entry) > $left) {
+            return null;
+        }
+
+        $contents = $this->contentsOf($entry, $left);
+
+        return strlen($contents) > $left ? null : $contents;
+    }
+
+    private function sizeOf(SplFileInfo $entry): int
+    {
+        $this->refuseUnlessPlain($entry);
 
         return $entry->getSize();
     }
@@ -166,11 +236,7 @@ final readonly class JobOutputDirectories
 
         $contents = stream_get_contents($handle, $left + 1);
 
-        if (false === $contents) {
-            throw JobOutputRefused::unreadable($name);
-        }
-
-        return strlen($contents) > $left ? throw JobOutputRefused::tooLarge($name, self::MAX_BYTES) : $contents;
+        return false === $contents ? throw JobOutputRefused::unreadable($name) : $contents;
     }
 
     /**

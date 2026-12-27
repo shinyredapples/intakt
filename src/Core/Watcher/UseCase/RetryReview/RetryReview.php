@@ -120,7 +120,7 @@ final readonly class RetryReview
         return array_find($this->listings->openOf($project), static fn (OpenChange $open): bool => ChangeAddress::sameChange($open->id->value, $change));
     }
 
-    // Read after the tick: the head must still be the one the tick listed, since the forge may have moved or closed it after the recorded listing was read; then a fresh round under the head's key started; a head handed back for its boot starts none; the ask dropped from the same round means the start found a verdict published since; otherwise the head waits for a later tick.
+    // Read after the tick: the head must still be the one the tick listed, since the forge may have moved or closed it after the recorded listing was read; then a fresh round under the head's key started; a head handed back for its boot starts none; the ask dropped from the same round, or a verdict that ends an ask still on it, means a verdict was published since; otherwise the head waits for a later tick.
     private function outcomeOf(RetriedHead $asked): RetriedHead
     {
         $listed = $this->openIn($asked->project, $asked->head->id->value) ?? throw ReviewRetryRefused::notOpen($asked->head->id->value);
@@ -139,10 +139,16 @@ final readonly class RetryReview
             throw ReviewRetryRefused::headNotBooted($asked->head);
         }
 
-        if (!$asked->bootAsked && $now instanceof StartedRound && !$now->retryWasRequested()) {
+        if (!$asked->bootAsked && $now instanceof StartedRound && $this->verdictEndedTheAsk($asked, $now)) {
             throw ReviewRetryRefused::verdictPublishedSince($asked->head);
         }
 
         return $asked;
+    }
+
+    // The verdict is read too, because the start keeps the ask on a withdrawn round it refuses.
+    private function verdictEndedTheAsk(RetriedHead $asked, StartedRound $now): bool
+    {
+        return !$now->retryWasRequested() || !$this->retries->verdictAt($asked->project, $asked->head->id->value, $asked->head->head)->leavesAnAskedRetryOpen();
     }
 }

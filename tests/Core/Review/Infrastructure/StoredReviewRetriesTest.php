@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredReviewRetries;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -168,6 +169,43 @@ final class StoredReviewRetriesTest extends KernelTestCase
         self::assertSame([false, HeadStatus::Success], [$before->published, $retries->verdictAt('alpha', self::PULL, new CommitId(self::HEAD_A))->status]);
     }
 
+    // Withdrawn, the head reads as published all the same, so a new retry is still refused; only one asked before stays open.
+    public function testAWithdrawnVerdictLeavesAnAskedRetryOpenButAllowsNoNewOne(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Failure);
+        $this->withdrawEveryRound();
+
+        $verdict = $this->verdictAt(self::HEAD_A);
+
+        self::assertSame([true, HeadStatus::Failure], [$verdict->published, $verdict->status]);
+        self::assertSame([true, false], [$verdict->leavesAnAskedRetryOpen(), $verdict->allowsRetry()]);
+    }
+
+    #[DataProvider('statusesThatStand')]
+    public function testAPublishedVerdictThatStandsEndsAnAskedRetry(HeadStatus $status): void
+    {
+        $this->published(self::HEAD_A, $status);
+
+        self::assertFalse($this->verdictAt(self::HEAD_A)->leavesAnAskedRetryOpen());
+    }
+
+    public function testAVerdictOfAnotherReviewPublishedAfterAWithdrawalEndsAnAskedRetry(): void
+    {
+        $this->published(self::HEAD_A, HeadStatus::Failure);
+        $this->withdrawEveryRound();
+        $this->published(self::HEAD_A, HeadStatus::Failure);
+
+        self::assertFalse($this->verdictAt(self::HEAD_A)->leavesAnAskedRetryOpen());
+    }
+
+    public function testAnUnpublishedHeadAndAnErrorLeaveAnAskedRetryOpen(): void
+    {
+        $unpublished = $this->verdictAt(self::HEAD_A);
+        $this->published(self::HEAD_A, HeadStatus::Error);
+
+        self::assertSame([true, true], [$unpublished->leavesAnAskedRetryOpen(), $this->verdictAt(self::HEAD_A)->leavesAnAskedRetryOpen()]);
+    }
+
     protected function setUp(): void
     {
         $this->fixture = new RoundFixture(self::getContainer());
@@ -177,6 +215,15 @@ final class StoredReviewRetriesTest extends KernelTestCase
     {
         $rounds = $this->fixture->transactions();
         $rounds->recordPublication($rounds->stored($this->fixture->startAtHead(self::PULL, $head)), $status, OwnerFindings::None);
+    }
+
+    private function withdrawEveryRound(): void
+    {
+        $rounds = $this->fixture->transactions();
+
+        foreach ($rounds->ofEverySpelling('alpha', self::PULL) as $round) {
+            $rounds->withLockedRound($round->id(), static fn (ReviewRound $locked) => $locked->markVerdictsStale());
+        }
     }
 
     private function verdictAt(string $head): HeadVerdict
