@@ -8,7 +8,6 @@ use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Merge\Infrastructure\StoredLandedChanges;
-use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Evidence;

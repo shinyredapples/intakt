@@ -12,6 +12,7 @@ use Intakt\Core\Merge\Contract\LandedChanges;
 use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\LandedBudgetMerges;
 use Intakt\Core\Review\Contract\VerdictStepDone;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Override;
 
@@ -68,6 +69,6 @@ final readonly class StoredBudgetMerges implements LandedBudgetMerges
     {
         $round = $this->rounds->latestJudgedAt($landed->project, $landed->change, $landed->reviewedHead);
 
-        return null !== $round && isset($merging[$round->id()->toRfc4122()]);
+        return $round instanceof ReviewRound && isset($merging[$round->id()->toRfc4122()]);
     }
 }
