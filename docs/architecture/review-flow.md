@@ -173,6 +173,8 @@ The P2 entries of the act list, merged one per place and cause by `OnePerPlace` 
 
 Tests: `CountedVotesTest` covers both sides of each condition, each tag and the `security` kind. `OpenFindingsSectionTest` and `PullRequestOpenFindingsTest` cover the section appended, replaced or left alone, markers in a fenced example ignored, an unclosed fence closed before the appended section (at the opener's indent inside a list item), a push right after the write that leaves the text alone, a text overwritten right after the write on the same head that fails, and a refused or unreachable write that fails.
 
+`PullRequestOpenFindingsTest` also covers an edit, a push or a person's own copy of the section right before the write: each stops the write, and none leaves a record that the section is Intakt's.
+
 `PublishVerdictTest` covers the split asking for changes on the first head and approving on the second, with the P2 in the text read back through `ChangeTexts`. It also shows that a second round on one head does not converge, that a retry replaces its section and that a head the pull request moved past leaves the text alone.
 
 <a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.

@@ -90,7 +90,11 @@ When the text holds more than one complete section, the last one is replaced; a 
 
 GitHub cannot update a body conditionally. So Intakt takes its installation token once, before the read, so no token refresh falls between the read and the write, reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This window is accepted by decision (see [Threat model](../design/05-architecture/14-threat-model.md)).
 
-On that second read, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
+Since #6155, Intakt reads the pull request twice before the `PATCH`. After the first read, `StoredOpenFindingsWrites` records under the round's token the description it found and a SHA-256 of the one about to be written (table `github_open_findings_write`, migration `Version20261227210000`). The second read, right before the `PATCH`, must show the same description and head. Otherwise nothing is written and the publication fails with `ForgeWriteFailed`, so its retry starts from a fresh read.
+
+The new record stays only when GitHub may have stored the text: after a success, a 5xx answer or a dropped connection. When the second read fails or shows a change, or GitHub refuses the `PATCH` (4xx or rate limit), the record from before this delivery comes back, or none. A person's own copy of the section then never counts as Intakt's. A worker that dies between the record and the `PATCH` does leave its record behind.
+
+On the read after the `PATCH`, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
 
 ### Owner decisions are never written
 
@@ -558,7 +562,11 @@ A head's stale check and round start share one read of the title and description
 
 An edit on the same head counts too (#5319). Before the moved-head check, `SettleHead` calls `StaleVerdicts::noteRewrittenText()`, which asks Review for the standing of the round started on the listed head with the task read in this settling.
 
-When `IdentityField::TaskRevision` is among the changed fields, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
+When `IdentityField::TaskRevision` is among the changed fields and the change is more than Intakt's own open findings section, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
+
+To tell its own section from an edit (#6155), the watcher asks `Plugin/Forge/Contract/OpenFindingsWrites::descriptionBefore()` with the round's id and the present description. The answer is the description Intakt found before [its write](#forge-writes), and null unless the present one matches that write byte for byte. `noteRewrittenText()` then asks for the standing again with the present title and that earlier description, and keeps the round when the task revision is unchanged.
+
+So a person's edit of the title, outside the section or between its markers withdraws the approval, and so does a section without a record, such as one an earlier release wrote. A person who takes the section out and so restores the reviewed text withdraws nothing. The moved-head check does not ask for the record: once the head moves, the section counts as a change of the text.
 
 An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
 
@@ -577,6 +585,8 @@ Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch ac
 `WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102): the boot gate asks to boot the App's recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
+
+`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
