@@ -29,16 +29,32 @@ final readonly class HeldLogin
         // Each byte with its place in the address, because an encoded byte takes three characters there and one once decoded.
         preg_match_all('/%[0-9a-f]{2}|./is', $address, $bytes, PREG_OFFSET_CAPTURE);
         $places = [...array_column($bytes[0], 1), strlen($address)];
-        $decoded = strtolower(rawurldecode($address));
         $spans = new RedactedSpans();
 
+        // As logged too, because decoding takes the first letters of a login after a stray "%3" as part of an encoded byte.
         foreach ($this->values->getValue() as $value) {
-            $at = -1;
-            while (false !== $at = strpos($decoded, $value, $at + 1)) {
+            foreach ($this->startsOf($value, strtolower($address)) as $at) {
+                $spans->add($at, $at + strlen($value));
+            }
+            foreach ($this->startsOf($value, strtolower(rawurldecode($address))) as $at) {
                 $spans->add($places[$at], $places[$at + strlen($value)]);
             }
         }
 
         return $spans->replacedIn($address);
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function startsOf(#[SensitiveParameter] string $value, string $address): array
+    {
+        $starts = [];
+        $at = -1;
+        while (false !== $at = strpos($address, $value, $at + 1)) {
+            $starts[] = $at;
+        }
+
+        return $starts;
     }
 }

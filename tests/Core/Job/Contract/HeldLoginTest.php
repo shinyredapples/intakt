@@ -25,6 +25,16 @@ final class HeldLoginTest extends TestCase
         self::assertSame($redacted, new HeldLogin('PLANT-Login')->redactedIn($address));
     }
 
+    // Decoding takes the first letters of the login as part of the encoded byte, so only the address as logged still shows it.
+    #[TestWith(['eyJhbGciOi', 'http://x/a%3eyJhbGciOi/b', 'http://x/a%3[redacted]/b'], 'after a percent sign and a digit')]
+    #[TestWith(['eyJhbGciOi', 'http://x/a%3EYJHBGCIOI/b', 'http://x/a%3[redacted]/b'], 'in upper case')]
+    #[TestWith(['ab-login', 'http://x/%ab-login', 'http://x/%[redacted]'], 'right after a percent sign')]
+    #[TestWith(['eyJhbGciOi', 'http://x/%3eyJhbGciOi/%65yJhbGciOi', 'http://x/%3[redacted]/[redacted]'], 'beside an encoded one')]
+    public function testALoginAfterAStrayPercentSignIsRedacted(string $login, string $address, string $redacted): void
+    {
+        self::assertSame($redacted, new HeldLogin($login)->redactedIn($address));
+    }
+
     #[TestWith(['outside.example:443'])]
     #[TestWith(['http://outside.example/PLANT-Logi%20n%'])]
     #[TestWith([''])]
