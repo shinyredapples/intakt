@@ -383,7 +383,9 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   The whole row is one link to the round's review, at least 44 px tall. The round id is below the link in small type; one click selects it for copying. `/reviews?project=<name>` chooses that project in the top bar's project filter (below); each project on the first page links there.
 
-  Above the rounds, under "Pull requests that failed", a card for each watched pull request whose head failed last time it was tried names the pull request and whether it is backing off or was handed over to the Maintainer ("Pull request 7: backing off"), shows the cause in red, then the failures in a row and the next try (UTC).
+  Above the rounds, under "Merged at the review budget", a table lists every completed merge of a head the [round budget](#reviewing-a-branch) marked `merge`: the project, the change, the reviewed commit and when it merged (UTC), newest first. A head that has not landed, or that landing refused, is not listed. The project filter applies to it, and the section is absent while there is no such merge.
+
+  Also above the rounds, under "Pull requests that failed", a card for each watched pull request whose head failed last time it was tried names the pull request and whether it is backing off or was handed over to the Maintainer ("Pull request 7: backing off"), shows the cause in red, then the failures in a row and the next try (UTC).
 
   A pull request whose cancelled CI run no newer run replaced has a card on `/reviews` too (the board shows no banner for it): "Pull request 7: CI cancelled" with the recorded reason, and no failure count or next try. Any later watcher line for that pull request clears it.
 
@@ -1891,7 +1893,13 @@ The substitute's verdict counts in the round's decision in the reviewer's place:
 
 When Intakt [lands such a head](#landing-approved-heads), the ledger gets one `catch_up_due` event for each reviewer a substitute replaced in the head's newest decided round. It names the reviewer, the reviewed head, main before and after the landing, and whether the change touches one of the project's `sensitive_paths`. When Intakt cannot tell, it says yes.
 
-A head that is still open makes no catch-up due, and neither does one its own reviewer reviewed again before it landed. Running the due catch-up review is planned.
+A head that is still open makes no catch-up due, and neither does one its own reviewer reviewed again before it landed.
+
+Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
+
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event with the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection, trying a failed catch-up again and showing it on the dashboard are planned.
+
+A catch-up review keeps one queue worker busy while it runs, and uses the reviewer's accounts like any review. On an install from a clone, keep `php bin/console messenger:consume scheduler_catch_up` and `php bin/console messenger:consume async` running; the container image does it for you.
 
 When every provider of the tier is out, the substitutes too, the reviewer ends `blocked` with the reason (`Every provider of the tier is out: anthropic disabled, openai keys rejected, openai_compatible for 60 s.`: a wait in seconds, or why no wait helps), shown in the `reviewer_blocked` event, and the round completes without waiting.
 
@@ -3231,7 +3239,7 @@ When the hand-over itself fails, for example because the landing queue could not
 
 The review does not send the head back while the hand-over is pending (at most an hour after the publication), while it waits for the landing slot and while it holds it. Landing makes all its usual checks. A head that is left out or refused, or leaves the queue without landing, is sent back as before.
 
-Once such a head lands, Intakt files one follow-up task with every finding still open on it. The task has no label, so nothing is built from it until you add one.
+Once such a head lands, Intakt files one follow-up task with every finding still open on it. The task has no label, so nothing is built from it until you add one. The dashboard's `/reviews` lists the merge under "Merged at the review budget".
 
 Exit codes: `0` approve, `10` changes, `11` blocked (also a round with no outcome at the command's upper wait, with the reason "no outcome in time", and a round whose judging failed for good, with the reason "the judging failed"), `1` wrong input or configuration (a missing `--project` or `--task`, a `--round` below 1, a `--repository` that is not a directory, an empty branch or `--base`, an unknown project, a branch the repository does not have, a repository git cannot read, a `--round` that is not the change's next round, or a project that maps no model to a tier the round needs, such as `Project "intakt" maps no model to the "light" tier, which this round needs: ...`, see [Capability tiers per project](#capability-tiers-per-project)), with the reason printed. Any other error is a bug in Intakt: the command does not print it as a reason, so it reaches the console, which shows it as an error block naming the exception's file and line, adds the trace only with `-v`, and exits with the exception's code, or `1` when that code is 0 or negative; a code above 255 is capped at 255. An exit code of `1` alone therefore does not tell a wrong input from a bug; the printed message does. `--round` is optional: the next round of a change is numbered by Intakt (1, then 2, and so on), and `--round=N` makes the command refuse to start when the next round would not be N, so a script can tell that another round started meanwhile; the number is checked as the round is opened, so a round started by someone else a moment earlier is caught too.
 
@@ -3900,6 +3908,8 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 When the account the build ran on reached its usage limit before the Developer finished, the step fails with `the build stopped at a usage limit of the account it ran on`. Nothing of that build is pushed. Carrying it on with another account is planned.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
+
+A build can send Claude several requests at once, and the answers can arrive out of order. A reached limit or a rejected login counts until Claude answers a request that the build sent after it. A late answer to an earlier request does not clear it.
 
 Then it checks the bundle and the pull request text the build handed back against the project's mirror, as `intakt:hand-back:check` does (secret scan included, so `gitleaks` must be installed; see [Hand-back checks](../architecture/hand-back.md)), but without sending a refusal back to the Developer.
 

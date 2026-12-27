@@ -68,6 +68,14 @@ final readonly class LandingAttempts
         return $this->firstOf($this->connection->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM landing_attempt WHERE project = ? AND turn = ? ORDER BY recorded_at DESC', [$project, $turn], [Types::STRING, Types::INTEGER]));
     }
 
+    /**
+     * @return list<LandingAttempt>
+     */
+    public function landedIn(string $project): array
+    {
+        return array_map($this->attemptOf(...), $this->connection->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM landing_attempt WHERE project = ? AND outcome = ?', [$project, MainStanding::Landed->value]));
+    }
+
     // Only once, because the landing job and the job that finishes the landing can both read the same answer.
     public function settle(LandingAttempt $attempt, MainStanding $outcome, DateTimeImmutable $at): bool
     {
@@ -147,10 +155,15 @@ final readonly class LandingAttempts
     private function firstOf(array $rows): ?LandingAttempt
     {
         $row = array_first($rows);
-        if (null === $row) {
-            return null;
-        }
 
+        return null === $row ? null : $this->attemptOf($row);
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function attemptOf(array $row): LandingAttempt
+    {
         return new LandingAttempt(
             $this->text($row['project']),
             $this->text($row['change_id']),

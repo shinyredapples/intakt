@@ -98,9 +98,9 @@ Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a 
 
 `ChangesHandedToIntaktTest`: one `PublishHandedOverChange` per recognized pull request, none for one not handed over, one for a pull request handed over before publications were queued, none when its queued line is in another letter case or the hand-over is of another project.
 
-`LatestDecidedRoundTest`: the clock going back, the clock going forward, a newer round of another spelling continuing the one sequence, the highest number of the one sequence after the clock went back though a round left under an old spelling has a newer id, with `judgedAfter()` superseding the earlier round and not the latest, the same round looked up under another spelling, no round of the head.
+`LatestDecidedRoundTest`: the clock going back, the clock going forward, a newer round of another spelling continuing the one sequence, the highest number of the one sequence after the clock went back though a round left under an old spelling has a newer id, with `judgedAfter()` superseding the earlier round and not the latest, the same round looked up under another spelling, no round of the head. Two more cases read the rounds of many landed heads at once (`LatestJudgedRounds::idsAt()`).
 
-The two `LatestDecidedRoundTest` cases with a round left under an old spelling are skipped on MySQL and MariaDB, whose collation stores that spelling on the canonical row. `RoundsAcrossSpellingsTest`: two spellings of one pull request numbered as one sequence, `judgedAfter()` across them.
+The three `LatestDecidedRoundTest` cases with a round left under an old spelling are skipped on MySQL and MariaDB, whose collation stores that spelling on the canonical row. `RoundsAcrossSpellingsTest`: two spellings of one pull request numbered as one sequence, `judgedAfter()` across them.
 
 ## Where it happens
 
