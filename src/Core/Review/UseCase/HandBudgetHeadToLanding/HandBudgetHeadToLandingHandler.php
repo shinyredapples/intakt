@@ -80,15 +80,19 @@ final readonly class HandBudgetHeadToLandingHandler
         }
     }
 
-    // Only for a verdict the project publishes, and only for a while, because one that is never published must not keep its head from landing.
+    // Only for a verdict the project publishes. The timeout ends only the wait for a missing one, because a publication that comes late edits the pull request like any other.
     private function waitForThePublication(ReviewRound $round, DateTimeImmutable $decidedAt): void
     {
-        if ($this->handOffs->isOverdue($decidedAt) || !$this->published->arePublishedFor($round->project(), $round->change())) {
+        if (!$this->published->arePublishedFor($round->project(), $round->change())) {
             return;
         }
 
         $publishedAt = $round->publishedAt();
-        if (!$publishedAt instanceof DateTimeImmutable || $publishedAt->modify(self::AFTER_PUBLICATION) > $this->clock->now()) {
+        $isDue = $publishedAt instanceof DateTimeImmutable
+            ? $publishedAt->modify(self::AFTER_PUBLICATION) <= $this->clock->now()
+            : $this->handOffs->isOverdue($decidedAt);
+
+        if (!$isDue) {
             throw HandOffNotDue::whilePublishing($round->change());
         }
     }

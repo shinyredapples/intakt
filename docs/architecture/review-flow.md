@@ -203,7 +203,7 @@ It leaves a head out when:
 - an escalation still has no outcome an hour after the judging;
 - the message is handled 55 minutes or more after the publication, because the send-back may be about to start.
 
-Landing refuses a pull request edited after the hand-over, and a published verdict's comment and label are edits. So where verdicts are published, the handler waits until one minute after the publication, coming back every minute (`HandOffNotDue`). An hour after the judging it stops waiting for one.
+Landing refuses a pull request edited after the hand-over, and a published verdict's comment and label are edits. So where verdicts are published, the handler waits until one minute after the publication, coming back every minute (`HandOffNotDue`). When nothing is published an hour after the judging, it stops waiting for a publication. A verdict published shortly before that hour, or later, still gets its full minute.
 
 One `budget_head_settled` ledger line per round records `handed_to_landing` or why the head was left out, so a repeated delivery does nothing, also after landing refused the head. A queue that refuses the hand-over writes no line, and Messenger retries the message.
 

@@ -30,7 +30,6 @@ final readonly class LandingExclusions
     ) {
     }
 
-    // Null when nothing keeps the head from landing.
     /**
      * @throws EscalationStillPending
      */

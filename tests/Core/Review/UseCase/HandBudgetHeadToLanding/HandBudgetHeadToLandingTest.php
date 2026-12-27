@@ -270,6 +270,21 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         self::assertSame(self::PULL, $this->rig->holderOf('alpha'));
     }
 
+    public function testAVerdictPublishedASecondBeforeTheJudgingTimeoutStillGetsItsFullMinute(): void
+    {
+        $this->handedToIntakt();
+        $round = $this->rejectedAtTheBudget();
+        $this->review->clock->modify('+59 minutes +59 seconds');
+        $this->review->transactions()->recordPublication($round, HeadStatus::Failure, OwnerFindings::None);
+        $this->review->clock->modify('+59 seconds');
+        $this->postponed();
+
+        $this->review->clock->modify('+1 second');
+        $this->deliver();
+
+        self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
+    }
+
     public function testAHandOffDeliveredLateButBeforeItsDeadlineStillHandsTheHeadOver(): void
     {
         $this->publishedAtTheBudget();
