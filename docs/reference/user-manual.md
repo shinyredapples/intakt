@@ -583,9 +583,11 @@ The reviewer is then asked once more (the second try's text replaces it, as belo
 
 The review page of a round that is not judged yet and has not ended (blocked with no outcome in time or because a newer push replaced its head, or failed because its judging failed) shows them without a reload: the round's "N of M reviewers finished" line and its "N of M reviewers started" line under Reviewers, and the same count in the current state block.
 
-A round ended by a newer push still changes by itself while one of its reviewers runs.
+When a newer push ends the round while the page is open, the page shows that without a reload too. The main view gets the card "Blocked: a newer push replaced the head under review" and loses the current state block and the **Stop** button. The Full record shows the same reason under the round's heading; its live log stays until you reload.
 
-The block goes once the Code reviewers' verdict step decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
+A reviewer still running in that round keeps its "Stop this reviewer" button on the Full record until it ends. The page takes the outcome of every reviewer that has not finished, also of one still waiting to start, and also when you open the page after the round ended.
+
+The block also goes once the Code reviewers' verdict step decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
 
 Each finished reviewer's outcome shows with its icon ("Approved", "Changes requested", "Blocked" or "Failed"; muted "answered" when its outcome could not be read, muted "stopped" for a stopped one) in the reviewer table as a reload shows it, and in the current state block, with why a failed or blocked one ended. The finding count of a reviewer the table already listed appears after a reload.
 
