@@ -102,7 +102,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return $this;
         }
 
-        $usable = array_filter($this->platforms, static fn (string $name): bool => $logins->hasLogin($name), ARRAY_FILTER_USE_KEY);
+        $usable = array_filter($this->platforms, $logins->hasLogin(...), ARRAY_FILTER_USE_KEY);
         if ([] === $usable) {
             return null;
         }

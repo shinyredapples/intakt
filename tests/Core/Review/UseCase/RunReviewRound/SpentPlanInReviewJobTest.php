@@ -325,7 +325,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
 
         // Its own ledger on the same database, because the fixture that holds the round's ledger takes the job reviewer, which cools accounts down.
         $ledger = new DoctrineLedger(self::getContainer()->get('doctrine'), new NativeClock());
-        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), $this->windows, new LockFactory(new InMemoryStore()), new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), [$this->cli->value => $this->accounts,Provider::OpenAi->value => [Account::DEFAULT]]);
+        $this->cooldowns = new AccountCooldownWindows(new ReadingsInMemory(new NativeClock()), $this->windows, new LockFactory(new InMemoryStore()), new NativeClock(), $ledger, new NullLogger(), StoredSerializerFactory::create(), [$this->cli->value => $this->accounts, Provider::OpenAi->value => [Account::DEFAULT]]);
         $this->fixture = new RoundFixture(
             self::getContainer(),
             checkoutRoot: $this->folder.'/checkout',
