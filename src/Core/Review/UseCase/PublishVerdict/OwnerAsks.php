@@ -19,6 +19,7 @@ use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommentBodies;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
@@ -103,20 +104,33 @@ final readonly class OwnerAsks
         return $this->authorship->isCreatedByDependencyBot(new ChangeId($round->change())) ? OutcomeCause::DependencyBot : null;
     }
 
-    // The ledger before the forge, because a head already asked about or answered needs no read, and an approval withdrawn after the request must not ask a second time. A reviewer that gave no verdict holds nothing, because the decision then stays the owner's.
+    // The ledger before the forge, because a head already asked about or answered needs no read, and an approval withdrawn after the request must not ask a second time. The ledger again after the forge's answers, because the owner can answer during those reads. A reviewer that gave no verdict holds nothing, because the decision then stays the owner's.
     /**
      * @throws ChangeNotFound
      */
     private function stepOf(ReviewRound $round, LoopPublication $publication): OwnerAskStep
     {
         $head = $publication->verdict->head;
+        $recorded = $this->recordedStepOf($round, $head);
 
+        return match (true) {
+            $recorded instanceof OwnerAskStep => $recorded,
+            $publication->isOutvoted => OwnerAskStep::Outvoted,
+            $this->readiness->isReachedBy($round, $head) => $this->recordedStepOf($round, $head) ?? OwnerAskStep::Asking,
+            default => OwnerAskStep::Deferred,
+        };
+    }
+
+    // Null while the ledger holds neither a request about the head nor an answer of the owner's.
+    /**
+     * @phpstan-impure
+     */
+    private function recordedStepOf(ReviewRound $round, CommitId $head): ?OwnerAskStep
+    {
         return match (true) {
             $this->heads->protectedAskAt($round->project(), $round->change(), $head->hash) instanceof ProtectedAsk => OwnerAskStep::Asked,
             $this->heads->protectedAskStateAt($round->project(), $round->change(), $head->hash) instanceof ProtectedAskState => OwnerAskStep::Answered,
-            $publication->isOutvoted => OwnerAskStep::Outvoted,
-            $this->readiness->isReachedBy($round, $head) => OwnerAskStep::Asking,
-            default => OwnerAskStep::Deferred,
+            default => null,
         };
     }
 

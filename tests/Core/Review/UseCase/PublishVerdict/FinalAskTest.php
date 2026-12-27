@@ -374,6 +374,19 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([0, [], [self::ANSWERED], $status], [$this->askComments(), $this->ownerAsks(), $this->descriptions(), $this->shownStatus()]);
     }
 
+    #[DataProvider('earlyAnswers')]
+    public function testAnAnswerGivenDuringTheForgeReadsLeavesNoRequest(OwnerDecisionKind $kind, ReviewStatus $status): void
+    {
+        $roundId = $this->approvedRound();
+        $this->readiness->duringMergeRead = function () use ($kind): void {
+            $this->ownerDecides($kind, new DateTimeImmutable('2026-12-20T10:00:00+00:00'));
+        };
+
+        $this->publish($roundId);
+
+        self::assertSame([['ci', 'merge'], [self::ANSWERED], 0, [], $status], [$this->readiness->reads, $this->descriptions(), $this->askComments(), $this->ownerAsks(), $this->shownStatus()]);
+    }
+
     public function testAnEarlyApprovalWithdrawnBeforeAnyRequestIsAskedForOnce(): void
     {
         $this->ownerDecides(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-20T09:50:00+00:00'));
