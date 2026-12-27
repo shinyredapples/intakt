@@ -99,12 +99,6 @@ final readonly class TierPlatform implements TierInvoker
         return $this->platforms->has($provider->value) ? $this->overUsableAccounts($this->platforms->get($provider->value)) : null;
     }
 
-    // Over every account when none is usable, so the call or the review job itself says what is missing.
-    private function overUsableAccounts(PlatformInterface $platform): PlatformInterface
-    {
-        return $platform instanceof AccountFailoverPlatform ? $platform->withUsableAccounts() ?? $platform : $platform;
-    }
-
     private function withOutputLimit(ResolvedModel $model, TierRequest $request): TierRequest
     {
         if (null === $model->maxOutput || !$model->provider->limitsOutput()) {
@@ -112,6 +106,12 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         return $request->withDefaults(...[PlatformOptions::MAX_OUTPUT_TOKENS => $model->maxOutput]);
+    }
+
+    // Over every account when none is usable, so the call or the review job itself says what is missing.
+    private function overUsableAccounts(PlatformInterface $platform): PlatformInterface
+    {
+        return $platform instanceof AccountFailoverPlatform ? $platform->withUsableAccounts() ?? $platform : $platform;
     }
 
     // A tier without substitutes keeps the wait of its one provider, so a reviewer on it waits as before instead of ending blocked, but not for keys that were all rejected, because no wait brings them back.
