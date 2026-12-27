@@ -97,7 +97,7 @@ To stop it, comment `changes <sha>`; any comment or edit Intakt has not read sto
 
 ## The rest of the page
 
-The **Full record** link at the bottom of the main view opens the rest of the page:
+The **Full record** link at the bottom opens the rest of the page:
 
 - **Timeline** lists every round. The newest checked round starts open; older ones fold to one line.
 - **Reviewers** in each round shows each reviewer's model, outcome and number of findings, and how an approval was proved.
