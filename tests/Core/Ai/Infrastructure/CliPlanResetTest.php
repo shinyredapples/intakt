@@ -106,6 +106,11 @@ final class CliPlanResetTest extends TestCase
         yield '5-hour, while the job ran, has come' => ['5-hour limit · resets 9:55am', '09:50:00', null];
         yield '5-hour, at the end of a whole window' => ['5-hour limit · resets 3pm', '09:50:00', '2026-12-26T15:00:00+00:00'];
         yield '5-hour, further ahead than its window' => ['5-hour limit · resets 3:06pm', '09:50:00', null];
+        yield '5-hour, a day ahead by its date' => ['5-hour limit · resets Dec 27, 6pm', '09:50:00', null];
+        yield '5-hour, a day ahead by its date and year' => ['5-hour limit · resets Dec 27, 2026, 6pm', '09:50:00', null];
+        yield '5-hour, by its date at the end of a whole window' => ['5-hour limit · resets Dec 26, 3pm', '09:50:00', '2026-12-26T15:00:00+00:00'];
+        yield '5-hour, by its date and year at the end of a whole window' => ['5-hour limit · resets Dec 26, 2026, 3pm', '09:50:00', '2026-12-26T15:00:00+00:00'];
+        yield '5-hour, by its date just after its window' => ['5-hour limit · resets Dec 26, 3:06pm', '09:50:00', null];
     }
 
     #[DataProvider('claudeCodeTimesThatPassed')]
@@ -121,6 +126,25 @@ final class CliPlanResetTest extends TestCase
         $reset = CliPlanReset::in('You\'ve hit your 5-hour limit · resets 1am (Europe/Berlin)', new DateTimeImmutable('2026-12-26T22:10:00Z'), new DateTimeImmutable('2026-12-26T21:50:00Z'));
 
         self::assertSame('2026-12-27T00:00:00+00:00', $reset?->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM));
+    }
+
+    // In Berlin the clocks went from 2:00 to 3:00 that night, so a local time in between does not exist.
+    /**
+     * @return iterable<string, array{string, string, string, string}>
+     */
+    public static function claudeCodeTimesInTheNightTheClocksGoForward(): iterable
+    {
+        yield 'still ahead of a job that started at 3:02' => ['3:30am', '2026-03-29T01:02:00Z', '2026-03-29T01:10:00Z', '2026-03-29T01:30:00+00:00'];
+        yield 'before a job that started at 3:20' => ['3:10am', '2026-03-29T01:20:00Z', '2026-03-29T01:25:00Z', '2026-03-30T01:10:00+00:00'];
+        yield 'a time the day of the job did not have' => ['2:30am', '2026-03-29T08:00:00Z', '2026-03-29T08:10:00Z', '2026-03-30T00:30:00+00:00'];
+    }
+
+    #[DataProvider('claudeCodeTimesInTheNightTheClocksGoForward')]
+    public function testAClaudeCodeTimeIsReadRightWhereTheClocksGoForward(string $time, string $startedAt, string $readAt, string $until): void
+    {
+        $reset = CliPlanReset::in('You\'ve hit your weekly limit · resets '.$time.' (Europe/Berlin)', new DateTimeImmutable($readAt), new DateTimeImmutable($startedAt));
+
+        self::assertSame($until, $reset?->setTimezone(new DateTimeZone('UTC'))->format(DATE_ATOM));
     }
 
     // Under another default zone, because the CLI wrote the time in the job's zone and not in that of the app that reads it.

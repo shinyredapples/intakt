@@ -61,15 +61,21 @@ final readonly class CliPlanReset
         }
 
         $format = '' === $named[4] ? 'M j, Y, ga' : 'M j, Y, g:ia';
-        if ('' !== $named[1]) {
+        $hasDay = '' !== $named[1];
+        if ($hasDay) {
             $year = '' === $named[2] ? $now->setTimezone($zone)->format('Y') : $named[2];
-
-            return self::exactly($format, sprintf('%s, %s, %s', $named[1], $year, $named[3]), $zone);
+            $reset = self::exactly($format, sprintf('%s, %s, %s', $named[1], $year, $named[3]), $zone);
+        } else {
+            // Subtracted in UTC, because in a zone whose clocks just went forward PHP lands in the hour they left out and moves on instead of back.
+            $earliest = $jobStartedAt->setTimezone(new DateTimeZone('UTC'))->modify('-'.self::SLACK);
+            $reset = self::firstFrom($earliest->setTimezone($zone), $format, $named[3]);
         }
 
-        $reset = self::firstFrom($jobStartedAt->setTimezone($zone)->modify('-'.self::SLACK), $format, $named[3]);
+        if (str_contains($message, self::FIVE_HOUR_LIMIT)) {
+            return self::withinFiveHours($reset, $now);
+        }
 
-        return str_contains($message, self::FIVE_HOUR_LIMIT) ? self::withinFiveHours($reset, $now) : self::aheadOrUnsure($reset, $now);
+        return $hasDay ? $reset : self::aheadOrUnsure($reset, $now);
     }
 
     private static function zone(string $name): ?DateTimeZone
@@ -89,14 +95,20 @@ final readonly class CliPlanReset
         return $read instanceof DateTimeImmutable && $read->format($format) === $text ? $read : null;
     }
 
+    // Each day is read on its own, because the first may lack this time when its clocks went forward.
     private static function firstFrom(DateTimeImmutable $earliest, string $format, string $time): ?DateTimeImmutable
     {
-        $sameDay = self::exactly($format, $earliest->format('M j, Y').', '.$time, $earliest->getTimezone());
+        foreach ([$earliest, $earliest->modify('+1 day')] as $day) {
+            $reset = self::exactly($format, $day->format('M j, Y').', '.$time, $earliest->getTimezone());
+            if ($reset instanceof DateTimeImmutable && $reset >= $earliest) {
+                return $reset;
+            }
+        }
 
-        return $sameDay instanceof DateTimeImmutable && $sameDay < $earliest ? $sameDay->modify('+1 day') : $sameDay;
+        return null;
     }
 
-    // None further ahead, because that limit resets within five hours, so such a time has passed and is not tomorrow's.
+    // None further ahead, because that limit resets within five hours: such a time without a day has passed, and such a date is not to be trusted.
     private static function withinFiveHours(?DateTimeImmutable $reset, DateTimeImmutable $now): ?DateTimeImmutable
     {
         return $reset instanceof DateTimeImmutable && $reset <= $now->modify('+5 hours')->modify('+'.self::SLACK) ? $reset : null;
