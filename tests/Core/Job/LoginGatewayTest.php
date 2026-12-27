@@ -350,7 +350,7 @@ final class LoginGatewayTest extends TestCase
         self::assertSame(1, substr_count($this->proxy->standardOutput(), 'answers the account again'));
     }
 
-    // The repeat writes no line of its own, but the vendor still refused after it took the older request.
+    // Although the repeat writes no line of its own, because the vendor refused again after it took the older request.
     /**
      * @param array<string, string> $refusal
      * @param array{bool, bool}     $stands
