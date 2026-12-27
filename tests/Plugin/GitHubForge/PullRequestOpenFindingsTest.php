@@ -8,6 +8,9 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
+use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
@@ -127,7 +130,7 @@ final class PullRequestOpenFindingsTest extends TestCase
     {
         $writer = $this->github->openFindings();
         $address = PullRequestAddress::of(new ChangeId(self::PULL));
-        $writer->write($address, new CommitId(self::HEAD), self::SECTION);
+        $writer->write($address, $this->verdict(self::SECTION));
         $mintedBefore = $this->github->identityRequests();
         $mintedAtRead = null;
         $this->github->duringPullRead = function () use (&$mintedAtRead): void {
@@ -136,7 +139,7 @@ final class PullRequestOpenFindingsTest extends TestCase
         };
         $this->github->passTime(7200);
 
-        $writer->write($address, new CommitId(self::HEAD), self::SECTION.' Again.');
+        $writer->write($address, $this->verdict(self::SECTION.' Again.'));
 
         self::assertGreaterThan($mintedBefore, $mintedAtRead);
         self::assertSame([2, $mintedAtRead], [count($this->github->writes), $this->github->identityRequests()]);
@@ -206,7 +209,12 @@ final class PullRequestOpenFindingsTest extends TestCase
 
     private function write(?string $section): void
     {
-        $this->github->openFindings()->write(PullRequestAddress::of(new ChangeId(self::PULL)), new CommitId(self::HEAD), $section);
+        $this->github->openFindings()->write(PullRequestAddress::of(new ChangeId(self::PULL)), $this->verdict($section));
+    }
+
+    private function verdict(?string $section): PublishedVerdict
+    {
+        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Success, 'Intakt approves this head.', null, new ReviewToken('0190a5c2-7d4e-7c3a-9b1f-2e5d8c6a4f10'), openFindings: $section);
     }
 
     private function failureOf(string $section): ForgeWriteFailed

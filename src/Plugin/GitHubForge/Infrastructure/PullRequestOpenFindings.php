@@ -4,9 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
-use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
@@ -22,28 +22,37 @@ final readonly class PullRequestOpenFindings
     public function __construct(
         private GitHubCalls $calls,
         private CheckedInstallationTokens $tokens,
+        private StoredOpenFindingsWrites $writes,
     ) {
     }
 
     // A verdict without open findings leaves the pull request text as it is, so a section a person kept is never removed. Read again after the write: a push since leaves the text alone, because the section names the head it belongs to; on the same head a text without the section was overwritten from an older copy, so the publication fails and its retry writes the section again from a fresh read.
-    public function write(PullRequestAddress $address, CommitId $head, ?string $section): void
+    public function write(PullRequestAddress $address, PublishedVerdict $verdict): void
     {
-        if (null === $section) {
+        if (null === $verdict->openFindings) {
             return;
         }
 
         // The section alone, because the text around it is a person's and stays as they wrote it.
-        $own = new OpenFindingsSection($address->otherProjectLinks()->unlinked($section));
+        $own = new OpenFindingsSection($address->otherProjectLinks()->unlinked($verdict->openFindings));
         $authorized = $this->authorized();
         $path = $address->pullRequestPath();
-        $written = $own->bodyFor($this->pullAt($path, $authorized), $head);
+        $found = $this->pullAt($path, $authorized);
+        $written = $own->bodyFor($found, $verdict->head);
         if (null === $written) {
             return;
         }
 
+        // Recorded before the write, because the watcher can read the new text the moment GitHub stores it, and a write GitHub stored but answered with an error must be known as Intakt's own too; a record whose write never happened matches no text. Read again after the record, because the database can wait for a lock and an edit made meanwhile would be lost.
+        $this->writes->record($verdict->token, OpenFindingsSection::bodyOf($found), $written);
+        $latest = $this->pullAt($path, $authorized);
+        if (OpenFindingsSection::bodyOf($latest) !== OpenFindingsSection::bodyOf($found) || $own->bodyFor($latest, $verdict->head) !== $written) {
+            throw new ForgeWriteFailed('The pull request changed right before Intakt wrote the open findings; a retry reads it again.');
+        }
+
         $this->call('PATCH', $path, [...$authorized, 'json' => ['body' => $written]]);
 
-        if (null !== $own->bodyFor($this->pullAt($path, $authorized), $head)) {
+        if (null !== $own->bodyFor($this->pullAt($path, $authorized), $verdict->head)) {
             throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
         }
     }

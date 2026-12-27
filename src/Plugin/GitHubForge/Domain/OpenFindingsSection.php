@@ -36,10 +36,19 @@ final readonly class OpenFindingsSection
             return null;
         }
 
-        $body = is_string($pull['body'] ?? null) ? $pull['body'] : '';
+        $body = self::bodyOf($pull);
         $written = $this->withSection($body);
 
         return $written === $body ? null : $written;
+    }
+
+    // Empty for a null body, because GitHub sends null for a description that was never written.
+    /**
+     * @param array<mixed> $pull
+     */
+    public static function bodyOf(array $pull): string
+    {
+        return is_string($pull['body'] ?? null) ? $pull['body'] : '';
     }
 
     private function withSection(string $body): string

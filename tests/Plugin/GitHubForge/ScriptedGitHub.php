@@ -29,6 +29,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringIdentities;
 use Intakt\Plugin\GitHubForge\Infrastructure\SteeringTrustCheck;
+use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Psr\Log\NullLogger;
@@ -122,12 +123,17 @@ final class ScriptedGitHub
 
     private ?MockHttpClient $identity = null;
 
+    // Shared by every stack it builds too, so a test reads what an earlier delivery recorded.
+    public readonly StoredOpenFindingsWrites $ownWrites;
+
     // Shared by every forge it builds, so a retry meets the lock an earlier delivery took, as the workers share one lock store.
     public function __construct(
         private readonly LockFactory $locks = new LockFactory(new InMemoryStore()),
+        ?StoredOpenFindingsWrites $ownWrites = null,
     ) {
         $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
         $this->log = new BufferingLogger();
+        $this->ownWrites = $ownWrites ?? OpenFindingsWriteTable::inMemory();
     }
 
     public function passTime(int $seconds): void
@@ -156,7 +162,7 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->over($calls, $checked);
+        return new GitHubForges()->loggingVerdictsTo($this->log)->sharingLocks($this->locks)->recordingOwnWritesIn($this->ownWrites)->over($calls, $checked);
     }
 
     public function publishedAnswers(GitHubForges $forges = new GitHubForges()): GitHubPublishedAnswers
@@ -185,7 +191,7 @@ final class ScriptedGitHub
     {
         [$calls, $checked] = $this->stack();
 
-        return new PullRequestOpenFindings($calls, $checked);
+        return new PullRequestOpenFindings($calls, $checked, $this->ownWrites);
     }
 
     // The forge's own read of the pull request text, so a test reads back what a publication left through the contract the rework input reads.
