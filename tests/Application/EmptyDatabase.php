@@ -66,20 +66,15 @@ final class EmptyDatabase
         self::dropUnmappedTables($connection);
     }
 
-    /**
-     * @param list<string> $mapping
-     */
-    public static function keptSchema(Connection $connection, array $mapping): KeptSchema
+    public static function keptSchema(Connection $connection): KeptSchema
     {
-        return $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? new KeptPostgresqlSchema($connection, $mapping) : new KeptMysqlSchema($connection, $mapping);
+        return $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? new KeptPostgresqlSchema($connection) : new KeptMysqlSchema($connection);
     }
 
     private static function rowsOnAServer(ContainerInterface $container, EntityManagerInterface $manager): void
     {
-        $metadata = $manager->getMetadataFactory()->getAllMetadata();
-        $tool = new SchemaTool($manager);
         $connection = $manager->getConnection();
-        $schema = self::keptSchema($connection, $tool->getCreateSchemaSql($metadata));
+        $schema = self::keptSchema($connection);
         $definitions = $schema->definitions();
         if ($schema->isTheOneLastBuilt($definitions)) {
             $schema->emptyTables($definitions);
@@ -88,9 +83,9 @@ final class EmptyDatabase
             return;
         }
 
-        SchemaRebuildTime::ofThisRun()->measure(static function () use ($container, $tool, $metadata): void {
+        SchemaRebuildTime::ofThisRun()->measure(static function () use ($container, $manager): void {
             self::in($container);
-            $tool->createSchema($metadata);
+            new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         });
         $schema->remember();
     }

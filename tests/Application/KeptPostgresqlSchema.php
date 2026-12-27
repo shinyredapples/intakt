@@ -39,10 +39,7 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
         WHERE c.relnamespace = current_schema()::regnamespace AND CASE WHEN c.relkind = 'S' THEN pg_sequence_last_value(c.oid::regclass) END IS NOT NULL
         SQL;
 
-    /**
-     * @param list<string> $mapping
-     */
-    public function __construct(private Connection $connection, private array $mapping)
+    public function __construct(private Connection $connection)
     {
     }
 
@@ -97,7 +94,7 @@ final readonly class KeptPostgresqlSchema implements KeptSchema
     {
         $others = $this->connection->fetchAllNumeric(self::OTHER_RELATIONS, [EmptyDatabase::UNMAPPED_TABLES], [ArrayParameterType::STRING]);
 
-        return hash('sha256', json_encode([$this->mapping, $definitions, $others], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([$definitions, $others], JSON_THROW_ON_ERROR));
     }
 
     /**

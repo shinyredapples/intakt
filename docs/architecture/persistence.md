@@ -20,15 +20,15 @@ It rebuilds the schema when the current mapping's create statements (`SchemaTool
 
 It quotes the table and trigger names it deletes from and drops through the platform. The migration tests still start from `EmptyDatabase::in()`, the full drop. No wrapping transaction is used, so a test of a rollback sees a real one.
 
-On MySQL and MariaDB it keeps the tables too (`tests/Application/KeptMysqlSchema.php`), because about 2,900 rebuilds took half of a MySQL run. It rebuilds the schema when the mapping, a table's `SHOW CREATE TABLE`, a trigger or the list of tables differs from its last build, whose fingerprint it keeps in a file in the system's temporary directory, named by a hash of the server and the database.
+On MySQL and MariaDB it keeps the tables too (`tests/Application/KeptMysqlSchema.php`), because about 2,900 rebuilds took half of a MySQL run. It rebuilds the schema at the start of a run and when a table's `SHOW CREATE TABLE`, a trigger or the list of tables differs from its last build, whose fingerprint it keeps in a file in the system's temporary directory, named by a hash of the server and the database.
 
 The reset touches nothing on the server outside the test database, and a file that is missing or out of date only costs a rebuild.
 
 Otherwise it truncates only the tables that hold rows or whose identity counter moved. It truncates instead of deleting, because the marked rows a delete leaves would hold gap locks that the lock tests would meet.
 
-On PostgreSQL it keeps the tables as well (`tests/Application/KeptPostgresqlSchema.php`), because about 3,470 rebuilds took more than a quarter of a run. It reads the columns, indexes, constraints, triggers and comments of every table and the settings of every sequence from the system catalog, and rebuilds when they or the mapping differ from the last build.
+On PostgreSQL it keeps the tables as well (`tests/Application/KeptPostgresqlSchema.php`), because about 3,470 rebuilds took more than a quarter of a run. It reads the columns, indexes, constraints, triggers and comments of every table and the settings of every sequence from the system catalog, and rebuilds at the start of a run and when they differ from the last build.
 
-Its fingerprint file is the one MySQL uses (`tests/Application/SchemaFingerprintFile.php`). Otherwise it truncates only the tables that hold rows, together with the tables that reference them, and restarts only the sequences that gave a number.
+Its fingerprint file is the one MySQL uses (`tests/Application/SchemaFingerprintFile.php`), which also names the run: the mapping can only change between two runs, and building its create statements took three quarters of a reset. Otherwise it truncates only the tables that hold rows, together with the tables that reference them, and restarts only the sequences that gave a number.
 
 On MySQL, MariaDB and PostgreSQL, `SchemaRebuildTime` (`tests/Application/SchemaRebuildTime.php`) times each rebuild with `hrtime()`, a monotonic counter that a wall-clock step cannot skew, and appends the microseconds to a temporary file named in `INTAKT_SCHEMA_REBUILD_TIME`, so isolated tests in their own process add to the same total.
 

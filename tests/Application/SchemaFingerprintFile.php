@@ -25,7 +25,7 @@ final readonly class SchemaFingerprintFile
     public function holds(string $fingerprint): bool
     {
         try {
-            return new Filesystem()->readFile($this->path) === $fingerprint;
+            return new Filesystem()->readFile($this->path) === $this->ofThisRun($fingerprint);
         } catch (IOException) {
             return false;
         }
@@ -34,9 +34,15 @@ final readonly class SchemaFingerprintFile
     public function write(string $fingerprint): void
     {
         try {
-            new Filesystem()->dumpFile($this->path, $fingerprint);
+            new Filesystem()->dumpFile($this->path, $this->ofThisRun($fingerprint));
         } catch (IOException) {
             // Not a failed test, because a fingerprint that was not written only makes the next reset rebuild.
         }
+    }
+
+    // With the run's own name, so every run builds the schema once and no reset reads the mapping, which only changes between two runs and takes longer to read than the whole reset.
+    private function ofThisRun(string $fingerprint): string
+    {
+        return SchemaRebuildTime::ofThisRun()->file.' '.$fingerprint;
     }
 }

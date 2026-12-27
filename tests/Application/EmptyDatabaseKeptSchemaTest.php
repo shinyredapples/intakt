@@ -9,7 +9,6 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Domain\AccountCooldownRecord;
@@ -119,9 +118,8 @@ final class EmptyDatabaseKeptSchemaTest extends KernelTestCase
     private function markTheBuiltSchema(): mixed
     {
         if (!$this->onSqlite()) {
-            $entities = $this->entities();
             $this->commentOnTheTable('kept');
-            EmptyDatabase::keptSchema($this->connection(), new SchemaTool($entities)->getCreateSchemaSql($entities->getMetadataFactory()->getAllMetadata()))->remember();
+            EmptyDatabase::keptSchema($this->connection())->remember();
             self::assertSame('kept', $this->mark());
         }
 

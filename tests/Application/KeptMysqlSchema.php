@@ -9,10 +9,7 @@ use Doctrine\DBAL\Connection;
 
 final readonly class KeptMysqlSchema implements KeptSchema
 {
-    /**
-     * @param list<string> $mapping
-     */
-    public function __construct(private Connection $connection, private array $mapping)
+    public function __construct(private Connection $connection)
     {
     }
 
@@ -80,7 +77,7 @@ final readonly class KeptMysqlSchema implements KeptSchema
     {
         $triggers = $this->connection->fetchAllNumeric('SELECT trigger_name, event_object_table, action_timing, event_manipulation, action_statement FROM information_schema.triggers WHERE trigger_schema = DATABASE() ORDER BY trigger_name');
 
-        return hash('sha256', json_encode([$this->mapping, preg_replace('/ AUTO_INCREMENT=\d+/', '', $definitions), $triggers], JSON_THROW_ON_ERROR));
+        return hash('sha256', json_encode([preg_replace('/ AUTO_INCREMENT=\d+/', '', $definitions), $triggers], JSON_THROW_ON_ERROR));
     }
 
     // Also the tables whose identity counter moved, because rows that were deleted or rolled back leave it where it was.
