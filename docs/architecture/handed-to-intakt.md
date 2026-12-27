@@ -62,6 +62,8 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 
 `FinalAskReadiness::isReachedBy()` decides readiness. This round is the newest of its head in any state (read again after the forge answered, so a review that started meanwhile holds the request), CI on exactly this head succeeded, and `HeadConflicts::mergesIntoMain()` says that the open pull request stands at this head, goes into the default branch and merges. An answer the forge does not give counts as not ready.
 
+The owner's answer is read from the ledger again after the forge answered, so one given during those reads makes the head `answered` and nothing is posted. No lock covers the time from these last looks to the post. A review or an answer that starts in it counts like one that comes after the request, and leaves at most one request that was not needed.
+
 Every review must approve, not only the quorum (`LoopPublication::$isOutvoted`). A reviewer without a verdict that leaves no quorum gives an `error` status and no request; where the quorum is met without it, the owner is asked. No timer approves anything.
 
 A `deferred`, `outvoted` or `answered` head is looked at again every five minutes by [the publication's retry](review-flow.md). It writes the status only when GitHub shows another description, so an early answer, or its withdrawal, is shown at the next look. The wait is these ledger lines and the round's row alone, so it holds no build slot.
@@ -85,6 +87,8 @@ Each path has control characters and backslashes spelled out (`addcslashes`), in
 Since #4609, the open P2 section of a split approval (`PublishedVerdict::$openFindings`) stays unchanged on a protected head too, like the review comment.
 
 `GitHubForge::publishVerdict()` posts the review comment (marker `<!-- intakt-verdict: <round id> -->`), then each part of the ask as a comment of its own ending with `<!-- intakt-owner-ask: <head> part <n> -->`, each posted only when no comment of this App ends with its marker, and then the status.
+
+The marker names the head and the part, never the text, because the owner is asked once per head. When the ledger line of a posted request failed and the retry reads other protected paths, the posted comments stay, only missing further parts are added, and the line records the paths of the try that wrote it. The owner approves the whole head, so neither list limits what the approval covers.
 
 The marker names the head, not the round or the text. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again.
 
