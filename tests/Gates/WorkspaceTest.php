@@ -312,7 +312,7 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->write('tests/Gates/ReadTest.php', "<?php\nuse Intakt\\Core\\Git\\{;\n");
 
         $this->expectException(AssertionFailedError::class);
-        $this->expectExceptionMessage('tests/Gates/ReadTest.php cannot be parsed');
+        $this->expectExceptionMessageIsOrContains('tests/Gates/ReadTest.php cannot be parsed');
 
         self::gitClassesTheGateCodeLoads($sandbox->root);
     }
