@@ -46,7 +46,7 @@ final readonly class ReviewLaneHeads implements HeadsForReviewers
     private const string DUE_ORDER = 'look_again_at, id';
     // Far below the parameter limit of any driver, like ClosedChangeHeads::BATCH, so a project holding many changes never makes its admission fail.
     private const int BATCH = 500;
-    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure, held_by';
+    private const string COLUMNS = 'id, project, change_id, head, look_again_at, pending_since, ci_finished_at, looks, ci_mark_look, no_runs_since, ci_read_at, ci_nudged_at, handed_over_at, run_seen_look, blocker, boot_failure, held_by, waits_for_main';
 
     public function __construct(
         private EntityManagerInterface $manager,
@@ -361,12 +361,8 @@ final readonly class ReviewLaneHeads implements HeadsForReviewers
     public function waits(): array
     {
         return array_map(
-            fn (array $queued): HeadWait => match (true) {
-                null === $queued['ci_finished_at'] => HeadWait::ForCi,
-                true === $this->connection()->convertToPHPValue($queued['waits_for_main'], Types::BOOLEAN) => HeadWait::ForMain,
-                default => HeadWait::ForReviewer,
-            },
-            $this->connection()->fetchAllAssociative('SELECT ci_finished_at, waits_for_main FROM review_lane_head WHERE handed_over_at IS NULL'),
+            fn (array $row): HeadWait => $this->headOf($row)->waitsFor(),
+            $this->connection()->fetchAllAssociative('SELECT '.self::COLUMNS.' FROM review_lane_head WHERE handed_over_at IS NULL'),
         );
     }
 
@@ -696,8 +692,10 @@ final readonly class ReviewLaneHeads implements HeadsForReviewers
         $bootFailure = $row['boot_failure'];
         /** @var ?string $heldBy */
         $heldBy = $row['held_by'];
+        $waitsForMain = $connection->convertToPHPValue($row['waits_for_main'], Types::BOOLEAN);
+        assert(is_bool($waitsForMain));
 
-        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $heldBy);
+        return new ReviewLaneHead($id, $row['project'], $row['change_id'], $row['head'], $lookAgainAt, $pendingSince, $ciFinishedAt, (int) $row['looks'], null === $row['ci_mark_look'] ? null : (int) $row['ci_mark_look'], $this->instantOrNull($row['no_runs_since']), $this->instantOrNull($row['ci_read_at']), $this->instantOrNull($row['ci_nudged_at']), $this->instantOrNull($row['handed_over_at']), (int) $row['run_seen_look'], $blocker, $bootFailure, $heldBy, $waitsForMain);
     }
 
     private function instantOrNull(mixed $stored): ?DateTimeImmutable

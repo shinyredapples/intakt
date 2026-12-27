@@ -1110,7 +1110,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
         }
     }
 
-    // Forced order: the boot of the older admission ends after the later one's, as when its pull request lock ran out during a long boot.
+    // Forced order: the boot of the older admission ends after the later one's, because its pull request lock can run out during a long boot.
     public function testAnOlderAdmissionThatEndsLateKeepsTheWaitForMainALaterOneStarted(): void
     {
         [$older, $later] = $this->admittedTwice();
