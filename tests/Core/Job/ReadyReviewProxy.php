@@ -7,7 +7,7 @@ namespace Intakt\Tests\Core\Job;
 use Intakt\Core\Job\Contract\ReviewProxy;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 
-// An engine that has the release's proxy image, for fixtures that are not about it.
+// Always ready, because most fixtures that start a round are not about the proxy image.
 final readonly class ReadyReviewProxy implements ReviewProxy
 {
     public function problem(): ?ReviewProxyUnavailable

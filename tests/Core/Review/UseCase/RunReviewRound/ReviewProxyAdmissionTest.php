@@ -60,7 +60,7 @@ final class ReviewProxyAdmissionTest extends KernelTestCase
         self::assertCount(1, $this->fixture->bus->messages);
     }
 
-    // The order an update forces: the round opened on the release before, and its queued reviewer meets the new one.
+    // The image changes after the round opened, because an update leaves reviewers in the queue that the release before admitted.
     public function testAReviewerQueuedBeforeTheUpdateWaitsWithoutAnAttemptAndReviewsOnceTheImageIsThere(): void
     {
         $this->proxy->engine->images->holdOnly(MismatchedReviewProxy::releaseImage());
@@ -84,7 +84,11 @@ final class ReviewProxyAdmissionTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->proxy = new MismatchedReviewProxy();
-        $this->fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'), proxy: $this->proxy->check(self::createStub(TierResolver::class)));
+        $this->fixture = new RoundFixture(
+            self::getContainer(),
+            engine: new ContainerEngine('docker'),
+            proxy: $this->proxy->check(self::createStub(TierResolver::class)),
+        );
     }
 
     private function refusalOfAStart(): string

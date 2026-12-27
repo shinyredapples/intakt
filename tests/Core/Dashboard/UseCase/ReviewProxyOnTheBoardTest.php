@@ -4,7 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
-use Intakt\Core\Ai\Contract\CliCallSites;
 use Intakt\Core\Ai\Contract\ProjectNames;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;

@@ -173,8 +173,7 @@ final class RoundStartsTest extends KernelTestCase
 
     public function testAHeadWaitsUnreadWhileTheProxyImageIsMissingAndStartsOnceItIsThere(): void
     {
-        $missing = true;
-        $this->proxy = $this->proxyMissingWhile($missing);
+        $this->proxy = $this->proxyMissingWhenFirstAsked();
         $bus = new RecordingCommandBus();
         $starts = $this->roundStarts($bus)->admittedAs(self::createStub(AdmittedReviewHead::class));
         $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
@@ -187,7 +186,6 @@ final class RoundStartsTest extends KernelTestCase
 
         self::assertSame([[], [], false], [$bus->started, $this->readInTransaction, $rounds->hasStartedAt('alpha', $open)]);
 
-        $missing = false;
         $starts->startFor($project, $decision, $project->taskAt($open));
         $starts->startFor($project, $decision, $project->taskAt($open));
 
@@ -252,14 +250,14 @@ final class RoundStartsTest extends KernelTestCase
         return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()), $this->proxy ?? new ReadyReviewProxy());
     }
 
-    // Missing until the test says otherwise, and it notes whether it was asked inside the start's transaction, where a rollback would take the queued build of the image with it.
-    private function proxyMissingWhile(bool &$missing): ReviewProxy
+    // Notes whether it was asked inside the start's transaction, because a rollback there would take the queued build of the image with it.
+    private function proxyMissingWhenFirstAsked(): ReviewProxy
     {
         $proxy = self::createStub(ReviewProxy::class);
-        $proxy->method('requireReadyFor')->willReturnCallback(function () use (&$missing): void {
+        $proxy->method('requireReadyFor')->willReturnCallback(function (): void {
             $this->proxyAskedInTransaction[] = self::getContainer()->get(EntityManagerInterface::class)->getConnection()->isTransactionActive();
 
-            if ($missing) {
+            if (1 === count($this->proxyAskedInTransaction)) {
                 throw ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
             }
         });

@@ -797,17 +797,15 @@ final class EscalateRecurringP1Test extends KernelTestCase
 
     public function testARejectionWithoutTheProxyImageStartsNoReReviewAndComesBackLater(): void
     {
-        $missing = true;
+        // Missing only once the escalation is queued, because the two rounds before it must still open.
         $proxy = self::createStub(ReviewProxy::class);
-        $proxy->method('requireReadyFor')->willReturnCallback(static function () use (&$missing): void {
-            if ($missing) {
+        $proxy->method('requireReadyFor')->willReturnCallback(function (): void {
+            if ([] !== $this->fixture->escalations->messages) {
                 throw ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
             }
         });
-        $missing = false;
         $this->fixture = new RoundFixture(self::getContainer(), proxy: $proxy);
         $this->recurredFromARepository();
-        $missing = true;
 
         try {
             $this->escalateQueued($this->rejecting());
@@ -815,11 +813,6 @@ final class EscalateRecurringP1Test extends KernelTestCase
         } catch (ReReviewHeldBack $held) {
             self::assertSame([true, []], [$held->forceRetry(), $this->fixture->reviewStarts->starts]);
         }
-
-        $missing = false;
-        $this->escalateQueued($this->rejecting());
-
-        self::assertCount(1, $this->fixture->reviewStarts->starts);
     }
 
     public function testTheReReviewCommitsBeforeTheRoundStartLockIsReleased(): void

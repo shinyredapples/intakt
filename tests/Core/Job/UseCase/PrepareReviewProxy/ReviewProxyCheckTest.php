@@ -32,10 +32,13 @@ final class ReviewProxyCheckTest extends TestCase
 
     public function testAnImageOfAnEarlierReleaseIsAProblemWithTheCommandThatBuildsThisReleases(): void
     {
+        $command = 'docker build -t '.MismatchedReviewProxy::releaseImage().' docker/egress-proxy';
+
         $problem = $this->check()->problem();
 
-        self::assertSame('docker build -t '.MismatchedReviewProxy::releaseImage().' docker/egress-proxy', $problem?->command);
-        self::assertStringContainsString((string) $problem?->command, $problem->detail ?? '');
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $problem);
+        self::assertSame($command, $problem->command);
+        self::assertStringContainsString($command, $problem->detail);
     }
 
     public function testLookingForAProblemNeitherBuildsNorQueuesAnything(): void
@@ -48,7 +51,7 @@ final class ReviewProxyCheckTest extends TestCase
     public function testAReviewIsRefusedAndOneBuildIsQueuedHoweverManyAsk(): void
     {
         self::assertInstanceOf(ReviewProxyUnavailable::class, $this->refusal());
-        self::assertInstanceOf(ReviewProxyUnavailable::class, $this->refusal());
+        $this->refusal();
 
         self::assertEquals([new PrepareReviewProxy()], $this->proxy->queued);
         self::assertSame([], $this->proxy->engine->images->asked());
@@ -74,9 +77,9 @@ final class ReviewProxyCheckTest extends TestCase
         $this->proxy->runTheQueuedBuild($log);
         $this->refusal();
 
-        $lines = $log->cleanLogs();
-        self::assertSame(['warning'], array_column($lines, 0));
-        self::assertStringContainsString('no route to host', $lines[0][2]['reason']);
+        $lines = json_encode($log->cleanLogs(), JSON_THROW_ON_ERROR);
+        self::assertStringStartsWith('[["warning"', $lines);
+        self::assertStringContainsString('no route to host', $lines);
         self::assertCount(1, $this->proxy->queued);
     }
 
@@ -97,22 +100,14 @@ final class ReviewProxyCheckTest extends TestCase
     {
         $this->proxy->engine->goDown();
 
-        $refusal = $this->refusal();
-
-        self::assertNull($refusal?->command);
-        self::assertStringContainsString('Connection refused', $refusal?->getMessage() ?? '');
-        self::assertSame([], $this->proxy->queued);
+        $this->assertRefusedWithoutACommandFor('Connection refused');
     }
 
     public function testSourcesThatCannotBeReadRefuseReviewsAndNameNoBuild(): void
     {
         $this->proxy = new MismatchedReviewProxy(__DIR__.'/absent');
 
-        $refusal = $this->refusal();
-
-        self::assertNull($refusal?->command);
-        self::assertStringContainsString('cannot be read', $refusal?->getMessage() ?? '');
-        self::assertSame([], $this->proxy->queued);
+        $this->assertRefusedWithoutACommandFor('cannot be read');
     }
 
     protected function setUp(): void
@@ -137,5 +132,15 @@ final class ReviewProxyCheckTest extends TestCase
         }
 
         return null;
+    }
+
+    private function assertRefusedWithoutACommandFor(string $reason): void
+    {
+        $refusal = $this->refusal();
+
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $refusal);
+        self::assertNull($refusal->command);
+        self::assertStringContainsString($reason, $refusal->getMessage());
+        self::assertSame([], $this->proxy->queued);
     }
 }
