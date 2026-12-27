@@ -5,10 +5,14 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\Infrastructure;
 
 use Closure;
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Job\Contract\JobResult;
+use Intakt\Core\Review\Contract\ReviewJobRequest;
 use Psr\Log\LoggerInterface;
 use SensitiveParameter;
 use Symfony\AI\Platform\Exception\AuthenticationException;
@@ -22,7 +26,31 @@ final readonly class JobAccountErrors
         private CodexAccountErrors $accountErrors,
         private AccountCooldowns $cooldowns,
         private LoggerInterface $logger,
+        // The earliest the CLI can have written its message, because one that names a time without its day is read by when it was written.
+        private DateTimeImmutable $jobStartedAt,
     ) {
+    }
+
+    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more; the CLI's refresh refused by the job's egress counts as that expiry whatever its messages say, because only the orchestrator may refresh, and the message it then writes can read as a lost login that would take the account out (#5272).
+    public function after(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobResult $result, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
+    {
+        // The login's provider alone, because the request takes a login only of its model's provider.
+        $login = $request->login;
+        $answer = $result->output->contents(ReviewJob::ANSWER) ?? '';
+        if (Provider::ClaudeCode === $login?->account->provider && ReviewJobAnswer::showsASpentClaudeCodePlan($answer, $request->withoutLogin(...))) {
+            return $this->afterASpentClaudeCodePlan($login->account, ReviewJobAnswer::claudeCodeErrorIn($answer, $request->withoutLogin(...)), $failure);
+        }
+        if (Provider::Codex !== $login?->account->provider) {
+            return $failure;
+        }
+
+        $errors = ReviewJobAnswer::codexErrorsIn($answer, $request->withoutLogin(...));
+
+        if ($result->refusedATunnelTo($this->accountErrors->refreshTarget()) || ReviewJobAnswer::anExpiredCodexTokenAmong($errors)) {
+            return new CodexTokenExpired($failure, $login, $errors, $this->jobStartedAt);
+        }
+
+        return $this->cooledDownAfter($login->account, $errors, $failure);
     }
 
     // Each message once, because the CLI writes one in both its error events and an unstored cooldown names no error that ends the search.
@@ -35,7 +63,7 @@ final readonly class JobAccountErrors
     {
         return $this->carrying($account, $failure, function () use ($account, $errors) {
             foreach (array_unique($errors) as $error) {
-                $accountError = $this->accountErrors->coolDownAfter($account, $error);
+                $accountError = $this->accountErrors->coolDownAfter($account, $error, $this->jobStartedAt);
                 if ($accountError instanceof Throwable) {
                     return $accountError;
                 }
@@ -57,11 +85,11 @@ final readonly class JobAccountErrors
     /**
      * @return ($failure is ReviewJobFailure ? ReviewJobFailure : ReviewJobFailure|UnreadableJobAnswer)
      */
-    public function afterASpentClaudeCodePlan(Account $account, #[SensitiveParameter] ?string $message, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
+    private function afterASpentClaudeCodePlan(Account $account, #[SensitiveParameter] ?string $message, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer
     {
         return $this->carrying($account, $failure, function () use ($account, $message): ?RateLimitExceededException {
             new ReviewJobWarnings($this->logger)->ofASpentPlan($account);
-            $this->cooldowns->coolDownUntilPlanResets($account, $message);
+            $this->cooldowns->coolDownUntilPlanResets($account, $message, $this->jobStartedAt);
 
             return $this->cooldowns->isCoolingDown($account) ? new RateLimitExceededException(errorMessage: 'The Claude Code plan reached its usage limit.') : null;
         });

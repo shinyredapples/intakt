@@ -26,19 +26,46 @@ final readonly class HeldLogin
     // In any letter case and percent-encoded too, because the proxy logs a host in lower case and a client encodes what an address cannot hold.
     public function redactedIn(string $address): string
     {
-        // Each byte with its place in the address, because an encoded byte takes three characters there and one once decoded.
-        preg_match_all('/%[0-9a-f]{2}|./is', $address, $bytes, PREG_OFFSET_CAPTURE);
-        $places = [...array_column($bytes[0], 1), strlen($address)];
-        $decoded = strtolower(rawurldecode($address));
+        $lowered = strtolower($address);
         $spans = new RedactedSpans();
 
         foreach ($this->values->getValue() as $value) {
-            $at = -1;
-            while (false !== $at = strpos($decoded, $value, $at + 1)) {
-                $spans->add($places[$at], $places[$at + strlen($value)]);
+            // From every place that can start the login on its own, because decoding the whole address takes the first letters of a login after a stray "%3" as part of an encoded byte.
+            $starts = '%'.$value[0];
+            for ($start = strcspn($lowered, $starts); $start < strlen($lowered); $start += 1 + strcspn($lowered, $starts, $start + 1)) {
+                foreach ($this->endsOf($value, $lowered, $start) as $end) {
+                    $spans->add($start, $end);
+                }
             }
         }
 
         return $spans->replacedIn($address);
+    }
+
+    // More than one end is possible, because a "%25" in the address is a percent sign of the login as it is or as encoded.
+    /**
+     * @return array<int>
+     */
+    private function endsOf(#[SensitiveParameter] string $value, string $address, int $start): array
+    {
+        $places = [$start];
+        for ($read = 0; [] !== $places && $read < strlen($value); ++$read) {
+            $after = array_map(fn (int $place): array => $this->placesAfter($value[$read], $address, $place), $places);
+            $places = array_unique(array_merge(...$after));
+        }
+
+        return $places;
+    }
+
+    /**
+     * @return list<int>
+     */
+    private function placesAfter(#[SensitiveParameter] string $byte, string $address, int $place): array
+    {
+        $asItIs = substr($address, $place, 1) === $byte ? [$place + 1] : [];
+        $spelled = substr($address, $place, 3);
+        $isEncoded = 1 === preg_match('/^%[0-9a-f]{2}$/D', $spelled) && strtolower(rawurldecode($spelled)) === $byte;
+
+        return $isEncoded ? [...$asItIs, $place + 3] : $asItIs;
     }
 }

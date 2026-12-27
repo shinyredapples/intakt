@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use DateTimeImmutable;
 use DateTimeInterface;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\CodexAccountErrors;
@@ -125,8 +126,10 @@ final readonly class ReviewJob
             $probes = $this->probeFolderFor($request);
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes, $gateway), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress, heldLogin: $request->heldLogin());
+            $startedAt = $this->clock->now();
+            $result = $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $startedAt->modify(sprintf('+%d seconds', $request->seconds)), $this->clock));
 
-            return $this->answerOf($request, $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $this->clock->now()->modify(sprintf('+%d seconds', $request->seconds)), $this->clock)));
+            return $this->answerOf($request, $result, $startedAt);
         } finally {
             $this->removeInputs([...array_map(static fn (SplFileObject $file): string => $file->getPathname(), array_values(array_filter([$prompt, $login, $reader]))), ...$probes->paths()]);
         }
@@ -135,12 +138,17 @@ final readonly class ReviewJob
     // After the run with the refreshed login expired too, because a token the backend expires right after its refresh is no early expiry a refresh mends: the account is cooled down as after any account error, and the job's own failure carries it.
     public function failureAfterARepeatedExpiry(CodexTokenExpired $expired): ReviewJobFailure
     {
-        return $this->accountErrorsOfAJob()->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
+        return $this->accountErrorsOfAJob($expired->jobStartedAt)->cooledDownAfter($expired->login->account, $expired->errors, $expired->failure);
     }
 
     public function failureAfterARefusedRefresh(CodexTokenExpired $expired): ReviewJobFailure
     {
-        return $this->accountErrorsOfAJob()->afterARefusedRefresh($expired);
+        return $this->accountErrorsOfAJob($expired->jobStartedAt)->afterARefusedRefresh($expired);
+    }
+
+    private function accountErrorsOfAJob(DateTimeImmutable $startedAt): JobAccountErrors
+    {
+        return new JobAccountErrors($this->accountErrors, $this->cooldowns, $this->logger, $startedAt);
     }
 
     // Claude Code's login stays in the job's proxy, because whatever its CLI can read, a command it starts can read too; the gateway there speaks to that vendor alone, so Codex has none.
@@ -314,7 +322,7 @@ final readonly class ReviewJob
         }
     }
 
-    private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result): ReviewJobAnswer
+    private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result, DateTimeImmutable $startedAt): ReviewJobAnswer
     {
         if (!$result instanceof JobResult) {
             throw ReviewJobFailure::withoutResult();
@@ -329,7 +337,7 @@ final readonly class ReviewJob
         } catch (ReviewJobFailure|UnreadableJobAnswer $failure) {
             new ReviewJobWarnings($this->logger)->ofAClaudeCodeError($request, $result->output, $failure);
 
-            throw $this->afterAnAccountError($request, $result, $failure);
+            throw $this->accountErrorsOfAJob($startedAt)->after($request, $result, $failure);
         }
     }
 
@@ -401,33 +409,6 @@ final readonly class ReviewJob
         preg_match_all('/^'.$pattern.'\n/m', $log, $lines);
 
         return $lines[1];
-    }
-
-    // Only once the job gave no answer, and only for the account whose login the job had, so no other account is touched. An expired access token cools nothing down, because the caller refreshes the login and runs the job once more; the CLI's refresh refused by the job's egress counts as that expiry before any message, because only the orchestrator may refresh.
-    private function afterAnAccountError(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobResult $result, ReviewJobFailure|UnreadableJobAnswer $failure): ReviewJobFailure|UnreadableJobAnswer|CodexTokenExpired
-    {
-        // The login's provider alone, because the request takes a login only of its model's provider.
-        $login = $request->login;
-        $answer = $result->output->contents(self::ANSWER) ?? '';
-        if (Provider::ClaudeCode === $login?->account->provider && ReviewJobAnswer::showsASpentClaudeCodePlan($answer, $request->withoutLogin(...))) {
-            return $this->accountErrorsOfAJob()->afterASpentClaudeCodePlan($login->account, ReviewJobAnswer::claudeCodeErrorIn($answer, $request->withoutLogin(...)), $failure);
-        }
-        if (Provider::Codex !== $login?->account->provider) {
-            return $failure;
-        }
-
-        $errors = ReviewJobAnswer::codexErrorsIn($answer, $request->withoutLogin(...));
-
-        if ($result->refusedATunnelTo($this->accountErrors->refreshTarget())) {
-            return CodexTokenExpired::afterARefusedRefresh($errors, $failure, $login);
-        }
-
-        return CodexTokenExpired::among($errors, $failure, $login) ?? $this->accountErrorsOfAJob()->cooledDownAfter($login->account, $errors, $failure);
-    }
-
-    private function accountErrorsOfAJob(): JobAccountErrors
-    {
-        return new JobAccountErrors($this->accountErrors, $this->cooldowns, $this->logger);
     }
 
     // A failed removal is ignored, because an exception thrown here would replace the job's answer or its failure, and with it the usage the job reported; the next review's sweep removes what stays.

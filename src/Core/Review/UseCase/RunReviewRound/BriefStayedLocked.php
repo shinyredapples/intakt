@@ -12,19 +12,19 @@ final class BriefStayedLocked extends UnrecoverableMessageHandlingException
 {
     public const string REASON = 'the reviewer was not asked, because the database stayed locked through every retry before its model call';
 
-    private function __construct(string $message, private readonly string $conversationId)
+    private function __construct(string $message, private readonly ?string $conversationId)
     {
         parent::__construct($message);
     }
 
-    public static function after(int $attempts, string $conversationId): self
+    public static function after(int $attempts, ?string $conversationId): self
     {
         return new self(sprintf('The reviewer\'s model was not asked in %d attempts, because the database stayed locked.', $attempts), $conversationId);
     }
 
-    // Queued after the hand-back or still running when that met the lock too, but only the same attempt, because a new one another delivery started since ends by its own message.
+    // Queued after the hand-back or still running when that met the lock too, but only the same attempt, because a new one another delivery started since ends by its own message; a last lock met while taking has no attempt to compare, so it ends the reviewer as any failed message does.
     public function mayBlock(RoundReviewer $stored): bool
     {
-        return !$stored->isFinished() && $stored->conversationId()->toRfc4122() === $this->conversationId;
+        return !$stored->isFinished() && (null === $this->conversationId || $stored->conversationId()->toRfc4122() === $this->conversationId);
     }
 }

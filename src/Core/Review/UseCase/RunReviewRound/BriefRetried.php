@@ -12,7 +12,7 @@ final class BriefRetried extends RecoverableMessageHandlingException
     private function __construct(public readonly LockedBriefs $locked, int $milliseconds)
     {
         parent::__construct(
-            'Another writer held the database while the reviewer\'s brief was built; the reviewer starts again.',
+            'Another writer held the database before the reviewer\'s model was asked; the reviewer starts again.',
             retryDelay: $milliseconds,
             forceRetry: true,
         );
