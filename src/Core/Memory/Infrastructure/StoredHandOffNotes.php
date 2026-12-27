@@ -26,7 +26,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     #[Override]
     public function keep(HandOffNote $note): void
     {
-        for ($try = 1; !$this->replaced($note); ++$try) {
+        for ($try = 1; !$this->replaced($note) && !$this->isHeldByALaterRun($note); ++$try) {
             try {
                 $this->connection->insert(
                     HandOffNoteRecord::TABLE,
@@ -36,10 +36,6 @@ final readonly class StoredHandOffNotes implements HandOffNotes
 
                 return;
             } catch (UniqueConstraintViolationException $conflict) {
-                if ($this->isHeldByALaterRun($note)) {
-                    return;
-                }
-
                 if (self::TRIES === $try) {
                     throw $conflict;
                 }

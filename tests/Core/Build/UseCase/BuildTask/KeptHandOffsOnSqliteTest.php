@@ -161,13 +161,13 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         $racing = self::createStub(Connection::class);
         $racing->method('executeStatement')->willReturnCallback($this->connection->executeStatement(...));
         $racing->method('fetchAssociative')->willReturnCallback($this->connection->fetchAssociative(...));
-        $racing->method('insert')->willReturnCallback(function (string $table, array $row, array $types) use ($notes, $otherRun, &$conflicts): int|string {
+        $racing->method('insert')->willReturnCallback(function () use ($notes, $otherRun, &$conflicts): int|string {
             if (0 <= --$conflicts) {
                 $notes->keep(new HandOffNote('acme', 42, 'other', new UuidV7(), $otherRun));
             }
 
             try {
-                return $this->connection->insert($table, $row, $types);
+                return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
             } finally {
                 $notes->drop('acme', 42, 0);
             }
