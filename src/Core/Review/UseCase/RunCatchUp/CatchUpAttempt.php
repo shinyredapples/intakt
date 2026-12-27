@@ -8,7 +8,7 @@ use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The next run Intakt starts by itself for one due catch-up.
+// The due catch-up with the account its next run must avoid, because the room check and the review must both keep off it.
 #[Exclude]
 final readonly class CatchUpAttempt
 {
@@ -17,7 +17,7 @@ final readonly class CatchUpAttempt
 
     public function __construct(
         public CatchUpDue $due,
-        // The key of the account the failed run used; null for a first run and after a run that asked no account.
+        // The failed run's account key; null for a first run and after a run that asked no account, because neither leaves one to avoid.
         public ?string $except = null,
     ) {
     }

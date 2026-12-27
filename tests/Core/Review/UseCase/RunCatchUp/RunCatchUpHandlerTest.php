@@ -126,11 +126,11 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     /** @var array<string, int> */
     private array $waits = [];
 
-    // By the account a call may not go to, for the wait of the others.
+    // By the account a call may not go to, because a retry waits for the others alone.
     /** @var array<string, int> */
     private array $waitsBeside = [];
 
-    // One for each call in turn, the last one kept.
+    // One for each call in turn, because the scripted vendor stands in for the account choice; the last one is kept.
     /** @var non-empty-list<string> */
     private array $accounts = [Account::DEFAULT];
 

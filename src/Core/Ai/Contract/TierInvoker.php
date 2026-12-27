@@ -18,8 +18,7 @@ interface TierInvoker
      */
     public function answering(string $project, Tier $tier): ResolvedModel;
 
-    // Zero when a call of the model can go out at once; read with the router provider it pins, so a 429 that cooled only the pin is waited for like a cooled account.
-    // Over every account but $except, an account key, for a call that may not go there (AccountChoice); the longest cooldown when no other account is left.
+    // Zero when a call of the model can go out at once; read with the router provider it pins, so a 429 that cooled only the pin is waited for like a cooled account. Never over $except, an account key, because a call with an AccountChoice may not go there; the longest cooldown when no other account is left.
     public function secondsUntilFree(ResolvedModel $model, ?string $except = null): int;
 
     #[NoDiscard('the answer is only in the result')]

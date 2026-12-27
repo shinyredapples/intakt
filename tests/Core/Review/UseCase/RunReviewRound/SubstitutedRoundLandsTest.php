@@ -665,6 +665,14 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return $round;
     }
 
+    /**
+     * @param list<string> $followUps
+     */
+    private function approvalWith(array $followUps): string
+    {
+        return VerdictDocument::fromTheDesign()->with('verdict', 'approve')->with('findings', [])->with('resolved', [])->with('follow_ups', $followUps)->json();
+    }
+
     private function landedWithACatchUpOn(string|Throwable $default, string|Throwable $team): string
     {
         $this->migrateTheInstall();
@@ -673,14 +681,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->twoAccounts = new ReviewerOnTwoAccounts($this->fixture, self::getContainer(), self::createStub(ReviewServerAccesses::class), $default, $team);
 
         return $round;
-    }
-
-    /**
-     * @param list<string> $followUps
-     */
-    private function approvalWith(array $followUps): string
-    {
-        return VerdictDocument::fromTheDesign()->with('verdict', 'approve')->with('findings', [])->with('resolved', [])->with('follow_ups', $followUps)->json();
     }
 
     /**

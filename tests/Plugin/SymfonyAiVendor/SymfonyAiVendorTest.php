@@ -7,6 +7,7 @@ namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 use Closure;
 use Generator;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -434,6 +435,37 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertCount(2, $reviewer->ids);
         self::assertSame($request->conversation->id->toRfc4122(), $reviewer->ids[0]);
         self::assertNotSame($reviewer->ids[0], $reviewer->ids[1]);
+    }
+
+    /**
+     * @return iterable<string, array{string|Throwable}>
+     */
+    public static function firstAnswersTheVendorAsksAgainAfter(): iterable
+    {
+        yield 'no verdict' => ['not a verdict'];
+        yield 'a cut stream, asked again unstreamed' => [new IncompleteStreamException('The answer ended before it was complete.')];
+        yield 'an answer stopped by the output limit' => [new MaxOutputTokensException('Truncated at the output limit.')];
+    }
+
+    #[DataProvider('firstAnswersTheVendorAsksAgainAfter')]
+    public function testTheVendorsOwnSecondCallKeepsTheAccountChoiceOfTheReview(string|Throwable $first): void
+    {
+        $choices = [];
+        $answer = static function (Model $model, array|string|object $input, array $options) use (&$choices, $first): string {
+            $choices[] = $options[AccountChoice::OPTION] ?? null;
+
+            return match (true) {
+                1 < count($choices) => VerdictDocument::fromTheDesign()->json(),
+                $first instanceof Throwable => throw $first,
+                default => $first,
+            };
+        };
+        $request = $this->request();
+        $choice = new AccountChoice('anthropic.default');
+
+        $this->vendor($answer)->review('alpha', Tier::Strong, new ReviewRequest($request->checkout, $request->brief, $request->conversation, accounts: $choice));
+
+        self::assertSame([$choice, $choice], $choices);
     }
 
     public function testAnAnsweredCallIsRecordedOnceAsStartedThenSettledWithItsTokens(): void

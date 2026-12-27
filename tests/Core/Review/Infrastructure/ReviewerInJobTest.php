@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Closure;
 use FilesystemIterator;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
@@ -93,6 +94,7 @@ use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -889,6 +891,29 @@ final class ReviewerInJobTest extends TestCase
         self::assertSame('', $this->seen['login']);
         self::assertSame($this->seen['gateway'], "\n".EgressLogin::GATEWAY."\n".file_get_contents($this->folder.'/token'));
         self::assertStringNotContainsString(self::TOKEN, $this->seen['command'].file_get_contents($this->folder.'/token').file_get_contents($this->folder.'/arguments'));
+    }
+
+    #[TestWith([Provider::ClaudeCode, self::TOKEN])]
+    #[TestWith([Provider::Codex, self::CODEX_LOGIN])]
+    public function testAReviewThatMayNotRunOnAnAccountTakesAnotherLoginAndNamesItAlsoWhenItsJobFails(Provider $provider, string $token): void
+    {
+        $choice = new AccountChoice($provider->value.'.default');
+        $pick = static fn (?string $except = null): AccountLogin => new AccountLogin(new Account($provider, $choice->except === $except ? 'team' : Account::DEFAULT), $token);
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willReturnCallback($pick);
+        $logins->method('codex')->willReturnCallback($pick);
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException(new RuntimeException('The job never started.'));
+        $request = $this->requestIn(ReviewLane::Code);
+
+        try {
+            $this->reviewer($runner, logins: $logins)->review(new ReviewRequest($request->checkout, $request->brief, $request->conversation, accounts: $choice), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel($provider, 'any-model'));
+            self::fail('A job that never started gave a verdict.');
+        } catch (RuntimeException $failed) {
+            self::assertSame('The job never started.', $failed->getMessage());
+        }
+
+        self::assertSame($provider->value.'.team', $choice->used);
     }
 
     // Searched from the CLI's own place, because whatever the CLI starts, its probe tool included, can read at most what the CLI can.

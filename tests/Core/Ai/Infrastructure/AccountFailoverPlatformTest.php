@@ -136,7 +136,8 @@ final class AccountFailoverPlatformTest extends TestCase
         try {
             $answer->getResult();
             self::fail('The limited account answered.');
-        } catch (EveryAccountCoolingDown) {
+        } catch (Throwable $out) {
+            self::assertInstanceOf(EveryAccountCoolingDown::class, $out);
         }
 
         self::assertSame([0, 'anthropic.team'], [$first->calls, $choice->used]);

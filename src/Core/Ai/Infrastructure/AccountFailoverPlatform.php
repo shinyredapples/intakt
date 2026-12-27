@@ -89,12 +89,10 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         return $this->over(array_filter($this->platforms, $logins->hasLogin(...), ARRAY_FILTER_USE_KEY));
     }
 
-    // The same platform when it does not list the account, and null when it lists no other.
+    // Null when it lists no other account, because a platform over none could neither rank nor send.
     public function without(?string $accountKey): ?self
     {
-        $others = array_filter($this->platforms, fn (string $name): bool => new Account($this->provider, $name)->key() !== $accountKey, ARRAY_FILTER_USE_KEY);
-
-        return count($others) === count($this->platforms) ? $this : $this->over($others);
+        return $this->over(array_filter($this->platforms, fn (string $name): bool => new Account($this->provider, $name)->key() !== $accountKey, ARRAY_FILTER_USE_KEY));
     }
 
     public function isEveryAccountRejected(): bool

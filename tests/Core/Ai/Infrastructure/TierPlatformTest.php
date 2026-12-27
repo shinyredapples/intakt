@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use ArrayObject;
+use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -16,8 +17,10 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierProviderDisabled;
 use Intakt\Core\Ai\Contract\TierRequest;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
+use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
+use Intakt\Tests\Core\Budget\PicksInMemory;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -35,6 +38,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(TierPlatform::class)]
 #[CoversClass(EveryProviderOut::class)]
 #[CoversClass(ProviderOutage::class)]
+#[UsesClass(AccountFailoverPlatform::class)]
 #[UsesClass(ConfiguredTierResolver::class)]
 #[UsesClass(EveryAccountCoolingDown::class)]
 #[UsesClass(EveryKeyRejected::class)]
@@ -186,6 +190,21 @@ final class TierPlatformTest extends TestCase
         } catch (EveryProviderOut $out) {
             self::assertSame('Every provider of the tier is out: anthropic for 60 s, openai for 60 s, openai_compatible for 60 s.', $out->getMessage());
         }
+    }
+
+    public function testTheWaitOfACallThatMayNotGoToAnAccountIsTheOtherAccountsAndTheLongestWithoutAnother(): void
+    {
+        $clock = new MockClock();
+        $cooldowns = new AccountWindowsOnAClock($clock, [Provider::Anthropic->value => [Account::DEFAULT, 'team']]);
+        $cooldowns->coolDown(new Account(Provider::Anthropic, 'team'), 60);
+        $wait = function (array $names, ?string $except) use ($clock, $cooldowns): int {
+            $accounts = new AccountFailoverPlatform(Provider::Anthropic, array_fill_keys($names, $this->platform(Provider::Anthropic)), $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
+
+            return new TierPlatform(new ConfiguredTierResolver([], []), new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $accounts]), $cooldowns, new NullLogger(), $clock)->secondsUntilFree(new ResolvedModel(Provider::Anthropic, 'big'), $except);
+        };
+
+        self::assertSame([0, 60, 0], [$wait([Account::DEFAULT, 'team'], null), $wait([Account::DEFAULT, 'team'], 'anthropic.default'), $wait([Account::DEFAULT, 'team'], 'anthropic.team')]);
+        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $wait([Account::DEFAULT], 'anthropic.default'));
     }
 
     public function testACallGoesToTheProviderOfTheModelItIsGiven(): void
