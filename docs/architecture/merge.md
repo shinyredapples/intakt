@@ -93,7 +93,7 @@ Four parts of that approval are built. The watcher records the owner's newest de
 
 The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024). The landing step does not read the send-back, so do not hand a head you sent back to landing.
 
-The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issue #6025). No session starts from it yet.
+The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issues #6025 and #6071), from the send-back the watcher recorded. No session starts from it yet.
 
 A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off` or an edit in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 

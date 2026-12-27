@@ -78,7 +78,11 @@ Built in issue #6025 (design: [Merge](../design/05-architecture/08-merge.md)). `
 
 `StandingSendBacks` takes each head of the newest listing with a standing send-back (`Watcher\Contract\WatchedHeads::ownerDecisionOn()`). The forge must confirm that the Maintainer's App opened it (`ChangeAuthorship::isCreatedByMaintainer()`) and that the head is still the open one. After all forge reads it reads each decision again, so an approval recorded meanwhile drops that head. One failed read hands out nothing.
 
-Tests: `MaintainerSendBackOnSqliteTest`, `MaintainerPromptTest`.
+Tests:
+
+- `MaintainerSendBackOnMigratedInstallTest` (#6071) runs the whole way on the migrated tables: `WatchPullRequestsHandler` lists recorded GitHub answers and records the owner's word while CI is pending, and the registered command prints the input. It covers both kinds of send-back, decisions that do not count (another account, another head, an edited comment), a task's pull request beside the Maintainer's, both kinds of later approval, and an approval a tick records during the command's last forge read.
+- `MaintainerSendBackOnSqliteTest` covers the command's failures, notes and heads that moved on.
+- `MaintainerPromptTest` covers the text.
 
 ## The audit of current main
 
