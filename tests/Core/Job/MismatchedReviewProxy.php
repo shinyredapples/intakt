@@ -116,9 +116,9 @@ final class MismatchedReviewProxy implements CliCallSites, QueuedMessages, Messa
     }
 
     /**
-     * @param array<string>                                               $projects
-     * @param list<array{provider: string, model: non-empty-string}>      $substitutes
-     * @param array<string, string>                                       $disabled
+     * @param array<string>                                          $projects
+     * @param list<array{provider: string, model: non-empty-string}> $substitutes
+     * @param array<string, string>                                  $disabled
      */
     private static function tiers(array $projects, array $substitutes = [], array $disabled = []): TierResolver
     {
