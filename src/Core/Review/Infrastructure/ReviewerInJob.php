@@ -59,14 +59,24 @@ final readonly class ReviewerInJob implements JobReviewer
     #[Override]
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
     {
+        $answer = $this->answeredInAJob($request, $job, $model);
+        // Only once a job's CLI may have run, because a clone that failed or a job that ended before its CLI asked no account, and a retry kept off that account could wait for good.
+        $request->accounts?->sentTo($answer->account);
+
+        return $answer;
+    }
+
+    /**
+     * @throws ReviewJobFailure
+     */
+    private function answeredInAJob(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
+    {
         // The account the call runs on, never another's, because its usage is settled on that account; none for an API-key provider, because the review job refuses it for want of a CLI.
         $login = match ($model->provider) {
             Provider::ClaudeCode => $this->logins->claudeCode($request->accounts?->except),
             Provider::Codex => $this->logins->codex($request->accounts?->except),
             default => null,
         };
-        // Before the job runs, because one that fails returns no verdict that names its account.
-        $request->accounts?->sentTo($login?->account);
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.
