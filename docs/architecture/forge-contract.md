@@ -98,7 +98,7 @@ Only the owner's own account approves a head or sends it back ([Merge](../design
 
 - **Reviews:** any write to a pull request's reviews whose `event` is not `COMMENT` is refused: an approval, a request for changes, a missing event (GitHub keeps such a review pending), a pending review's submission and a dismissal. `postReview()` always sends `COMMENT`.
 - **Texts:** a review or comment, new or edited, whose text is an `OwnerDecision` is refused.
-- **Not judged:** reads, and the text of issues and pull requests, because no approval is read from there. GraphQL calls only read.
+- **Not judged:** reads, and the text of issues and pull requests, because no approval is read from there. GraphQL calls are not judged either: they only read, except the [branch deletion](branch-cleanup.md#delete-on-the-github-forge), which writes no text and no review.
 
 An `OwnerDecision` is a text that starts with `approve` or `changes` and a full commit id of 40 or 64 hexadecimal digits, in any letter case, with or without a note after it. White space and HTML comments before or between the words do not hide it, so a marker Intakt adds changes nothing.
 

@@ -178,7 +178,7 @@ final class ReviewJobTest extends TestCase
         $this->accountErrors = self::createStub(CodexAccountErrors::class);
         $this->accountErrors->method('rejectionOfTakenOut')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
         $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
-        $expired = CodexTokenExpired::afterARefusedRefresh([], $failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN));
+        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [], new MockClock(self::NOW)->now());
 
         self::assertSame($failure, $this->reviews($this->expiredCodexJob())->failureAfterARefusedRefresh($expired));
     }
@@ -280,7 +280,7 @@ final class ReviewJobTest extends TestCase
         $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), ReviewJobAnswerTest::EXPIRED)->willReturn($rejected = new AuthenticationException('rejected'));
         $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
 
-        $expired = CodexTokenExpired::among([ReviewJobAnswerTest::EXPIRED], $failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN)) ?? self::fail('The expiry was not recognized.');
+        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [ReviewJobAnswerTest::EXPIRED], new MockClock(self::NOW)->now());
 
         $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry($expired);
 
