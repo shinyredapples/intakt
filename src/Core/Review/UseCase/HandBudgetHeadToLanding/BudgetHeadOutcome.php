@@ -19,6 +19,6 @@ enum BudgetHeadOutcome: string
     case WithTheMaintainer = 'with_the_maintainer';
     // An escalation without an answer in time may still hold the head, so landing never gets it on a guess.
     case EscalationPending = 'escalation_pending';
-    // Delivered so long after the publication that the review may already have sent the head back to its builder.
+    // Delivered so long after the publication that the review may already have sent the head back to its builder, or the watcher never read the owner's decision in time.
     case Overdue = 'overdue';
 }

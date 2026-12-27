@@ -14,7 +14,12 @@ final class HandOffNotDue extends RecoverableMessageHandlingException
 
     public static function whilePublishing(string $change): self
     {
-        return new self(sprintf('The verdict of %s was not published a minute ago yet, so landing would take its comment for an edit.', $change), retryDelay: self::RETRY_AFTER_MILLISECONDS);
+        return new self(sprintf('The watcher has not listed %s since a minute after its verdict was published, so landing would take the verdict for an edit.', $change), retryDelay: self::RETRY_AFTER_MILLISECONDS);
+    }
+
+    public static function whileUnread(string $change): self
+    {
+        return new self(sprintf('The owner\'s decision on %s was not read since the pull request changed, so landing does not get the head.', $change), retryDelay: self::RETRY_AFTER_MILLISECONDS);
     }
 
     public static function whileEscalating(string $change, Throwable $pending): self

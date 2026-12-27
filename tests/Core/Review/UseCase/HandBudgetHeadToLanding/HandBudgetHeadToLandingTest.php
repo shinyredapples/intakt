@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\HandBudgetHeadToLanding;
 
+use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -28,6 +29,7 @@ use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandOffNotDue;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\LandingExclusions;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\LastRead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -54,6 +56,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 #[CoversClass(DecidedRounds::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(ListedHeads::class)]
+#[CoversClass(LastRead::class)]
 final class HandBudgetHeadToLandingTest extends KernelTestCase
 {
     // Spelled as a forge may list it, because a round stores the address in lower case.
@@ -240,18 +243,21 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->assertLeftOut('verdicts_withdrawn');
     }
 
-    // Otherwise landing would take the verdict's own comment and label for an edit of the pull request and refuse the head.
-    public function testAHeadWhoseVerdictIsPublishedIsHandedOverAMinuteAfterThePublication(): void
+    // Otherwise landing would take the verdict's own comment and label for an edit of the pull request and refuse the head. The hand-off itself comes late each time, because only the listing's own time counts.
+    public function testAHeadWhoseVerdictIsPublishedIsHandedOverOnceAListingBeganAMinuteAfterThePublication(): void
     {
         $this->handedToIntakt();
         $round = $this->rejectedAtTheBudget();
         $delays = [$this->postponed()->getRetryDelay()];
         $this->review->transactions()->recordPublication($round, HeadStatus::Failure, OwnerFindings::None);
         $this->review->clock->modify('+59 seconds');
+        $this->review->list(self::PULL, LandingRig::THIRD);
+        $this->review->clock->modify('+5 minutes');
         $delays[] = $this->postponed()->getRetryDelay();
         self::assertSame([[60_000, 60_000], []], [$delays, $this->settled()]);
 
-        $this->review->clock->modify('+1 second');
+        $this->review->clock->modify('-4 minutes -59 seconds');
+        $this->review->list(self::PULL, LandingRig::THIRD);
         $this->deliver();
 
         self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
@@ -277,9 +283,11 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->review->clock->modify('+59 minutes +59 seconds');
         $this->review->transactions()->recordPublication($round, HeadStatus::Failure, OwnerFindings::None);
         $this->review->clock->modify('+59 seconds');
+        $this->review->list(self::PULL, LandingRig::THIRD);
         $this->postponed();
 
         $this->review->clock->modify('+1 second');
+        $this->review->list(self::PULL, LandingRig::THIRD);
         $this->deliver();
 
         self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
@@ -289,6 +297,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     {
         $this->publishedAtTheBudget();
         $this->review->clock->modify('+54 minutes +59 seconds');
+        $this->review->list(self::PULL, LandingRig::THIRD);
 
         $this->deliver();
 
@@ -328,10 +337,113 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
     }
 
+    // The change's time lies between the watcher's last pass and the hand-over, and no decision is recorded, because only that order let it reach main.
+    public function testAHeadTheOwnerSentBackAfterTheWatchersLastPassDoesNotReachMain(): void
+    {
+        $this->readByTheWatcherAfterItsVerdict();
+        $this->changedOnTheForge('as handed over, and the comment "changes '.LandingRig::THIRD.'"');
+
+        $this->handOverAndLand();
+
+        $this->assertRefusedAsEdited();
+    }
+
+    public function testAHeadWhoseTextWasRewrittenAfterTheWatchersLastPassDoesNotReachMain(): void
+    {
+        $this->readByTheWatcherAfterItsVerdict();
+        $this->changedOnTheForge('a text nobody reviewed');
+
+        $this->handOverAndLand();
+
+        $this->assertRefusedAsEdited();
+    }
+
+    public function testAHeadWhoseLastChangeIsIntaktsOwnVerdictIsReadyAsOfThatChangeAndLands(): void
+    {
+        $this->readByTheWatcherAfterItsVerdict();
+        $verdictShownAt = $this->rig->world->pullUpdatedAt;
+
+        $this->handOver();
+        $readyAt = $this->rig->slots()->readyAtOf('alpha', self::PULL, LandingRig::THIRD);
+        $this->rig->runQueuedJobs();
+
+        self::assertEquals($verdictShownAt, $readyAt);
+        self::assertSame([LandingRig::THIRD], array_map(static fn (BranchMerge $landing): string => $landing->head, $this->rig->world->moved));
+        self::assertContains('head_landed alpha '.self::PULL, $this->rig->lines());
+    }
+
+    // The hand-over falls between the listing and the read of the comments in one pass, so the listing alone must not make the owner's comment known.
+    public function testAHeadWhoseNewCommentIsListedButNotReadWaitsForTheReadAndIsLeftOutWhenItSentTheHeadBack(): void
+    {
+        $this->readByTheWatcherAfterItsVerdict();
+        $this->changedOnTheForge('as handed over, and the comment "changes '.LandingRig::THIRD.'"');
+        $commented = $this->rig->world->pullUpdatedAt;
+        $this->review->listOnly(new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $commented));
+
+        self::assertSame([60_000, []], [$this->postponed()->getRetryDelay(), $this->settled()]);
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead);
+        $this->review->list(self::PULL, LandingRig::THIRD, $commented);
+        $this->deliver();
+
+        $this->assertLeftOut('sent_back_by_the_owner');
+    }
+
+    public function testAHeadWithoutAPublicationWhoseOwnersDecisionIsNeverReadIsLeftOutAfterAnHour(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->review->listOnly(new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $this->review->clock->now()->modify('+1 second')));
+        $this->review->clock->modify('+59 minutes +59 seconds');
+        $this->postponed();
+
+        $this->review->clock->modify('+1 second');
+        $this->deliver();
+
+        $this->assertLeftOut('overdue');
+    }
+
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
         $this->review = new RoundFixture(self::getContainer());
+    }
+
+    // The forge stamps the comment and the label a second after the round records its publication, and the watcher reads both a minute later.
+    private function readByTheWatcherAfterItsVerdict(): void
+    {
+        $this->publishedAtTheBudget();
+        $world = $this->rig->world;
+        $world->pullHeads[self::PULL] = LandingRig::THIRD;
+        $world->taskUpdatedAt = $this->review->clock->now()->modify('-1 hour');
+        $world->pullUpdatedAt = $this->review->clock->now()->modify('+1 second');
+        $this->review->clock->modify('+1 minute');
+        $this->review->list(self::PULL, LandingRig::THIRD, $world->pullUpdatedAt);
+    }
+
+    private function changedOnTheForge(string $content): void
+    {
+        $this->review->clock->modify('+10 seconds');
+        $this->rig->world->pullUpdatedAt = $this->review->clock->now();
+        $this->rig->world->pullContent = $content;
+    }
+
+    private function handOver(): void
+    {
+        $this->review->clock->modify('+10 seconds');
+        $this->rig->clock->modify($this->review->clock->now()->format('Y-m-d H:i:s'));
+        $this->deliver();
+        self::assertSame(self::PULL, $this->rig->holderOf('alpha'));
+    }
+
+    private function handOverAndLand(): void
+    {
+        $this->handOver();
+        $this->rig->runQueuedJobs();
+    }
+
+    private function assertRefusedAsEdited(): void
+    {
+        self::assertSame([], $this->rig->world->moved);
+        self::assertContains('landing_refused alpha '.self::PULL.' pull_request_edited', $this->rig->lines());
     }
 
     private function rejectedAtTheBudget(): ReviewRound

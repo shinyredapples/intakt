@@ -31,22 +31,27 @@ final readonly class OwnerApprovedHeads
     ) {
     }
 
+    // True once the decision was read and recorded in this pass; false when it was read before at this update time or waits for a busy lock.
     /**
      * @throws ChangeNotFound
      * @throws ForgeRateLimited
      * @throws ForgeReadFailed
      */
-    public function recordFor(string $project, OpenChange $change): void
+    public function recordFor(string $project, OpenChange $change): bool
     {
         if (!$this->reads->isDue($project, $change)) {
-            return;
+            return false;
         }
 
         $newest = $this->approvals->newestDecisionOn($project, $change->id, $change->head);
 
-        if ($this->saysNothing($newest) || $this->recordUnderThePublicationLock($project, $change, $newest)) {
-            $this->reads->settled($project, $change);
+        if (!$this->saysNothing($newest) && !$this->recordUnderThePublicationLock($project, $change, $newest)) {
+            return false;
         }
+
+        $this->reads->settled($project, $change);
+
+        return true;
     }
 
     private function saysNothing(NewestOwnerDecision $newest): bool

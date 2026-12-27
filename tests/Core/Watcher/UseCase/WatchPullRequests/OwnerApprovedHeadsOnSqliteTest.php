@@ -242,12 +242,12 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $heads = $this->approvedHeads();
         $held = new ChangePublications($this->locks)->tryToHold('alpha', self::PULL);
         self::assertNotNull($held);
-        $heads->recordFor('alpha', $this->openAt('12:00:00'));
+        $whileHeld = $heads->recordFor('alpha', $this->openAt('12:00:00'));
         $held->release();
 
-        $heads->recordFor('alpha', $this->openAt('12:00:00'));
+        $afterwards = $heads->recordFor('alpha', $this->openAt('12:00:00'));
 
-        self::assertSame(['owner_approved_head 09:00:00'], $this->decisions());
+        self::assertSame([false, true, ['owner_approved_head 09:00:00']], [$whileHeld, $afterwards, $this->decisions()]);
     }
 
     public function testTheSamePublicationTakenAgainKeepsItsApproval(): void
