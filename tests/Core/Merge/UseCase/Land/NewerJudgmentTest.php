@@ -34,7 +34,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 
-// Scripted verdicts, the real judging, the real hand-off and the real landing job on one database and a simulated forge, with the later judgment forced at the moment each test names.
+// The real judging, hand-off and landing job on one database, because the refusal must follow from what an install stores; the verdicts are scripted and the forge is simulated, so each test forces the moment of the later judgment.
 #[Group('persistence')]
 #[CoversClass(NewerJudgment::class)]
 #[CoversClass(StoredHeadJudgments::class)]

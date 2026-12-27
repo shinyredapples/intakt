@@ -229,6 +229,8 @@ A head left out, or one that leaves the queue while its pull request stays open 
 - has any other outcome than `merge` (also an approval or a blocked round), and an earlier round of the commit had `merge`;
 - cannot be decoded, because it may be the `hand_over`.
 
+A round whose recorded identity cannot be read is passed over, because it cannot show which commit it judged.
+
 Landing then [refuses the head](merge.md#a-head-a-newer-judgment-no-longer-merges) as `review_changed`. Tests: `NewerJudgmentTest`.
 
 Once a `merge` head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.

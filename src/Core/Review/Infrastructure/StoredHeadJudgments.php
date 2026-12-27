@@ -13,10 +13,12 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\HeadJudgments;
+use Intakt\Core\Review\Contract\ReviewTermMalformed;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Override;
 
 // By the order of the rounds and not of the publications, because a verdict still queued for the pull request already decides (docs/architecture/review-flow.md#the-round-budget).
@@ -43,9 +45,19 @@ final readonly class StoredHeadJudgments implements HeadJudgments
      */
     private function judgedRoundsAt(string $project, string $change, string $head): array
     {
-        $judged = array_filter($this->rounds->ofEverySpelling($project, $change), static fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $head === $round->headHash());
+        $judged = array_filter($this->rounds->ofEverySpelling($project, $change), static fn (ReviewRound $round): bool => RoundState::Judged === $round->state() && $head === self::readableHeadOf($round));
 
         return array_map(static fn (ReviewRound $round): string => $round->id()->toRfc4122(), array_values($judged));
+    }
+
+    // Null also for a damaged identity, because a throw here would keep every head of the change from landing, and such a round cannot show that it judged this commit.
+    private static function readableHeadOf(ReviewRound $round): ?string
+    {
+        try {
+            return $round->headHash();
+        } catch (CommitIdMalformed|ReviewTermMalformed) {
+            return null;
+        }
     }
 
     // In the order of the rounds, with null for a round without a row, because an older judgment must not pass for the newest one.

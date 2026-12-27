@@ -99,7 +99,7 @@ Open **Projects** in the menu: every configured or reviewed project gets one car
 5. Click the project's name for all its reviews. Point at a long name to read it whole.
 6. Click **Open project page**: the card's figures, open pull requests against the limit, the landing slot's holder and queue, each tier's model and a link to all reviews.
 
-   One pull request at a time takes the slot: Intakt merges main in and waits up to 20 minutes for CI. Green, it lands, unless sent back, commented on, edited, now protected or no longer cleared by a newer review of the same commit. Its branch is deleted if eligible and unmoved.
+   One pull request lands at a time: Intakt merges main in and waits up to 20 minutes for CI. Green, it lands, unless edited, commented on, protected, sent back or refused by a newer review. An eligible, unmoved branch is deleted.
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. No weekly use is read yet, so not today.
 
