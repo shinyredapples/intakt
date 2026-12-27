@@ -52,6 +52,10 @@ final class HandReadyHeadTest extends KernelTestCase
 {
     private const string MERGED = '4444444444444444444444444444444444444444';
 
+    private const string ROUND = '019b0000-0000-7000-8000-000000000001';
+
+    private const string LATER_ROUND = '019b0000-0000-7000-8000-000000000002';
+
     private LandingRig $rig;
 
     public function testAReadyHeadTakesTheFreeLandingSlotAndQueuesItsLandingJob(): void
@@ -77,12 +81,36 @@ final class HandReadyHeadTest extends KernelTestCase
         $updatedAt = $this->rig->clock->now()->modify('-5 minutes');
         $listed = new OpenChange(new ChangeId('7'), new CommitId(LandingRig::FIRST), $updatedAt);
 
-        $this->rig->queue()->handListedHead('alpha', $listed);
+        $this->rig->queue()->handListedHead('alpha', $listed, self::ROUND);
         $this->rig->clock->modify('+1 minute');
-        $this->rig->queue()->handListedHead('alpha', new OpenChange($listed->id, $listed->head, $this->rig->clock->now()));
+        $this->rig->queue()->handListedHead('alpha', new OpenChange($listed->id, $listed->head, $this->rig->clock->now()), self::ROUND);
 
         self::assertEquals($updatedAt, $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST));
         self::assertSame(['landing_slot_taken alpha 7'], $this->rig->lines());
+    }
+
+    public function testAHeadHandedOverAgainKeepsTheRoundThatSentItFirst(): void
+    {
+        $this->handListed(LandingRig::FIRST, self::ROUND);
+        $this->handListed(LandingRig::FIRST, self::LATER_ROUND);
+        $this->rig->hand('alpha', '7', LandingRig::FIRST);
+
+        self::assertSame(self::ROUND, $this->rig->slots()->sentByRoundOf('alpha', '7', LandingRig::FIRST));
+    }
+
+    // Behind another holder, because a waiting head keeps its row when it is replaced and a holder's row is deleted first.
+    public function testAReplacementNamesItsOwnRoundAndOneByAPersonNamesNone(): void
+    {
+        $this->rig->hand('alpha', '9', LandingRig::FIRST);
+        $this->handListed(LandingRig::FIRST, self::ROUND);
+
+        $this->handListed(LandingRig::SECOND, self::LATER_ROUND);
+        self::assertSame([null, self::LATER_ROUND], [$this->rig->slots()->sentByRoundOf('alpha', '7', LandingRig::FIRST), $this->rig->slots()->sentByRoundOf('alpha', '7', LandingRig::SECOND)]);
+        self::assertSame([self::LATER_ROUND], array_column($this->rig->slots()->waiting('alpha'), 'sentByRound'));
+        self::assertEqualsCanonicalizing([null, self::LATER_ROUND], array_column($this->rig->slots()->boardOf('alpha')[1], 'sentByRound'));
+
+        $this->rig->hand('alpha', '7', LandingRig::THIRD);
+        self::assertSame([null], array_column($this->rig->slots()->waiting('alpha'), 'sentByRound'));
     }
 
     public function testTwoHeadsReadyAtOnceLandOneAfterTheOtherWithOneHandOffEach(): void
@@ -371,6 +399,11 @@ final class HandReadyHeadTest extends KernelTestCase
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());
+    }
+
+    private function handListed(string $head, string $round): void
+    {
+        $this->rig->queue()->handListedHead('alpha', new OpenChange(new ChangeId('7'), new CommitId($head), $this->rig->clock->now()), $round);
     }
 
     // Through the landing step itself, so the turn records its merge as production does; change 8 waits behind it.

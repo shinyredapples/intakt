@@ -15,6 +15,8 @@ final readonly class ChangeLanded implements CommandMessage
         public string $change,
         public string $reviewedHead,
         public DateTimeImmutable $landedAt,
+        // Null when a person handed the head over, and uninitialized in a message the release before queued.
+        public ?string $sentByRound = null,
     ) {
     }
 }

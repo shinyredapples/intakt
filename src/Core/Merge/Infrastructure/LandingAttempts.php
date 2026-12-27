@@ -19,7 +19,7 @@ final readonly class LandingAttempts
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
 
-    private const string COLUMNS = 'project, change_id, head, main_commit, branch, main_branch, identity, turn, recorded_at, outcome, settled_at, finished_at, task_done_at, branch_decision';
+    private const string COLUMNS = 'project, change_id, head, main_commit, branch, main_branch, identity, turn, recorded_at, outcome, settled_at, finished_at, task_done_at, branch_decision, sent_by_round';
 
     private const string KEY = 'project = ? AND change_id = ? AND head = ? AND main_commit = ?';
 
@@ -49,8 +49,8 @@ final readonly class LandingAttempts
         }
 
         $this->connection->executeStatement(
-            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, outcome = NULL, settled_at = NULL WHERE '.self::KEY,
-            [$attempt->turn, $attempt->recordedAt, $attempt->branch, $attempt->mainBranch, ...$this->keyOf($attempt)],
+            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, sent_by_round = ?, outcome = NULL, settled_at = NULL WHERE '.self::KEY,
+            [$attempt->turn, $attempt->recordedAt, $attempt->branch, $attempt->mainBranch, $attempt->sentByRound, ...$this->keyOf($attempt)],
             [Types::INTEGER, self::UTC_INSTANT],
         );
 
@@ -123,6 +123,7 @@ final readonly class LandingAttempts
                 'identity' => $attempt->identity->value,
                 'turn' => $attempt->turn,
                 'recorded_at' => $attempt->recordedAt,
+                'sent_by_round' => $attempt->sentByRound,
             ],
             ['turn' => Types::INTEGER, 'recorded_at' => self::UTC_INSTANT],
         );
@@ -136,13 +137,13 @@ final readonly class LandingAttempts
         return [$attempt->project, $attempt->change, $attempt->head, $attempt->main];
     }
 
-    // Only a new turn counts from now, because it pushes again and its answer gets an hour of its own; the job of one turn opens its attempt on every delivery and would put the end of that hour off forever.
+    // Only a new turn counts from now, because it pushes again and its answer gets an hour of its own; the job of one turn opens its attempt on every delivery and would put the end of that hour off forever. A turn no round sent keeps the round of the earlier one, because the push of that turn may be the one that arrives.
     private function openedAgain(LandingAttempt $known, LandingAttempt $attempt): AttemptOpening
     {
         $isNewTurn = $known->turn !== $attempt->turn;
         $this->connection->executeStatement(
-            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ? WHERE '.self::KEY,
-            [$attempt->turn, $isNewTurn ? $attempt->recordedAt : $known->recordedAt, $attempt->branch, $attempt->mainBranch, ...$this->keyOf($attempt)],
+            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, sent_by_round = ? WHERE '.self::KEY,
+            [$attempt->turn, $isNewTurn ? $attempt->recordedAt : $known->recordedAt, $attempt->branch, $attempt->mainBranch, $attempt->sentByRound ?? $known->sentByRound, ...$this->keyOf($attempt)],
             [Types::INTEGER, self::UTC_INSTANT],
         );
 
@@ -179,6 +180,7 @@ final readonly class LandingAttempts
             $this->instant($row['finished_at']),
             $this->instant($row['task_done_at']),
             null === $row['branch_decision'] ? null : LandedBranchDecision::from($this->text($row['branch_decision'])),
+            null === $row['sent_by_round'] ? null : $this->text($row['sent_by_round']),
         );
     }
 

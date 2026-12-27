@@ -7,6 +7,8 @@ namespace Intakt\Tests\Core\Merge\Infrastructure;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\MainStanding;
+use Intakt\Core\Merge\Contract\ChangeLanded;
+use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Domain\LandingIdentity;
@@ -14,12 +16,16 @@ use Intakt\Core\Merge\Infrastructure\AttemptRecords;
 use Intakt\Core\Merge\Infrastructure\LandingAttempts;
 use Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding;
 use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Merge\LandingWorld;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 
 // One head pushed onto one main in two turns, because only the second turn shows what the outcome of the first leaves of the attempt.
@@ -30,6 +36,10 @@ use PHPUnit\Framework\Attributes\UsesClass;
 #[UsesClass(FinishLanding::class)]
 final class LandingAttemptsTest extends KernelTestCase
 {
+    private const string ROUND = '019b0000-0000-7000-8000-000000000001';
+
+    private const string LATER_ROUND = '019b0000-0000-7000-8000-000000000002';
+
     private LandingRig $rig;
 
     public function testAnAttemptIsStoredWithItsLedgerLineAndTheJobThatFinishesIt(): void
@@ -115,6 +125,45 @@ final class LandingAttemptsTest extends KernelTestCase
         self::assertSame([2, 'task', MainStanding::Landed], [$this->stored()->turn, $this->stored()->branch, $this->stored()->outcome]);
     }
 
+    // The turns after the first belong to a head handed over again, and null is a person's hand-over.
+    #[TestWith([null, self::ROUND])]
+    #[TestWith([self::LATER_ROUND, self::LATER_ROUND])]
+    public function testAnOpenAttemptTakesTheRoundOfANewTurnAndKeepsItsOwnWhenThatTurnHasNone(?string $sentAgainBy, string $named): void
+    {
+        $this->sendBy(self::ROUND);
+        $this->openInTurn(1, 'task');
+        $this->sendBy($sentAgainBy);
+
+        self::assertFalse($this->openInTurn(2, 'task'));
+
+        self::assertSame($named, $this->stored()->sentByRound);
+    }
+
+    public function testAnAttemptThatStartsAgainNamesOnlyTheRoundOfItsNewTurn(): void
+    {
+        $this->sendBy(self::ROUND);
+        $this->openInTurn(1, 'task');
+        $this->settle(MainStanding::PushRefused);
+        $this->sendBy(null);
+
+        self::assertTrue($this->openInTurn(2, 'task'));
+
+        self::assertNull($this->stored()->sentByRound);
+    }
+
+    // As the finishing job does it when main answers late: the slot and the queued head are gone by then, and only the attempt still knows the round.
+    public function testALandingThatSettlesAfterItsHeadLeftTheQueueStillNamesItsRound(): void
+    {
+        $this->sendBy(self::ROUND);
+        $this->openInTurn(1, 'task');
+        $this->rig->queue()->release('alpha', new ChangeId('7'), LandingRelease::NoLongerReady);
+
+        $this->settle(MainStanding::Landed);
+
+        self::assertNull($this->rig->slots()->sentByRoundOf('alpha', '7', LandingRig::FIRST));
+        self::assertEquals(new ChangeLanded('alpha', '7', LandingRig::FIRST, $this->rig->clock->now(), self::ROUND), array_last($this->rig->dispatched));
+    }
+
     // The landing job and the finishing job can both read the same answer, so the second one must record nothing.
     public function testOnlyTheFirstOutcomeOfAnAttemptCountsAndIsRecordedOnce(): void
     {
@@ -139,6 +188,18 @@ final class LandingAttemptsTest extends KernelTestCase
     private function attemptOnto(string $main, DateTimeImmutable $recordedAt): LandingAttempt
     {
         return new LandingAttempt('alpha', '7', LandingRig::FIRST, $main, 'task', 'main', LandingIdentity::App, 1, $recordedAt);
+    }
+
+    private function sendBy(?string $round): void
+    {
+        $this->rig->queue()->release('alpha', new ChangeId('7'), LandingRelease::NoLongerReady);
+        if (null === $round) {
+            $this->rig->hand('alpha', '7', LandingRig::FIRST);
+
+            return;
+        }
+
+        $this->rig->queue()->handListedHead('alpha', new OpenChange(new ChangeId('7'), new CommitId(LandingRig::FIRST), $this->rig->clock->now()), $round);
     }
 
     private function openInTurn(int $turn, string $branch): bool

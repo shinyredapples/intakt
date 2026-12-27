@@ -24,6 +24,9 @@ final readonly class ReadyHead
         public string $head,
         #[ORM\Column(name: 'ready_at', type: 'utc_datetime_immutable')]
         public DateTimeImmutable $readyAt,
+        // Null for a head a person handed over, because no review round sent it.
+        #[ORM\Column(name: 'sent_by_round', length: 36, nullable: true)]
+        public ?string $sentByRound = null,
     ) {
     }
 }

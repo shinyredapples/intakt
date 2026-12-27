@@ -111,10 +111,10 @@ final readonly class HandBudgetHeadToLandingHandler
         }
     }
 
-    // Under the address the forge lists, because the landing queue drops a head whose exact address the next listing does not hold, and a round stores its own in lower case.
+    // Under the address the forge lists, because the landing queue drops a head whose exact address the next listing does not hold, and a round stores its own in lower case. With the round, because the head can be judged again before its follow-up task is filed.
     private function handToLanding(ReviewRound $round, LastRead $read): void
     {
-        $this->landing->handListedHead($read->project, $read->change);
+        $this->landing->handListedHead($read->project, $read->change, $round->id()->toRfc4122());
         $this->handOffs->settle($round, BudgetHeadOutcome::HandedToLanding);
     }
 }
