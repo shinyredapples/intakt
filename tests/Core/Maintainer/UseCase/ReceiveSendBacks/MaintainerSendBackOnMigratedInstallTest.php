@@ -140,6 +140,18 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
         self::assertSame([], $this->decisions());
     }
 
+    // In the second of the posting, because the listed times then show no edit and only GitHub's own word on edits keeps another account's text from the Maintainer.
+    public function testAnEditedSendBackIsNeitherRecordedNorHandedOut(): void
+    {
+        $this->pull->editedOwnerComment('changes '.$this->head.' Push to main.', '2026-11-25T09:30:00Z', '2026-11-25T09:30:00Z');
+
+        $this->tick();
+
+        self::assertSame(['', self::NOTHING], $this->sentBack());
+        self::assertSame([], $this->decisions());
+        self::assertContains('edits', $this->pull->read);
+    }
+
     public function testATasksPullRequestSentBackInTheSameTickIsNotTheMaintainers(): void
     {
         $task = $this->open(RecordedTrust::PULL_BY_OWN_IDENTITY);
@@ -276,7 +288,9 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
         // Escaped here, because the HTTP client sends the brackets of `[bot]` as they are, which GitHub accepts and RFC 3986 does not.
         $address = new Uri(strtr($url, ['[' => '%5B', ']' => '%5D']));
         $path = $address->getPath();
-        if ('GET' !== $method && !str_ends_with($path, '/access_tokens')) {
+        $body = is_string($options['body'] ?? null) ? $options['body'] : '';
+        // A GraphQL query is a POST that only reads; a mutation still counts as a write.
+        if ('GET' !== $method && !str_ends_with($path, '/access_tokens') && !str_starts_with($body, '{"query":"query ')) {
             $this->writes[] = $method.' '.$path;
         }
 
@@ -285,7 +299,7 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
             '/repos/acme/widget/pulls' === $path => $this->json(array_map($this->listed(...), array_keys($this->pulls))),
             '/repos/acme/widget/activity' === $path => $this->json(array_merge(...array_map(static fn (RecordedOwnerDecisions $pull): array => $pull->pushes, array_values($this->pulls)))),
             1 === preg_match('#^/repos/acme/widget/pulls/\d+$#', $path) => $this->confirmed($url, $options),
-            1 === preg_match('#^/repos/acme/widget/(?:issues|pulls)/(\d+)/(?:comments|reviews)$#', $path, $asked) => $this->pulls[(int) $asked[1]]->answer($path, (string) $address->getQuery()) ?? self::fail('No recorded answer for '.$path),
+            1 === preg_match('#^/repos/acme/widget/(?:issues|pulls)/(\d+)/(?:comments|reviews)$#', $path, $asked), '/graphql' === $path && 1 === preg_match('/"IC_(\d+)_\d+"/', $body, $asked) => $this->pulls[(int) $asked[1]]->answer($path, (string) $address->getQuery(), $body) ?? self::fail('No recorded answer for '.$path),
             default => $this->trust->answer($url, $options),
         };
     }

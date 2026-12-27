@@ -80,7 +80,7 @@ Built in issue #6025 (design: [Merge](../design/05-architecture/08-merge.md)). `
 
 Tests:
 
-- `MaintainerSendBackOnMigratedInstallTest` (#6071) runs the whole way on the migrated tables: `WatchPullRequestsHandler` lists recorded GitHub answers and records the owner's word while CI is pending, and the registered command prints the input. It covers both kinds of send-back, decisions that do not count, a task's pull request beside the Maintainer's, both kinds of later approval, and an approval a tick records during the command's last forge read.
+- `MaintainerSendBackOnMigratedInstallTest` (#6071) runs the whole way on the migrated tables: `WatchPullRequestsHandler` lists recorded GitHub answers and records the owner's word while CI is pending, and the registered command prints the input. It covers both kinds of send-back, decisions that do not count (another account, another head, an edited comment), a task's pull request beside the Maintainer's, both kinds of later approval, and an approval a tick records during the command's last forge read.
 - `MaintainerSendBackOnSqliteTest` covers the command's failures, notes and heads that moved on.
 - `MaintainerPromptTest` covers the text.
 
