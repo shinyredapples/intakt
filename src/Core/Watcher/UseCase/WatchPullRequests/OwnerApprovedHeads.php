@@ -31,7 +31,7 @@ final readonly class OwnerApprovedHeads
     ) {
     }
 
-    // True only once this pass read and recorded the decision, because the caller marks the head read by it and a decision that waits for a busy lock is known to nobody yet.
+    // True only when no decision at the listed update time can be unread any more, because the caller marks the head read by it: not while one waits for a busy lock, and not for a read that began so soon after the update that a later decision can share its second.
     /**
      * @throws ChangeNotFound
      * @throws ForgeRateLimited
@@ -43,9 +43,11 @@ final readonly class OwnerApprovedHeads
             return false;
         }
 
+        $isQuiet = $this->reads->isQuiet($change);
         $newest = $this->approvals->newestDecisionOn($project, $change->id, $change->head);
+        $isRecorded = $this->saysNothing($newest) || $this->recordUnderThePublicationLock($project, $change, $newest);
 
-        if (!$this->saysNothing($newest) && !$this->recordUnderThePublicationLock($project, $change, $newest)) {
+        if (!$isQuiet || !$isRecorded) {
             return false;
         }
 

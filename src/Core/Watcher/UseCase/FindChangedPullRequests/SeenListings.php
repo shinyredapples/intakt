@@ -119,15 +119,15 @@ final readonly class SeenListings
         $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET listed_at = ? WHERE project = ?', [SeenChange::textOf($began), $project]);
     }
 
-    // Only while the head read is the listed one, because a decision belongs to one head; the update time read is kept, so a newer one listed meanwhile stays unread.
+    // Only while the head and the update time read are the listed ones, because a decision belongs to one head and an older pass that ends last must not undo what a newer one read.
     /**
      * @throws Exception
      */
     public function markOwnerRead(string $project, OpenChange $read): void
     {
         $this->entities->getConnection()->executeStatement(
-            'UPDATE watcher_seen_change SET owner_read_updated_at = ? WHERE project = ? AND change_ref = ? AND head = ?',
-            [SeenChange::textOf($read->updatedAt), $project, $read->id->value, $read->head->hash],
+            'UPDATE watcher_seen_change SET owner_read_updated_at = updated_at WHERE project = ? AND change_ref = ? AND head = ? AND updated_at = ?',
+            [$project, $read->id->value, $read->head->hash, SeenChange::textOf($read->updatedAt)],
         );
     }
 

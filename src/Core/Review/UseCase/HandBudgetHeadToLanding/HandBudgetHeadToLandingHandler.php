@@ -67,21 +67,23 @@ final readonly class HandBudgetHeadToLandingHandler
 
     private function exclusionOf(ReviewRound $round, ?LastRead $read, DateTimeImmutable $decidedAt): ?BudgetHeadOutcome
     {
-        if ($this->handOffs->isPastItsDeadline($round) || $this->isNeverReadInTime($round, $read, $decidedAt)) {
+        if ($this->handOffs->isPastItsDeadline($round)) {
             return BudgetHeadOutcome::Overdue;
         }
 
         try {
-            return $this->exclusions->of($round, $read?->head());
+            $exclusion = $this->exclusions->of($round, $read?->head());
         } catch (EscalationStillPending $pending) {
             return $this->handOffs->isOverdue($decidedAt) ? BudgetHeadOutcome::EscalationPending : throw HandOffNotDue::whileEscalating($round->change(), $pending);
         }
+
+        return $exclusion ?? ($this->isNeverReadInTime($round, $read, $decidedAt) ? BudgetHeadOutcome::Overdue : null);
     }
 
-    // Counted from the judging, because a head without a publication has no other deadline and its hand-off would come back forever.
+    // Because a head without a publication has no other deadline and its hand-off would come back forever. Counted from the newest change if that is later than the judging, because one listed a moment ago is read by one of the next passes.
     private function isNeverReadInTime(ReviewRound $round, ?LastRead $read, DateTimeImmutable $decidedAt): bool
     {
-        return $read instanceof LastRead && !$read->coversTheOwnersDecision() && !$round->publishedAt() instanceof DateTimeImmutable && $this->handOffs->isOverdue($decidedAt);
+        return $read instanceof LastRead && !$read->coversTheOwnersDecision() && !$round->publishedAt() instanceof DateTimeImmutable && $this->handOffs->isOverdue(max($decidedAt, $read->change->updatedAt));
     }
 
     // Only for a verdict the project publishes. The timeout ends only the wait for a missing one, because a publication that comes late edits the pull request like any other.

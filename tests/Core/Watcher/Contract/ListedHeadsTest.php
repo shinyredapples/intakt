@@ -76,6 +76,18 @@ final class ListedHeadsTest extends KernelTestCase
         self::assertFalse($this->lastRead()->coversTheOwnersDecision());
     }
 
+    // Forced, because the older of two overlapping passes can end last, and its write must not undo what the newer one read.
+    public function testAReadOfAnOlderUpdateThatEndsAfterTheNewerReadLeavesTheNewerReadStanding(): void
+    {
+        $this->seen->record('alpha', [$this->openAt('+0 seconds')], null);
+        $this->seen->record('alpha', [$this->openAt('+1 second')], null);
+        $this->seen->markOwnerRead('alpha', $this->openAt('+1 second'));
+
+        $this->seen->markOwnerRead('alpha', $this->openAt('+0 seconds'));
+
+        self::assertTrue($this->lastRead()->coversTheOwnersDecision());
+    }
+
     // An update time holds whole seconds on GitHub, so a push can share it with a comment on the head before.
     public function testAReadOfOneHeadNeverCountsForAnotherHeadWithTheSameUpdateTime(): void
     {

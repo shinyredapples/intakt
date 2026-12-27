@@ -65,6 +65,8 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
 
     private LockFactory $locks;
 
+    private MockClock $clock;
+
     /** @var Closure(): (NewestOwnerDecision|OwnerHeadDecision|null) */
     private Closure $forge;
 
@@ -250,6 +252,22 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         self::assertSame([false, true, ['owner_approved_head 09:00:00']], [$whileHeld, $afterwards, $this->decisions()]);
     }
 
+    // The read crosses the quiet time while the forge answers, because a decision made after it began can still share the listed second.
+    public function testAReadThatBeganInTheQuietTimeRecordsItsDecisionButTheHeadIsReadAgain(): void
+    {
+        $this->clock->modify('2026-10-30 12:01:59');
+        $this->forge = function (): OwnerHeadDecision {
+            $this->clock->sleep(1);
+
+            return $this->approvedAt();
+        };
+        $heads = $this->approvedHeads();
+
+        $answers = [$heads->recordFor('alpha', $this->openAt('12:00:00')), $heads->recordFor('alpha', $this->openAt('12:00:00'))];
+
+        self::assertSame([[false, true], 2, ['owner_approved_head 09:00:00']], [$answers, $this->reads, $this->decisions()]);
+    }
+
     public function testTheSamePublicationTakenAgainKeepsItsApproval(): void
     {
         $round = $this->publishedWithOpenOwnerFindings();
@@ -335,6 +353,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
     {
         $this->fixture = new RoundFixture(self::getContainer());
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->clock = new MockClock('2026-10-30 12:05:00');
         $this->forge = static fn (): ?OwnerHeadDecision => null;
     }
 
@@ -400,7 +419,7 @@ final class OwnerApprovedHeadsOnSqliteTest extends KernelTestCase
         $redactor = self::createStub(Redactor::class);
         $redactor->method('redact')->willReturnCallback(static fn (string $text): string => str_replace('hunter2', '[redacted]', $text));
 
-        return new OwnerApprovedHeads(new WatchedHeads($ledger), $approvals, new ChangePublications($this->locks), new WatcherLedger($ledger), $redactor, new OwnerDecisionReads(new ArrayAdapter(), new MockClock('2026-10-30 12:05:00')));
+        return new OwnerApprovedHeads(new WatchedHeads($ledger), $approvals, new ChangePublications($this->locks), new WatcherLedger($ledger), $redactor, new OwnerDecisionReads(new ArrayAdapter(), $this->clock));
     }
 
     private function openAt(string $updated): OpenChange

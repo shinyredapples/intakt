@@ -23,7 +23,7 @@ final readonly class LastRead
         return new ListedHead($this->project, $this->change->id->value, $this->change->head->hash);
     }
 
-    // The listing shows only that something changed, so until the owner's decision was read at this very update time, a comment behind it is known to nobody.
+    // The listing shows only that something changed, so until the owner's decision was read at this very update time, a comment behind it is known to nobody. Equal times suffice, because the watcher keeps only a read that began well after the listed second was over.
     public function coversTheOwnersDecision(): bool
     {
         return $this->ownerReadUpdatedAt instanceof DateTimeImmutable && 0 === ($this->ownerReadUpdatedAt <=> $this->change->updatedAt);

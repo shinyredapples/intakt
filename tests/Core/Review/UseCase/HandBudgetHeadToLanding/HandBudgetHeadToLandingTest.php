@@ -9,14 +9,22 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
+use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\BootHandOverRecovery;
+use Intakt\Core\Review\Contract\ChangeSource;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\LatestRoundStatus;
+use Intakt\Core\Review\Contract\ReviewCycleRecovery;
+use Intakt\Core\Review\Contract\ReviewRoundRecovery;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\SizeHandOverRecovery;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Contract\VerdictPublicationRecovery;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
@@ -27,22 +35,45 @@ use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLanding;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHandler;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandOffNotDue;
 use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\LandingExclusions;
+use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\LastRead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\DiscardedRounds;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerDecisionReads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\PendingHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StatusMirrors;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenChanges;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
+use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\RecordingCommandBus;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
+use Psr\Log\NullLogger;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 // Scripted verdicts, the real judging and the real landing queue on one database, so each test sees what an install stores.
 #[Group('persistence')]
@@ -388,10 +419,48 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->assertLeftOut('sent_back_by_the_owner');
     }
 
-    public function testAHeadWithoutAPublicationWhoseOwnersDecisionIsNeverReadIsLeftOutAfterAnHour(): void
+    // Whole passes of the real watcher, because a forge's update time holds whole seconds and only the moment of the read tells a send-back it saw from one posted later in the listed second.
+    public function testASendBackPostedInTheListedSecondRightAfterTheReadKeepsMainUnchangedAndTheNextReadsLeaveTheHeadOut(): void
+    {
+        $forge = new ScriptedOwnerDecision();
+        $watcher = $this->watcherReading($forge);
+        $this->readByTheWatcherAfterItsVerdict();
+        $this->changedOnTheForge('as handed over, and a comment that decides nothing');
+        $this->watch($watcher);
+
+        $forge->decision = new OwnerHeadDecision(OwnerDecisionKind::Changes, $this->review->clock->now(), 'The price is wrong.');
+        $this->deliverUnlessPostponed();
+        $this->review->clock->modify('+119 seconds');
+        $this->watch($watcher);
+        $this->deliverUnlessPostponed();
+        $this->rig->runQueuedJobs();
+
+        self::assertSame([], $this->rig->world->moved);
+        $this->assertLeftOut('sent_back_by_the_owner');
+    }
+
+    public function testAHeadIsHandedOverOnlyAfterAReadThatBeganTwoMinutesAfterTheListedUpdate(): void
+    {
+        $watcher = $this->watcherReading(new ScriptedOwnerDecision());
+        $this->readByTheWatcherAfterItsVerdict();
+        $this->changedOnTheForge('as handed over, and a comment that decides nothing');
+        $this->review->clock->modify('+119 seconds');
+        $this->watch($watcher);
+        self::assertSame([60_000, []], [$this->postponed()->getRetryDelay(), $this->settled()]);
+
+        $this->review->clock->modify('+1 second');
+        $this->watch($watcher);
+        $this->handOverAndLand();
+
+        self::assertSame([LandingRig::THIRD], array_map(static fn (BranchMerge $landing): string => $landing->head, $this->rig->world->moved));
+    }
+
+    // The hour of the unread change and not of the judging, because a comment a moment old is read by one of the next passes.
+    public function testAHeadWithoutAPublicationIsLeftOutOnlyWhenItsNewestChangeStayedUnreadForAnHour(): void
     {
         $this->rejectedAtTheBudget();
-        $this->review->listOnly(new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $this->review->clock->now()->modify('+1 second')));
+        $this->review->clock->modify('+1 hour');
+        $this->review->listOnly(new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $this->review->clock->now()));
         $this->review->clock->modify('+59 minutes +59 seconds');
         $this->postponed();
 
@@ -399,6 +468,17 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->deliver();
 
         $this->assertLeftOut('overdue');
+    }
+
+    public function testAReplacedHeadWhoseNewChangeIsUnreadForAnHourIsRecordedAsReplaced(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->review->listOnly(new OpenChange(new ChangeId(self::PULL), new CommitId(str_repeat('4', 40)), $this->review->clock->now()));
+        $this->review->clock->modify('+1 hour');
+
+        $this->deliver();
+
+        $this->assertLeftOut('replaced');
     }
 
     protected function setUp(): void
@@ -424,6 +504,38 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->review->clock->modify('+10 seconds');
         $this->rig->world->pullUpdatedAt = $this->review->clock->now();
         $this->rig->world->pullContent = $content;
+    }
+
+    private function watcherReading(ScriptedOwnerDecision $forge): StatusMirrors
+    {
+        $clock = $this->review->clock;
+        $entities = $this->review->entities;
+        $logger = new NullLogger();
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnArgument(0);
+        $approvals = new OwnerApprovedHeads(new WatchedHeads($this->review->ledger()), $forge, new ChangePublications(new LockFactory(new InMemoryStore())), new WatcherLedger($this->review->ledger()), $redactor, new OwnerDecisionReads(new ArrayAdapter(), $clock));
+        $rounds = new StartedRounds($entities, new PendingHeads($entities, $clock), new DiscardedRounds(new RecordingCommandBus(), $logger));
+        $find = new FindChangedPullRequests(self::createStub(OpenChanges::class), new SeenListings($entities, new LockFactory(new InMemoryStore())), $logger);
+
+        return new StatusMirrors($find, $rounds, new RoundStatusMirror(self::createStub(LatestRoundStatus::class), new LockFactory(new InMemoryStore()), $logger), $approvals, self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
+    }
+
+    // One pass, the listing of the forge's present state and then the read of the owner's decision.
+    private function watch(StatusMirrors $watcher): void
+    {
+        $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), 'Review it.', self::createStub(ChangeTexts::class), self::createStub(AuthorTrust::class));
+        $updatedAt = $this->rig->world->pullUpdatedAt;
+
+        $watcher->reconcileAfter($project, fn () => $this->review->listOnly(new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $updatedAt)));
+    }
+
+    private function deliverUnlessPostponed(): void
+    {
+        try {
+            $this->deliver();
+        } catch (HandOffNotDue) {
+            self::assertSame([], $this->settled());
+        }
     }
 
     private function handOver(): void
