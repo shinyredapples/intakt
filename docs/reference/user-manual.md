@@ -2104,7 +2104,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   The pauses are 5 minutes after the judging, then 15, 45 and 60 minutes, and hourly from then on, each counted from the moment the previous attempt was queued (not from when it failed, so a worker that picks an attempt up late leaves less of the pause before the next one). A retry reuses the round's own comment and writes only the status that is missing, so no second comment appears.
 
-  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project or a project in `live` mode. A round judged by an earlier release has no stored time and is retried on the next pass.
+  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project, and in `live` mode only for a pull request [handed to Intakt](#pull-requests-handed-to-intakt). A round judged by an earlier release has no stored time and is retried on the next pass.
 
   A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again, a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good, or one still waiting in the queue, is not queued again, and a round of an older head, or an older round of the same head, is left alone.
 

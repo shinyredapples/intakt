@@ -901,7 +901,7 @@ A change that names no pull request (`ChangeNotFound`) is logged and dropped. No
 
 Built in issue #5294 (part 4 of #5262). Every watcher pass over a project calls `Review/Contract/ReviewCycleRecovery::recoverFor()` for each open change, also on an unchanged listing and also for a change with no round (`StatusMirrors`, a failure of its own that stops no other change and is rethrown at the end of the pass). `RecoverReviewCyclesHandOver` acts only in `reviewer-for-loop` mode.
 
-The same pass calls `VerdictPublicationRecovery::recoverFor()` for each open change, which retries a judged round whose verdict is not published (see [Review flow](review-flow.md)).
+The same pass calls `VerdictPublicationRecovery::recoverFor()` for each open change, which retries a judged round whose verdict is not published, or whose request to the owner was put off (see [Review flow](review-flow.md)).
 
 It also calls `ReviewRoundRecovery::recoverFor()`, which takes up a round stranded before judgment (see [Review flow](review-flow.md)), and `SizeHandOverRecovery::recoverFor()`, which catches up [a hand-over for the head's size](#the-published-size-hand-over). `BootHandOverRecovery::recoverFor()` does so for [a failed boot](boot-step.md#the-published-boot-hand-over). The rest of this section is about the cycle hand-over.
 
