@@ -565,18 +565,6 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['start claude_code.default', ...array_fill(0, count($accounts), 'job')], $this->weekEvents);
     }
 
-    public function testABuildLimitedWithNoOtherAccountFreeRecordsTheShareOfTheOneItRanOn(): void
-    {
-        $this->runner = self::createStub(JobRunner::class);
-        $this->runner->method('run')->willReturn($this->limitedWithoutWork());
-        $this->measureWeeks();
-
-        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
-
-        self::assertSame(BuildJobOutcome::AT_A_LIMIT, $outcome->failure);
-        self::assertSame(['start claude_code.team', 'job', 'record claude_code.team 0.05'], $this->weekEvents);
-    }
-
     public function testARemoteNamingAnotherGitHubRepositoryThanTheConfiguredOneIsRefusedBeforeAnythingIsRecordedPushedOrAskedOfTheForge(): void
     {
         $this->configuredRepository = 'acme/alpha';
@@ -2298,10 +2286,11 @@ final class BuildTaskTest extends TestCase
         self::assertStringContainsString('stopped at a usage limit', $this->jobPrompt);
     }
 
-    public function testAStoppedSessionIsPushedAndItsUsageRecordedAlsoWhenTheCooldownStoreIsDown(): void
+    public function testAStoppedSessionIsPushedAndWhatItSpentRecordedAlsoWhenTheCooldownStoreIsDown(): void
     {
         $this->cooldownStoreIsDown();
         $this->runner = $this->limitedBefore($this->reworkingRunner());
+        $this->measureWeeks();
         $ledger = new InMemoryLedger();
 
         $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
@@ -2309,6 +2298,7 @@ final class BuildTaskTest extends TestCase
         self::assertSame([BuildStep::BuildJob, BuildJobOutcome::AT_A_LIMIT], [$outcome->last, $outcome->failure]);
         self::assertSame('unfinished', $this->git(['show', 'feat/task:e.txt'], $this->remote->path));
         self::assertNotNull(array_last($this->stepsIn($ledger))['usage'] ?? null);
+        self::assertSame(['start claude_code.team', 'job', 'record claude_code.team 0.05'], $this->weekEvents);
     }
 
     public function testAFinishedBuildSucceedsAlsoWhenTheCooldownOfItsLimitedAccountCannotBeStored(): void

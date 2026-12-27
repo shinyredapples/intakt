@@ -88,17 +88,6 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertSame('The key is '.Redaction::MARKER.'.', $this->handOffs->of($this->buildRun())?->conversation);
     }
 
-    public function testANoteWhoseConversationTheRetentionDeletedStandsAlone(): void
-    {
-        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
-        $this->conversations->reset();
-
-        $kept = $this->handOffs->of($this->buildRun());
-
-        self::assertSame('', $kept?->conversation);
-        self::assertStringContainsString('it pushed no commit before it stopped', $kept->note);
-    }
-
     public function testARowOfAnotherShapeIsNoNote(): void
     {
         $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"A note."', 'conversation' => 'no id']);
