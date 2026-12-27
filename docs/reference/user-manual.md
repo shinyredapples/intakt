@@ -2284,6 +2284,8 @@ Only removing that question (a later run of the issue whose build job passes) or
 
 A protected head waits on you until your decision on it is read: the watcher pass that reads your approval moves the label and the card on, on the same version, to `status:in-review` and Done, and a send-back moves the card to In review. A newer version listed ends the wait too.
 
+Until Intakt asks, because CI, a running review or a conflict with main still holds the protected head, the label stays `status:in-review` and the card is not in Waiting on you.
+
 Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your approval of that version, given before or after the review, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
 While a pull request lands, the merge of main Intakt pushes to it is no newer version: the label and the card stay as they were.
@@ -2534,9 +2536,19 @@ Intakt asks only when nothing but your approval is missing: CI is green on that 
 
 You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about. The wait holds no build slot, and nothing approves on a timer.
 
-A publication that is tried again posts only the comments that are not on the pull request yet; when the protected paths it finds differ from the earlier try's, it posts the new list as an ask of its own (the earlier ask stays), and that new list is the one the `owner_asked` event records. A protected file name that would show a secret is never posted: Intakt then posts no comment at all and the status is `error` with "Intakt could not publish its review of this head.". A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade. When several rounds judged the same head, the verdict published is the one of the round with the highest number of the pull request, not the one judged last by the clock, so a clock that went back does not pick an older round. The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published. A head Intakt asks changes for, or could not review, asks nothing. Merging a handed-over pull request, and reading your approval, are not built yet.
+A publication that is tried again posts only the comments that are not on the pull request yet; when the protected paths it finds differ from the earlier try's, it posts the new list as an ask of its own (the earlier ask stays), and that new list is the one the `owner_asked` event records.
 
-The `owner_asked` event also records the cause `protected_paths`.
+A protected file name that would show a secret is never posted: Intakt then posts no comment at all and the status is `error` with "Intakt could not publish its review of this head.".
+
+A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade.
+
+When several rounds judged the same head, the verdict published is the one of the round with the highest number of the pull request, not the one judged last by the clock, so a clock that went back does not pick an older round.
+
+The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published.
+
+A head Intakt asks changes for, or could not review, asks nothing. Intakt reads your approval, but does not merge a protected head yet.
+
+The `owner_asked` event also records the cause: `protected_paths`, or `dependency_bot` for a dependency bot's head without protected paths.
 
 ## Job containers
 
