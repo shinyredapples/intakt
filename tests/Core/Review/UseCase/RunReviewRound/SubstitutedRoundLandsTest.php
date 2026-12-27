@@ -163,6 +163,34 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame(['catch_up_owed', 'head_landed'], $this->catchUpHistory());
     }
 
+    public function testASubstituteOnAnEarlierHeadMakesNothingDueWhenTheOriginalReviewerApprovedTheHeadThatLands(): void
+    {
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->pushANewHead();
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), []));
+
+        $this->landTheApprovedHead();
+
+        self::assertSame($this->head, $this->git->tipOf('main'));
+        self::assertSame(['catch_up_owed', 'head_landed'], $this->catchUpHistory());
+    }
+
+    // The newer head is reviewed before the landing is recorded, because only then is the newest judged round not the one of the head that landed.
+    public function testALandingRecordedAfterANewerHeadWasReviewedStillMakesTheLandedHeadsCatchUpDue(): void
+    {
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $due = $this->dueCatchUp($round, 'role-1', $this->reviewerIds()[0]);
+        $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
+        $this->dieAfterThePush($this->rig->queued[0]);
+        $this->pushANewHead();
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), []));
+
+        $this->rig->deliverFinish($this->rig->finishing[0], new LandedForge([], $this->rig->world));
+
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due'], $this->catchUpHistory());
+        self::assertSame([$due], $this->payloads(LedgerEventKind::CatchUpDue));
+    }
+
     // One landing over all three, because the search for the round it belongs to starts at the newest and must pass over each.
     public function testNewerJudgedRoundsWhoseHeadCannotBeReadHideNeitherTheLandingNorItsDueCatchUp(): void
     {
@@ -405,6 +433,12 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->fixture->judge($vendor)($this->fixture->judgings()[$judged]);
 
         return $round;
+    }
+
+    private function pushANewHead(): void
+    {
+        $this->head = $this->git->commitOn(self::BRANCH, 'src/Other.php', "<?php\n\nreturn 3;\n");
+        $this->git->fetchIntoTheMirror(self::BRANCH);
     }
 
     private function dieAfterThePush(Land $job): void

@@ -118,7 +118,7 @@ First release: approved by the owner on 2026-10-27. The tasks are issues #5 to #
   - a rate-limited reviewer message is retried after the provider's reset: the exception implements `RecoverableExceptionInterface` and `getRetryDelay()` returns `getRetryAfter()`;
   - a demo reviewer is not retried: it fails as busy when every provider is limited, else it is blocked (#4438);
   - a message that reaches the failure transport blocks its reviewer, except when it names no reviewer id (a body written by an older release) or storing the block throws: then `BlockReviewerOfFailedMessage` only logs, the message stays in the failure transport, and this path neither blocks the reviewer nor completes the round.
-  - a message carrying a verdict (#5372), failure or block (#5373) to store again blocks its reviewer only while the attempt that answered still runs, and one that stayed locked before its model was asked (#5455, #5456) only while no newer attempt was started.
+  - a message carrying a verdict (#5372), failure or block (#5373) to store again blocks its reviewer only while the attempt that answered still runs, and one that stayed locked before its model was asked (#5455, #5456) only while no newer attempt was started. A lock met while the reviewer is taken (#6104) shares that bound, which its waits for other reviewers do not use up; when it is the last one, the reviewer is blocked unless it finished.
 - **Waits for:** T8. **Size:** L. **Labels:** `class:core`, `priority:high`, `plan:required`.
 
 ### T10 Persistent finding ids across rounds
@@ -660,7 +660,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
   - **Kept, and never carried:** a clean merge of main that keeps the protected change identical and the generated-files resolution keep an approval; a reviewer's class and the push approval of a held CI change never carry.
   - **The cap:** at most three heads wait (cap is config); a ready head beyond the cap is queued by priority then age and asked when a place frees, reserved under a lock.
   - **No default:** with a missing reviewer vendor the decision stays the owner's; nothing defaults on a timer.
-- **Built so far:** the forge client's refusal to write the owner's decisions (#6022), the watcher's record of the owner's newest decision on each open head, approval or send-back (#6023), and the rework of a task's head the owner sent back, with the note fenced for the Developer (#6024). `intakt:maintainer:sent-back` prints the Maintainer's input for its own (#6025 and #6071; no session yet).
+- **Built so far:** the forge client's refusal to write the owner's decisions (#6022), the watcher's record of the owner's newest decision on each open head, approval or send-back (#6023), and the rework of a task's sent-back head with the note fenced (#6024). `intakt:maintainer:sent-back` prints the Maintainer's input for its own (#6025 and #6071; no session yet). The landing step refuses a sent-back head until a later approval (#6098).
 
   The one request at the end, once per head and after a withdrawal not again, is built for handed-over heads (#6087, part 1). The landing step refuses every protected head until the part that lands them.
 - **Reference:** `test_owner_approval.py` (only the owner's approval of exactly this head counts, the loop never submits a review, a waiting head holds no slot, a withdrawn approval parks without a second notice), `test_maintainer_ask_once.py` (the cap queue, a conflict after the approval parks it).

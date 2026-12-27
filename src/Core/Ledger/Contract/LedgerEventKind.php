@@ -13,6 +13,7 @@ enum LedgerEventKind: string
     case ReviewerBlocked = 'reviewer_blocked';
     case CatchUpOwed = 'catch_up_owed';
     case CatchUpDue = 'catch_up_due';
+    case CatchUpEnded = 'catch_up_ended';
     case StreamingFellBack = 'streaming_fell_back';
     case JudgeDone = 'judge_done';
     case UsageRecorded = 'usage_recorded';
@@ -121,4 +122,5 @@ enum LedgerEventKind: string
     case MainAudited = 'main_audited';
     case AdvisoryBlockerFiled = 'advisory_blocker_filed';
     case AdvisoryBlockerClosed = 'advisory_blocker_closed';
+    case BudgetHeadSettled = 'budget_head_settled';
 }

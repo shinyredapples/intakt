@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
@@ -36,11 +37,11 @@ final class CodexCliAccountErrorsTest extends TestCase
     public function testASpentPlanWaitsForThePlansResetAndHandsOnTheMessageThatMayNameIt(): void
     {
         $cooldowns = $this->createMock(AccountCooldowns::class);
-        $cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($this->codex(), self::USAGE_LIMIT);
+        $cooldowns->expects(self::once())->method('coolDownUntilPlanResets')->with($this->codex(), self::USAGE_LIMIT, $this->jobStart());
         $cooldowns->expects(self::never())->method('coolDownRejected');
         $cooldowns->method('isCoolingDown')->willReturn(true);
 
-        self::assertInstanceOf(RateLimitExceededException::class, new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), self::USAGE_LIMIT));
+        self::assertInstanceOf(RateLimitExceededException::class, new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), self::USAGE_LIMIT, $this->jobStart()));
     }
 
     /**
@@ -57,7 +58,7 @@ final class CodexCliAccountErrorsTest extends TestCase
     {
         $cooldowns = $this->windows('team');
 
-        $rejected = new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), $error);
+        $rejected = new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), $error, $this->jobStart());
 
         self::assertInstanceOf(EveryKeyRejected::class, $rejected);
         self::assertTrue($cooldowns->isRejected($this->codex()));
@@ -66,7 +67,7 @@ final class CodexCliAccountErrorsTest extends TestCase
     // Not every account is out, because the reviewer can start again on the free one, as in the app's own process.
     public function testARejectionBesideAFreeAccountNamesTheRejectedAccountOnly(): void
     {
-        self::assertInstanceOf(KeyRejected::class, new CodexCliAccountErrors($this->windows('team', 'spare'), new NullLogger())->coolDownAfter($this->codex(), self::LOST_LOGIN));
+        self::assertInstanceOf(KeyRejected::class, new CodexCliAccountErrors($this->windows('team', 'spare'), new NullLogger())->coolDownAfter($this->codex(), self::LOST_LOGIN, $this->jobStart()));
     }
 
     public function testARejectionBesideALimitedAccountWaitsForThatAccount(): void
@@ -74,7 +75,7 @@ final class CodexCliAccountErrorsTest extends TestCase
         $cooldowns = $this->windows('team', 'spare');
         $cooldowns->coolDownLimited(new Account(Provider::Codex, 'spare'), 30);
 
-        $waits = new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), self::LOST_LOGIN);
+        $waits = new CodexCliAccountErrors($cooldowns, new NullLogger())->coolDownAfter($this->codex(), self::LOST_LOGIN, $this->jobStart());
 
         self::assertInstanceOf(EveryAccountCoolingDown::class, $waits);
         self::assertSame(30, $waits->secondsUntilAnAccountIsFree);
@@ -93,7 +94,7 @@ final class CodexCliAccountErrorsTest extends TestCase
     #[DataProvider('accountErrors')]
     public function testAnAccountErrorWhoseCooldownWasNotStoredIsNotNamed(string $error): void
     {
-        self::assertNull(new CodexCliAccountErrors(new NoCooldowns(), new NullLogger())->coolDownAfter($this->codex(), $error));
+        self::assertNull(new CodexCliAccountErrors(new NoCooldowns(), new NullLogger())->coolDownAfter($this->codex(), $error, $this->jobStart()));
     }
 
     public function testAnAccountTakenOutBesideAFreeOneIsNamedAsRejected(): void
@@ -111,12 +112,12 @@ final class CodexCliAccountErrorsTest extends TestCase
 
     public function testAnErrorThatIsNoAccountErrorLeavesTheAccountAsItIs(): void
     {
-        self::assertNull($this->withoutAnyCooldown()->coolDownAfter($this->codex(), 'stream disconnected before completion: '.self::USAGE_LIMIT));
+        self::assertNull($this->withoutAnyCooldown()->coolDownAfter($this->codex(), 'stream disconnected before completion: '.self::USAGE_LIMIT, $this->jobStart()));
     }
 
     public function testTheSameTextFromAnotherProvidersAccountLeavesItAsItIs(): void
     {
-        self::assertNull($this->withoutAnyCooldown()->coolDownAfter(new Account(Provider::ClaudeCode, 'team'), self::USAGE_LIMIT));
+        self::assertNull($this->withoutAnyCooldown()->coolDownAfter(new Account(Provider::ClaudeCode, 'team'), self::USAGE_LIMIT, $this->jobStart()));
     }
 
     public function testTheRefreshTargetIsTheOneTheTokenRefreshConnectsTo(): void
@@ -127,6 +128,11 @@ final class CodexCliAccountErrorsTest extends TestCase
     private function codex(): Account
     {
         return new Account(Provider::Codex, 'team');
+    }
+
+    private function jobStart(): DateTimeImmutable
+    {
+        return new DateTimeImmutable('2026-12-24T09:50:00Z');
     }
 
     private function windows(string ...$accounts): AccountWindowsOnAClock

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\DecideRound;
 
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
@@ -33,6 +34,7 @@ use Intakt\Core\Review\Infrastructure\DiffHunks;
 use Intakt\Core\Review\Infrastructure\DiffPaths;
 use Intakt\Core\Review\Infrastructure\ScopedFindings;
 use Intakt\Core\Review\Infrastructure\SoughtName;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHandOffs;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
@@ -64,6 +66,7 @@ final readonly class DecidedRounds
         private RoundLedgerReading $judgedRounds,
         private ChangeDecision $decision,
         private ReviewRoundEnds $ends,
+        private BudgetHandOffs $handOffs,
         private ScopedFindings $scoped = new ScopedFindings(),
     ) {
         $this->roundDecision = new RoundDecision($verdicts, $judgedRounds, $decision);
@@ -173,8 +176,14 @@ final readonly class DecidedRounds
             $this->findings->lockChangeOf($locked);
 
             if (!$this->failedJudgings->isRecorded($locked->id()->toRfc4122()) && $this->findings->markJudged($locked)) {
-                $this->ledger->judgeDone($locked, $judged, $this->votesOf($locked, $judged));
+                $votes = $this->votesOf($locked, $judged);
+                $this->ledger->judgeDone($locked, $judged, $votes);
                 $this->recurringP1s->of($locked);
+
+                if (BudgetOutcome::Merge === $votes->budget) {
+                    $this->handOffs->queue($locked);
+                }
+
                 $this->rejected->send(...$settle);
                 $this->ends->ended($locked->id()->toRfc4122());
                 $recorded = true;

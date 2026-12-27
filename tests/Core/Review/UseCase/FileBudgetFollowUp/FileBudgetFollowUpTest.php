@@ -23,6 +23,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\BudgetFollowUpText;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\FollowUpNotFiled;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -53,9 +54,11 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(AttemptRecords::class)]
 #[CoversClass(LandingTurns::class)]
 #[CoversClass(ChangeLanded::class)]
+#[CoversClass(HandBudgetHeadToLandingHandler::class)]
 final class FileBudgetFollowUpTest extends KernelTestCase
 {
-    private const string PULL = 'https://github.com/acme/widgets/pull/7';
+    // Spelled as a forge may list it, because a round stores the address in lower case and landing compares the listed one.
+    private const string PULL = 'https://github.com/Acme/Widgets/pull/7';
 
     private LandingRig $rig;
 
@@ -65,10 +68,13 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private MockClock $clock;
 
-    public function testAThirdHeadRejectedWithAnUntaggedP1LandsAndFilesOneTaskWithEverythingOpenHoweverOftenItIsDelivered(): void
+    public function testAThirdHeadRejectedWithAnUntaggedP1LandsByItselfAndFilesOneTaskWithEverythingOpenHoweverOftenItIsDelivered(): void
     {
         $this->rejectedAtTheBudget();
-        $this->rig->hand('alpha', self::PULL, LandingRig::THIRD);
+        $this->review->list(self::PULL, LandingRig::THIRD);
+        $this->rig->world->pullHeads[self::PULL] = LandingRig::THIRD;
+
+        $this->deliverTheHandOffs();
         $this->rig->runQueuedJobs();
         $landed = $this->announced();
 
@@ -255,6 +261,14 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     private function demonstrated(int $head): Finding
     {
         return new Finding('S-'.$head, Severity::P1, sprintf('src/Part%d.php', $head), 3, null, sprintf('Part %d leaks.', $head), FixableBy::Developer, false, 'The task asks for it.', new Evidence('tests/LeakProbeTest.php', 'FAILURES!'), tags: [FindingTag::Security]);
+    }
+
+    // Only what the judging queued, so a head lands here only when Intakt itself hands it over.
+    private function deliverTheHandOffs(): void
+    {
+        foreach ($this->review->queuedHandOffs() as $handOff) {
+            $this->review->handOff($handOff, $this->rig->queue());
+        }
     }
 
     /**

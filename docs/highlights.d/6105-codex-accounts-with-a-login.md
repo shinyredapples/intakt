@@ -1,0 +1,2 @@
+## Symfony AI Platform
+| `FailoverPlatform` over the Codex accounts that have a login | a call to Codex fails over only among the listed accounts whose login file Intakt can read, and tier selection counts the same ones, so a listed account without a login no longer keeps the substitute out; no new Symfony AI feature | in progress | #6105 (part 2 of #6100), `src/Core/Ai/Infrastructure/AccountFailoverPlatform.php`, `src/Core/Ai/Infrastructure/TierPlatform.php` |
