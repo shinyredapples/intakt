@@ -34,6 +34,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
 use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobInput;
@@ -56,6 +57,7 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\ConsoleDisplay;
@@ -64,6 +66,7 @@ use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Application;
 use Symfony\Component\Console\Command\Command;
@@ -398,6 +401,7 @@ final class RunBuildJobCommandTest extends TestCase
             new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'),
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
+            new RejectedBuildLogin(new NoCooldowns(), new NullLogger()),
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([

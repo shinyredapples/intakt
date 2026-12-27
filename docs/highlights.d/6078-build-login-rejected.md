@@ -1,0 +1,2 @@
+## Symfony components
+| RateLimiter `fixed_window` after a login a build's vendor rejects | a 401 the job's login gateway saw cools the build's account for a minute and reports it once, so the next build signs in with another account; the same anchored window as every account cooldown, no new RateLimiter feature | in progress | #6078 (part 4 of #6074), `src/Core/Build/UseCase/RunBuildJob/RejectedBuildLogin.php`, `src/Core/Ai/Infrastructure/AccountCooldownWindows.php` |

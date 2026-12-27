@@ -60,12 +60,17 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             $ended = new JobEnd(JobCause::Exited, $script->run());
             $files->dumpFile($this->cli.'/vendor-requests', implode("\n", $proxy->requests()));
             $files->dumpFile($this->cli.'/proxy-output', $proxy->output());
-            $limit = new EgressLog()->limitIn($proxy->standardOutput());
+            $log = $proxy->standardOutput();
         } finally {
             $proxy->stop();
         }
 
-        return new JobResult($ended, new JobOutputDirectories($this->cli)->read($this->cli.'/output'), vendorLimit: $limit);
+        return new JobResult(
+            $ended,
+            new JobOutputDirectories($this->cli)->read($this->cli.'/output'),
+            vendorLimit: new EgressLog()->limitIn($log),
+            loginRejected: new EgressLog()->rejectsTheLoginIn($log),
+        );
     }
 
     private function keep(JobSpec $spec, Filesystem $files): void
@@ -88,7 +93,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
      */
     private function proxyEnvironment(JobSpec $spec): array
     {
-        $variables = new EgressProxyDefinition('intakt-egress-proxy')->of($spec, 'intakt-job')['Env'];
+        $variables = new EgressProxyDefinition()->of($spec, 'intakt-job', 'intakt-egress-proxy')['Env'];
         $environment = [];
 
         foreach (is_array($variables) ? $variables : [] as $variable) {

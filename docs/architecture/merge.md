@@ -166,7 +166,7 @@ The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBr
 
 1. It stores the attempt and records `landing_attempted` (the change, the head, the main commit it leaves, the identity), and queues the job that [finishes the landing](#after-main-moved), all in one transaction before the push.
 2. It calls `LandingBranches::moveMain()`, which pushes once and reads main back.
-3. It settles the attempt, records `head_landed` and gives the slot back in one transaction.
+3. It settles the attempt, records `head_landed` with each [due catch-up review](#a-due-catch-up-review), and gives the slot back, all in one transaction.
 
 A refusal settles the attempt too: `main_moved`, `head_moved`, `main_push_refused`, `not_fast_forward` or `unsigned_commits`.
 
@@ -228,6 +228,12 @@ Only a report the job sees within 5 minutes after Intakt recorded the landing (`
 A forge rate limit brings the job back at the reset. A failed call to the forge or the archive, a database error and a refused ledger line are retried every minute for an hour, and then reach the failure transport. The hour counts from `settled_at`, and from `recorded_at` while the attempt is open. A main that can be read and has not moved is asked again without a limit.
 
 When the attempt cannot be read again after a failure, the hour counts from the attempt as last read. A job that could not read its attempt at all does not know its age, so the transport's few retries decide.
+
+### A due catch-up review
+
+When a substitute reviewed the landed head, the landing makes the replaced reviewer's catch-up review due (#6072). `AttemptRecords::settle()` calls `Review\Contract\LandingCatchUps::recordDue()` right after it recorded `head_landed`, in the same transaction, whichever job settles. [Review rounds](review-rounds.md) says which `catch_up_due` lines that appends.
+
+When the ledger refuses such a line, `CatchUpNotRecorded` rolls `head_landed` back with it. Main has moved, but the attempt stays open, and the finishing job settles it again as after any refused ledger line. Running the catch-up review is not built yet (T66).
 
 ## The timed check
 

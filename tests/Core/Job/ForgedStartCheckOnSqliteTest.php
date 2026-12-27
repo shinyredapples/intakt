@@ -135,7 +135,7 @@ final class ForgedStartCheckOnSqliteTest extends KernelTestCase
             new JobContainers(
                 $engine,
                 new JobContainerDefinition(self::START_CHECK),
-                new EgressProxy($engine, new EgressProxyDefinition('intakt-egress-proxy'), new EgressLog(), $jobs, $fake->clock),
+                new EgressProxy($engine, new EgressProxyDefinition(), ShippedEgressProxyImage::on($engine), new EgressLog(), $jobs, $fake->clock),
                 $fake->clock,
             ),
             $jobs,

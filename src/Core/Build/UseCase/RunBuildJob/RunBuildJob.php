@@ -124,6 +124,7 @@ final readonly class RunBuildJob
         private IsolatedSessionLog $sessionLog,
         private BuildJobObserver $observer,
         private BuildStopRule $stopRule,
+        private RejectedBuildLogin $rejectedLogin,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -282,6 +283,8 @@ final readonly class RunBuildJob
             return new BuildJobOutcome(BuildVerdict::NoResult, log: self::REFUSED_OUTPUT);
         }
 
+        // Whatever the verdict, because the vendor refuses the login to the next build too.
+        $this->rejectedLogin->takeOutAfter($result, $job->login);
         $watch->recordTheStopShownIn($result->output);
 
         // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.

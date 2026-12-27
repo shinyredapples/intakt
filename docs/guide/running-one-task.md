@@ -60,6 +60,8 @@ So no command of the Developer can read the login or publish it. Intakt still lo
 
 While the job runs, at most an hour, the commands can use your account through the proxy. No real login has been tried yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
+If Claude rejects the login, the build usually fails. That account pauses for a minute and is reported once; a build started meanwhile uses another.
+
 ## Where it stops
 
 The command stops at the first step that fails. It prints the steps that passed, then the step that failed and why, and runs nothing after it. Nothing is retried: fix the cause and run the command again.
@@ -67,8 +69,8 @@ The command stops at the first step that fails. It prints the steps that passed,
 One check comes before every step: when the project has a `github` entry, `--remote` must be that GitHub repository's `https://github.com/<owner>/<name>` address. If it names anything else, the command stops before the first step: it prints why, reports no step, writes nothing to the ledger and exits with an error. Later, the push step also fails, with nothing pushed, when the mirror's git settings would send that address somewhere else (a `url.<base>.insteadOf` or `pushInsteadOf` rewrite, or a remote section named exactly like the address).
 
 - A step fails when, for example, GitHub cannot list the issues, the issue is not open, the Developer made no commit, the hand-back check refuses what came back, the checks fail, or the branch conflicts with main (then nothing is pushed).
-- When the Developer asks a question instead, the task stops at the build job: Intakt stores it, runs no later step and the command ends without error. A question holding the job's login fails the step, unstored.
-- When the task is labeled `bug` and misses one of its four parts (When, Today, Expected, Must keep working), the task also stops at the build job, after the clone and before the Developer runs: Intakt stores a question naming the missing parts, runs no later step and the command ends without an error ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
+- When the Developer asks a question instead, the task stops at the build job: Intakt stores it, runs no later step and the command ends without error.
+- When the task is labeled `bug` and misses one of its four parts (When, Today, Expected, Must keep working), the same happens before the Developer runs, with a question naming the missing parts ([writing a bug task](writing-a-good-task.md#writing-a-bug-task)).
 - When every step passes, the pull request is open and the command ends after the pull request step.
 - Run again while that pull request is open, also with another branch, it stops at the task step and names it. Once it is closed or merged, a new run goes on.
 

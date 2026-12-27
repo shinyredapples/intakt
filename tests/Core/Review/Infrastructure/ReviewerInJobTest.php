@@ -1641,7 +1641,7 @@ final class ReviewerInJobTest extends TestCase
     private function runTheScriptBesideItsProxy(JobSpec $spec): Process
     {
         $environment = [];
-        foreach ((array) new EgressProxyDefinition('intakt-egress-proxy')->of($spec, 'intakt-job')['Env'] as $variable) {
+        foreach ((array) new EgressProxyDefinition()->of($spec, 'intakt-job', 'intakt-egress-proxy')['Env'] as $variable) {
             [$name, $value] = explode('=', is_string($variable) ? $variable : '', 2) + ['', ''];
             $environment[$name] = $value;
         }
