@@ -6,14 +6,18 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
 use Intakt\Core\Merge\Contract\ChangeLanded;
+use Intakt\Core\Review\UseCase\RunReviewRound\LatestJudgedRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Review\UseCase\RunReviewRound\SpellingsOfChange;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 
 #[Group('persistence')]
+#[CoversClass(LatestJudgedRounds::class)]
 #[CoversClass(ReviewRounds::class)]
+#[CoversClass(SpellingsOfChange::class)]
 final class LatestDecidedRoundTest extends KernelTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
@@ -98,7 +102,7 @@ final class LatestDecidedRoundTest extends KernelTestCase
         $ofAnother = $this->judgedRound($fixture, self::ANOTHER_PULL);
         $at = $fixture->clock->now();
 
-        $ids = $fixture->transactions()->idsOfLatestJudgedAt('alpha', [
+        $ids = new LatestJudgedRounds($fixture->entities)->idsAt('alpha', [
             new ChangeLanded('alpha', self::ANOTHER_PULL, SampleIdentity::HEAD, $at),
             new ChangeLanded('alpha', self::OTHER_SPELLING, SampleIdentity::HEAD, $at),
             new ChangeLanded('alpha', self::PULL, str_repeat('0', 40), $at),
@@ -116,13 +120,13 @@ final class LatestDecidedRoundTest extends KernelTestCase
         // Cleared, because latestJudgedAt() would compare the address the loaded rounds had before the rename.
         $fixture->entities->clear();
         $landed = [new ChangeLanded('alpha', self::PULL, SampleIdentity::HEAD, $fixture->clock->now())];
-        $rounds = $fixture->transactions();
-        $ofTheOldSpelling = $rounds->idsOfLatestJudgedAt('alpha', $landed);
-        $alone = $rounds->latestJudgedAt('alpha', self::PULL, SampleIdentity::HEAD)?->id()->toRfc4122();
+        $latest = new LatestJudgedRounds($fixture->entities);
+        $ofTheOldSpelling = $latest->idsAt('alpha', $landed);
+        $alone = $fixture->transactions()->latestJudgedAt('alpha', self::PULL, SampleIdentity::HEAD)?->id()->toRfc4122();
 
         $canonical = $this->judgedRound($fixture);
 
-        self::assertSame([[$alone], [$canonical]], [$ofTheOldSpelling, $rounds->idsOfLatestJudgedAt('alpha', $landed)]);
+        self::assertSame([[$alone], [$canonical]], [$ofTheOldSpelling, $latest->idsAt('alpha', $landed)]);
     }
 
     // Judged on another pull request and written under an old spelling of this one, because only a round an older install stored apart (migration Version20261122100000 left it so) forms a second sequence whose id can be newer than the rounds judged after the clock went back.

@@ -17,7 +17,7 @@ use Intakt\Core\Review\Contract\LandedBudgetMerges;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Review\UseCase\RunReviewRound\LatestJudgedRounds;
 use Override;
 use Symfony\Component\Uid\Uuid;
 
@@ -28,7 +28,7 @@ final readonly class StoredBudgetMerges implements LandedBudgetMerges
         private Ledger $ledger,
         private LedgerPayloads $payloads,
         private EntityManagerInterface $entities,
-        private ReviewRounds $rounds,
+        private LatestJudgedRounds $latestRounds,
         private LandedChanges $landings,
     ) {
     }
@@ -112,7 +112,7 @@ final readonly class StoredBudgetMerges implements LandedBudgetMerges
      */
     private function decidedByOneOf(array $merging, string $project, array $landings): array
     {
-        $latest = $this->rounds->idsOfLatestJudgedAt($project, $landings);
+        $latest = $this->latestRounds->idsAt($project, $landings);
 
         return array_filter($landings, static fn (int $key): bool => isset($latest[$key], $merging[$latest[$key]]), ARRAY_FILTER_USE_KEY);
     }
