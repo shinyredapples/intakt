@@ -245,6 +245,7 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         $updated = $this->replaced($page, $this->publishedStreams().$olderRead);
 
         self::assertSame('Fix', $updated->filter('#review-path li.now')->text());
+        self::assertSame('Blocked: '.RoundReviewer::HEAD_REPLACED, $updated->filter('#round-'.$id.'-ending')->text());
     }
 
     public function testAnOpenPageOfAReplacedHeadPutsInTheFindingsStillToFixAsAReloadDoes(): void
