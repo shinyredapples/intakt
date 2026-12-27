@@ -37,6 +37,9 @@ final readonly class FinalAskReadiness
     }
 
     // A later round of the head that still runs may yet ask for changes, so an earlier approval does not speak for every review.
+    /**
+     * @phpstan-impure
+     */
     private function isNewestReviewOf(CommitId $head, ReviewRound $round): bool
     {
         $newest = array_find($this->rounds->ofEverySpelling($round->project(), $round->change()), static fn (ReviewRound $other): bool => $other->headHash() === $head->hash);

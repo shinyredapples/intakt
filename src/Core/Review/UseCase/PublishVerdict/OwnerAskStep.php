@@ -8,7 +8,7 @@ namespace Intakt\Core\Review\UseCase\PublishVerdict;
 enum OwnerAskStep
 {
     case Deferred;
-    // A reviewer asked for changes although the quorum approved.
+    // Apart from Deferred, because nothing on the forge ends it: a reviewer asked for changes although the quorum approved.
     case Outvoted;
     case Asking;
     case Asked;

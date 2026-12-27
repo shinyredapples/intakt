@@ -1037,7 +1037,7 @@ The success path is unchanged: the `judge` transition queues `PublishVerdict` (`
 
 Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the three hand-over recoveries, so one failure stops none of the others).
 
-`RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` whose request to the owner was put off is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until the owner is asked or has answered ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+`RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until the owner is asked ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and any other round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
 
@@ -1338,6 +1338,8 @@ It stays null when the forge took only an `Error` status for the round (a replay
 Neither an ask nor a decision on the listed head (a head not ready for the owner yet, a replacement head, or an ask the ledger never took) is `InReview`; an ask the owner has not answered is `WaitingOnYou`.
 
 Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
+
+A decision without an ask counts only once a review of that head is published as `pending`, so an answer on a replacement head never uses the review of the head before.
 
 For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
 

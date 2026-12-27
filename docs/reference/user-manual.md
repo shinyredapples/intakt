@@ -2560,9 +2560,11 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
-You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about. The wait holds no build slot, and nothing approves on a timer.
+Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
 
-A publication that is tried again posts only the comments that are not on the pull request yet; when the protected paths it finds differ from the earlier try's, it posts the new list as an ask of its own (the earlier ask stays), and that new list is the one the `owner_asked` event records.
+You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
+
+A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found.
 
 A protected file name that would show a secret is never posted: Intakt then posts no comment at all and the status is `error` with "Intakt could not publish its review of this head.".
 

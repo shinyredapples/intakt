@@ -55,15 +55,16 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 **Asking the owner for a protected head.** The owner is asked once per head, and only when nothing but that approval is missing (plan task T64). `OwnerAsk::$step` says where an approved head stands:
 
 - `deferred`: not ready yet. The review comment goes out with a `pending` status, `Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.` There is no request and no ledger line.
+- `outvoted`: the quorum approves, but a reviewer asks for changes, so the owner is not asked. A later round of the head without that objection, or a new head, goes on. The description is `Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.`
 - `asking`: ready now, so this publication carries the request.
 - `asked`: the ledger holds the head's request, also when the owner's approval was withdrawn since. No second request is posted.
 - `answered`: the owner decided on the head before any request, so none is posted. An early approval withdrawn before any request makes the head `asking` once it is ready.
 
-`FinalAskReadiness::isReachedBy()` decides readiness. This round is the newest of its head in any state, CI on exactly this head succeeded, and `HeadConflicts::mergesIntoMain()` says that the open pull request stands at this head, goes into the default branch and merges. An answer the forge does not give counts as not ready.
+`FinalAskReadiness::isReachedBy()` decides readiness. This round is the newest of its head in any state (read again after the forge answered, so a review that started meanwhile holds the request), CI on exactly this head succeeded, and `HeadConflicts::mergesIntoMain()` says that the open pull request stands at this head, goes into the default branch and merges. An answer the forge does not give counts as not ready.
 
-The reviews approve when the round's decision under the project's quorum does. A reviewer without a verdict that leaves no quorum gives an `error` status and no request; where the quorum is met without it, the owner is asked. No timer approves anything.
+Every review must approve, not only the quorum (`LoopPublication::$isOutvoted`). A reviewer without a verdict that leaves no quorum gives an `error` status and no request; where the quorum is met without it, the owner is asked. No timer approves anything.
 
-A deferred head is looked at again every five minutes by [the publication's retry](review-flow.md), which writes nothing while the head stays unready. The wait is these ledger lines and the round's row alone, so it holds no build slot.
+A `deferred`, `outvoted` or `answered` head is looked at again every five minutes by [the publication's retry](review-flow.md). It writes the status only when GitHub shows another description, so an early answer, or its withdrawal, is shown at the next look. The wait is these ledger lines and the round's row alone, so it holds no build slot.
 
 A handed-over head without protected paths needs the owner only when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97).
 
@@ -83,13 +84,13 @@ Each path has control characters and backslashes spelled out (`addcslashes`), in
 
 Since #4609, the open P2 section of a split approval (`PublishedVerdict::$openFindings`) stays unchanged on a protected head too, like the review comment.
 
-`GitHubForge::publishVerdict()` posts the review comment (marker `<!-- intakt-verdict: <round id> -->`), then each part of the ask as a comment of its own ending with `<!-- intakt-owner-ask: <head> <digest> part <n> -->`, where the digest is the SHA-256 of the JSON list of all the ask's parts, each posted only when no comment of this App ends with its marker, and then the status.
+`GitHubForge::publishVerdict()` posts the review comment (marker `<!-- intakt-verdict: <round id> -->`), then each part of the ask as a comment of its own ending with `<!-- intakt-owner-ask: <head> part <n> -->`, each posted only when no comment of this App ends with its marker, and then the status.
 
-The marker names the head and not the round, so a later round of the head finds a request whose ledger line failed.
+The marker names the head, not the round or the text. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again.
 
 The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules; a hit is `ReviewTextHoldsSecret`, so nothing is posted and the handler publishes only the `error` status.
 
-A retry whose review comment is already on the pull request still posts an ask the earlier try did not carry (its protected answer changed in between), a part an earlier try did not reach, and, when the protected paths changed between the tries, the whole changed ask under new markers, so the comments show the paths the `owner_asked` line records. `ForgeWrites::publishVerdict()` returns whether the forge wrote: `false` when no GitHub App is configured.
+A retry whose review comment is already on the pull request still posts an ask the earlier try did not carry (its protected answer changed in between) and a part an earlier try did not reach. When the protected paths read differently between the tries, the posted parts stay and the `owner_asked` line records the paths of the try that wrote it. `ForgeWrites::publishVerdict()` returns whether the forge wrote: `false` when no GitHub App is configured.
 
 It also returns `false`, with nothing written, when the pull request is merged or closed by the time of the publication ([A closed pull request](review-flow.md#a-closed-pull-request)), so no `owner_asked` line is appended either.
 
@@ -127,9 +128,9 @@ Tests: `PublishVerdictTest` (group `persistence`: a handed-over pull request in 
 
 It also covers a head decided before the hand-over published once recognized, an unchanged head handed over before publications were queued published on the next tick, the lookup left to a worker, no round, only the round of the listed head also when another spelling numbers its rounds higher, a listed head not yet decided, a protected file name holding a secret, and a retry whose protected paths changed.
 
-`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a missing reviewer, a dependency bot's head, an ordinary head and a free build slot during the wait. `FinalAskReadsTest` covers the two GitHub reads behind it.
+`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head, an ordinary head and a free build slot during the wait. `FinalAskReadsTest` covers the two GitHub reads behind it.
 
-Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask changed, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
+Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
 
 `ChangesHandedToIntaktTest`: one `PublishHandedOverChange` per recognized pull request, none for one not handed over, one for a pull request handed over before publications were queued, none when its queued line is in another letter case or the hand-over is of another project.
 

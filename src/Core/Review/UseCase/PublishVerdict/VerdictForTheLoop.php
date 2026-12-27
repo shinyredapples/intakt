@@ -127,14 +127,6 @@ final readonly class VerdictForTheLoop
     /**
      * @param list<PanelVerdict> $votes
      */
-    private function anySeatAsksForChanges(array $votes): bool
-    {
-        return array_any($votes, static fn (PanelVerdict $vote): bool => Decision::Changes === $vote->verdict->verdict);
-    }
-
-    /**
-     * @param list<PanelVerdict> $votes
-     */
     private function noSeatVoted(array $votes): bool
     {
         return array_all($votes, static fn (PanelVerdict $vote): bool => Decision::Blocked === $vote->verdict->verdict);
@@ -160,6 +152,14 @@ final readonly class VerdictForTheLoop
         $summary = sprintf('%d of %d Code reviewers approve; findings to act on: %d.', $approvals, count($votes), count($act));
 
         return new LoopReviewComment($round->identity()->commits->head, $decision, $act, $summary, $this->openP2sOf($act, $judged->openP2s ?? new FindingIds()), $this->outcomesOf($round, $votes));
+    }
+
+    /**
+     * @param list<PanelVerdict> $votes
+     */
+    private function anySeatAsksForChanges(array $votes): bool
+    {
+        return array_any($votes, static fn (PanelVerdict $vote): bool => Decision::Changes === $vote->verdict->verdict);
     }
 
     // Read from the act list the comment shows, because the judge step recorded the ids from the same merged list, so each open P2 is its entry with its own text.
