@@ -14,7 +14,7 @@ final readonly class OpenFindingsWrite
     public const string TABLE = 'github_open_findings_write';
 
     public function __construct(
-        // The publication's review token, at most 128 characters (ReviewToken).
+        // 128 characters, because ReviewToken allows no more.
         #[ORM\Id]
         #[ORM\Column(length: 128)]
         private string $token,

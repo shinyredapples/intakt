@@ -211,7 +211,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         self::assertSame('text_rewritten', $this->latestRound()['stale_cause']);
     }
 
-    // As after an upgrade from a release that kept no record of its writes.
+    // The record is deleted, because a release before it left sections without one.
     public function testASectionWithoutARecordOfItsWriteWithdrawsTheApproval(): void
     {
         $this->approveOnASplitVote();
@@ -341,7 +341,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         return new Verdict(Decision::Approve, [], [], [])->provedBy(ApprovalProof::CheckoutRead);
     }
 
-    // The queued reviewers, the judging and the publication of the round the last tick started, in the order the workers run them.
+    // Delivered by hand in the order the workers run them, because no worker consumes the in-memory queue.
     private function review(VerdictPerRole $vendor): void
     {
         $judged = count($this->fixture->judgings());

@@ -8,7 +8,7 @@ use Doctrine\DBAL\DriverManager;
 use Intakt\Plugin\GitHubForge\Domain\OpenFindingsWrite;
 use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
 
-// The one table in memory, for forge tests that run without the install's database.
+// In memory, because most forge tests run without the install's database.
 final readonly class OpenFindingsWriteTable
 {
     public static function inMemory(): StoredOpenFindingsWrites

@@ -7,6 +7,6 @@ namespace Intakt\Plugin\Forge\Contract;
 // What Intakt's own open findings section replaced, so a description that differs from the reviewed one only by that section can be told from an edit.
 interface OpenFindingsWrites
 {
-    // The description Intakt found when the publication under this token wrote exactly the given one; null for any other description, a single changed byte included.
+    // Null unless the publication under this token wrote exactly the given description, because a single byte a person changed must count as an edit.
     public function descriptionBefore(string $token, string $written): ?string;
 }

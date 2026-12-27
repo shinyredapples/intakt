@@ -11,7 +11,7 @@ final readonly class WatchedTask
 {
     public function __construct(
         public string $text,
-        // The title and description the text was built from, null when they stay out of it.
+        // Kept beside the text, because the stale check compares the description with the one Intakt wrote; null when the author is not trusted, so neither is read.
         public ?ChangeText $published = null,
     ) {
     }
