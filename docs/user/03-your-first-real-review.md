@@ -85,7 +85,7 @@ Before starting a review, the watcher checks the size of the whole change. It co
 
 If you change your mind, the **Stop** button beside the title asks the running reviewers to stop. On a phone, Stop sits under the review path. Press it twice: the first press asks you to confirm.
 
-On a pull request, a newer push ends the round as well. A page you left open then says **Blocked** and its Stop goes away, without a reload. In the Full record, a reviewer still at work keeps its **Stop this reviewer** button until it ends. If an open page still shows **Stop** after its round ended in another way, or **Stop this reviewer** after that reviewer finished, a press stops nothing.
+On a pull request, a newer push also ends the round. An open page then says **Blocked** and its Stop goes away, without a reload. In the Full record, a reviewer still at work keeps **Stop this reviewer** until it ends. On a page left open after its round ended in another way, or its reviewer finished, a press stops nothing.
 
 ## When the owl is done
 
