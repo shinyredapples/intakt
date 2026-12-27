@@ -41,6 +41,7 @@ use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Merge\UseCase\Land\TurnPush;
 use Intakt\Core\Review\Contract\LandingCatchUps;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -242,7 +243,7 @@ final class LandingRig implements MessageBusInterface
 
     public function readiness(): LandingReadiness
     {
-        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots());
+        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new WatchedHeads($this->ledger));
     }
 
     public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler
