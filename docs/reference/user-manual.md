@@ -2175,7 +2175,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   If one of your reviews of that version is dismissed, every approval you gave there up to that review no longer counts, also one Intakt already recorded, and the pull request waits on you again if it did before. Approve again. Recorded as `owner_approvals_voided`. A recorded send-back stays until you approve.
 
-  The label and the board stop waiting on you in the pass that records your decision. A send-back of a pull request Intakt built lets [`intakt:build:rework`](#reworking-a-sent-back-pull-request) build again with your note, also when CI is green and every review approved. Nothing starts that command on its own yet. For a pull request the Maintainer's App opened, [`intakt:maintainer:sent-back`](#printing-the-pull-requests-sent-back-to-the-maintainer) prints your note. On any other pull request a send-back is only recorded.
+  The label and the board stop waiting on you in the pass that records your decision. A send-back of a pull request Intakt built lets [`intakt:build:rework`](#reworking-a-sent-back-pull-request) build again with your note, also when CI is green and every review approved. Nothing starts that command on its own yet. For a pull request the Maintainer's App opened, [`intakt:maintainer:sent-back`](#printing-the-pull-requests-sent-back-to-the-maintainer) prints your note. On any pull request, [landing](#landing-approved-heads) refuses a head you sent back.
 
   Intakt never writes that approval for you. It refuses to post a GitHub comment or review that starts with `approve <full commit id>` or `changes <full commit id>`, and any GitHub review that approves or requests changes. It can still show you the words to write.
 
@@ -4245,9 +4245,9 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 Each project has one landing slot. When it is free, a head Intakt [marked as a blocker](#the-blocker-label) takes it first, otherwise the oldest head that is ready to land; the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). When everything below passes, Intakt moves main to exactly that head.
 
-Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not edited since you handed it over and still targets main at that head, and main did not move.
+Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not edited since you handed it over and still targets main at that head, you did not send that head back, and main did not move.
 
-When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off` or a draft set in between still stops the landing.
+When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off`, a draft or your send-back in between still stops the landing.
 
 A head that passes has main merged into its branch; one that already holds main needs no merge. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 
@@ -4258,9 +4258,10 @@ These heads are refused, and nothing is pushed:
 - `branch_unavailable`: the pull request comes from another repository.
 - `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself; Intakt will merge such pull requests later.
 - `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
+- `owner_sent_back`: your newest recorded [decision on that head](#reviewing-a-branch) is a send-back, or you sent back the head Intakt merged main into to make it. To land it after all, approve the commit the pull request shows now, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over. After Intakt pushed its merge, that commit is the merge; an approval of the commit before it is not recorded.
 - `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.
 
-After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused.
+After the push, CI runs once more on the merged commit and the slot waits for it, looking again every minute until the 20-minute wait ceiling. Failed CI gives the slot back as `merged_head_ci_failed`. Cancelled CI (`ci_not_green`), or a task or pull request that changed after the push, is refused. So is a head you send back while CI runs: as `owner_sent_back` once a watcher pass recorded it for that head or its merge, otherwise as `pull_request_edited`.
 
 With green CI, Intakt checks the merged commit against your `protected_paths` list once more. When you protected a path while CI ran and restarted Intakt, a head that changes it is refused as `protected_paths`, and main stays where it is. The merge is on the branch by then.
 
@@ -4278,7 +4279,7 @@ The branch is deleted only while it still points at the archived commit. GitHub 
 
 If Intakt does not see GitHub report the merge within 5 minutes, the branch stays, also when the report comes later, and the pull request gets one comment naming the head that landed.
 
-When the head does not land after the push to its branch, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it; past the [review size limit](#the-review-size-limit), it goes to the Maintainer instead. When the task or pull request changed before the push, the merge never reaches the branch.
+When the head does not land after the push to its branch, the merge stays on the branch and is reviewed like any new head, unless a newer push replaced it; past the [review size limit](#the-review-size-limit), it goes to the Maintainer instead. If you sent the head back, the merge cannot land either until you approve it. When the task or pull request changed before the push, the merge never reaches the branch.
 
 `merge_not_published` means Intakt could not confirm the push: the branch refused it, or its answer was lost. The merge is then usually not on the branch. If it did arrive, it is reviewed like any new head, or goes to the Maintainer when it is past the review size limit.
 
