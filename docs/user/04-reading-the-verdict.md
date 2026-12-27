@@ -42,15 +42,15 @@ A loop change then shows the `intakt/review` error starting "Review cycles used 
 
 ## The list To fix
 
-On the main view, each row is one thing to change. It sits in its urgency's group and shows only the finding's short title, with a symbol for its kind (security, logic, no test, tidy-up or other), and the place. A finding recorded before titles and kinds were kept shows its first sentence and no symbol. On a desktop the three groups stand side by side; on a phone they stack, Urgent first. An empty group says "None". Press a row to open the finding's own page: the whole text, where it sits (the file as a few lines with the finding's line marked, or with no line marked and "Line not recorded" when the line is not known, and any code the reviewer quoted, as written; Intakt keeps no copy of the code itself), who reported it and how serious each reviewer found it, and the owl's call. **Back to the review** returns to the list.
+On the main view, each row is one thing to change. It sits in its urgency's group and shows only the finding's short title, with a small symbol for its kind (security, logic, no test, tidy-up or other), and the place. A finding recorded before titles and kinds were kept shows its first sentence and no symbol. On a desktop the three groups stand side by side; on a phone they stack, Urgent first. A group with nothing in it says "None". Press a row to open the finding's own page: the whole text, where it sits (the file as a few lines with the finding's line marked, or with no line marked and "Line not recorded" when the line is not known, and any code the reviewer quoted, as written; Intakt keeps no copy of the code itself, so it shows none), who reported it and how serious each reviewer found it, and the owl's call. **Back to the review** returns to the list.
 
 ![Five finding cards from the list To fix: F1, P1, the discount check changed from "amount >= 100" to "amount > 100", at src/discount.js:3, also reported as F6, Fix now; F2, P1, command injection through customerName and execSync, at src/report.js:4, also reported as F5 and F7, Fix now; F3 and F4, P2, new functions without tests; F8, P3, a base charge written twice in src/shipping.js:6, Fix now](../assets/guide/findings.webp)
 
 The **Full record** lists the same findings as cards. Read a card from left to right:
 
 1. **The urgency.** P1 must be fixed, P2 should be, P3 is a small remark.
-2. **The id,** such as F1. It names this problem for the rest of the review.
-3. **The text.** What is wrong, and often how to fix it.
+2. **The id,** such as F1. It names the problem for the whole review.
+3. **The text.** What is wrong, often with a fix.
 4. **The place,** a file and a line, such as `src/discount.js:3`.
 5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once.
 6. **The owl's call,** in plain words: **Fix now**.
@@ -61,7 +61,7 @@ Start with the P1 cards.
 
 Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
 
-A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
+A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
 
 A finding that only says a PHP name, a file or a test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it no longer counts.
 
@@ -93,7 +93,7 @@ From the second reviewed commit, an approval beside a request for only P2 or P3 
 
 A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged P1 a test proved goes to the Maintainer. Otherwise Intakt lines it up to merge by itself, or sends it back if it can't. Once landed, its open findings become one follow-up.
 
-To stop it, comment `changes <sha>`. A comment or an edit Intakt has not read yet stops it too.
+To stop it, comment `changes <sha>`; any comment or edit Intakt has not read stops it too.
 
 ## The rest of the page
 

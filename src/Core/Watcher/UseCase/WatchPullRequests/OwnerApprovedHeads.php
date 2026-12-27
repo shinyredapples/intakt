@@ -31,7 +31,7 @@ final readonly class OwnerApprovedHeads
     ) {
     }
 
-    // True once the decision was read and recorded in this pass; false when it was read before at this update time or waits for a busy lock.
+    // True only once this pass read and recorded the decision, because the caller marks the head read by it and a decision that waits for a busy lock is known to nobody yet.
     /**
      * @throws ChangeNotFound
      * @throws ForgeRateLimited

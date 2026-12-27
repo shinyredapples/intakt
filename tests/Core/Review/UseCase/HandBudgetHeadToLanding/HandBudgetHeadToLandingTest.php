@@ -407,7 +407,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->review = new RoundFixture(self::getContainer());
     }
 
-    // The forge stamps the comment and the label a second after the round records its publication, and the watcher reads both a minute later.
+    // The forge's time lies a second after the publication, because the label is written after the round records it, and the watcher reads both a minute later.
     private function readByTheWatcherAfterItsVerdict(): void
     {
         $this->publishedAtTheBudget();

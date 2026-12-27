@@ -38,7 +38,7 @@ final class ListedHeadsTest extends KernelTestCase
 
     public function testTheLastReadNamesThePullRequestAsTheForgeListsItWhateverSpellingIsAsked(): void
     {
-        $listed = $this->openAt('10:00:00.250000');
+        $listed = $this->openAt('+250 milliseconds');
         $this->seen->record('alpha', [$listed], null);
 
         $read = $this->lastRead(strtolower(self::PULL));
@@ -49,29 +49,29 @@ final class ListedHeadsTest extends KernelTestCase
 
     public function testAListedPullRequestNobodyReadTheCommentsOfDoesNotCoverTheOwnersDecision(): void
     {
-        $this->seen->record('alpha', [$this->openAt('10:00:00')], null);
+        $this->seen->record('alpha', [$this->openAt('+0 seconds')], null);
 
         self::assertFalse($this->lastRead()->coversTheOwnersDecision());
     }
 
     public function testAReadCoversTheOwnersDecisionUntilAListingShowsALaterUpdate(): void
     {
-        $this->seen->record('alpha', [$this->openAt('10:00:00')], null);
-        $this->seen->markOwnerRead('alpha', $this->openAt('10:00:00'));
+        $this->seen->record('alpha', [$this->openAt('+0 seconds')], null);
+        $this->seen->markOwnerRead('alpha', $this->openAt('+0 seconds'));
         $covered = [$this->lastRead()->coversTheOwnersDecision()];
 
-        $this->seen->record('alpha', [$this->openAt('10:00:01')], null);
+        $this->seen->record('alpha', [$this->openAt('+1 second')], null);
         $covered[] = $this->lastRead()->coversTheOwnersDecision();
 
         self::assertSame([true, false], $covered);
     }
 
-    // A pass can end after another worker's newer listing, and then it read less than the row shows.
+    // Forced, because a pass can end after another worker's newer listing, and then it read less than the row shows.
     public function testAReadOfAnOlderUpdateThatEndsAfterTheNextListingCoversNothing(): void
     {
-        $this->seen->record('alpha', [$this->openAt('10:00:01')], null);
+        $this->seen->record('alpha', [$this->openAt('+1 second')], null);
 
-        $this->seen->markOwnerRead('alpha', $this->openAt('10:00:00'));
+        $this->seen->markOwnerRead('alpha', $this->openAt('+0 seconds'));
 
         self::assertFalse($this->lastRead()->coversTheOwnersDecision());
     }
@@ -79,12 +79,12 @@ final class ListedHeadsTest extends KernelTestCase
     // An update time holds whole seconds on GitHub, so a push can share it with a comment on the head before.
     public function testAReadOfOneHeadNeverCountsForAnotherHeadWithTheSameUpdateTime(): void
     {
-        $this->seen->record('alpha', [$this->openAt('10:00:00')], null);
-        $this->seen->markOwnerRead('alpha', $this->openAt('10:00:00'));
+        $this->seen->record('alpha', [$this->openAt('+0 seconds')], null);
+        $this->seen->markOwnerRead('alpha', $this->openAt('+0 seconds'));
 
-        $this->seen->record('alpha', [$this->openAt('10:00:00', 'b')], null);
+        $this->seen->record('alpha', [$this->openAt('+0 seconds', 'b')], null);
         $covered = [$this->lastRead()->coversTheOwnersDecision()];
-        $this->seen->markOwnerRead('alpha', $this->openAt('10:00:00'));
+        $this->seen->markOwnerRead('alpha', $this->openAt('+0 seconds'));
         $covered[] = $this->lastRead()->coversTheOwnersDecision();
 
         self::assertSame([false, false], $covered);
@@ -92,7 +92,7 @@ final class ListedHeadsTest extends KernelTestCase
 
     public function testAReadBeganAtOrAfterAMomentOnlyWhenItsListingDid(): void
     {
-        $this->seen->record('alpha', [$this->openAt('10:00:00')], null);
+        $this->seen->record('alpha', [$this->openAt('+0 seconds')], null);
         $never = $this->lastRead();
         $this->seen->markListed('alpha', new DateTimeImmutable('2026-11-01T10:05:00+00:00'));
 
@@ -112,9 +112,9 @@ final class ListedHeadsTest extends KernelTestCase
         $this->seen = new SeenListings($this->entities, new LockFactory(new InMemoryStore()));
     }
 
-    private function openAt(string $time, string $head = 'a'): OpenChange
+    private function openAt(string $later, string $head = 'a'): OpenChange
     {
-        return new OpenChange(new ChangeId(self::PULL), new CommitId(str_repeat($head, 40)), new DateTimeImmutable('2026-11-01T'.$time.'+00:00'));
+        return new OpenChange(new ChangeId(self::PULL), new CommitId(str_repeat($head, 40)), new DateTimeImmutable('2026-11-01T10:00:00+00:00')->modify($later));
     }
 
     private function lastRead(string $change = self::PULL): LastRead
