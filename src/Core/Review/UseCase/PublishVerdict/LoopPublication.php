@@ -13,6 +13,8 @@ final readonly class LoopPublication
     public function __construct(
         public PublishedVerdict $verdict,
         public OwnerFindings $ownerFindings,
+        // Beside the verdict, because a quorum can approve over a reviewer that asked for changes, and the owner is asked only once none does.
+        public bool $isOutvoted = false,
     ) {
     }
 }

@@ -5,10 +5,21 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 // Where an approved head that needs the owner stands, because only one publication of the head carries the request: docs/design/05-architecture/08-merge.md
-enum OwnerAskStep: string
+enum OwnerAskStep
 {
-    case Deferred = 'deferred';
-    case Asking = 'asking';
-    case Asked = 'asked';
-    case Answered = 'answered';
+    case Deferred;
+    // A reviewer asked for changes although the quorum approved.
+    case Outvoted;
+    case Asking;
+    case Asked;
+    case Answered;
+
+    // Until a request of the head is recorded, because CI, a review, main or the owner's own decision can change what its status says at any time and no event tells it.
+    public function isLookedAtAgain(): bool
+    {
+        return match ($this) {
+            self::Deferred, self::Outvoted, self::Answered => true,
+            self::Asking, self::Asked => false,
+        };
+    }
 }

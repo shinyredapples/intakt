@@ -44,7 +44,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
     // Public, because GitHubPublishedAnswers finds a posted verdict comment by the same marker.
     public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
-    private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
+    private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s part %d -->';
     private const string JSON = 'application/vnd.github+json';
     private const string DIFF = 'application/vnd.github.diff';
     private const string RAW = 'application/vnd.github.raw+json';
@@ -183,15 +183,14 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
     }
 
-    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; it names the head and not the round, so a later round of the head finds an ask whose record failed instead of asking again; and it names a digest of the whole ask, so a retry whose protected paths changed posts the ask it records instead of finding the old one.
+    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; it names the head and not the round, so a later round of the head finds an ask whose record failed instead of asking again. It names nothing of the text, because a retry can read other protected paths than the earlier try (an unreadable mirror that recovered), and the owner is still asked once.
     /**
      * @return array<string, list<string>>
      */
     private function askPartsOf(PublishedVerdict $verdict): array
     {
         $asks = [...$verdict->ownerAsks];
-        $digest = hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
-        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->head->hash, $digest, $part + 1), array_keys($asks));
+        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->head->hash, $part + 1), array_keys($asks));
 
         return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
     }

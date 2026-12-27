@@ -27,13 +27,13 @@ final readonly class FinalAskReadiness
     ) {
     }
 
-    // The merge read last, because it also confirms that the pull request is open at this head, which a push during the slower CI read would change.
+    // The merge read last on the forge, because it also confirms that the pull request is open at this head, which a push during the slower CI read would change. The rounds read again after it, because a review of the head can start during those reads; one that starts later starts after the owner is asked, as on any head that waits.
     /**
      * @throws ChangeNotFound
      */
     public function isReachedBy(ReviewRound $round, CommitId $head): bool
     {
-        return $this->isNewestReviewOf($head, $round) && $this->passesOnTheForge($round, $head);
+        return $this->isNewestReviewOf($head, $round) && $this->passesOnTheForge($round, $head) && $this->isNewestReviewOf($head, $round);
     }
 
     // A later round of the head that still runs may yet ask for changes, so an earlier approval does not speak for every review.

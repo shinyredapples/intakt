@@ -15,6 +15,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
+use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -135,11 +136,20 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     {
         $head = $this->listedHeadOf($project, $change);
 
-        return match (null === $head ? null : $this->heads->protectedAskStateAt($project, $change, $head)) {
+        return match (null === $head ? null : $this->ownerStateOn($project, $change, $head)) {
             ProtectedAskState::Approved => ReviewStatus::Approved,
             ProtectedAskState::SentBack => ReviewStatus::WithBuilder,
             ProtectedAskState::Open => ReviewStatus::WaitingOnYou,
             null => ReviewStatus::InReview,
         };
+    }
+
+    // An ask proves that this head was reviewed; a decision without one counts only once a review of this head was published, because the owner may decide on a replacement head while only the head before it has a review.
+    private function ownerStateOn(string $project, string $change, string $head): ?ProtectedAskState
+    {
+        $state = $this->heads->protectedAskStateAt($project, $change, $head);
+        $isReviewed = null !== $state && ($this->heads->protectedAskAt($project, $change, $head) instanceof ProtectedAsk || HeadStatus::Pending === $this->rounds->publicationAt($project, $change, new CommitId($head))?->status());
+
+        return $isReviewed ? $state : null;
     }
 }

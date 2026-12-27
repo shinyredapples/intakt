@@ -19,7 +19,6 @@ use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommentBodies;
-use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
@@ -31,6 +30,7 @@ final readonly class OwnerAsks
     private const string PROTECTED = 'Intakt approves this head; it touches protected paths and waits for the owner.';
     private const string BOT = 'Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
     private const string DEFERRED = 'Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
+    private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
 
     public function __construct(
@@ -50,8 +50,9 @@ final readonly class OwnerAsks
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    public function askFor(ReviewRound $round, PublishedVerdict $verdict): ?OwnerAsk
+    public function askFor(ReviewRound $round, LoopPublication $publication): ?OwnerAsk
     {
+        $verdict = $publication->verdict;
         if (HeadStatus::Success !== $verdict->status || null === $verdict->comment || !$this->handed->isHandedToIntakt($round->project(), $round->change())) {
             return null;
         }
@@ -62,19 +63,19 @@ final readonly class OwnerAsks
             return null;
         }
 
-        $step = $this->stepOf($round, $verdict->head);
+        $step = $this->stepOf($round, $publication);
         $asks = OwnerAskStep::Asking === $step ? $this->text->of($verdict->head, $changes, $cause) : new CommentBodies();
 
         // Pending, never success, so Intakt's status cannot stand in for the owner's approval.
         return new OwnerAsk($changes, $cause, $step, new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, $asks, $verdict->openFindings));
     }
 
-    // For a head whose approval the forge shows without a request, also one whose early approval the owner withdrew before any request, because nothing else would ever ask about it.
+    // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status.
     public function isStillOwedFor(ReviewRound $round): bool
     {
         return HeadStatus::Pending === $round->publishedStatus()
             && !$round->hasStaleVerdicts()
-            && !$this->heads->protectedAskStateAt($round->project(), $round->change(), $round->identity()->commits->head->hash) instanceof ProtectedAskState;
+            && !$this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash) instanceof ProtectedAsk;
     }
 
     /**
@@ -102,15 +103,18 @@ final readonly class OwnerAsks
         return $this->authorship->isCreatedByDependencyBot(new ChangeId($round->change())) ? OutcomeCause::DependencyBot : null;
     }
 
-    // The ledger before the forge, because a head already asked about or answered needs no read, and an approval withdrawn after the request must not ask a second time.
+    // The ledger before the forge, because a head already asked about or answered needs no read, and an approval withdrawn after the request must not ask a second time. A reviewer that gave no verdict holds nothing, because the decision then stays the owner's.
     /**
      * @throws ChangeNotFound
      */
-    private function stepOf(ReviewRound $round, CommitId $head): OwnerAskStep
+    private function stepOf(ReviewRound $round, LoopPublication $publication): OwnerAskStep
     {
+        $head = $publication->verdict->head;
+
         return match (true) {
             $this->heads->protectedAskAt($round->project(), $round->change(), $head->hash) instanceof ProtectedAsk => OwnerAskStep::Asked,
             $this->heads->protectedAskStateAt($round->project(), $round->change(), $head->hash) instanceof ProtectedAskState => OwnerAskStep::Answered,
+            $publication->isOutvoted => OwnerAskStep::Outvoted,
             $this->readiness->isReachedBy($round, $head) => OwnerAskStep::Asking,
             default => OwnerAskStep::Deferred,
         };
@@ -120,6 +124,7 @@ final readonly class OwnerAsks
     {
         return match ($step) {
             OwnerAskStep::Deferred => self::DEFERRED,
+            OwnerAskStep::Outvoted => self::OUTVOTED,
             OwnerAskStep::Answered => self::ANSWERED,
             OwnerAskStep::Asking, OwnerAskStep::Asked => OutcomeCause::DependencyBot === $cause ? self::BOT : self::PROTECTED,
         };

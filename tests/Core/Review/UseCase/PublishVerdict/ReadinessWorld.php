@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -41,6 +42,10 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
 
     public ?ForgeReadFailed $authorUnanswered = null;
 
+    // Runs during the merge read, so a test can start a review between the two looks at the rounds.
+    /** @var ?Closure(): void */
+    public ?Closure $duringMergeRead = null;
+
     /** @var list<string> */
     public array $reads = [];
 
@@ -66,6 +71,9 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
     public function mergesIntoMain(string $project, ChangeId $change, CommitId $head): bool
     {
         $this->reads[] = 'merge';
+        if ($this->duringMergeRead instanceof Closure) {
+            ($this->duringMergeRead)();
+        }
 
         return null === $this->mergeUnanswered ? $this->merges : throw $this->mergeUnanswered;
     }

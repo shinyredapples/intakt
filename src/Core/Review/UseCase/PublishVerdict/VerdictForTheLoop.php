@@ -116,12 +116,20 @@ final readonly class VerdictForTheLoop
             ? new PublishedVerdict($head, HeadStatus::Success, 'Intakt approves this head.', $comment->text(), $this->tokenOf($round), new CommentBodies(), $comment->openP2Section())
             : new PublishedVerdict($head, HeadStatus::Failure, 'Intakt asks for changes on this head.', $comment->text(), $this->tokenOf($round));
 
-        return new LoopPublication($verdict, $comment->ownerFindings());
+        return new LoopPublication($verdict, $comment->ownerFindings(), $this->anySeatAsksForChanges($votes));
     }
 
     private function unreviewed(ReviewRound $round): PublishedVerdict
     {
         return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, self::UNREVIEWED, null, $this->tokenOf($round));
+    }
+
+    /**
+     * @param list<PanelVerdict> $votes
+     */
+    private function anySeatAsksForChanges(array $votes): bool
+    {
+        return array_any($votes, static fn (PanelVerdict $vote): bool => Decision::Changes === $vote->verdict->verdict);
     }
 
     /**

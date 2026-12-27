@@ -231,7 +231,7 @@ final class PublishVerdictTest extends KernelTestCase
         $ask = $this->ask('Protected paths:', '- <code>.github/workflows/ci.yaml</code>', '- <code>bin/check</code>');
         self::assertSame([
             [self::COMMENT, ['body' => $this->approvedComment($roundId)]],
-            [self::COMMENT, ['body' => $ask."\n\n".$this->askMarker(1, $ask)]],
+            [self::COMMENT, ['body' => $ask."\n\n".$this->askMarker(1)]],
             [self::STATUS, ['state' => 'pending', 'context' => 'intakt/review', 'description' => 'Intakt approves this head; it touches protected paths and waits for the owner.']],
         ], $this->github->writes);
         self::assertSame([['project' => 'alpha', 'change' => self::PULL, 'head' => SampleIdentity::HEAD, 'round' => $roundId, 'paths' => ['.github/workflows/ci.yaml', 'bin/check'], 'unreadable' => null, 'cause' => 'protected_paths']], $this->ownerAsks());
@@ -245,7 +245,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
         $ask = $this->ask('Intakt could not read which paths this head changes, so it counts as protected.');
-        self::assertSame([$ask."\n\n".$this->askMarker(1, $ask)], $this->askBodies());
+        self::assertSame([$ask."\n\n".$this->askMarker(1)], $this->askBodies());
         self::assertSame(['pending'], array_column(array_column($this->github->writes, 1), 'state'));
         self::assertSame(['/var/lib/intakt/mirrors/alpha.git is no folder'], array_column($this->ownerAsks(), 'unreadable'));
     }
@@ -296,7 +296,7 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame($paths, $this->listedPaths());
         self::assertSame([], array_filter($parts, static fn (string $part): bool => mb_strlen($part) > 65536));
         self::assertStringStartsWith('**Waiting for the owner** (head '.SampleIdentity::HEAD."), continued\n\n- <code>", $parts[3]);
-        self::assertStringEndsWith($this->askMarker(4, ...array_map(static fn (string $part): string => substr($part, 0, (int) strrpos($part, "\n\n")), $parts)), $parts[3]);
+        self::assertStringEndsWith($this->askMarker(4), $parts[3]);
     }
 
     public function testAProtectedFileNameThatHoldsASecretPublishesOnlyAnErrorStatus(): void
@@ -310,7 +310,7 @@ final class PublishVerdictTest extends KernelTestCase
         self::assertSame([], $this->ownerAsks());
     }
 
-    public function testARetryWhoseProtectedPathsChangedPostsTheAskItRecords(): void
+    public function testARetryWhoseProtectedPathsChangedAsksNoSecondTime(): void
     {
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/old'));
@@ -326,7 +326,8 @@ final class PublishVerdictTest extends KernelTestCase
 
         $handler(new PublishVerdict($roundId));
 
-        self::assertSame(['bin/new'], $this->listedPathsIn($this->askBodies()[1]));
+        self::assertCount(1, $this->askBodies());
+        self::assertSame(['bin/old'], $this->listedPathsIn($this->askBodies()[0]));
         self::assertSame([['bin/new']], array_column($this->ownerAsks(), 'paths'));
     }
 
@@ -390,7 +391,7 @@ final class PublishVerdictTest extends KernelTestCase
 
         self::assertSame([$this->approvedComment($roundId)], array_slice(array_column(array_column($this->github->writes, 1), 'body'), 0, 1));
         $ask = $this->ask('Protected paths:', '- <code>bin/check</code>');
-        self::assertSame([$ask."\n\n".$this->askMarker(1, $ask)], $this->askBodies());
+        self::assertSame([$ask."\n\n".$this->askMarker(1)], $this->askBodies());
         self::assertSame(['pending'], array_slice(array_column(array_column($this->github->writes, 1), 'state'), -1));
         self::assertCount(1, $this->ownerAsks());
     }
@@ -1922,9 +1923,9 @@ final class PublishVerdictTest extends KernelTestCase
     /**
      * @return non-empty-string
      */
-    private function askMarker(int $part, string ...$asks): string
+    private function askMarker(int $part): string
     {
-        return '<!-- intakt-owner-ask: '.SampleIdentity::HEAD.' '.hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR)).' part '.$part.' -->';
+        return '<!-- intakt-owner-ask: '.SampleIdentity::HEAD.' part '.$part.' -->';
     }
 
     // Through DQL, so the update reaches the round's row on every database the persistence group runs on.

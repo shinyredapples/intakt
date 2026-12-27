@@ -106,6 +106,7 @@ final class FinalAskTest extends KernelTestCase
     private const string DEFERRED = 'Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
     private const string WAITS = 'Intakt approves this head; it touches protected paths and waits for the owner.';
     private const string BOT_WAITS = 'Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
+    private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
 
     private RoundFixture $fixture;
@@ -222,6 +223,18 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([[self::DEFERRED], 0], [$this->descriptions(), $this->askComments()]);
     }
 
+    public function testAReviewThatStartsDuringTheForgeReadsHoldsTheRequest(): void
+    {
+        $first = $this->approvedRound();
+        $this->readiness->duringMergeRead = function (): void {
+            $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        };
+
+        $this->publish($first);
+
+        self::assertSame([['ci', 'merge'], [self::DEFERRED], 0, []], [$this->readiness->reads, $this->descriptions(), $this->askComments(), $this->ownerAsks()]);
+    }
+
     public function testARunningReviewOfAnotherHeadHoldsNothing(): void
     {
         $first = $this->approvedRound();
@@ -310,6 +323,23 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([1, [[$second, 'protected_paths']]], [$this->askComments(), $this->ownerAsks()]);
     }
 
+    public function testARequestThatCouldNotBeRecordedIsNotPostedAgainWhenItsPathsReadDifferently(): void
+    {
+        $this->protectedChanges = ProtectedChanges::unreadable('the mirror is no folder');
+        $roundId = $this->approvedRound();
+        try {
+            $this->publish($roundId, new AppendRefusingLedger($this->fixture->ledger()));
+            self::fail('A refused ask must fail the publication.');
+        } catch (OwnerAskNotRecorded) {
+            self::assertSame([1, []], [$this->askComments(), $this->ownerAsks()]);
+        }
+
+        $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
+        $this->publish($roundId);
+
+        self::assertSame([1, [[$roundId, 'protected_paths']]], [$this->askComments(), $this->ownerAsks()]);
+    }
+
     public function testAnApprovalWithdrawnAfterTheRequestWaitsAgainWithoutASecondRequest(): void
     {
         $this->publish($this->approvedRound());
@@ -356,6 +386,45 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([1, 1, ReviewStatus::WaitingOnYou], [$this->askComments(), count($this->ownerAsks()), $this->shownStatus()]);
     }
 
+    public function testAnEarlyApprovalWithdrawnFromAnUnreadyHeadIsNoLongerShownAsAnswered(): void
+    {
+        $this->readiness->ci = [CiRunState::Failed];
+        $this->ownerDecides(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-20T09:50:00+00:00'));
+        $this->publish($this->approvedRound());
+
+        $this->withdraw(new DateTimeImmutable('2026-12-20T10:01:00+00:00'));
+        $this->passAfterMinutes(5);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([[self::ANSWERED, self::DEFERRED], 0, ReviewStatus::InReview], [$this->descriptions(), $this->askComments(), $this->shownStatus()]);
+    }
+
+    #[DataProvider('earlyAnswers')]
+    public function testAnAnswerGivenWhileTheHeadIsUnreadyIsShownOnce(OwnerDecisionKind $kind, ReviewStatus $status): void
+    {
+        $this->readiness->merges = false;
+        $this->publish($this->approvedRound());
+
+        $this->ownerDecides($kind, new DateTimeImmutable('2026-12-20T10:01:00+00:00'));
+        $this->passAfterMinutes(5);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([[self::DEFERRED, self::ANSWERED], 0, [], $status], [$this->descriptions(), $this->askComments(), $this->ownerAsks(), $this->shownStatus()]);
+    }
+
+    #[DataProvider('earlyAnswers')]
+    public function testAnAnswerOnAReplacementHeadCountsOnlyOnceThatHeadIsReviewed(OwnerDecisionKind $kind, ReviewStatus $status): void
+    {
+        $this->publish($this->approvedRound());
+        $this->listAt(SampleIdentity::NEW_HEAD);
+        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $this->listedAt(SampleIdentity::NEW_HEAD), new OwnerHeadDecision($kind, new DateTimeImmutable('2026-12-20T10:01:00+00:00')));
+        $before = $this->shownStatus();
+
+        $this->publish($this->judged($this->fixture->startAtHead(self::PULL, SampleIdentity::NEW_HEAD), new VerdictPerRole()));
+
+        self::assertSame([ReviewStatus::InReview, $status], [$before, $this->shownStatus()]);
+    }
+
     public function testAMissingReviewerThatLeavesNoQuorumNeitherAsksNorApprovesHoweverLongItLasts(): void
     {
         $this->publish($this->roundOf(QuorumPolicy::All, 'Look at part 3.', Verdict::noTools()));
@@ -374,15 +443,21 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([1, ['pending'], ReviewStatus::WaitingOnYou], [$this->askComments(), $this->states(), $this->shownStatus()]);
     }
 
-    // Asked although one reviewer is outvoted, because the project's quorum decides what an approval is for this head as for any other.
-    public function testAnApprovalByTheProjectsQuorumIsAskedAboutBesideAnOutvotedReviewer(): void
+    // Not asked although the project's quorum approves, because the owner is asked only once every review approves; a later round without the objection asks.
+    public function testAHeadWithAnOutvotedReviewerIsNotAskedAboutUntilALaterRoundAgrees(): void
     {
         $finding = new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null);
 
         $this->publish($this->roundOf(QuorumPolicy::Majority, 'Look at part 3.', new Verdict(Decision::Changes, [$finding], [], [])));
 
-        self::assertSame([1, ['pending']], [$this->askComments(), $this->states()]);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([0, [], ['pending'], [self::OUTVOTED], []], [$this->askComments(), $this->ownerAsks(), $this->states(), $this->descriptions(), $this->readiness->reads]);
         self::assertStringContainsString('2 of 3 Code reviewers approve', $this->bodies()[0]);
+
+        $this->publish($this->approvedRound());
+
+        self::assertSame(1, $this->askComments());
     }
 
     protected function setUp(): void
