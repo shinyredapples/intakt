@@ -90,11 +90,8 @@ use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\RefusedDownload;
-use Intakt\Plugin\WorkSource\Contract\NothingPicked;
-use Intakt\Plugin\WorkSource\Contract\PassedOverTasks;
 use Intakt\Plugin\WorkSource\Contract\Task;
 use Intakt\Plugin\WorkSource\Contract\TaskPriority;
-use Intakt\Plugin\WorkSource\Contract\WorkerState;
 use Intakt\Plugin\WorkSource\Contract\WorkPick;
 use Intakt\Plugin\WorkSource\Contract\WorkQueue;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -665,9 +662,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $duringItsOwnWait = $this->buildStartsAfterAFill();
         $this->exportMain('cap-1-own-retry.txt');
         $this->tickAfter(120);
-        for ($minute = 1; $minute <= 61; ++$minute) {
-            $this->tickAfter(60);
-        }
+        array_map($this->tickAfter(...), array_fill(0, 61, 60));
         $whileMainWaits = [$this->buildStartsAfterAFill(), $this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)];
         $this->exportMain('cap-2-main-refused-for-an-hour.txt');
 
@@ -1637,7 +1632,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $task = new Task(7, 'Task 7', null, null, TaskPriority::Normal);
         $source = self::createStub(WorkSource::class);
         $source->method('queue')->willReturn(WorkQueue::listed([$task], []));
-        $source->method('nextWork')->willReturnCallback(static fn (string $project, WorkerState $worker, PassedOverTasks $passedOver): WorkPick => $passedOver->contains(7) ? WorkPick::nothing(NothingPicked::NoTaskReady) : WorkPick::picked($task));
+        $source->method('nextWork')->willReturn(WorkPick::picked($task));
         $fill = new FillBuildSlotHandler($source, new BuildSlots($this->connection()), new LaneTasks($entities), new BuildStarts($entities), $entities, $stateMachine, 1, $shares, $this->service(ClockInterface::class), $this->reviewCapOfOne(), HeadsInFlightChecks::off($source, $shares), new QueuedBuilds($this->connection()), new RolledBackClaim($this->service(ManagerRegistry::class)), NoHolds::forBuilds());
         $fill(new FillBuildSlot('gadgets', 1));
 

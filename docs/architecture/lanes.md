@@ -8,7 +8,7 @@ A queue worker asks those projects for their next task and gives a free slot to 
 
 Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). When that build ends, its task moves on and its slot takes the next task ([The slot after the build](#the-slot-after-the-build)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
-Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads that wait for a reviewer in the review lane (CI finished and green, not held up by main's boot) fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
+Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads waiting for a reviewer (CI finished and green, not held up by main's boot) fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Measured expiring room lifts the limit for a fresh build; an unknown room, which is every install's until live readings are stored, keeps it.
 
