@@ -343,7 +343,7 @@ final class ScriptedGitHub
             if (str_ends_with($url, $ending)) {
                 unset($this->refusals[$ending]);
 
-                return new MockResponse('{"message":"Refused"}', ['http_code' => $status]);
+                return new MockResponse('{"message":"Refused"}', ['http_code' => $status, 'response_headers' => 429 === $status ? ['retry-after' => '60'] : []]);
             }
         }
 

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
@@ -15,6 +17,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
 use Intakt\Plugin\GitHubForge\Domain\OpenFindingsSection;
+use Intakt\Plugin\GitHubForge\Domain\OpenFindingsWrite;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
@@ -25,11 +28,15 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
+use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(PullRequestOpenFindings::class)]
+#[CoversClass(StoredOpenFindingsWrites::class)]
+#[UsesClass(OpenFindingsWrite::class)]
+#[UsesClass(ForgeRateLimited::class)]
 #[UsesClass(OpenFindingsSection::class)]
 #[UsesClass(ChangeId::class)]
 #[UsesClass(CommitId::class)]
@@ -110,6 +117,110 @@ final class PullRequestOpenFindingsTest extends TestCase
 
         self::assertCount(1, $this->github->writes);
         self::assertStringContainsString('lost the open findings', $failure->getMessage());
+    }
+
+    public function testARetryAfterAnOverwrittenTextRecordsTheTextItFoundInPlaceOfTheEarlierOne(): void
+    {
+        $this->github->afterPatch = $this->overwritten(...);
+        $this->failureOf(self::SECTION);
+        $this->github->afterPatch = null;
+
+        $this->write(self::SECTION);
+
+        self::assertNull($this->recordedBefore($this->github->writes[0][1]['body']));
+        self::assertSame('Adds the thing, edited from an older copy.', $this->recordedBefore($this->github->writes[1][1]['body']));
+    }
+
+    public function testAnEditBetweenTheTwoReadsIsNotOverwrittenAndARetryWritesTheSectionAroundIt(): void
+    {
+        $this->betweenTheReads(function (): void {
+            $this->github->pull['body'] = 'Adds the thing and drops the check.';
+        });
+
+        $failure = $this->failureOf(self::SECTION);
+        self::assertStringContainsString('changed right before', $failure->getMessage());
+        self::assertSame([], $this->github->writes);
+        $this->write(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame("Adds the thing and drops the check.\n\n".$this->marked(), $this->github->writes[0][1]['body']);
+        self::assertSame('Adds the thing and drops the check.', $this->recordedBefore($this->github->writes[0][1]['body']));
+    }
+
+    public function testAPushBetweenTheTwoReadsLeavesTheTextAloneAlsoOnTheRetry(): void
+    {
+        $this->betweenTheReads(function (): void {
+            $this->github->pull = $this->pushed($this->github->pull ?? []);
+        });
+
+        $this->failureOf(self::SECTION);
+        $this->write(self::SECTION);
+
+        self::assertSame([], $this->github->writes);
+        self::assertNull($this->recordedBefore("Adds the thing.\n\n".$this->marked()));
+    }
+
+    // The person's copy is byte for byte what Intakt was about to write, so only a record taken back tells the two apart.
+    public function testTheSectionAPersonInsertsBetweenTheTwoReadsIsNeverRecordedAsIntaktsOwn(): void
+    {
+        $inserted = "Adds the thing.\n\n".$this->marked();
+        $this->betweenTheReads(function () use ($inserted): void {
+            $this->github->pull['body'] = $inserted;
+        });
+
+        $this->failureOf(self::SECTION);
+        $this->write(self::SECTION);
+
+        self::assertSame([], $this->github->writes);
+        self::assertNull($this->recordedBefore($inserted));
+    }
+
+    public function testAFailedSecondReadLeavesNoRecord(): void
+    {
+        $this->betweenTheReads(function (): void {
+            $this->github->unreachable = true;
+        });
+
+        $this->failureOf(self::SECTION);
+
+        self::assertNull($this->recordedBefore("Adds the thing.\n\n".$this->marked()));
+    }
+
+    public function testAPatchGitHubRefusedLeavesNoRecord(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 422);
+
+        $this->failureOf(self::SECTION);
+
+        self::assertNull($this->recordedBefore($this->github->writes[0][1]['body']));
+    }
+
+    public function testARateLimitedPatchLeavesNoRecord(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 429);
+
+        try {
+            $this->write(self::SECTION);
+            self::fail('The write was expected to be rate limited.');
+        } catch (ForgeRateLimited) {
+            self::assertNull($this->recordedBefore($this->github->writes[0][1]['body']));
+        }
+    }
+
+    // The first delivery's PATCH, answered with a 502, lands only between the reads of the retry.
+    public function testAnEarlierPatchThatLandsBetweenTheRetrysReadsStaysRecordedAsIntaktsOwn(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 502);
+        $this->failureOf(self::SECTION);
+        $written = $this->github->writes[0][1]['body'];
+        $this->betweenTheReads(function () use ($written): void {
+            $this->github->pull['body'] = $written;
+        });
+
+        $this->failureOf(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame('Adds the thing.', $this->recordedBefore($written));
     }
 
     public function testATokenThatExpiresDuringTheReadIsNotMintedAgainBeforeTheWrite(): void
@@ -205,6 +316,30 @@ final class PullRequestOpenFindingsTest extends TestCase
     private function overwritten(array $pull): array
     {
         return [...$pull, 'body' => 'Adds the thing, edited from an older copy.'];
+    }
+
+    // Run once the first read's answer is fixed, so only the read after the record sees the change.
+    /**
+     * @param Closure(): void $change
+     */
+    private function betweenTheReads(Closure $change): void
+    {
+        $this->github->duringPullRead = function () use ($change): void {
+            $this->github->duringPullRead = null;
+            $change();
+        };
+    }
+
+    private function marked(): string
+    {
+        return "<!-- intakt-open-findings -->\n".self::SECTION."\n<!-- /intakt-open-findings -->";
+    }
+
+    private function recordedBefore(mixed $written): ?string
+    {
+        self::assertIsString($written);
+
+        return $this->github->ownWrites->descriptionBefore($this->verdict(self::SECTION)->token->value, $written);
     }
 
     private function write(?string $section): void

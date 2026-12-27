@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
@@ -43,14 +44,27 @@ final readonly class PullRequestOpenFindings
             return;
         }
 
-        // Recorded before the write, because the watcher can read the new text the moment GitHub stores it, and a write GitHub stored but answered with an error must be known as Intakt's own too; a record whose write never happened matches no text. Read again after the record, because the database can wait for a lock and an edit made meanwhile would be lost.
+        // Recorded before the write, because the watcher can read the new text the moment GitHub stores it, and a write GitHub stored but answered with an error must be known as Intakt's own too. Read again after the record, because the database can wait for a lock and an edit made meanwhile would be lost.
+        $earlier = $this->writes->of($verdict->token);
         $this->writes->record($verdict->token, OpenFindingsSection::bodyOf($found), $written);
-        $latest = $this->pullAt($path, $authorized);
-        if (OpenFindingsSection::bodyOf($latest) !== OpenFindingsSection::bodyOf($found) || $own->bodyFor($latest, $verdict->head) !== $written) {
-            throw new ForgeWriteFailed('The pull request changed right before Intakt wrote the open findings; a retry reads it again.');
-        }
+        $sent = false;
 
-        $this->call('PATCH', $path, [...$authorized, 'json' => ['body' => $written]]);
+        try {
+            $latest = $this->pullAt($path, $authorized);
+            if (OpenFindingsSection::bodyOf($latest) !== OpenFindingsSection::bodyOf($found) || $own->bodyFor($latest, $verdict->head) !== $written) {
+                throw new ForgeWriteFailed('The pull request changed right before Intakt wrote the open findings; a retry reads it again.');
+            }
+
+            $sent = true;
+            $this->call('PATCH', $path, [...$authorized, 'json' => ['body' => $written]]);
+        } catch (ForgeWriteFailed|ForgeRateLimited $failure) {
+            // Taken back only when GitHub cannot have stored the text, because the record would then pass a person's copy of the section off as Intakt's.
+            if (!$sent || $this->isRefusal($failure)) {
+                $this->writes->putBack($verdict->token, $earlier);
+            }
+
+            throw $failure;
+        }
 
         if (null !== $own->bodyFor($this->pullAt($path, $authorized), $verdict->head)) {
             throw new ForgeWriteFailed('The pull request text lost the open findings right after Intakt wrote them; a retry writes them again.');
@@ -99,8 +113,9 @@ final readonly class PullRequestOpenFindings
             throw $this->unreachable($failure::class);
         }
 
+        // The status as the code, because only a 4xx says that GitHub stored nothing.
         if ($status < 200 || $status >= 300) {
-            throw new ForgeWriteFailed(sprintf('GitHub answered %d to the open findings of a pull request.', $status), previous: RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
+            throw new ForgeWriteFailed(sprintf('GitHub answered %d to the open findings of a pull request.', $status), $status, previous:RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
         }
 
         return $body;
@@ -124,5 +139,11 @@ final readonly class PullRequestOpenFindings
         }
 
         return is_array($pull) ? $pull : throw new ForgeWriteFailed('GitHub answered the pull request with JSON that is not an object.');
+    }
+
+    // A dropped connection or a 5xx is none, because GitHub may have stored the text before it failed.
+    private function isRefusal(ForgeWriteFailed|ForgeRateLimited $failure): bool
+    {
+        return $failure instanceof ForgeRateLimited || ($failure->getCode() >= 400 && $failure->getCode() < 500);
     }
 }

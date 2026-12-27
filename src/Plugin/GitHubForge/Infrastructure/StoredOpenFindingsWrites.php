@@ -18,11 +18,41 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
     ) {
     }
 
-    // Update, then insert, because a retry of the publication meets its own row; the key can still be taken when the update changed nothing, as MySQL and MariaDB count no row whose values stay the same, and the caller's verdict lock keeps every other writer of the token out.
+    public function of(ReviewToken $token): ?OpenFindingsWrite
+    {
+        $row = $this->connection->fetchNumeric('SELECT description_before, written_digest FROM '.OpenFindingsWrite::TABLE.' WHERE token = ?', [$token->value]);
+
+        return is_array($row) && is_string($row[0]) && is_string($row[1]) ? new OpenFindingsWrite($token->value, $row[0], $row[1]) : null;
+    }
+
     public function record(ReviewToken $token, string $before, string $written): void
     {
-        $write = OpenFindingsWrite::of($token->value, $before, $written);
+        $this->store(OpenFindingsWrite::of($token->value, $before, $written));
+    }
 
+    // The earlier record comes back instead of none, because GitHub may still have stored the write of an earlier delivery that it answered with an error.
+    public function putBack(ReviewToken $token, ?OpenFindingsWrite $earlier): void
+    {
+        if ($earlier instanceof OpenFindingsWrite) {
+            $this->store($earlier);
+
+            return;
+        }
+
+        $this->connection->delete(OpenFindingsWrite::TABLE, ['token' => $token->value]);
+    }
+
+    #[Override]
+    public function descriptionBefore(string $token, string $written): ?string
+    {
+        $before = $this->connection->fetchOne('SELECT description_before FROM '.OpenFindingsWrite::TABLE.' WHERE token = ? AND written_digest = ?', [$token, OpenFindingsWrite::digestOf($written)]);
+
+        return is_string($before) ? $before : null;
+    }
+
+    // Update, then insert, because a retry of the publication meets its own row; the key can still be taken when the update changed nothing, as MySQL and MariaDB count no row whose values stay the same, and the caller's verdict lock keeps every other writer of the token out.
+    private function store(OpenFindingsWrite $write): void
+    {
         if (0 < (int) $this->connection->update(OpenFindingsWrite::TABLE, $write->values(), $write->key())) {
             return;
         }
@@ -32,13 +62,5 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
         } catch (UniqueConstraintViolationException) {
             return;
         }
-    }
-
-    #[Override]
-    public function descriptionBefore(string $token, string $written): ?string
-    {
-        $before = $this->connection->fetchOne('SELECT description_before FROM '.OpenFindingsWrite::TABLE.' WHERE token = ? AND written_digest = ?', [$token, OpenFindingsWrite::digestOf($written)]);
-
-        return is_string($before) ? $before : null;
     }
 }
