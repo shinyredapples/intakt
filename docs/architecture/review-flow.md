@@ -199,10 +199,12 @@ It leaves a head out when:
 
 - the project is reviewer-for-loop, or the round's verdicts were withdrawn;
 - the listing holds another head or none, or a newer round exists;
-- an owner P1 or P2 is open, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
+- an owner P1 or P2 is open and no approval of the owner stands on the head, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
 - an escalation still has no outcome an hour after the judging;
 - the message is handled 55 minutes or more after the publication, because the send-back may be about to start;
 - nothing was published, and the owner's decision is still unread an hour after the judging and after the pull request's newest listed change (asked last, so any other reason is the one recorded).
+
+Owner findings come from two places: the head's `owner_findings_published` line and the round's own act list, because a verdict that is not published writes no line. A standing approval settles both, so `LandingExclusions` reads it first. An approval the forge voided settles neither, and no approval lifts another exclusion.
 
 The head is ready as of the watcher's last read of the pull request, not as of the hand-over (#6113), so landing refuses every change that read did not see ([The landing step](merge.md#the-landing-step)). `Watcher\Contract\LastRead` holds that read. The message comes back every minute (`HandOffNotDue`) until the read is far enough:
 
@@ -212,6 +214,10 @@ The head is ready as of the watcher's last read of the pull request, not as of t
 An edit of the text that this read did see does not stop the landing. The watcher stores both times with its [listing](forge-contract.md#what-the-watcher-last-read).
 
 One `budget_head_settled` ledger line per round records `handed_to_landing` or why the head was left out, so a repeated delivery does nothing, also after landing refused the head. A queue that refuses the hand-over writes no line, and Messenger retries the message.
+
+Each wait raises Messenger's own retry count, so failures have one of their own. `RetryFailedHandOff`, a `command.bus` middleware, counts them in a `FailedHandOffs` stamp and asks `CountedRetries` for the `async` transport's next delay ([Review rounds](review-rounds.md)). However long a hand-over waited, a failure (a refusal of the landing queue, a database lock) gets all of `max_retries`; then the message is parked in `failed` with its own cause.
+
+`HandOffRetried` carries that count too, and `KeepFailedHandOffsForRetry` puts it back on the message, because a parallel worker process (`--concurrency`) loses the stamp. Tests: `HandOffRetryInParallelWorkerTest` and `RetryFailedHandOffTest`.
 
 `StoredChangeRequests::areAskedOn()` answers no for a `merge` head in two cases: its hand-off has no line yet, for at most an hour after the publication, or landing has it, waiting or holding the slot. It reads the `budget` of the head's newest published round and the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
 
@@ -451,6 +457,8 @@ A reviewer's later review of a change is shown only the delta from the head it l
 - any git call fails, a lost commit included, or the round's identity cannot be read.
 
 `ReReviewScope::of()` also keeps the whole diff when the lane's part of the delta is empty, because an approval must cite a changed line, or not shorter than the whole diff. The Technical writer's docs part is cut from the delta the same way as from the whole diff.
+
+The options git writes the delta with are `Plugin/Forge/Contract/GitDiffFormat::PATCH`, the ones the local forge writes the whole diff with and a [catch-up review](review-rounds.md) reads the landed change with, so a reviewer reads one form.
 
 A delta shorter than the whole diff stays scoped, even when it is close in size. The delta has no size limit of its own: `ReviewerPrompt` cuts whichever diff the reviewer is shown with the same `PromptCut`.
 

@@ -142,7 +142,7 @@
 
   Otherwise the change merges and everything still open goes into one follow-up task, filed once the head landed. The follow-up is built. The head goes to landing without a person, also where verdicts are not published.
 
-  It does not go for a project Intakt only reviews, when a newer head replaced it, while an owner finding is open, after the owner sent it back, or when the Maintainer holds the change. A hand-over that comes too late is dropped.
+  It does not go for a project Intakt only reviews, when a newer head replaced it, while an owner finding is open (the owner's approval of the head settles it), after the owner sent it back, or when the Maintainer holds the change. A hand-over that comes too late is dropped.
 
   The head is ready as of the last time Intakt read its pull request, so a comment or an edit that read did not see stops the landing. Reason: the owner's word just before the hand-over must count.
 

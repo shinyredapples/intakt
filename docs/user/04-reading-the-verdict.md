@@ -91,7 +91,7 @@ From round two, a new P1 or P2 drops to P3, unless marked a regression or naming
 
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
-A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged P1 a test proved goes to the Maintainer. Otherwise Intakt lines it up to merge by itself, or sends it back if it can't. Once landed, its open findings become one follow-up.
+A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged, proven P1 goes to the Maintainer. Otherwise Intakt lines it up to merge by itself, or sends it back if it can't. Approving it settles findings only you can. Once landed, open findings become one follow-up.
 
 To stop it, comment `changes <sha>`; any comment or edit Intakt has not read stops it too.
 

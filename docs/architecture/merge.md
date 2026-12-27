@@ -254,7 +254,7 @@ When the attempt cannot be read again after a failure, the hour counts from the 
 
 When a substitute reviewed the landed head, the landing makes the replaced reviewer's catch-up review due (#6072). `AttemptRecords::settle()` calls `Review\Contract\LandingCatchUps::recordDue()` right after it recorded `head_landed`, in the same transaction, whichever job settles. [Review rounds](review-rounds.md) says which `catch_up_due` lines that appends.
 
-When the ledger refuses such a line, `CatchUpNotRecorded` rolls `head_landed` back with it. Main has moved, but the attempt stays open, and the finishing job settles it again as after any refused ledger line. Running the catch-up review is not built yet (T66).
+When the ledger refuses such a line, `CatchUpNotRecorded` rolls `head_landed` back with it. Main has moved, but the attempt stays open, and the finishing job settles it again as after any refused ledger line. Nothing starts the due catch-up review by itself yet (T66).
 
 ## The timed check
 
