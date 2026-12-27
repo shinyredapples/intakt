@@ -121,6 +121,14 @@ final class CliPlanResetTest extends TestCase
         self::assertSame($until, $reset?->format(DATE_ATOM));
     }
 
+    // Days apart, because only a start that far back shows that the day of this limit's reset comes from the reading.
+    public function testAFiveHourLimitIsReadWithoutTheJobsStart(): void
+    {
+        $reset = CliPlanReset::in('You\'ve hit your 5-hour limit · resets 1pm (UTC)', $this->now(), $this->now()->modify('-2 days'));
+
+        self::assertSame('2026-12-26T13:00:00+00:00', $reset?->format(DATE_ATOM));
+    }
+
     public function testAClaudeCodeTimeAfterMidnightIsReadInItsOwnZoneFromTheEveningOfTheJob(): void
     {
         $reset = CliPlanReset::in('You\'ve hit your 5-hour limit · resets 1am (Europe/Berlin)', new DateTimeImmutable('2026-12-26T22:10:00Z'), new DateTimeImmutable('2026-12-26T21:50:00Z'));

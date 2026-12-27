@@ -199,7 +199,7 @@ That cooldown lasts, at most a day (#5983):
 | CLI | Forms | Zone | What a missing part means |
 |---|---|---|---|
 | Codex | `try again at Jan 2nd, 2027 9:00 AM.` or `try again at 3:00 PM.`, at the end of the message | UTC, which `review.sh` sets for the job | no day: the day the job started |
-| Claude Code | `resets 9am (UTC)`, `resets Dec 29, 6:30am (UTC)` or `resets Jan 3, 2027, 6:05am (UTC)` | the one in the parentheses | no year: this year; no day: the first such time from five minutes before the job started |
+| Claude Code | `resets 9am (UTC)`, `resets Dec 29, 6:30am (UTC)` or `resets Jan 3, 2027, 6:05am (UTC)` | the one in the parentheses | no year: this year; no day: the first such time from five minutes before the job started, or for the `5-hour limit` from the reading |
 
 **A Codex time without a day (#6086).** Codex leaves the day out only on the day of the reset. So a job that wrote `11:59 PM` before midnight and is read after it names no reset ahead, and the account is not kept out for the new day. A message written after midnight by a job that started before it names none either: that costs one more job after 60 seconds, which then starts on the new day.
 
@@ -208,7 +208,7 @@ That cooldown lasts, at most a day (#5983):
 - Passed more than five minutes before the job started: tomorrow's, because the job wrote the message later. The five minutes allow for the seconds the CLI cuts and for clocks that differ.
 - Passed since then: the reset that just came or tomorrow's, and nothing tells which. The account cools down for ten minutes. That costs a usable account up to ten minutes, or a spent one a single further job, whose own later start settles the day.
 
-A message that names the `5-hour limit` never cools the account beyond that window: a reset more than five hours (and those five minutes) ahead counts as none, with a day in the message or without.
+A message that names the `5-hour limit` needs no job start: a time without a day is the next such time after the reading. It never cools the account beyond that window: a reset more than five hours (and those five minutes) ahead counts as none, with a day in the message or without.
 
 A read of the measured use that throws is logged at warning level (`The measured readings of account {account} could not be read.`) and counts as no measured reset, so the provider's limit still reaches the caller. Only the demo's `Budget\UseCase\ReplayDay\DayReplay` records readings today.
 
