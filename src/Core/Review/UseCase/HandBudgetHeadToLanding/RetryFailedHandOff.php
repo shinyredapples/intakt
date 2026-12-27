@@ -51,12 +51,22 @@ final readonly class RetryFailedHandOff implements MiddlewareInterface
 
         $counted = new FailedHandOffs($earlier + 1);
 
-        return $this->retries->failedAgain($failed, $counted, fn (Throwable $wrapped): Throwable => $this->isFailure($wrapped) ? HandOffRetried::after($wrapped, $counted, $delay) : $wrapped);
+        return $this->retries->failedAgain($failed, $counted, fn (Throwable $wrapped): Throwable => $this->isFailure($wrapped) ? HandOffRetried::after($wrapped, $counted, $this->askedDelay($wrapped) ?? $delay) : $wrapped);
     }
 
-    // Whatever Messenger would count, not the landing queue's refusal alone, because a database lock met after the waits would find no retry left either.
+    // Whatever Messenger would count, not the landing queue's refusal alone, because a database lock met after the waits would find no retry left either. A recoverable failure that forces no retry is counted too.
     private function isFailure(Throwable $wrapped): bool
     {
-        return !$wrapped instanceof RecoverableExceptionInterface && !$wrapped instanceof UnrecoverableExceptionInterface;
+        if ($wrapped instanceof RecoverableExceptionInterface) {
+            return method_exists($wrapped, 'forceRetry') && !$wrapped->forceRetry();
+        }
+
+        return !$wrapped instanceof UnrecoverableExceptionInterface;
+    }
+
+    // Kept, because Messenger would wait as long as the failure itself asks.
+    private function askedDelay(Throwable $wrapped): ?int
+    {
+        return $wrapped instanceof RecoverableExceptionInterface ? $wrapped->getRetryDelay() : null;
     }
 }
