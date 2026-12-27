@@ -9,7 +9,9 @@ interface JobMountProbe
 {
     /**
      * @return list<JobMountProbeResult>
+     *
+     * @throws DockerEngineFailed
      */
-    // One result per folder a job is handed, so a failed folder never hides the ones after it.
+    // One result per folder a job is handed, so a failed folder never hides the ones after it; DockerEngineFailed when the probes have no image to run in, because then no folder was looked at.
     public function probeEveryFolder(): array;
 }

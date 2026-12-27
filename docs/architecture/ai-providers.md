@@ -89,6 +89,8 @@ For a spent plan it also hands on the message and the job's start, because the r
 
 A `claude_code` job whose result names a spent plan in its own `api_error` value cools its account down the same way, through `coolDownUntilPlanResets()` with the result's text and the job's start (#5990, #5983, #6086, `JobAccountErrors`).
 
+**A rejected login in a build job** (#6078). The job's login gateway sees the vendor's 401, and Build's `RejectedBuildLogin` calls `coolDownRejected()` for the job's account, so it is reported and left out as described under "Rejected keys" below ([Build task](build-task.md#the-account-of-a-build-start)). No job calls `answered()`, so only a later answer to a call in the app's own process clears that report.
+
 **Files read for a cut diff** (#5191). `CompletedCodexTurn` also implements `Contract\ReviewFileReads`: `filesReadThrough(access, tool)` lists, each once, the `path` argument of every call of the named tool that counts as a read by the rule above (a refused, failed, unfinished or other-server call names none).
 
 `TierRoutedPlatform::readEveryFileOf()` (the vendor's `Review\Contract\CheckoutReads`) asks it for `read_file` on the call's own `ReviewServerAccess::OPTION` across the call's rounds, and answers true only when every path it was given is among them; no paths, or no access, is false. `AnsweringRawResult` forwards it to the account that answered, so a limited account's reads never count. `ReviewerAgent` uses it to lift the cut-diff refusal ([Reviewer agent](reviewer-agent.md)). Tests: `CodexReviewerTest`, `TierRoutedPlatformTest`, `AccountFailoverPlatformHandOffTest`.

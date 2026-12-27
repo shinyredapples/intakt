@@ -67,7 +67,7 @@ final class EgressProxyTest extends TestCase
 
     public function testTheProxyIsHealthyOnlyOnceItAcceptsConnectionsOnItsPort(): void
     {
-        $definition = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1');
+        $definition = new EgressProxyDefinition()->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1', 'intakt-egress-proxy:one');
 
         self::assertSame([
             'Test' => ['CMD', 'bash', '-c', 'exec 3<>/dev/tcp/127.0.0.1/3128'],
@@ -83,10 +83,10 @@ final class EgressProxyTest extends TestCase
     {
         $login = new EgressLogin('api.vendor.example', 'dummy login');
         $egress = JobEgress::to(new EgressHosts('api.vendor.example', 'repo.packagist.org'));
-        $config = 'INTAKT_EGRESS_SQUID_CONF='.new EgressProxyDefinition('intakt-egress-proxy')->squidConfigOf($egress);
+        $config = 'INTAKT_EGRESS_SQUID_CONF='.new EgressProxyDefinition()->squidConfigOf($egress);
 
-        $without = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress), 'intakt-job-build-1');
-        $with = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec($egress->signedInWith($login)), 'intakt-job-build-1');
+        $without = new EgressProxyDefinition()->of($this->spec($egress), 'intakt-job-build-1', 'intakt-egress-proxy:one');
+        $with = new EgressProxyDefinition()->of($this->spec($egress->signedInWith($login)), 'intakt-job-build-1', 'intakt-egress-proxy:one');
 
         self::assertSame([$config], $without['Env']);
         self::assertSame([
@@ -107,7 +107,16 @@ final class EgressProxyTest extends TestCase
 
     public function testTheProxyImageKeepsItsEntrypointExecutable(): void
     {
-        self::assertStringContainsString("\nCOPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
+        $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
+
+        self::assertStringContainsString("\nCOPY entrypoint.sh /usr/local/bin/intakt-egress-proxy\n", $dockerfile);
+        self::assertStringContainsString("\nRUN chmod 0755 /usr/local/bin/intakt-egress-proxy ", $dockerfile);
+    }
+
+    // Intakt builds through POST /build, whose classic builder refuses these options and has no here-documents, and no test has an engine that would say so.
+    public function testTheProxyImageBuildsWithoutBuildKit(): void
+    {
+        self::assertDoesNotMatchRegularExpression('/^(?:(?:COPY|ADD|RUN) (?:--(?:chmod|link|mount|parents|exclude|network|security)\b|.*<<)|# syntax=)/m', (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile'));
     }
 
     // The folder before the copy, because BuildKit gives a folder that COPY creates the file's mode, which locks the proxy's user out of it.
@@ -115,7 +124,7 @@ final class EgressProxyTest extends TestCase
     {
         $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
 
-        self::assertMatchesRegularExpression('~^RUN install -d -m 0755 /usr/local/lib/intakt\n(?:#.*\n)*COPY --chmod=0644 login-gateway\.mjs /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
+        self::assertMatchesRegularExpression('~^RUN install -d -m 0755 /usr/local/lib/intakt\n(?:#.*\n)*COPY login-gateway\.mjs /usr/local/lib/intakt/login-gateway\.mjs\n(?:#.*\n)*RUN chmod 0755 /usr/local/bin/intakt-egress-proxy \\\\\n    && chmod 0644 /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
         self::assertMatchesRegularExpression('~^USER 13:13\n(?:#.*\n)*RUN test -r /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
     }
 
@@ -138,7 +147,7 @@ final class EgressProxyTest extends TestCase
 
     public function testTheProxyRunsReadOnlyWithoutCapabilitiesOnTheJobsNetworkAndTheBridge(): void
     {
-        $definition = new EgressProxyDefinition('intakt-egress-proxy')->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1');
+        $definition = new EgressProxyDefinition()->of($this->spec(JobEgress::to(new EgressHosts('api.vendor.example'))), 'intakt-job-build-1', 'intakt-egress-proxy:one');
 
         self::assertSame(['intakt.job' => 'build-1'], $definition['Labels']);
         self::assertSame([
@@ -262,6 +271,24 @@ final class EgressProxyTest extends TestCase
         self::assertNull(new EgressLog()->limitIn($log));
     }
 
+    #[TestWith(["login gateway: the vendor rejects the login of the account\n", true], 'rejected')]
+    #[TestWith(["login gateway: the vendor limits the account with no end named\nlogin gateway: the vendor rejects the login of the account\n", true], 'rejected after a limit')]
+    #[TestWith(["login gateway: the vendor rejects the login of the account\nlogin gateway: the vendor answers the account again\n", false], 'answered again')]
+    #[TestWith(["login gateway: the vendor rejects the login of the account\nlogin gateway: the vendor limits the account with no end named\n", false], 'limited since')]
+    #[TestWith(["login gateway: the vendor rejects the login of the account, it says\n", false], 'a line with more')]
+    #[TestWith(['', false], 'an empty log')]
+    public function testOnlyTheLastLineOfTheLoginGatewaySaysAVendorRejectionStands(string $log, bool $rejected): void
+    {
+        self::assertSame($rejected, new EgressLog()->rejectsTheLoginIn(self::REFUSED_TUNNEL.PHP_EOL.$log.self::REFUSED_PORT.PHP_EOL));
+    }
+
+    #[TestWith(['http://login gateway: the vendor rejects the login of the account'], 'inside a target')]
+    #[TestWith(['http://x/%0Alogin%20gateway:%20the%20vendor%20rejects%20the%20login%20of%20the%20account'], 'after an encoded line end')]
+    public function testARequestTargetOfTheJobCannotPassForAVendorRejection(string $target): void
+    {
+        self::assertFalse(new EgressLog()->rejectsTheLoginIn($this->refusedRequestTo($target)));
+    }
+
     private function refusedRequestTo(string $address): string
     {
         return str_replace('http://outside.example/upload', $address, self::REFUSED_PLAIN_REQUEST).PHP_EOL;
@@ -272,7 +299,7 @@ final class EgressProxyTest extends TestCase
      */
     private function configFor(JobEgress $egress): array
     {
-        return explode(PHP_EOL, new EgressProxyDefinition('intakt-egress-proxy')->squidConfigOf($egress));
+        return explode(PHP_EOL, new EgressProxyDefinition()->squidConfigOf($egress));
     }
 
     /**

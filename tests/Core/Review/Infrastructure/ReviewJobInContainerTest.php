@@ -55,6 +55,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobImages;
 use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Core\Job\FakeDockerEngine;
+use Intakt\Tests\Core\Job\ShippedEgressProxyImage;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -312,7 +313,7 @@ final class ReviewJobInContainerTest extends TestCase
             new JobContainers(
                 $engine,
                 new JobContainerDefinition(self::START_CHECK),
-                new EgressProxy($engine, new EgressProxyDefinition('intakt-egress-proxy'), new EgressLog(), $ledger, $this->engine->clock),
+                new EgressProxy($engine, new EgressProxyDefinition(), ShippedEgressProxyImage::on($engine), new EgressLog(), $ledger, $this->engine->clock),
                 $this->engine->clock,
             ),
             $ledger,

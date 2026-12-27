@@ -29,18 +29,20 @@ final readonly class DockerJobMountProbe implements JobMountProbe
         private Filesystem $filesystem,
         #[Autowire('%kernel.project_dir%')]
         private string $projectDirectory,
-        // The proxy image, because every install with an engine builds it already and it has a POSIX shell.
-        #[Autowire(param: JobServices::EGRESS_PROXY_IMAGE)]
-        private string $image,
+        // The proxy image, because every install with an engine needs it anyway and it has a POSIX shell.
+        private EgressProxyImage $image,
     ) {
     }
 
+    // The image is asked for once and its failure is the caller's, because it says nothing about any folder.
     public function probeEveryFolder(): array
     {
-        return array_map($this->probe(...), self::FOLDERS);
+        $image = $this->image->ready();
+
+        return array_map(fn (string $folder): JobMountProbeResult => $this->probe($folder, $image), self::FOLDERS);
     }
 
-    private function probe(string $folder): JobMountProbeResult
+    private function probe(string $folder, string $image): JobMountProbeResult
     {
         $run = MountProbeRun::in($this->projectDirectory.'/'.$folder);
 
@@ -51,7 +53,7 @@ final readonly class DockerJobMountProbe implements JobMountProbe
 
         try {
             $this->filesystem->dumpFile($run->marker(), $run->token."\n");
-            $failure = $this->failureSeenBy($run);
+            $failure = $this->failureSeenBy($run, $image);
         } catch (IOExceptionInterface|DockerEngineFailed|ExceptionInterface $caught) {
             $failure = $caught->getMessage();
         }
@@ -60,7 +62,7 @@ final readonly class DockerJobMountProbe implements JobMountProbe
     }
 
     // Under the run's job lock, as a job's container is, so the sweep before another job's run does not take the probe's container for an orphan.
-    private function failureSeenBy(MountProbeRun $run): ?string
+    private function failureSeenBy(MountProbeRun $run, string $image): ?string
     {
         $lock = $this->locks->of($run->job());
 
@@ -69,7 +71,7 @@ final readonly class DockerJobMountProbe implements JobMountProbe
         }
 
         try {
-            return $this->failureInContainerOf($run);
+            return $this->failureInContainerOf($run, $image);
         } finally {
             $lock->release();
         }
@@ -87,9 +89,9 @@ final readonly class DockerJobMountProbe implements JobMountProbe
         return null;
     }
 
-    private function failureInContainerOf(MountProbeRun $run): ?string
+    private function failureInContainerOf(MountProbeRun $run, string $image): ?string
     {
-        $container = $this->engine->create($run->containerName(), $this->definitionOf($run));
+        $container = $this->engine->create($run->containerName(), $this->definitionOf($run, $image));
 
         try {
             return $this->failureOf($container);
@@ -101,10 +103,10 @@ final readonly class DockerJobMountProbe implements JobMountProbe
     /**
      * @return array<string, mixed>
      */
-    private function definitionOf(MountProbeRun $run): array
+    private function definitionOf(MountProbeRun $run, string $image): array
     {
         return [
-            'Image' => $this->image,
+            'Image' => $image,
             'Entrypoint' => ['/bin/sh', '-c', self::CHECK, MountProbeRun::NAME, $run->marker(), $run->token],
             'Cmd' => [],
             // The ids jobs run as, so the probe reads the folder as a job would.
