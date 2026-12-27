@@ -137,7 +137,7 @@ A head whose newest owner decision is a send-back is `owner_sent_back` (#6098), 
 
 Intakt's own merge of main holds the same work, so a send-back of the approved head counts for its merge too. `SentBackWork` finds the heads under a merge in the `landing_merge_prepared` lines. So the send-back still counts when the turn is over and the merge is [handed over as a head of its own](#a-published-merge-that-does-not-land), and for a merge of that merge. A merge anyone else made is a new head.
 
-The check comes before the one for an edit, because the owner's comment also moves the pull request's update time. It reads the ledger and no forge, so a send-back counts from the watcher pass that records it. Until then, a comment written after the hand-over is refused as `pull_request_edited`.
+The check comes before the one for an edit, because the owner's comment also moves the pull request's update time. It reads the ledger and no forge, so a send-back counts from the watcher pass that records it. Until then, a comment that moved the update time past the head's `ready_at` is refused as `pull_request_edited`.
 
 Only the owner's later approval lifts the refusal: of the head sent back, or of a merge Intakt made of it. The watcher records decisions on the listed commit only, so once the merge is listed, the owner decides on the merge. An approval of the approved head never lifts a send-back of its merge, and no approval lifts anything else: a protected head stays `protected_paths`.
 
