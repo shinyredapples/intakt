@@ -99,6 +99,17 @@ final class HeadDecisionTest extends TestCase
         self::assertSame($retryAt, $this->green()->bootsAgainAt(new FailedBoot('no answer'), $retryAt)->promisedAt());
     }
 
+    public function testOnlyAHeadThatKeepsItsRetryWaitsForMain(): void
+    {
+        $at = new DateTimeImmutable('2026-11-13T10:01:00+00:00');
+        $boot = new FailedBoot('no answer');
+
+        self::assertTrue($this->green()->keepsItsRetry($boot, $at, $at)->waitsForMain());
+        self::assertFalse($this->green()->bootsAgainAt($boot, $at)->waitsForMain());
+        self::assertFalse($this->green()->sentBackFor($boot)->waitsForMain());
+        self::assertFalse($this->green()->waitsForMain());
+    }
+
     public function testOnlyAGreenHeadTheLaneDidNotAdmitByAgeHasGreenCi(): void
     {
         $readAgainAt = new DateTimeImmutable('2026-11-13T10:01:00+00:00');

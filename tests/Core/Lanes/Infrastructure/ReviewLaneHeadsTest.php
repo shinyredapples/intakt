@@ -326,6 +326,52 @@ final class ReviewLaneHeadsTest extends KernelTestCase
         self::assertSame([], $this->heads()->waits());
     }
 
+    public function testAHeadThatWaitsForMainLeavesTheReviewersQueueWithItsFirstGreenTimeUntilTheWaitEnds(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
+        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
+        $waiting = [$this->heads()->waits(), $this->queued()->waitsForMain, $this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->lookAgainAt->format('H:i')];
+        $this->heads()->endWaitForMain($this->pushed(self::FIRST));
+
+        self::assertSame([[HeadWait::ForMain], true, '10:01', '10:00'], $waiting);
+        self::assertSame([[HeadWait::ForReviewer], false, '10:01'], [$this->heads()->waits(), $this->queued()->waitsForMain, $this->queued()->ciFinishedAt?->format('H:i')]);
+    }
+
+    public function testAWaitForMainOfAnotherCommitChangeOrProjectLeavesTheQueuedHeadWaitingForAReviewer(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+
+        $this->heads()->startWaitForMain($this->pushed(self::SECOND));
+        $this->heads()->startWaitForMain(new PushedHead('alpha', new ChangeId('8'), new CommitId(self::FIRST)));
+        $this->heads()->startWaitForMain(new PushedHead('beta', new ChangeId('7'), new CommitId(self::FIRST)));
+
+        self::assertSame([[HeadWait::ForReviewer], 1], [$this->heads()->waits(), $this->rows()]);
+    }
+
+    public function testAPushEndsTheWaitForMainOfTheHeadItReplaces(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
+
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
+        $this->heads()->recordFinished($this->queued(), $this->at('10:11'), 1);
+
+        self::assertSame([HeadWait::ForReviewer], $this->heads()->waits());
+    }
+
+    public function testAHeadWithoutFinishedCiWaitsForCiAlsoWhileMainWaits(): void
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+
+        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
+
+        self::assertSame([HeadWait::ForCi], $this->heads()->waits());
+    }
+
     protected function setUp(): void
     {
         EmptyDatabase::in(self::getContainer());

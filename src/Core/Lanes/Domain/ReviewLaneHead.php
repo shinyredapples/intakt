@@ -63,6 +63,9 @@ final readonly class ReviewLaneHead
         // The blocker's pull request that held this red head, so a later look can tell whether it merged or closed: see docs/design/05-architecture/08-merge.md#blockers.
         #[ORM\Column(name: 'held_by', length: 255, nullable: true)]
         public ?string $heldBy = null,
+        // Set while the watcher keeps the head's boot retry because main could not be booted, so the head keeps ciFinishedAt, its place, without holding the review cap.
+        #[ORM\Column(name: 'waits_for_main', options: ['default' => false])]
+        public bool $waitsForMain = false,
     ) {
     }
 
