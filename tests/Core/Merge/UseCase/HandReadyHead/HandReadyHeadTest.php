@@ -72,6 +72,19 @@ final class HandReadyHeadTest extends KernelTestCase
         self::assertCount(1, $this->rig->queued);
     }
 
+    public function testAListedHeadIsReadyAsOfItsUpdateTimeAndNotAsOfTheHandOver(): void
+    {
+        $updatedAt = $this->rig->clock->now()->modify('-5 minutes');
+        $listed = new OpenChange(new ChangeId('7'), new CommitId(LandingRig::FIRST), $updatedAt);
+
+        $this->rig->queue()->handListedHead('alpha', $listed);
+        $this->rig->clock->modify('+1 minute');
+        $this->rig->queue()->handListedHead('alpha', new OpenChange($listed->id, $listed->head, $this->rig->clock->now()));
+
+        self::assertEquals($updatedAt, $this->rig->slots()->readyAtOf('alpha', '7', LandingRig::FIRST));
+        self::assertSame(['landing_slot_taken alpha 7'], $this->rig->lines());
+    }
+
     public function testTwoHeadsReadyAtOnceLandOneAfterTheOtherWithOneHandOffEach(): void
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
@@ -85,6 +86,23 @@ final readonly class FindChangedPullRequests
     public function leaveToLanding(string $project, array $merges): void
     {
         $this->seen->leaveToLanding($project, $merges);
+    }
+
+    // In the listing's transaction, because a listing that was undone read nothing.
+    /**
+     * @throws Exception
+     */
+    public function markListed(string $project, DateTimeImmutable $began): void
+    {
+        $this->seen->markListed($project, $began);
+    }
+
+    /**
+     * @throws Exception
+     */
+    public function markOwnerRead(string $project, OpenChange $read): void
+    {
+        $this->seen->markOwnerRead($project, $read);
     }
 
     // For a merge the lane was never asked about although it counts as queued, so the next tick asks; null unless the last listing that changed it left it to its landing turn and it was not sent back since.
