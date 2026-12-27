@@ -193,11 +193,23 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` does not hand its head to landing yet (the automatic hand-over is planned, #6050). The head is sent back until a person hands it over with `intakt:lanes:land`, and landing then makes every check it makes of an approved head.
+A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handReadyHead()` with the address the forge lists. Landing then makes every check it makes of an approved head.
 
-While landing has that head, waiting for the slot or holding it, `StoredChangeRequests::areAskedOn()` answers no. It reads the `budget` of the head's newest published round and, only for a `merge`, the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
+It leaves a head out when:
 
-Nothing is stored for this. A head that leaves the queue while its pull request stays open (refused, released, past the wait ceiling) is sent back as before. A rejected head without that outcome is sent back also while landing has it. Tests: `BudgetHeadInLandingTest`, on SQLite with the command and the landing job.
+- the project is reviewer-for-loop, or the round's verdicts were withdrawn;
+- the listing holds another head or none, or a newer round exists;
+- an owner P1 or P2 is open, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
+- an escalation still has no outcome an hour after the judging;
+- the message is handled 55 minutes or more after the publication, because the send-back may be about to start.
+
+Landing refuses a pull request edited after the hand-over, and a published verdict's comment and label are edits. So where verdicts are published, the handler waits until one minute after the publication, coming back every minute (`HandOffNotDue`). When nothing is published an hour after the judging, it stops waiting for a publication. A verdict published shortly before that hour, or later, still gets its full minute.
+
+One `budget_head_settled` ledger line per round records `handed_to_landing` or why the head was left out, so a repeated delivery does nothing, also after landing refused the head. A queue that refuses the hand-over writes no line, and Messenger retries the message.
+
+`StoredChangeRequests::areAskedOn()` answers no for a `merge` head in two cases: its hand-off has no line yet, for at most an hour after the publication, or landing has it, waiting or holding the slot. It reads the `budget` of the head's newest published round and the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
+
+A head left out, or one that leaves the queue while its pull request stays open (refused, released, past the wait ceiling), is sent back as before. A rejected head without the `merge` outcome is sent back also while landing has it. Tests: `HandBudgetHeadToLandingTest` and `BudgetHeadInLandingTest`, on SQLite.
 
 Once such a head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
 
