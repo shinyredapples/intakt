@@ -84,6 +84,6 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
     {
         $this->reads[] = 'author';
 
-        return null === $this->authorUnanswered ? $this->byDependencyBot : throw $this->authorUnanswered;
+        return $this->authorUnanswered instanceof ForgeReadFailed ? throw $this->authorUnanswered : $this->byDependencyBot;
     }
 }

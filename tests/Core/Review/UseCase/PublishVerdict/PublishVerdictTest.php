@@ -242,7 +242,7 @@ final class PublishVerdictTest extends KernelTestCase
         $this->handOver('alpha', self::PULL);
         $this->protectedChanges = ProtectedChanges::unreadable('/var/lib/intakt/mirrors/alpha.git is no folder');
 
-        $roundId = $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
         $ask = $this->ask('Intakt could not read which paths this head changes, so it counts as protected.');
         self::assertSame([$ask."\n\n".$this->askMarker(1, $ask)], $this->askBodies());
@@ -289,7 +289,7 @@ final class PublishVerdictTest extends KernelTestCase
         $paths = array_map(static fn (int $n): string => sprintf('protected/%s/%04d', str_repeat('x', 60), $n), range(1, 2000));
         $this->protectedChanges = ProtectedChanges::touching(new Paths(...$paths));
 
-        $roundId = $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
+        $this->publishRoundJudgedOn([], new ConfiguredProjectModes([]));
 
         $parts = $this->askBodies();
         self::assertCount(4, $parts);
