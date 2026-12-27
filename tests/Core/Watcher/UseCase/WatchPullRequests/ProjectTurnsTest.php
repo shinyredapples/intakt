@@ -61,7 +61,7 @@ final class ProjectTurnsTest extends TestCase
         $refusing->method('save')->willReturn(false);
 
         $this->expectException(ProjectTurnNotKept::class);
-        $this->expectExceptionMessage('The turn of the watched project "beta" cannot be kept');
+        $this->expectExceptionMessageIsOrContains('The turn of the watched project "beta" cannot be kept');
 
         $this->turnsOver($refusing, 'alpha', 'beta', 'gamma')->next();
     }
