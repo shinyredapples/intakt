@@ -207,11 +207,11 @@ A push or check that refuses the session's work adds `, and its work could not b
 
 A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
 
-A rework's pull request shows that push while the next session works. A review round may start on the unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, the head is reviewed like any other.
+A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
 A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest` (the whole command against a local vendor that limits the first account), `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
+Tests: `BuildLoginOnSqliteTest` (the whole command), `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
 
 ## The push step
 

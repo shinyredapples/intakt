@@ -62,12 +62,11 @@ final class NextBuildAccountTest extends TestCase
         $cooldowns = $this->createMock(AccountCooldowns::class);
         $cooldowns->expects(null === $seconds ? self::never() : self::once())->method('coolDownLimited')->with($this->login('default')->account, $seconds);
         $cooldowns->expects(null === $seconds ? self::once() : self::never())->method('coolDownUntilPlanResets')->with($this->login('default')->account);
-        $limit = new AccountLimit(null === $reset ? null : $this->clock->now()->modify($reset), '');
 
         $this->accounts($this->loginsGiving('team'), $cooldowns)->coolDown(new BuildJobOutcome(
             BuildVerdict::Built,
             login: $this->login('default'),
-            limit: $limit,
+            limit: new AccountLimit(null === $reset ? null : $this->clock->now()->modify($reset), ''),
         ));
     }
 
