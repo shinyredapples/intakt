@@ -126,9 +126,9 @@ Queued, running or no CI, or a read that fails, clears `job_started_at` and rais
 
 ### A head the owner sent back
 
-A head whose newest owner decision is a send-back is `owner_sent_back` (#6098), also with green CI and no protected path. `LandingReadiness` asks `UseCase\Land\OwnerSendBack` at every read of the pull request: in `mergeOf()`, in `landingOf()` right before main moves, and in `shownOfTheMerge()` for a recorded merge. It reads `Watcher\Contract\WatchedHeads::ownerDecisionOn()`, and nothing is kept between two looks.
+A head whose newest owner decision is a send-back is `owner_sent_back` (#6098), also with green CI and no protected path. `LandingReadiness` asks `UseCase\Land\SentBackWork` at every read of the pull request: in `mergeOf()`, in `landingOf()` right before main moves, and in `shownOfTheMerge()` for a recorded merge. It reads `Watcher\Contract\WatchedHeads::ownerDecisionOn()`, and nothing is kept between two looks.
 
-Intakt's own merge of main holds the same work, so a send-back of the approved head counts for its merge too. `OwnerSendBack` finds the heads under a merge in the `landing_merge_prepared` lines. So the send-back still counts when the turn is over and the merge is [handed over as a head of its own](#a-published-merge-that-does-not-land), and for a merge of that merge. A merge anyone else made is a new head.
+Intakt's own merge of main holds the same work, so a send-back of the approved head counts for its merge too. `SentBackWork` finds the heads under a merge in the `landing_merge_prepared` lines. So the send-back still counts when the turn is over and the merge is [handed over as a head of its own](#a-published-merge-that-does-not-land), and for a merge of that merge. A merge anyone else made is a new head.
 
 The check comes before the one for an edit, because the owner's comment also moves the pull request's update time. It reads the ledger and no forge, so a send-back counts from the watcher pass that records it. Until then, a comment written after the hand-over is refused as `pull_request_edited`.
 
@@ -282,7 +282,9 @@ It also lands a marked blocker before an urgent head that was ready first, and l
 
 `LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build. It also protects a path of a recorded merge between two deliveries of its job: the merge is refused, and main on the bare remote stays.
 
-The same test hands over a green head the owner sent back: main stays, and the head lands after a later approval. It also records a send-back while git prepares the merge, and one of the approved head or of its merge while CI runs, each with the edit the owner's comment makes. It hands over the merge of a sent-back head in a later turn, before and after the owner approves that merge. `OwnerSendBackTest` covers which merges and approvals count.
+The same test hands over a green head the owner sent back: main stays, and the head lands after a later approval. It also records a send-back while git prepares the merge, and one of the approved head or of its merge while CI runs, each with the edit the owner's comment makes.
+
+It hands over the merge of a sent-back head in a later turn, before and after the owner approves that merge. `SentBackWorkTest` covers which merges and approvals count.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 

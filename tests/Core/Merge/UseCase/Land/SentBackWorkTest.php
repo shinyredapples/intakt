@@ -7,7 +7,7 @@ namespace Intakt\Tests\Core\Merge\UseCase\Land;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Merge\UseCase\Land\Land;
-use Intakt\Core\Merge\UseCase\Land\OwnerSendBack;
+use Intakt\Core\Merge\UseCase\Land\SentBackWork;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -15,9 +15,9 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
-#[CoversClass(OwnerSendBack::class)]
+#[CoversClass(SentBackWork::class)]
 #[UsesClass(WatchedHeads::class)]
-final class OwnerSendBackTest extends TestCase
+final class SentBackWorkTest extends TestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string HEAD = '1111111111111111111111111111111111111111';
@@ -32,7 +32,7 @@ final class OwnerSendBackTest extends TestCase
         $this->merged(self::MERGE, self::LATER_MERGE);
         $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD, '09:10:00');
 
-        self::assertTrue($this->standsOn(self::LATER_MERGE));
+        self::assertTrue($this->isSentBack(self::LATER_MERGE));
     }
 
     /**
@@ -52,7 +52,7 @@ final class OwnerSendBackTest extends TestCase
         $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD, '09:10:00');
         $this->decided(LedgerEventKind::OwnerApprovedHead, self::MERGE, $approvedAt);
 
-        self::assertSame($stands, $this->standsOn(self::MERGE));
+        self::assertSame($stands, $this->isSentBack(self::MERGE));
     }
 
     public function testTheLatestApprovalAboveTheSentBackHeadCounts(): void
@@ -63,7 +63,7 @@ final class OwnerSendBackTest extends TestCase
         $this->decided(LedgerEventKind::OwnerApprovedHead, self::MERGE, '09:20:00');
         $this->decided(LedgerEventKind::OwnerApprovedHead, self::LATER_MERGE, '09:05:00');
 
-        self::assertFalse($this->standsOn(self::LATER_MERGE));
+        self::assertFalse($this->isSentBack(self::LATER_MERGE));
     }
 
     public function testALaterApprovalOfTheHeadLeavesTheSendBackOfItsMergeStanding(): void
@@ -72,7 +72,7 @@ final class OwnerSendBackTest extends TestCase
         $this->decided(LedgerEventKind::OwnerSentBackHead, self::MERGE, '09:10:00');
         $this->decided(LedgerEventKind::OwnerApprovedHead, self::HEAD, '09:20:00');
 
-        self::assertTrue($this->standsOn(self::MERGE));
+        self::assertTrue($this->isSentBack(self::MERGE));
     }
 
     public function testASendBackOfTheMergeSaysNothingAboutTheHeadUnderIt(): void
@@ -80,14 +80,14 @@ final class OwnerSendBackTest extends TestCase
         $this->merged(self::HEAD, self::MERGE);
         $this->decided(LedgerEventKind::OwnerSentBackHead, self::MERGE, '09:10:00');
 
-        self::assertFalse($this->standsOn(self::HEAD));
+        self::assertFalse($this->isSentBack(self::HEAD));
     }
 
     public function testACommitIntaktDidNotMergeIsAHeadOfItsOwn(): void
     {
         $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD, '09:10:00');
 
-        self::assertFalse($this->standsOn(self::MERGE));
+        self::assertFalse($this->isSentBack(self::MERGE));
     }
 
     public function testAMergeRecordedForAnotherChangeOrProjectDoesNotCount(): void
@@ -96,7 +96,7 @@ final class OwnerSendBackTest extends TestCase
         $this->merged(self::HEAD, self::MERGE, ['project' => 'beta']);
         $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD, '09:10:00');
 
-        self::assertFalse($this->standsOn(self::MERGE));
+        self::assertFalse($this->isSentBack(self::MERGE));
     }
 
     public function testAMergeRecordedUnderAnotherSpellingOfThePullRequestCounts(): void
@@ -104,17 +104,12 @@ final class OwnerSendBackTest extends TestCase
         $this->merged(self::HEAD, self::MERGE, ['change' => 'https://github.com/Acme/Widgets/pull/7/']);
         $this->decided(LedgerEventKind::OwnerSentBackHead, self::HEAD, '09:10:00');
 
-        self::assertTrue($this->standsOn(self::MERGE));
+        self::assertTrue($this->isSentBack(self::MERGE));
     }
 
     protected function setUp(): void
     {
         $this->ledger = new InMemoryLedger();
-    }
-
-    private function standsOn(string $commit): bool
-    {
-        return new OwnerSendBack($this->ledger, new WatchedHeads($this->ledger))->standsOn(new Land('alpha', self::PULL, $commit, 1), $commit);
     }
 
     /**
@@ -128,6 +123,11 @@ final class OwnerSendBackTest extends TestCase
     private function decided(LedgerEventKind $kind, string $head, string $time): void
     {
         $this->append($kind, ['project' => 'alpha', 'change' => self::PULL, 'head' => $head, 'decided_at' => '2026-12-19T'.$time.'+00:00']);
+    }
+
+    private function isSentBack(string $commit): bool
+    {
+        return new SentBackWork($this->ledger, new WatchedHeads($this->ledger))->isIn(new Land('alpha', self::PULL, $commit, 1), $commit);
     }
 
     /**

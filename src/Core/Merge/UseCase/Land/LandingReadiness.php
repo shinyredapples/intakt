@@ -32,7 +32,7 @@ final readonly class LandingReadiness
         private IssueOfChange $issues,
         private HeadChecks $checks,
         private LandingSlots $slots,
-        private OwnerSendBack $sendBack,
+        private SentBackWork $sentBackWork,
     ) {
     }
 
@@ -116,7 +116,7 @@ final readonly class LandingReadiness
 
         return match (true) {
             $refusal instanceof LandingRefusal => $refusal,
-            $this->sendBack->standsOn($land, $land->head) => LandingRefusal::OwnerSentBack,
+            $this->sentBackWork->isIn($land, $land->head) => LandingRefusal::OwnerSentBack,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
@@ -153,7 +153,7 @@ final readonly class LandingReadiness
 
         return match (true) {
             $refusal instanceof LandingRefusal => $refusal,
-            $this->sendBack->standsOn($land, $merged) => LandingRefusal::OwnerSentBack,
+            $this->sentBackWork->isIn($land, $merged) => LandingRefusal::OwnerSentBack,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => new BranchMerge($land->project, $branch, $pull->head->hash, $main->name, $main->head->hash),

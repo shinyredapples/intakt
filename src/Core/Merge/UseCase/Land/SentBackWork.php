@@ -15,7 +15,7 @@ use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 
 // Intakt's own merge of main holds exactly the work of the head it was made for, so the owner's send-back of that head holds for the merge too, also after the turn that made it ended (docs/design/05-architecture/08-merge.md).
-final readonly class OwnerSendBack
+final readonly class SentBackWork
 {
     public function __construct(
         private Ledger $ledger,
@@ -24,7 +24,7 @@ final readonly class OwnerSendBack
     }
 
     // From the commit back to the heads it was made for, because the owner approves the commit the pull request shows by then: that lifts an earlier send-back of the heads under it, while an approval of a head says nothing about a later merge the owner sent back.
-    public function standsOn(Land $land, string $commit): bool
+    public function isIn(Land $land, string $commit): bool
     {
         $approval = null;
 

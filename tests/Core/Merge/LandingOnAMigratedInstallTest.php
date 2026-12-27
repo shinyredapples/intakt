@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Merge;
 
 use Closure;
 use DateTimeImmutable;
+use DateTimeZone;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
@@ -23,7 +24,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
-use Intakt\Core\Merge\UseCase\Land\OwnerSendBack;
+use Intakt\Core\Merge\UseCase\Land\SentBackWork;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -40,7 +41,7 @@ use Symfony\Component\Console\Tester\ApplicationTester;
 #[CoversClass(LandHandler::class)]
 #[CoversClass(MergedHead::class)]
 #[CoversClass(LandingReadiness::class)]
-#[CoversClass(OwnerSendBack::class)]
+#[CoversClass(SentBackWork::class)]
 #[CoversClass(FinishLandingHandler::class)]
 #[CoversClass(LandingAttempts::class)]
 final class LandingOnAMigratedInstallTest extends KernelTestCase
@@ -220,7 +221,9 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
     // Shaped as the watcher writes the owner's decision, because the landing reads nothing but that record of it. The comment that made it also changes the pull request, so a decision after the hand-over looks like an edit too.
     private function ownerDecided(LedgerEventKind $kind, string $head, string $decidedAt): void
     {
-        $this->rig->world->pullUpdatedAt = new DateTimeImmutable($decidedAt);
+        $commentedAt = DateTimeImmutable::createFromFormat(DATE_ATOM, $decidedAt, new DateTimeZone('UTC'));
+        self::assertInstanceOf(DateTimeImmutable::class, $commentedAt);
+        $this->rig->world->pullUpdatedAt = $commentedAt;
         $this->rig->world->pullContent = 'commented at '.$decidedAt;
         $note = LedgerEventKind::OwnerSentBackHead === $kind ? ['note' => 'Rename the option.'] : [];
         $payload = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => $head, 'decided_at' => $decidedAt] + $note, JSON_THROW_ON_ERROR);
