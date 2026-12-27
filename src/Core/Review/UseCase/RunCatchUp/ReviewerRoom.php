@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\RunCatchUp;
 
+use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
@@ -29,14 +30,18 @@ final readonly class ReviewerRoom
             return null;
         }
 
-        // The model the call will be sent for, judged first over every account, because the selection knows of no refused account.
-        $answering = array_find($same, $this->isFree(...));
-
-        return $answering instanceof ResolvedModel && 0 === $this->tiers->secondsUntilFree($answering, $attempt->except) ? $own : null;
+        return $this->isOfTheFailedVendor($own, $attempt) && array_any($same, fn (ResolvedModel $model): bool => $this->isFree($model, $attempt)) ? $own : null;
     }
 
-    private function isFree(ResolvedModel $model): bool
+    // Asked for a retry alone, because the owner can map the tier to another vendor between two runs, where every account passes the exclusion though the retry is owed on the vendor that failed; it waits until the tier is mapped back.
+    private function isOfTheFailedVendor(ResolvedModel $own, CatchUpAttempt $attempt): bool
     {
-        return !$this->resolver->isDisabled($model->provider) && 0 === $this->tiers->secondsUntilFree($model);
+        return null === $attempt->except || Account::providerOfKey($attempt->except) === $own->provider;
+    }
+
+    // Beside the refused account, because the selection of the call leaves it out too and then takes the first model another account can serve.
+    private function isFree(ResolvedModel $model, CatchUpAttempt $attempt): bool
+    {
+        return !$this->resolver->isDisabled($model->provider) && 0 === $this->tiers->secondsUntilFree($model, $attempt->except);
     }
 }

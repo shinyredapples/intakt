@@ -123,6 +123,8 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     /** @var list<ReviewRequest> */
     private array $asked = [];
 
+    private Provider $mapped = Provider::Anthropic;
+
     /** @var array<string, int> */
     private array $waits = [];
 
@@ -313,6 +315,23 @@ final class RunCatchUpHandlerTest extends KernelTestCase
 
         $this->waitsBeside = [];
         $this->worker()();
+        self::assertSame([null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
+    }
+
+    public function testARetryWhoseTierWasMappedToAnotherVendorWaitsUncountedUntilItIsMappedBack(): void
+    {
+        $this->due('older');
+        $this->failOnce();
+        $this->worker()();
+
+        $this->mapped = Provider::OpenAi;
+        $this->worker()();
+        self::assertCount(1, $this->asked);
+        self::assertCount(1, $this->results());
+
+        $this->mapped = Provider::Anthropic;
+        $this->worker()();
+        self::assertSame([null, 'anthropic.default'], $this->refusedAccounts());
         self::assertSame([null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
     }
 
@@ -594,7 +613,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         $ledger = $this->fixture->ledger();
         $payloads = $this->fixture->ledgerPayloads();
         $rounds = $this->fixture->transactions();
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => RoundFixture::MODEL], 'strong' => ['provider' => 'anthropic', 'model' => self::STRONG_MODEL]]]], []);
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => $this->mapped->value, 'model' => RoundFixture::MODEL], 'strong' => ['provider' => 'anthropic', 'model' => self::STRONG_MODEL]]]], []);
         $tiers = self::createStub(TierInvoker::class);
         $tiers->method('secondsUntilFree')->willReturnCallback(fn (ResolvedModel $model, ?string $except = null): int => max($this->waits[$model->model] ?? 0, $this->waitsBeside[$except ?? ''] ?? 0));
         $mirrors = self::createStub(BuildCheckout::class);
