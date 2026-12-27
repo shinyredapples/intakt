@@ -19,6 +19,7 @@ use PHPUnit\Framework\TestCase;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use RuntimeException;
+use UnexpectedValueException;
 
 #[CoversClass(RejectedBuildLogin::class)]
 #[UsesClass(Account::class)]
@@ -61,6 +62,40 @@ final class RejectedBuildLoginTest extends TestCase
         $logger->expects(self::once())->method('error')->with('The account {account} was not taken out after a build whose login the vendor rejected.', ['account' => 'claude_code.team', 'exception' => $unwritten]);
 
         new RejectedBuildLogin($cooldowns, $logger)->takeOutAfter($this->jobWithTheLogin(rejected: true), $this->login());
+    }
+
+    public function testALoggerThatFailsTooIsNotThrownAndLeavesTheAccountAndItsClassInPhpsErrorLog(): void
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('coolDownRejected')->willThrowException(new RuntimeException('The lock store is down.'));
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new UnexpectedValueException('text the logger would have redacted'));
+        $rejectedLogin = new RejectedBuildLogin($cooldowns, $logger);
+
+        $errorLog = $this->phpErrorLogDuring(fn () => $rejectedLogin->takeOutAfter($this->jobWithTheLogin(rejected: true), $this->login()));
+
+        self::assertStringContainsString("Build's logger failed (UnexpectedValueException) while reporting: The account claude_code.team was not taken out after a build whose login the vendor rejected.", $errorLog);
+        self::assertStringNotContainsString('text the logger would have redacted', $errorLog);
+        self::assertStringNotContainsString('PLANT-login', $errorLog);
+    }
+
+    /**
+     * @param callable(): mixed $work
+     */
+    private function phpErrorLogDuring(callable $work): string
+    {
+        $file = tempnam(sys_get_temp_dir(), 'build-error-log');
+        self::assertIsString($file);
+        $before = ini_set('error_log', $file);
+
+        try {
+            $work();
+
+            return (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', (string) $before);
+            unlink($file);
+        }
     }
 
     private function jobWithTheLogin(bool $rejected): JobResult
