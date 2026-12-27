@@ -6,9 +6,7 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Driver\PDO\Exception;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
@@ -198,7 +196,6 @@ use Intakt\Core\Job\Contract\VendorLimit;
 use Intakt\Core\Ledger\Contract\AppendResult;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
-use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PathGlob;
@@ -243,7 +240,6 @@ use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use InvalidArgumentException;
-use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -545,7 +541,6 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['start claude_code.team'], $this->weekEvents);
     }
 
-    // Also when the build comes back to the account it started on, because the sessions between spent another account's week.
     /**
      * @param non-empty-list<string> $accounts
      */
@@ -2238,52 +2233,22 @@ final class BuildTaskTest extends TestCase
         self::assertSame($this->remoteTip(), $outcome->pullRequestHead?->head->hash);
     }
 
-    public function testABuildWhoseNextSessionCannotRunFailsWithWhatTheStoppedOneSpentAndPushed(): void
-    {
-        $ledger = new InMemoryLedger();
-        $this->sentBack($ledger);
-        $this->logins = $this->loginsOf('default', 'team');
-        $refused = self::createStub(JobRunner::class);
-        $refused->method('run')->willThrowException(JobRefused::forLimits());
-        $this->runner = $this->limitedBefore($refused);
-
-        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
-
-        self::assertSame([BuildStep::BuildJob, BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: '.JobRefused::forLimits()->getMessage()], [$outcome->last, $outcome->failure]);
-        self::assertSame('unfinished', $this->git(['show', 'feat/task:e.txt'], $this->remote->path));
-        self::assertNotNull(array_last($this->stepsIn($ledger))['usage'] ?? null);
-    }
-
-    public function testANextSessionThatIsStoppedAndFailsAtItsEndNamesItsStopCauseInTheFailedRow(): void
+    #[TestWith([null], 'its job is refused')]
+    #[TestWith([BuildStopCause::NoProgress], 'it is stopped and fails at its end')]
+    public function testABuildWhoseNextSessionCannotRunFailsWithItsStopCauseAndWhatTheStoppedOneSpentAndPushed(?BuildStopCause $cause): void
     {
         $this->logins = $this->loginsOf('default', 'team');
-        $failure = JobEventNotRecorded::for('job_ended', 'the database is locked');
-        $this->runner = $this->limitedBefore($this->runnerThatStopsAndFails(BuildStopCause::NoProgress, $failure));
+        $failure = $cause instanceof BuildStopCause ? JobEventNotRecorded::for('job_ended', 'the database is locked') : JobRefused::forLimits();
+        $this->runner = $this->limitedBefore($this->runnerThatStopsAndFails($cause, $failure));
         $ledger = new InMemoryLedger();
 
         $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
 
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: '.$failure->getMessage(), $outcome->failure);
-        self::assertSame(BuildStopCause::NoProgress->value, array_last($this->stepsIn($ledger))['stop_cause'] ?? null);
-    }
-
-    public function testABuildIsPushedAlsoWhenTheHandOffNotesCannotBeReadOrWritten(): void
-    {
-        $ledger = new InMemoryLedger();
-        $this->sentBack($ledger);
-        $this->logins = $this->loginsOf('default', 'team');
-        $this->handOffNotes = self::createStub(HandOffNotes::class);
-
-        foreach (['of', 'keep', 'drop'] as $method) {
-            $this->handOffNotes->method($method)->willThrowException(new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null));
-        }
-
-        $this->runner = $this->limitedBefore($this->reworkingRunner());
-
-        $outcome = $this->reworkOf($ledger)->rework($this->reworkRequest(), Issues::task(7), $this->reworkInput());
-
-        self::assertSame([BuildStep::Push, null], [$outcome->last, $outcome->failure]);
-        self::assertStringContainsString('stopped at a usage limit', $this->jobPrompt);
+        self::assertSame('unfinished', $this->git(['show', 'feat/task:e.txt'], $this->remote->path));
+        $row = array_last($this->stepsIn($ledger));
+        self::assertSame($cause?->value, $row['stop_cause'] ?? null);
+        self::assertNotNull($row['usage'] ?? null);
     }
 
     public function testAStoppedSessionIsPushedAndWhatItSpentRecordedAlsoWhenTheCooldownStoreIsDown(): void
@@ -2768,7 +2733,7 @@ final class BuildTaskTest extends TestCase
     }
 
     // Stopped while it ran and failed at its end, because that is the order in which a watched build's job-end failure arrives.
-    private function runnerThatStopsAndFails(?BuildStopCause $cause, DockerEngineFailed|JobEventNotRecorded $failure): JobRunner
+    private function runnerThatStopsAndFails(?BuildStopCause $cause, DockerEngineFailed|JobEventNotRecorded|JobRefused $failure): JobRunner
     {
         $runner = self::createStub(JobRunner::class);
         $runner->method('run')->willReturnCallback(function (JobSpec $spec) use ($cause, $failure): never {

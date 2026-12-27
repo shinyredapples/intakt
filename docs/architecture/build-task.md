@@ -197,23 +197,21 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
 
 1. **Cooldown:** `NextBuildAccount::coolDown()` cools the account down until the reset the vendor named (`coolDownLimited()`), or as its plan's readings say when it named none or one that has passed (`coolDownUntilPlanResets()`). A job that finished at a limit cools its account down too. A cooldown that cannot be stored is logged as an error, and the steps below go on.
 2. **Commits:** `StoppedWork` takes the session's bundle through the same `HandBackCheck` and signed `PushStep` as a finished build's, without the pre-push check and without a pull request. A conflict with main, or a merge of main the rework still owes, does not stop this push (`BuildTaskRequest::ofUnfinishedWork()`); both still hold for the finished head. Then it refreshes the mirror and moves the clone to the pushed head. A session without a commit pushes nothing; uncommitted work is lost.
-3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A failure of either store there is logged and never ends the build: the next session gets both from memory, and only a later run misses them.
+3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A store that fails there is logged and never ends the build, also when the logger fails too (`BuildErrorLog` then writes to PHP's error log): the next session gets both from memory, and only a later run misses them.
 4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again, which records its `account_picked` row, and then records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)).
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
 The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick fails (logged as an error) or gives the limited account again, or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task starts there with the note.
 
-A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries. Only commits that pass the hand-back check reach the branch.
+A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries.
 
 A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
 
-It is a push like any other, so a rework's pull request shows it while the next session works. A review round may start on that unfinished head; that cost is accepted, because the next push makes a new head to review. When no later session finishes, the head stays and is reviewed like any other.
+A rework's pull request shows that push while the next session works. A review round may start on the unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, the head is reviewed like any other.
 
 A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account.
-
-`BuildTaskTest` covers reworks, the most hand-offs and a cooldown store that is down; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
+Tests: `BuildLoginOnSqliteTest` (the whole command against a local vendor that limits the first account), `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
 
 ## The push step
 

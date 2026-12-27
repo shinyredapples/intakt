@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
 use Intakt\Core\Build\UseCase\RunBuildJob\AccountLimit;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildErrorLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Tests\Core\Budget\PicksInMemory;
@@ -27,6 +28,7 @@ use Symfony\Component\Clock\MockClock;
 use UnexpectedValueException;
 
 #[CoversClass(NextBuildAccount::class)]
+#[CoversClass(BuildErrorLog::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(AccountLimit::class)]
 final class NextBuildAccountTest extends TestCase

@@ -15,6 +15,7 @@ use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Build\UseCase\RunBuildJob\AccountLimit;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildErrorLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -84,14 +85,8 @@ final readonly class NextBuildAccount
         $this->cooldowns->coolDownUntilPlanResets($account);
     }
 
-    // A failing logger's own failure goes to PHP's error log by class only, because its message can carry text the logger would have redacted.
     private function report(Account $limited, Throwable $failure): void
     {
-        try {
-            $this->logger->error('Cooling {account} down at its limit, or picking the next account, failed.', ['account' => $limited->key(), 'exception' => $failure]);
-            // Boundary: the build's outcome again, which a logger that cannot write must not replace.
-        } catch (Throwable $unlogged) {
-            error_log(sprintf("Build's logger failed (%s) while reporting: Cooling %s down at its limit, or picking the next account, failed.", get_debug_type($unlogged), $limited->key()));
-        }
+        new BuildErrorLog($this->logger)->report('Cooling {account} down at its limit, or picking the next account, failed.', ['account' => $limited->key()], $failure);
     }
 }

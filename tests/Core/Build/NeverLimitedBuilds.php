@@ -36,8 +36,6 @@ trait NeverLimitedBuilds
 {
     private ?WeeklyShareOfBuild $weeklyShares = null;
 
-    private ?HandOffNotes $handOffNotes = null;
-
     private ?AccountCooldowns $cooldowns = null;
 
     private function neverLimited(RunBuildJob $builds, BuildCheckout $checkout, HandBackFile $files): ContinuedBuildJob
@@ -52,6 +50,6 @@ trait NeverLimitedBuilds
         $accounts = new NextBuildAccount($logins, $this->cooldowns ?? self::createStub(AccountCooldowns::class), new PicksInMemory(), new MockClock(), new NullLogger());
         $shares = $this->weeklyShares ?? new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger());
 
-        return new ContinuedBuildJob($builds, $work, new KeptHandOffs($this->handOffNotes ?? self::createStub(HandOffNotes::class), new InMemoryMessageStore(), self::createStub(Redactor::class), new InMemoryLedger(), new NullLogger()), $accounts, $shares, new MockClock());
+        return new ContinuedBuildJob($builds, $work, new KeptHandOffs(self::createStub(HandOffNotes::class), new InMemoryMessageStore(), self::createStub(Redactor::class), new InMemoryLedger(), new NullLogger()), $accounts, $shares, new MockClock());
     }
 }

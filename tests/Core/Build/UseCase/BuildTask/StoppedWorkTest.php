@@ -108,15 +108,7 @@ final class StoppedWorkTest extends TestCase
 
     private function request(): BuildTaskRequest
     {
-        return new BuildTaskRequest(
-            'acme',
-            42,
-            'remote',
-            'feat/42',
-            $this->folder.'/clone',
-            'image',
-            mustContain: self::CHECKED,
-        );
+        return new BuildTaskRequest('acme', 42, 'remote', 'feat/42', $this->folder.'/clone', 'image', mustContain: self::CHECKED);
     }
 
     private function limited(): BuildJobOutcome

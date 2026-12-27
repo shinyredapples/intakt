@@ -8,6 +8,7 @@ use Closure;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Build\Contract\HandOff;
 use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildErrorLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -97,7 +98,7 @@ final readonly class KeptHandOffs
         try {
             return $step();
         } catch (Exception|ConversationFailure|MessageFailure|SerializerFailure $failure) {
-            $this->logger->error('The hand-off note of task {task} of project {project} could not be read or written, so its build goes on without it.', ['task' => $run->task, 'project' => $run->project, 'exception' => $failure]);
+            new BuildErrorLog($this->logger)->report('The hand-off note of task {task} of project {project} could not be read or written, so its build goes on without it.', ['task' => (string) $run->task, 'project' => $run->project], $failure);
 
             return null;
         }
@@ -128,7 +129,7 @@ final readonly class KeptHandOffs
         $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation, $this->numberOf($run)));
     }
 
-    // From the order of the runs' first rows in the ledger, which their start lock keeps and nothing changes later, as ParkedTasks tells a later run; the first number for a run without a row, because it then counts as the earliest.
+    // By the runs' first rows in the ledger, whose order the start lock keeps, as ParkedTasks tells a later run; a run without a row counts as the earliest.
     private function numberOf(BuildRun $run): int
     {
         $runs = [];

@@ -33,6 +33,7 @@ use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\AI\Agent\Bridge\Doctrine\DoctrineDbalMessageStore;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
 use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
@@ -78,18 +79,6 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertSame('', $kept->conversation);
     }
 
-    public function testANewNoteTakesThePlaceOfTheTasksEarlierOneAndADroppedOneIsGone(): void
-    {
-        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('First.'));
-        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Second.'));
-
-        self::assertSame('Second.', $this->handOffs->of($this->buildRun())?->conversation);
-
-        $this->handOffs->drop($this->buildRun());
-
-        self::assertNull($this->handOffs->of($this->buildRun()));
-    }
-
     public function testAConversationIsStoredWithoutTheSecretsItRepeats(): void
     {
         $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('The key is ghp_'.str_repeat('a', 24).'.'));
@@ -120,6 +109,20 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertFalse($this->connection->isTransactionActive());
     }
 
+    public function testTheHandOffAndTheOutcomeOutliveAStoreAndALoggerThatFailTogether(): void
+    {
+        $this->connection->executeStatement('DROP TABLE '.HandOffNoteRecord::TABLE);
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new RuntimeException('no space left on device'));
+        $handOffs = $this->loggingTo($logger);
+        $this->expectErrorLog();
+
+        $kept = $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
+        $handOffs->drop($this->buildRun());
+
+        self::assertSame('Next: the test.', $kept->conversation);
+    }
+
     public function testARunThatStartedEarlierNeitherReplacesNorDropsTheNoteOfALaterOne(): void
     {
         [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
@@ -131,17 +134,20 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertSame('Newer.', $this->handOffs->of($newer)?->conversation);
     }
 
-    public function testARunThatStartedLaterReplacesAndDropsTheNoteOfAnEarlierOne(): void
+    public function testARunReplacesAndDropsTheNoteOfAnEarlierRunAndItsOwn(): void
     {
         [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
-        $this->handOffs->keep($older, 'old/42', $this->stopped('Older.'));
-        $this->handOffs->keep($newer, 'feat/42', $this->stopped('Newer.'));
-        $replaced = $this->handOffs->of($newer);
-        $this->handOffs->drop($newer);
-        $this->handOffs->keep($older, 'old/42', $this->stopped('Older.'));
-        $this->handOffs->drop($newer);
 
-        self::assertSame('Newer.', $replaced?->conversation);
+        foreach ([$older, $newer, $newer] as $at => $run) {
+            $this->handOffs->keep($run, 'feat/42', $this->stopped("Stop {$at}."));
+            self::assertSame("Stop {$at}.", $this->handOffs->of($run)?->conversation);
+        }
+
+        $this->handOffs->drop($newer);
+        self::assertNull($this->handOffs->of($newer));
+
+        $this->handOffs->keep($older, 'feat/42', $this->stopped(''));
+        $this->handOffs->drop($newer);
         self::assertNull($this->handOffs->of($newer));
     }
 
@@ -152,13 +158,9 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         $other = new HandOffNote('acme', 42, 'other', new UuidV7(), $otherRun);
         $racing = self::createStub(Connection::class);
         $racing->method('insert')->willReturnCallback($this->connection->insert(...));
-        $racing->method('executeStatement')->willReturnCallback(function (string $sql, array $values, array $types) use (&$other): int|string {
+        $racing->method('executeStatement')->willReturnCallback(function (string $sql, array $values, array $types) use ($other): int|string {
             $written = $this->connection->executeStatement($sql, $values, $types);
-
-            if ($other instanceof HandOffNote) {
-                new StoredHandOffNotes($this->connection)->keep($other);
-                $other = null;
-            }
+            new StoredHandOffNotes($this->connection)->keep($other);
 
             return $written;
         });
