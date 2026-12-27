@@ -73,6 +73,11 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'the instance script' => ['bin/instance'];
         yield 'an executable the gates analyze' => ['bin/probe'];
         yield 'the forge copy of the hardened git call' => ['src/Core/Git/Contract/HardenedGit.php'];
+        yield 'the call it returns' => ['src/Core/Git/Contract/GitCall.php'];
+        yield 'the command of that call' => ['src/Core/Git/Contract/GitCommand.php'];
+        yield 'the environment of that call' => ['src/Core/Git/Contract/GitEnvironment.php'];
+        yield 'its refusal of attributes' => ['src/Core/Git/Contract/RepositoryAttributesRefused.php'];
+        yield 'its refusal of a work tree' => ['src/Core/Git/Contract/WorkTreeInBareRepository.php'];
     }
 
     /**
@@ -92,6 +97,17 @@ final class WorkspaceTest extends SandboxTestCase
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
         self::assertFalse($this->workspace($sandbox, Mode::ChangedFilesOnly, 'main')->changesGateTests());
+    }
+
+    // Because the gate tests load only the hardened git call from this folder, and the second pass would take the check job of any other change to its time limit.
+    public function testAChangeToAnotherGitClassLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write('src/Core/Git/Contract/BranchPushRequest.php', "<?php\n");
+        $sandbox->write('src/Core/Git/UseCase/PushBranch/PushBranch.php', "<?php\n");
+        $sandbox->commitAll('feat: push unfinished work');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
     public function testAChangeOnlyToAScriptNoGateTestUsesLeavesTheGateTestsOut(): void
@@ -221,6 +237,28 @@ final class WorkspaceTest extends SandboxTestCase
     public function testEveryScriptTheGateCodeNamesIsAGateInput(): void
     {
         self::assertSame([], self::unlistedScriptReads(dirname(__DIR__, 2)), 'Add these scripts to Workspace::GATE_TEST_INPUTS');
+    }
+
+    // Because a gate test that loads a class missing from the gate inputs would be skipped on a change that breaks it.
+    public function testEveryGitClassTheGateCodeLoadsIsAGateInput(): void
+    {
+        $loaded = self::gitClassesTheGateCodeLoads(dirname(__DIR__, 2));
+
+        self::assertContains('src/Core/Git/Contract/HardenedGit.php', $loaded);
+        self::assertSame([], array_values(array_diff($loaded, Workspace::GATE_TEST_INPUTS)), 'Add these classes to Workspace::HARDENED_GIT');
+    }
+
+    public function testTheScanFollowsTheGitClassesALoadedOneNames(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\nuse Intakt\\Core\\Git\\Contract\\First;\n");
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\nfinal class First { public Second \$next; }\n");
+        $sandbox->write('src/Core/Git/Contract/Second.php', "<?php\nuse Intakt\\Core\\Git\\Domain\\Third;\n");
+        $sandbox->write('src/Core/Git/Domain/Third.php', "<?php\n");
+        $sandbox->write('src/Core/Git/Contract/Unused.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php', 'src/Core/Git/Contract/Second.php', 'src/Core/Git/Domain/Third.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
     }
 
     public function testEveryScriptNamedButNotUsedIsStillNamed(): void
@@ -365,6 +403,52 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->write('src/Core/Report/Domain/Report.php', "<?php\n");
 
         self::assertTrue($this->workspace($sandbox, Mode::Full, null)->changesGateTests());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function gitClassesTheGateCodeLoads(string $home): array
+    {
+        $named = [];
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates']) as $file) {
+            $named = [...$named, ...self::gitClassesNamedIn($home, $file->getContents())];
+        }
+
+        $loaded = [];
+        while (null !== $class = array_shift($named)) {
+            if (!in_array($class, $loaded, true)) {
+                $loaded[] = $class;
+                $code = (string) file_get_contents($home.'/'.$class);
+                $named = [...$named, ...self::gitClassesNamedIn($home, $code), ...self::neighborsNamedIn($home, $class, $code)];
+            }
+        }
+        sort($loaded);
+
+        return $loaded;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function gitClassesNamedIn(string $home, string $code): array
+    {
+        preg_match_all('~Intakt\\\\Core\\\\(Git(?:\\\\\w+)+)~', $code, $names);
+        $paths = array_map(static fn (string $name): string => 'src/Core/'.str_replace('\\', '/', $name).'.php', $names[1]);
+
+        return array_values(array_filter($paths, static fn (string $path): bool => is_file($home.'/'.$path)));
+    }
+
+    // Because a class of the same namespace needs no import, every word that is the name of a file beside the class counts.
+    /**
+     * @return list<string>
+     */
+    private static function neighborsNamedIn(string $home, string $class, string $code): array
+    {
+        preg_match_all('~\w+~', $code, $words);
+        $paths = array_map(static fn (string $word): string => dirname($class).'/'.$word.'.php', array_values(array_unique($words[0])));
+
+        return array_values(array_filter($paths, static fn (string $path): bool => is_file($home.'/'.$path)));
     }
 
     /**
