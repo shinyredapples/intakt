@@ -92,11 +92,6 @@ final readonly class TierPlatform implements TierInvoker
         return $this->withOutputLimit($model, $request)->invokeOn($this->overUsableAccounts($this->platforms->get($model->provider->value)), $model->model);
     }
 
-    private function secondsUntilFreeOver(?PlatformInterface $platform, ResolvedModel $model): int
-    {
-        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilFree($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
-    }
-
     // Reads the kept logins, so a decision asks once and judges everything over the platform it got: a login that goes away in between would otherwise bring in an account without one, which never cools down.
     private function platformOf(Provider $provider): ?PlatformInterface
     {
@@ -108,6 +103,11 @@ final readonly class TierPlatform implements TierInvoker
     private function listedPlatformOf(Provider $provider): ?PlatformInterface
     {
         return $this->platforms->has($provider->value) ? $this->platforms->get($provider->value) : null;
+    }
+
+    private function secondsUntilFreeOver(?PlatformInterface $platform, ResolvedModel $model): int
+    {
+        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilFree($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
     }
 
     private function withOutputLimit(ResolvedModel $model, TierRequest $request): TierRequest
@@ -188,7 +188,7 @@ final readonly class TierPlatform implements TierInvoker
     {
         $provider = $model->provider;
         $platform = $this->listedPlatformOf($provider);
-        // Read once for the whole decision, as platformOf() says.
+        // Read once for the whole decision, because a second read could find other logins (platformOf()).
         $usable = $platform instanceof AccountFailoverPlatform ? $platform->withUsableAccounts() : $platform;
         // A provider whose listed accounts all lack a login counts as disabled, because no wait gives it one, as with missing variables.
         $hasNoUsableAccount = $platform instanceof PlatformInterface && !$usable instanceof PlatformInterface;

@@ -146,7 +146,7 @@ final class TierPlatformCodexLoginTest extends TestCase
         self::assertSame('team answered', $answer->asText());
     }
 
-    // Each count is a read a selection could make of its own: whether an account is usable, rejected, free or limited.
+    // Up to three, because a selection that read again for each question (usable, rejected, free, limited) would meet the change before any of the later ones.
     /**
      * @return iterable<string, array{int}>
      */
@@ -237,7 +237,7 @@ final class TierPlatformCodexLoginTest extends TestCase
         return new TierPlatform($resolver, $platforms, $this->cooldowns, new NullLogger(), $this->clock);
     }
 
-    // A read of the logins ends at `team`, the last account listed.
+    // Counted at `team`, because a read of the logins asks for every listed account and `team` is the last.
     private function hasLogin(string $account): bool
     {
         $hasLogin = in_array($account, $this->withALogin, true);
