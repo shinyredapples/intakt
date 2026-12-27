@@ -19,7 +19,7 @@ framework:
                     auto_setup: false
                     redeliver_timeout: '%intakt.async_redeliver_timeout%'
                 # max_retries counts only for exceptions that are not recoverable; a recoverable one (a held or rate-limited reviewer, a limited judge call, an escalation review call on a busy account or rate limited, a build slot fill still outranked) always comes back, after the delay it names.
-                # An escalation review call the provider failed transiently is a bounded recoverable failure: BoundTransientEscalationFailures counts it in its own stamp and gives it these max_retries and delays, however many forced retries came before, then parks it. RetryVerdictStore and RetryLockedBrief bound a reviewer's result store and brief that met a database lock the same way.
+                # An escalation review call the provider failed transiently is a bounded recoverable failure: BoundTransientEscalationFailures counts it in its own stamp and gives it these max_retries and delays, however many forced retries came before, then parks it. RetryVerdictStore and RetryLockedBrief bound a reviewer's result store, and its start before the model call, that met a database lock the same way.
                 # max_delay caps the wait of a recoverable one that names no delay (a busy account, a limit without a reset), because it never runs out of retries and the doubling would otherwise stall a round for days.
                 retry_strategy:
                     max_retries: 2
@@ -72,3 +72,5 @@ framework:
             Intakt\Core\Merge\Contract\MergeLeftUnlanded: async
             # Queued in the transaction that records the landing, so a review's follow-up task is filed for every change that landed and for no other.
             Intakt\Core\Merge\Contract\ChangeLanded: async
+            # Queued in the judging's transaction, so a worker killed right after it still leaves the head to be handed to landing once.
+            Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLanding: async

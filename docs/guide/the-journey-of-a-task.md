@@ -162,7 +162,7 @@ flowchart TD
 - **Sent back only with something to fix:** a reviewer that asked for changes only over small points the judge put off or set aside, or over refuted findings, counts as approving; one whose points never reached the to-fix list otherwise (the plain check dropped them, or the judge's answer was unreadable) counts as not approving.
 - **No moving goalposts:** from the second review round on, a new P1 or P2 is lowered to P3 unless it is something the change broke or it names a rule or task requirement it breaks.
 - **Reviews settle on a split:** from the second reviewed version, an approval beside a request for only P2 or P3 fixes approves, unless a finding is marked a security, data loss or concurrency risk; the open P2s go into the pull request text.
-- **Reviews end:** at the budget (three reviewed versions, five if risky), a proven marked P1 goes to the Maintainer; any other goes back until you hand it to landing (planned: automatic), and again if refused. Once landed, its open findings become one follow-up.
+- **Reviews end:** at the budget (three reviewed versions, five if risky), a proven marked P1 goes to the Maintainer; any other is lined up to merge by itself, or goes back if it can't be. Once landed, its open findings become one follow-up.
 - **A finding keeps its name:** each finding gets a short id (F1, F2, ...). Each next round, reviewers see the open findings (the Technical writer only those on docs pages) and say which are fixed; a problem still there keeps its id.
 - **All reviewers at once:** the core panel reads the same version together.
 - **Evidence beats opinion:** a finding can carry a probe (a small test) and its output as proof for the Developer (run by reviewers).
@@ -202,7 +202,7 @@ flowchart TD
 - **A finished change goes first.** An approved change with green checks that needs nothing else is merged before any new review starts, whatever its priority: waiting only makes more work.
 - **Changes to the rules** are yours to merge today ([What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)). A file protected while checks run counts too.
 - After merging, it **reads the result back**, then closes the task.
-- **A merged pull request always shows as merged**: Intakt deletes the branch only after the forge confirms the merge.
+- **A merged pull request always shows as merged**: Intakt deletes only an unchanged branch, once the forge confirms merging.
 
 ## 7. Afterwards
 

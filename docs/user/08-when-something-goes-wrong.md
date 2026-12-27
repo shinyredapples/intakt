@@ -41,9 +41,10 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Blocked
 
-- **What you see:** **Blocked** beside a reviewer, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
-- **Why:** every account of that provider cools down after a rate limit or failed calls, and the tier has no substitute.
+- **What you see:** **Blocked**, with a reason such as "Every provider of the tier is out: anthropic for 300 s."
+- **Why:** every account of that provider is limited or failing, with no substitute set.
 - **What to do:** wait, or add a second account or a substitute ([chapter 7](07-keys-providers-and-costs.md)). The demo instead fails at once: "The AI provider is busy", exit 1.
+- **"Database stayed locked":** all three tries failed; start another round.
 
 ## A reviewer reads Failed
 

@@ -19,6 +19,7 @@ use Intakt\Core\Review\Domain\BuilderFeedback;
 use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHandOffs;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
@@ -36,6 +37,7 @@ final readonly class StoredChangeRequests implements ChangeRequests
         private StoredFindings $findings,
         private RoundLedgerReading $judgeSteps,
         private LandingBoards $landing,
+        private BudgetHandOffs $handOffs,
     ) {
     }
 
@@ -63,8 +65,8 @@ final readonly class StoredChangeRequests implements ChangeRequests
             return false;
         }
 
-        // Asked of the queue as it is now and never of the recorded hand-over, because a refused head leaves the queue and must go back to the builder.
-        return BudgetOutcome::Merge !== $judged?->budget || !$this->isInLanding($project, $change, $head);
+        // Asked of the queue as it is now and not only of the recorded hand-off, because a refused head leaves the queue and must go back to the builder. The queue last, because a hand-off settled between the two reads is then seen in it.
+        return BudgetOutcome::Merge !== $judged?->budget || (!$this->handOffs->isAwaited($round) && !$this->isInLanding($project, $change, $head));
     }
 
     public function completedCycles(string $project, string $change): int

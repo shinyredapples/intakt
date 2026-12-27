@@ -71,9 +71,9 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         $this->coolDownLimitedFor($account, $resetInSeconds ?? self::SECONDS_WITHOUT_RESET);
     }
 
-    public function coolDownUntilPlanResets(Account $account, #[SensitiveParameter] ?string $cliMessage = null): void
+    public function coolDownUntilPlanResets(Account $account, #[SensitiveParameter] ?string $cliMessage = null, ?DateTimeImmutable $jobStartedAt = null): void
     {
-        $this->coolDownLimitedFor($account, $this->secondsUntilSpentWindowResets($account) ?? $this->secondsUntilNamedReset($cliMessage) ?? self::SECONDS_WITHOUT_RESET);
+        $this->coolDownLimitedFor($account, $this->secondsUntilSpentWindowResets($account) ?? $this->secondsUntilNamedReset($cliMessage, $jobStartedAt) ?? self::SECONDS_WITHOUT_RESET);
     }
 
     // The marker ends with the window that runs, the rejection's minute or a limit set before it, so the account is retried when its cooldown ends like any other; a limit's mark is dropped apart from it, so a rejection marker the cache refuses still leaves no limit behind.
@@ -177,10 +177,10 @@ final readonly class AccountCooldownWindows implements AccountCooldowns
         return 0 < $longest ? $longest : null;
     }
 
-    private function secondsUntilNamedReset(#[SensitiveParameter] ?string $cliMessage): ?int
+    private function secondsUntilNamedReset(#[SensitiveParameter] ?string $cliMessage, ?DateTimeImmutable $jobStartedAt): ?int
     {
         $now = $this->clock->now();
-        $reset = null === $cliMessage ? null : CliPlanReset::in($cliMessage, $now);
+        $reset = null === $cliMessage ? null : CliPlanReset::in($cliMessage, $now, $jobStartedAt ?? $now);
 
         return $reset instanceof DateTimeImmutable ? $reset->getTimestamp() - $now->getTimestamp() : null;
     }

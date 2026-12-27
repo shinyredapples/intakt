@@ -183,7 +183,7 @@ Each distinct refusal (method and target, a target of printable ASCII, cut to 25
 
 A Codex review job can put its login in an address it asks for, and the ledger is append-only. A build or Claude Code review job cannot read its login, so for it this is a second fence. So `HeldLogin::redactedIn()` replaces the login in the whole target with `[redacted]` first; only then are equal refusals dropped and the target cut, so a cut inside the login leaves no part of it.
 
-The login is found in any letter case, because Squid logs a host in lower case, and percent-encoded. A login the job split or encoded in another way is not found.
+The login is found in any letter case, because Squid logs a host in lower case, and with any of its bytes percent-encoded. It is looked for from every place in the address, because decoding the whole address takes the first letters of a login after a stray `%` or `%3` as part of an encoded byte (#6086). A login the job split or encoded in another way, for example percent-encoded twice, is not found.
 
 The same list (`Job/Contract/EgressRefusal`) reaches the caller as `JobResult::$egressRefusals` (empty for a job without egress), so a caller can read its job's failure from a refusal without querying the ledger; the review job does so for a refused Codex refresh ([Review job](review-job.md)).
 

@@ -19,7 +19,13 @@ final readonly class ListedHeads
     // Null for a pull request the newest listing of the project does not hold (closed, or not listed yet). As columns, so a row another worker's listing wrote since is read from the database and not from this worker's identity map.
     public function headOf(string $project, string $change): ?string
     {
-        return array_first(array_filter($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change)))?->head;
+        return $this->of($project, $change)?->head;
+    }
+
+    // With the address as the forge lists it, because the landing queue compares a head's address with the listing's exactly.
+    public function of(string $project, string $change): ?ListedHead
+    {
+        return array_first(array_filter($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change)));
     }
 
     /**

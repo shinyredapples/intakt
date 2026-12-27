@@ -89,8 +89,10 @@ final class GitHubForgeBranchesTest extends TestCase
     private const string OLDER = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
     private const string BASE = 'cccccccccccccccccccccccccccccccccccccccc';
     private const string REPOSITORY = 'https://api.github.com/repos/acme/widgets';
+    private const string DELETION = 'POST https://api.github.com/graphql';
     private const string INTAKT = 'intakt@example.com';
 
+    private ?GitHubBranchOnDisk $remote = null;
     /** @var array<string, string> */
     private array $answers = [];
     /** @var array<string, string> */
@@ -431,15 +433,84 @@ final class GitHubForgeBranchesTest extends TestCase
         $this->forge()->hasCommitByAPerson($this->branch(), ' ');
     }
 
-    public function testABranchStillAtTheListedHeadIsDeletedByItsRefRightAfterItsHeadIsRead(): void
+    public function testABranchStillAtTheListedHeadIsDeletedOnConditionOfThatHeadRightAfterItIsRead(): void
+    {
+        $this->remote = new GitHubBranchOnDisk();
+
+        try {
+            $this->forge()->delete($this->branchAt($this->remote->archived));
+
+            self::assertSame('', $this->remote->head());
+            self::assertSame([['name' => 'refs/heads/intakt/7-old', 'beforeOid' => $this->remote->archived, 'afterOid' => str_repeat('0', 40)]], $this->remote->refUpdates);
+            self::assertSame(['GET '.self::REPOSITORY, 'GET '.self::REPOSITORY.'/branches/intakt/7-old', self::DELETION], $this->requests);
+        } finally {
+            $this->remote->remove();
+        }
+    }
+
+    public function testAPushBetweenTheFinalReadAndTheDeletionLeavesTheBranchAtTheNewCommit(): void
+    {
+        $this->remote = new GitHubBranchOnDisk();
+        $this->remote->pushRightAfterTheFinalRead();
+        $refusal = null;
+
+        try {
+            $this->forge()->delete($this->branchAt($this->remote->archived));
+        } catch (ForgeWriteFailed $refused) {
+            $refusal = $refused->getMessage();
+        } finally {
+            $survived = $this->remote->head();
+            $this->remote->remove();
+        }
+
+        self::assertSame($this->remote->pushed, $survived, 'The branch must still hold the commit pushed after the final read.');
+        self::assertSame(sprintf('GitHub answered the deletion of the branch "intakt/7-old" at %s with errors: it may have moved since it was read, or may not be deleted.', $this->remote->archived), $refusal);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function answersThatConfirmNoDeletion(): iterable
+    {
+        $errors = sprintf('GitHub answered the deletion of the branch "intakt/7-old" at %s with errors: it may have moved since it was read, or may not be deleted.', self::HEAD);
+        $unconfirmed = 'GitHub did not confirm the deletion of the branch "intakt/7-old": ';
+
+        yield 'errors without data' => ['{"errors":[{"message":"Resource not accessible by integration"}]}', $errors];
+        yield 'errors beside a confirmation' => [sprintf('{"data":{"updateRefs":{"clientMutationId":"%s"}},"errors":[]}', self::HEAD), $errors];
+        yield 'no payload' => ['{"data":{"updateRefs":null}}', $unconfirmed.'GitHub answered without "data.updateRefs.clientMutationId".'];
+        yield 'another mutation' => [sprintf('{"data":{"updateRefs":{"clientMutationId":"%s"}}}', self::OLDER), $unconfirmed.'GitHub answered another mutation.'];
+        yield 'an empty object' => ['{}', $unconfirmed.'GitHub answered something other than an object with fields where one was expected.'];
+        yield 'no JSON' => ['not json', $unconfirmed.'GitHub answered something other than JSON.'];
+    }
+
+    #[DataProvider('answersThatConfirmNoDeletion')]
+    public function testADeletionGitHubDoesNotConfirmFailsAndIsNotSentAnotherWay(string $answer, string $reason): void
     {
         $this->defaultBranchIs('main');
         $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = $this->current('intakt/7-old', self::HEAD, 'false');
-        $this->answers['DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old'] = '204';
+        $this->answers[self::DELETION] = $answer;
 
-        $this->forge()->delete($this->branch());
+        try {
+            $this->forge()->delete($this->branch());
+            self::fail('A deletion GitHub did not confirm passed.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertSame($reason, $failed->getMessage());
+            self::assertSame(['GET '.self::REPOSITORY, 'GET '.self::REPOSITORY.'/branches/intakt/7-old', self::DELETION], $this->requests);
+        }
+    }
 
-        self::assertSame(['GET '.self::REPOSITORY, 'GET '.self::REPOSITORY.'/branches/intakt/7-old', 'DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old'], $this->requests);
+    public function testABranchOfARepositoryAnsweredWithoutItsIdIsNotDeleted(): void
+    {
+        $this->answers['GET '.self::REPOSITORY] = '{"default_branch":"main"}';
+        $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = $this->current('intakt/7-old', self::HEAD, 'false');
+
+        try {
+            $this->forge()->delete($this->branch());
+            self::fail('A branch was deleted in a repository without an id.');
+        } catch (ForgeWriteFailed $failed) {
+            self::assertSame('The branch "intakt/7-old" was not deleted: GitHub answered without "node_id".', $failed->getMessage());
+            self::assertNotContains(self::DELETION, $this->requests);
+        }
     }
 
     public function testABranchWhoseHeadMovedBeforeTheFinalReadIsNotDeleted(): void
@@ -452,7 +523,7 @@ final class GitHubForgeBranchesTest extends TestCase
         try {
             $this->forge()->delete($this->branch());
         } finally {
-            self::assertNotContains('DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old', $this->requests);
+            self::assertNotContains(self::DELETION, $this->requests);
         }
     }
 
@@ -528,7 +599,7 @@ final class GitHubForgeBranchesTest extends TestCase
     {
         $this->defaultBranchIs('main');
         $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = $this->current('intakt/7-old', self::HEAD, 'false');
-        $this->answers['DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old'] = '422';
+        $this->answers[self::DELETION] = '422';
 
         $this->expectExceptionObject(new ForgeWriteFailed('GitHub answered 422 to a branch deletion.'));
 
@@ -539,7 +610,7 @@ final class GitHubForgeBranchesTest extends TestCase
     {
         $this->defaultBranchIs('main');
         $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = $this->current('intakt/7-old', self::HEAD, 'false');
-        $this->answers['DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old'] = 'unreachable';
+        $this->answers[self::DELETION] = 'unreachable';
 
         try {
             $this->forge()->delete($this->branch());
@@ -565,13 +636,13 @@ final class GitHubForgeBranchesTest extends TestCase
     {
         $this->defaultBranchIs('main');
         $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = $this->current('intakt/7-old', self::HEAD, 'false');
-        $this->answers['DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old'] = $answer;
+        $this->answers[self::DELETION] = $answer;
 
         try {
             $this->forge()->delete($this->branch());
             self::fail('A deletion that failed on the way passed.');
         } catch (ForgeWriteFailed) {
-            self::assertSame(['GET '.self::REPOSITORY, 'GET '.self::REPOSITORY.'/branches/intakt/7-old', 'DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old'], $this->requests);
+            self::assertSame(['GET '.self::REPOSITORY, 'GET '.self::REPOSITORY.'/branches/intakt/7-old', self::DELETION], $this->requests);
         }
     }
 
@@ -584,7 +655,7 @@ final class GitHubForgeBranchesTest extends TestCase
             $this->forge()->delete($this->branch());
             self::fail('A deletion whose final read was rate limited passed.');
         } catch (ForgeRateLimited) {
-            self::assertNotContains('DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old', $this->requests);
+            self::assertNotContains(self::DELETION, $this->requests);
         }
     }
 
@@ -592,7 +663,7 @@ final class GitHubForgeBranchesTest extends TestCase
     {
         $this->defaultBranchIs('main');
         $this->answers['GET '.self::REPOSITORY.'/branches/intakt/7-old'] = $this->current('intakt/7-old', self::HEAD, 'false');
-        $this->answers['DELETE '.self::REPOSITORY.'/git/refs/heads/intakt/7-old'] = 'limited';
+        $this->answers[self::DELETION] = 'limited';
 
         $this->expectException(ForgeRateLimited::class);
 
@@ -795,7 +866,7 @@ final class GitHubForgeBranchesTest extends TestCase
 
     private function defaultBranchIs(string $name): void
     {
-        $this->answers['GET '.self::REPOSITORY] = sprintf('{"default_branch":"%s"}', $name);
+        $this->answers['GET '.self::REPOSITORY] = sprintf('{"node_id":"R_widgets","default_branch":"%s"}', $name);
     }
 
     private function branchPage(int $page): string
@@ -833,7 +904,12 @@ final class GitHubForgeBranchesTest extends TestCase
 
     private function branch(): ForgeBranch
     {
-        return new ForgeBranch('intakt/7-old', new CommitId(self::HEAD), false, false, false);
+        return $this->branchAt(self::HEAD);
+    }
+
+    private function branchAt(string $head): ForgeBranch
+    {
+        return new ForgeBranch('intakt/7-old', new CommitId($head), false, false, false);
     }
 
     private function defaultBranchAt(string $head): void
@@ -868,6 +944,10 @@ final class GitHubForgeBranchesTest extends TestCase
     private function answer(string $method, string $url, array $options): ResponseInterface
     {
         $this->requests[] = $method.' '.$url;
+        if ($this->remote instanceof GitHubBranchOnDisk) {
+            return $this->remote->answer($method, $url, is_string($options['body'] ?? null) ? $options['body'] : '');
+        }
+
         $answer = $this->answers[$method.' '.$url] ?? '404';
         $headers = isset($this->links[$method.' '.$url]) ? ['Link: '.$this->links[$method.' '.$url]] : [];
         if ('unreachable' === $answer) {

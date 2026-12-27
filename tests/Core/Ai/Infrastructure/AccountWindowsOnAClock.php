@@ -58,7 +58,7 @@ final class AccountWindowsOnAClock implements AccountCooldowns
     }
 
     #[Override]
-    public function coolDownUntilPlanResets(Account $account, ?string $cliMessage = null): void
+    public function coolDownUntilPlanResets(Account $account, ?string $cliMessage = null, ?DateTimeImmutable $jobStartedAt = null): void
     {
         $this->coolDownLimited($account, null);
     }
