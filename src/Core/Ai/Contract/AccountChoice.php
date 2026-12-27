@@ -13,7 +13,7 @@ final class AccountChoice
     // A call option, because the platform passes options through to the provider's accounts; AccountPlatform drops it before the call is sent.
     public const string OPTION = 'intakt_account_choice';
 
-    // An account key, null while no call was sent.
+    // An account key; null while no call was sent, because a run that asked no account has none a retry must avoid.
     public private(set) ?string $used = null;
 
     public function __construct(
@@ -21,8 +21,17 @@ final class AccountChoice
     ) {
     }
 
-    public function sentTo(Account $account): void
+    // Null for a review job without a login, because its provider needs none and no account was used.
+    public function sentTo(?Account $account): void
     {
-        $this->used = $account->key();
+        $this->used = $account?->key();
+    }
+
+    /**
+     * @return array<string, self>
+     */
+    public function asOption(): array
+    {
+        return [self::OPTION => $this];
     }
 }

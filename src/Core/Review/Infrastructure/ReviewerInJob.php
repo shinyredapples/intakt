@@ -66,9 +66,7 @@ final readonly class ReviewerInJob implements JobReviewer
             default => null,
         };
         // Before the job runs, because one that fails returns no verdict that names its account.
-        if ($login instanceof AccountLogin) {
-            $request->accounts?->sentTo($login->account);
-        }
+        $request->accounts?->sentTo($login?->account);
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.

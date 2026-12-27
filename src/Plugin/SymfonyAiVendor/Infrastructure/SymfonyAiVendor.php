@@ -362,7 +362,7 @@ final readonly class SymfonyAiVendor implements Vendor
      */
     private function accountOptions(ReviewRequest $request): array
     {
-        return $request->accounts instanceof AccountChoice ? [AccountChoice::OPTION => $request->accounts] : [];
+        return $request->accounts?->asOption() ?? [];
     }
 
     private function verdictThrough(TierRoutedPlatform $platform, UsageReservation $reservation, ReviewRequest $request): Verdict

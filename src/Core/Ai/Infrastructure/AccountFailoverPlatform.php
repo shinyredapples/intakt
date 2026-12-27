@@ -8,9 +8,9 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
-use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\CodexLoginState;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\KeyRejected;
@@ -70,37 +70,12 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     #[Override]
     public function invoke(string|Model $model, array|string|object $input, array $options = []): DeferredResult
     {
+        /** @var AccountChoice|null $choice */
         $choice = $options[AccountChoice::OPTION] ?? null;
-        $allowed = $this->without($choice instanceof AccountChoice ? $choice->except : null) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($this->provider);
+        $allowed = $this->without($choice?->except) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($this->provider);
+
         // Handed on whole, because the ranking, the waits and the failover of the call must then all leave the refused account out.
-        if ($allowed !== $this) {
-            return $allowed->invoke($model, $input, $options);
-        }
-
-        $routerProvider = $this->modelWaits->routerProviderOf($model);
-        $failures = new SendFailures($routerProvider);
-        $readAt = $this->clock->now();
-        $read = $this->modelWaits->withEnds($routerProvider);
-        $decision = $this->cooling->rankedWith(array_keys($this->platforms), $read);
-        $session = $options[AgentSession::OPTION] ?? null;
-        $free = $this->freeAccounts(AgentSession::holderFirst($session instanceof AgentSession ? $session : null, $decision->inOrder), $failures, $routerProvider);
-        if ([] === $free) {
-            throw $this->recordedRefusal($this->outOfAccounts($this->startsOf($read, $decision->leftOut, $failures), $failures, $readAt), $decision, $read);
-        }
-
-        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer can still move the call; a move after a limit on the picked account is recorded as a hand-off once the answer is read.
-        $this->recordPick($decision, $read);
-        $this->recordSwitch($free);
-
-        $answer = $this->sentTo($free, new AccountCall($model, $input, $options, $failures, $routerProvider));
-        $picked = new Account($this->provider, array_key_first($free));
-        $answer->onConvert(function (ResultInterface $result) use ($picked, $answer, $failures): ResultInterface {
-            $this->recordHandOff($picked, $answer, $failures);
-
-            return $result;
-        });
-
-        return $answer;
+        return $allowed->sentToTheFirstFree($model, $input, $options);
     }
 
     // The same accounts EnvironmentAccountLogins::codex() picks among for a review job, because an account without a login never cools down and would keep a substitute out for as long as the others are spent (issue #6105). Null when no account has a login.
@@ -160,6 +135,39 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     public function getModelCatalog(): ModelCatalogInterface
     {
         return array_first($this->platforms)->getModelCatalog();
+    }
+
+    /**
+     * @param non-empty-string|Model     $model
+     * @param array<mixed>|string|object $input
+     * @param array<string, mixed>       $options
+     */
+    private function sentToTheFirstFree(string|Model $model, array|string|object $input, array $options): DeferredResult
+    {
+        $routerProvider = $this->modelWaits->routerProviderOf($model);
+        $failures = new SendFailures($routerProvider);
+        $readAt = $this->clock->now();
+        $read = $this->modelWaits->withEnds($routerProvider);
+        $decision = $this->cooling->rankedWith(array_keys($this->platforms), $read);
+        $session = $options[AgentSession::OPTION] ?? null;
+        $free = $this->freeAccounts(AgentSession::holderFirst($session instanceof AgentSession ? $session : null, $decision->inOrder), $failures, $routerProvider);
+        if ([] === $free) {
+            throw $this->recordedRefusal($this->outOfAccounts($this->startsOf($read, $decision->leftOut, $failures), $failures, $readAt), $decision, $read);
+        }
+
+        // Recorded as the ranking at the start of the call, not as the account that answers, because the check of each account's wait right before it sends, the failover after a refused send and a limit read from the answer can still move the call; a move after a limit on the picked account is recorded as a hand-off once the answer is read.
+        $this->recordPick($decision, $read);
+        $this->recordSwitch($free);
+
+        $answer = $this->sentTo($free, new AccountCall($model, $input, $options, $failures, $routerProvider));
+        $picked = new Account($this->provider, array_key_first($free));
+        $answer->onConvert(function (ResultInterface $result) use ($picked, $answer, $failures): ResultInterface {
+            $this->recordHandOff($picked, $answer, $failures);
+
+            return $result;
+        });
+
+        return $answer;
     }
 
     /**

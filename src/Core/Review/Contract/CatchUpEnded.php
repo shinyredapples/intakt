@@ -39,7 +39,7 @@ final readonly class CatchUpEnded
     // A review that judged nothing, so neither an approval nor a rejection; without a get, is or has in the name, because the serializer would store it.
     public function failed(): bool
     {
-        return null === $this->decision || Decision::Blocked === $this->decision;
+        return !$this->decision instanceof Decision || Decision::Blocked === $this->decision;
     }
 
     public function onAccount(?string $account): self
