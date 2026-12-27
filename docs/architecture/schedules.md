@@ -36,7 +36,7 @@ One case can repeat a run: a process killed in the middle of a message (SIGKILL,
 
 On a large ledger one watcher tick can take longer than its interval and pass the memory ceiling (see below). Each new process then finds the watcher overdue already. Two rules keep such a tick from holding back everything else:
 
-- **The watcher comes last:** Messenger asks the receivers in the order of the command line, and starts at the first again after a receiver had messages. So a new process first runs every other task that is due, and then one watcher tick. A due task waits for the tick that is running, not for all that follow.
+- **The watcher comes last:** Messenger asks the receivers in the order of the command line, and starts at the first again after a receiver had messages. So a new process first runs every other task that is due, and then one watcher tick. A due task waits for the tick that is running, not for all that follow. Only a process still below its ceiling looks at every project before it asks the other receivers again.
 - **Projects take turns:** a watcher message names no project. When it is sent, `ProjectTurns` picks the project after the last one, which it keeps under `watcher_last_project` in the same pool. With a fixed project per message, an overdue schedule would begin with the first project in every process, and the second would never be looked at.
 
 A tick that takes longer than a minute still makes the looks at each project rarer than one a minute.
