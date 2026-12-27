@@ -27,7 +27,7 @@ final readonly class CodexCliAccountErrors implements CodexAccountErrors
     }
 
     #[Override]
-    public function coolDownAfter(Account $account, string $error, DateTimeImmutable $jobStartedAt):RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null
+    public function coolDownAfter(Account $account, string $error, DateTimeImmutable $jobStartedAt): RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null
     {
         $failure = Provider::Codex === $account->provider ? CodexAccountFailure::of($error) : null;
         if (!$failure instanceof CodexAccountFailure) {

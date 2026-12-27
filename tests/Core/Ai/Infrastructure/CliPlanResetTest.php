@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Infrastructure\CliPlanReset;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(CliPlanReset::class)]
 final class CliPlanResetTest extends TestCase
@@ -85,7 +86,7 @@ final class CliPlanResetTest extends TestCase
     #[DataProvider('codexTimesReadAfterMidnight')]
     public function testACodexTimeWithoutADayNeverMovesToTheDayAfterTheJobStarted(string $time, string $startedAt, string $readAt): void
     {
-        self::assertNull(CliPlanReset::in('You\'ve hit your usage limit. Try again at '.$time.'.', new DateTimeImmutable($readAt), new DateTimeImmutable($startedAt)));
+        self::assertNull(CliPlanReset::in('You\'ve hit your usage limit. Try again at '.$time.'.', new MockClock($readAt)->now(), new MockClock($startedAt)->now()));
     }
 
     // Each read at 10:00:20, because only the job's start tells whether a time before it can still be the reset that just came.
@@ -110,7 +111,7 @@ final class CliPlanResetTest extends TestCase
     #[DataProvider('claudeCodeTimesThatPassed')]
     public function testAClaudeCodeTimeWithoutADayIsJudgedByTheJobsStartAndTheLimitItNames(string $limit, string $startedAt, ?string $until): void
     {
-        $reset = CliPlanReset::in('You\'ve hit your '.$limit.' (UTC)', new DateTimeImmutable('2026-12-26T10:00:20Z'), new DateTimeImmutable('2026-12-26T'.$startedAt.'Z'));
+        $reset = CliPlanReset::in('You\'ve hit your '.$limit.' (UTC)', new DateTimeImmutable('2026-12-26T10:00:20Z'), new MockClock('2026-12-26T'.$startedAt.'Z')->now());
 
         self::assertSame($until, $reset?->format(DATE_ATOM));
     }

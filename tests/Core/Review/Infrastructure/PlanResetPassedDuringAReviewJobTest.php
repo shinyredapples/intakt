@@ -143,7 +143,7 @@ final class PlanResetPassedDuringAReviewJobTest extends TestCase
     }
 
     /**
-     * @return list<string>
+     * @return list<mixed>
      */
     private function cooldownEnds(): array
     {

@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\Infrastructure;
 
 use Closure;
-use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
@@ -179,7 +178,7 @@ final class ReviewJobTest extends TestCase
         $this->accountErrors = self::createStub(CodexAccountErrors::class);
         $this->accountErrors->method('rejectionOfTakenOut')->willThrowException(new RuntimeException('The cooldown store is unavailable.'));
         $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
-        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [], new DateTimeImmutable(self::NOW));
+        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [], new MockClock(self::NOW)->now());
 
         self::assertSame($failure, $this->reviews($this->expiredCodexJob())->failureAfterARefusedRefresh($expired));
     }
@@ -281,7 +280,7 @@ final class ReviewJobTest extends TestCase
         $this->accountErrors->expects(self::once())->method('coolDownAfter')->with(new Account(Provider::Codex, Account::DEFAULT), ReviewJobAnswerTest::EXPIRED)->willReturn($rejected = new AuthenticationException('rejected'));
         $failure = ReviewJobFailure::cliFailed(Provider::Codex, 1, []);
 
-        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [ReviewJobAnswerTest::EXPIRED], new DateTimeImmutable(self::NOW));
+        $expired = new CodexTokenExpired($failure, new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), self::CODEX_LOGIN), [ReviewJobAnswerTest::EXPIRED], new MockClock(self::NOW)->now());
 
         $given = $this->reviews($this->expiredCodexJob())->failureAfterARepeatedExpiry($expired);
 

@@ -12,7 +12,7 @@ use Symfony\AI\Platform\Exception\RateLimitExceededException;
 interface CodexAccountErrors
 {
     // Typed as a platform fails for the same error, so the caller's failure takes the same way to another account, a substitute or a wait. Null when the message is no account error or its cooldown was not stored, because a reviewer that starts again would then meet the same account at once. The job's start goes along, because a spent plan's message can name a time without its day (issue #6086).
-    public function coolDownAfter(Account $account, string $error, DateTimeImmutable $jobStartedAt):RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null;
+    public function coolDownAfter(Account $account, string $error, DateTimeImmutable $jobStartedAt): RateLimitExceededException|AuthenticationException|EveryAccountCoolingDown|null;
 
     // For an account a rejection has taken out already, such as a refused refresh of its login: typed and null as above, so it moves or waits like a lost login the CLI reports.
     public function rejectionOfTakenOut(Account $account): AuthenticationException|EveryAccountCoolingDown|null;

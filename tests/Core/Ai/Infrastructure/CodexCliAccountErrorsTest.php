@@ -137,7 +137,7 @@ final class CodexCliAccountErrorsTest extends TestCase
 
     private function windows(string ...$accounts): AccountWindowsOnAClock
     {
-        return new AccountWindowsOnAClock(new MockClock('2026-12-24 10:00:00'),[Provider::Codex->value => array_values($accounts)]);
+        return new AccountWindowsOnAClock(new MockClock('2026-12-24 10:00:00'), [Provider::Codex->value => array_values($accounts)]);
     }
 
     private function withoutAnyCooldown(): CodexCliAccountErrors

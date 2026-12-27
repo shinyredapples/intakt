@@ -27,7 +27,7 @@ final readonly class CliPlanReset
     // Longer than the slack, so the next job starts late enough after the time to tell tomorrow's reset from the one that came.
     private const string PAUSE_WHEN_UNSURE = '10 minutes';
 
-    // The message was written between the job's start and now, which decides the day of a time that names none.
+    // With the job's start, because the message was written between it and now, and only that tells the day of a time that names none.
     public static function in(#[SensitiveParameter] string $message, DateTimeImmutable $now, DateTimeImmutable $jobStartedAt): ?DateTimeImmutable
     {
         $reset = self::namedByCodex($message, $jobStartedAt) ?? self::namedByClaudeCode($message, $now, $jobStartedAt);
@@ -67,9 +67,7 @@ final readonly class CliPlanReset
             return self::exactly($format, sprintf('%s, %s, %s', $named[1], $year, $named[3]), $zone);
         }
 
-        $earliest = $jobStartedAt->setTimezone($zone)->modify('-'.self::SLACK);
-        $sameDay = self::exactly($format, $earliest->format('M j, Y').', '.$named[3], $zone);
-        $reset = $sameDay instanceof DateTimeImmutable && $sameDay < $earliest ? $sameDay->modify('+1 day') : $sameDay;
+        $reset = self::firstFrom($jobStartedAt->setTimezone($zone)->modify('-'.self::SLACK), $format, $named[3]);
 
         return str_contains($message, self::FIVE_HOUR_LIMIT) ? self::withinFiveHours($reset, $now) : self::aheadOrUnsure($reset, $now);
     }
@@ -89,6 +87,13 @@ final readonly class CliPlanReset
         $read = DateTimeImmutable::createFromFormat('!'.$format, $text, $zone);
 
         return $read instanceof DateTimeImmutable && $read->format($format) === $text ? $read : null;
+    }
+
+    private static function firstFrom(DateTimeImmutable $earliest, string $format, string $time): ?DateTimeImmutable
+    {
+        $sameDay = self::exactly($format, $earliest->format('M j, Y').', '.$time, $earliest->getTimezone());
+
+        return $sameDay instanceof DateTimeImmutable && $sameDay < $earliest ? $sameDay->modify('+1 day') : $sameDay;
     }
 
     // None further ahead, because that limit resets within five hours, so such a time has passed and is not tomorrow's.
