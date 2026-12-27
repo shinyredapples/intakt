@@ -243,8 +243,9 @@ final class OwnerServerSdkClientTest extends KernelTestCase
     private function useTestReviews(): void
     {
         $container = self::getContainer();
-        $container->set(ChangeReviews::class, $container->get('intakt.test.mcp.review_change'));
+        // The panel first, because the review's start asks the proxy check, which builds the configured panels, and a built service cannot be replaced.
         $container->set(Panels::class, $container->get(OnePanel::class));
+        $container->set(ChangeReviews::class, $container->get('intakt.test.mcp.review_change'));
     }
 
     private function seedRound(): void
