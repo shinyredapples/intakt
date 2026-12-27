@@ -343,7 +343,7 @@ final class ScriptedGitHub
             if (str_ends_with($url, $ending)) {
                 unset($this->refusals[$ending]);
 
-                return new MockResponse('{"message":"Refused"}', ['http_code' => $status, 'response_headers' => 429 === $status ? ['retry-after' => '60'] : []]);
+                return $this->refused($status);
             }
         }
 
@@ -361,6 +361,12 @@ final class ScriptedGitHub
         }
 
         return $this->created($method, $url);
+    }
+
+    // A 429 names its wait, because the client takes only such an answer as GitHub's rate limit.
+    private function refused(int $status): ResponseInterface
+    {
+        return new MockResponse('{"message":"Refused"}', ['http_code' => $status, 'response_headers' => 429 === $status ? ['retry-after' => '60'] : []]);
     }
 
     /**

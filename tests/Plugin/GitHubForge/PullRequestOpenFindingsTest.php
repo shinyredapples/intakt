@@ -207,7 +207,7 @@ final class PullRequestOpenFindingsTest extends TestCase
         }
     }
 
-    // The first delivery's PATCH, answered with a 502, lands only between the reads of the retry.
+    // A 502 proves nothing, because GitHub can still store the first delivery's PATCH, here between the reads of the retry.
     public function testAnEarlierPatchThatLandsBetweenTheRetrysReadsStaysRecordedAsIntaktsOwn(): void
     {
         $this->github->refuseOnce('/pulls/7', 502);

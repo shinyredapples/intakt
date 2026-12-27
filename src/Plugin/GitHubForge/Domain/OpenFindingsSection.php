@@ -31,8 +31,7 @@ final readonly class OpenFindingsSection
      */
     public function bodyFor(array $pull, CommitId $head): ?string
     {
-        $current = is_array($pull['head'] ?? null) ? $pull['head']['sha'] ?? null : null;
-        if ($current !== $head->hash) {
+        if (self::headOf($pull) !== $head->hash) {
             return null;
         }
 
@@ -49,6 +48,16 @@ final readonly class OpenFindingsSection
     public static function bodyOf(array $pull): string
     {
         return is_string($pull['body'] ?? null) ? $pull['body'] : '';
+    }
+
+    /**
+     * @param array<mixed> $pull
+     */
+    public static function headOf(array $pull): ?string
+    {
+        $head = is_array($pull['head'] ?? null) ? $pull['head']['sha'] ?? null : null;
+
+        return is_string($head) ? $head : null;
     }
 
     private function withSection(string $body): string

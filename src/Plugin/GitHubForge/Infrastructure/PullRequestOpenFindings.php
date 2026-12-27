@@ -50,8 +50,7 @@ final readonly class PullRequestOpenFindings
         $sent = false;
 
         try {
-            $latest = $this->pullAt($path, $authorized);
-            if (OpenFindingsSection::bodyOf($latest) !== OpenFindingsSection::bodyOf($found) || $own->bodyFor($latest, $verdict->head) !== $written) {
+            if ($this->hasChanged($found, $this->pullAt($path, $authorized))) {
                 throw new ForgeWriteFailed('The pull request changed right before Intakt wrote the open findings; a retry reads it again.');
             }
 
@@ -99,6 +98,15 @@ final readonly class PullRequestOpenFindings
         return $this->pullIn($this->call('GET', $path, $authorized));
     }
 
+    /**
+     * @param array<mixed> $found
+     * @param array<mixed> $latest
+     */
+    private function hasChanged(array $found, array $latest): bool
+    {
+        return OpenFindingsSection::bodyOf($latest) !== OpenFindingsSection::bodyOf($found) || OpenFindingsSection::headOf($latest) !== OpenFindingsSection::headOf($found);
+    }
+
     // Never retried, because a retry of a write GitHub stored but answered with an error could undo a person's edit made in between. The options are sensitive, because they hold the bearer token and a failed call's trace keeps its arguments.
     /**
      * @param array<string, mixed> $options
@@ -115,7 +123,7 @@ final readonly class PullRequestOpenFindings
 
         // The status as the code, because only a 4xx says that GitHub stored nothing.
         if ($status < 200 || $status >= 300) {
-            throw new ForgeWriteFailed(sprintf('GitHub answered %d to the open findings of a pull request.', $status), $status, previous:RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
+            throw new ForgeWriteFailed(sprintf('GitHub answered %d to the open findings of a pull request.', $status), $status, previous: RefusedCredentials::STATUS === $status ? new ForgeCredentialsRefused() : null);
         }
 
         return $body;
