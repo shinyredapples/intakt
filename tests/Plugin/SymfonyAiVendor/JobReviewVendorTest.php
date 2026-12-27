@@ -334,9 +334,9 @@ final class JobReviewVendorTest extends TestCase
 
             return 1 === count($given) ? new JobVerdict(VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson), false, [$this->spent()], null) : new JobVerdict($this->approve(), true, [$this->spent()], null);
         });
-        $request = $this->request(new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs), $choice);
+        $job = new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs);
 
-        $this->vendorFor(Provider::ClaudeCode, self::createStub(Reviewer::class))->review('alpha', Tier::Strong, $request);
+        $this->vendorFor(Provider::ClaudeCode, self::createStub(Reviewer::class))->review('alpha', Tier::Strong, $this->request($job, $choice));
 
         self::assertSame([$choice, $choice], $given);
     }
