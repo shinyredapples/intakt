@@ -15,7 +15,7 @@ final class GitHubBranchOnDisk
     public const string BRANCH = 'intakt/7-old';
     public const string REPOSITORY_ID = 'R_widgets';
 
-    /** @var list<array<mixed>> */
+    /** @var list<array{name: string, beforeOid: string, afterOid: string}> */
     public array $refUpdates = [];
 
     public readonly string $archived;
@@ -57,7 +57,7 @@ final class GitHubBranchOnDisk
             'GET '.$repository => new MockResponse(sprintf('{"node_id":"%s","default_branch":"main"}', self::REPOSITORY_ID)),
             'GET '.$repository.'/branches/'.self::BRANCH => $this->finalRead(),
             'DELETE '.$repository.'/git/'.$this->ref() => $this->restDeletion(),
-            'POST https://api.github.com/graphql' => $this->updateRefs($body),
+            'POST https://api.github.com/graphql' => $this->updateRefs(json_decode($body, true, flags: JSON_THROW_ON_ERROR)),
             default => throw new LogicException('No such call on this GitHub: '.$method.' '.$url),
         };
     }
@@ -65,6 +65,16 @@ final class GitHubBranchOnDisk
     private function remote(): string
     {
         return $this->root.'/github.git';
+    }
+
+    private function git(string ...$arguments): string
+    {
+        return trim($this->process(...$arguments)->mustRun()->getOutput());
+    }
+
+    private function process(string ...$arguments): Process
+    {
+        return new Process(['git', ...$arguments], null, ['GIT_DIR' => false, 'GIT_WORK_TREE' => false]);
     }
 
     private function clone(): string
@@ -105,32 +115,34 @@ final class GitHubBranchOnDisk
         return new MockResponse('', ['http_code' => 204]);
     }
 
-    // As GitHub's schema describes `updateRefs`: the ref must point at `beforeOid`, an `afterOid` of zeros deletes it, and the payload holds only the caller's `clientMutationId`. Git compares and deletes under the ref's own lock.
-    private function updateRefs(string $body): MockResponse
+    // As GitHub's schema describes `updateRefs`: the ref must point at `beforeOid`, an `afterOid` of zeros deletes it, and the payload holds only the caller's `clientMutationId`. Played with git's own deletion, because it too compares and deletes under the ref's lock.
+    private function updateRefs(mixed $request): MockResponse
     {
-        $request = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        $input = $request['variables']['input'] ?? null;
-        $update = $input['refUpdates'][0] ?? null;
-        if (!str_contains($request['query'] ?? '', 'updateRefs(input: $input)') || self::REPOSITORY_ID !== ($input['repositoryId'] ?? null) || str_repeat('0', 40) !== ($update['afterOid'] ?? null)) {
-            throw new LogicException('Not a deletion through updateRefs in this repository: '.$body);
+        $asked = [
+            'name' => $this->textAt($request, 'variables', 'input', 'refUpdates', 0, 'name'),
+            'beforeOid' => $this->textAt($request, 'variables', 'input', 'refUpdates', 0, 'beforeOid'),
+            'afterOid' => $this->textAt($request, 'variables', 'input', 'refUpdates', 0, 'afterOid'),
+        ];
+        if (!str_contains($this->textAt($request, 'query'), 'updateRefs(input: $input)') || self::REPOSITORY_ID !== $this->textAt($request, 'variables', 'input', 'repositoryId') || str_repeat('0', 40) !== $asked['afterOid']) {
+            throw new LogicException('Not a deletion through updateRefs in this repository.');
         }
 
-        $this->refUpdates[] = $update;
-        $deletion = $this->process('-C', $this->remote(), 'update-ref', '-d', $update['name'], ...array_filter([$update['beforeOid'] ?? null]));
+        $this->refUpdates[] = $asked;
+        // Without a `beforeOid` the deletion is unconditional, because GitHub's schema leaves that field optional.
+        $deletion = $this->process('-C', $this->remote(), 'update-ref', '-d', $asked['name'], ...array_filter([$asked['beforeOid']], static fn (string $commit): bool => '' !== $commit));
         $deletion->run();
 
-        return new MockResponse(json_encode($deletion->isSuccessful()
-            ? ['data' => ['updateRefs' => ['clientMutationId' => $input['clientMutationId'] ?? null]]]
-            : ['data' => ['updateRefs' => null], 'errors' => [['type' => 'UNPROCESSABLE', 'path' => ['updateRefs'], 'message' => 'The ref does not point at beforeOid.']]], JSON_THROW_ON_ERROR));
+        return new MockResponse($deletion->isSuccessful()
+            ? sprintf('{"data":{"updateRefs":{"clientMutationId":"%s"}}}', $this->textAt($request, 'variables', 'input', 'clientMutationId'))
+            : '{"data":{"updateRefs":null},"errors":[{"type":"UNPROCESSABLE","path":["updateRefs"],"message":"The ref does not point at beforeOid."}]}');
     }
 
-    private function git(string ...$arguments): string
+    private function textAt(mixed $data, int|string ...$keys): string
     {
-        return trim($this->process(...$arguments)->mustRun()->getOutput());
-    }
+        foreach ($keys as $key) {
+            $data = is_array($data) ? ($data[$key] ?? null) : null;
+        }
 
-    private function process(string ...$arguments): Process
-    {
-        return new Process(['git', ...$arguments], null, ['GIT_DIR' => false, 'GIT_WORK_TREE' => false]);
+        return is_string($data) ? $data : '';
     }
 }
