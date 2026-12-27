@@ -22,12 +22,18 @@ final readonly class ContainerEnd
         // Set by the egress proxy after the container is gone, because only the proxy's log holds them.
         public array $egressRefusals = [],
         public ?VendorLimit $vendorLimit = null,
+        public bool $loginRejected = false,
     ) {
     }
 
     public function limitedBy(?VendorLimit $limit): self
     {
         return clone($this, ['vendorLimit' => $limit]);
+    }
+
+    public function withItsLoginRejected(): self
+    {
+        return clone($this, ['loginRejected' => true]);
     }
 
     /**

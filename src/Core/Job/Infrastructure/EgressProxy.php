@@ -84,7 +84,9 @@ final readonly class EgressProxy
 
             $log = $this->engine->logs($proxy, EgressLog::LINES);
 
-            return $ended->withEgressRefusals($this->recordedRefusals($spec, $log))->limitedBy($this->log->limitIn($log));
+            $read = $ended->withEgressRefusals($this->recordedRefusals($spec, $log))->limitedBy($this->log->limitIn($log));
+
+            return $this->log->rejectsTheLoginIn($log) ? $read->withItsLoginRejected() : $read;
         } finally {
             $this->engine->remove($proxyId);
         }

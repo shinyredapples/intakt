@@ -83,12 +83,12 @@ final readonly class GitHubForgeBranches implements ForgeBranches
         }
 
         try {
-            $this->refuseUnlessStillDeletable($branch);
+            $repositoryId = $this->repositoryWhereStillDeletable($branch);
         } catch (ForgeReadFailed $unread) {
             throw new ForgeWriteFailed(sprintf('The branch "%s" was not deleted: %s', $branch->name, $unread->getMessage()), $unread->getCode(), $unread);
         }
 
-        $this->calls->delete($this->repository->path().'/git/refs/heads/'.$this->segments($branch->name));
+        $this->calls->delete($repositoryId, $branch);
     }
 
     // A git push and never a ref made through the REST API, because GitHub may have collected the commit once no branch referenced it.
@@ -189,10 +189,11 @@ final readonly class GitHubForgeBranches implements ForgeBranches
         return [$this->calls->text($data, 'commit', 'author', 'email'), $this->calls->text($data, 'commit', 'committer', 'email')];
     }
 
-    // Read again right before the delete, because GitHub's ref deletion takes no expected head; the short window between this read and the delete is accepted, because the head was archived before and a push that slips in still exists in the clone it came from.
-    private function refuseUnlessStillDeletable(ForgeBranch $branch): void
+    // Read again right before the delete, because the delete itself names only the head: that the branch became the default, a protected or a renamed one since the listing shows only here. The head is compared too, so a refusal can say where the branch moved to.
+    private function repositoryWhereStillDeletable(ForgeBranch $branch): string
     {
-        if ($this->defaultBranch() === $branch->name) {
+        $repository = $this->calls->object($this->repository->path());
+        if ($this->calls->text($repository, 'default_branch') === $branch->name) {
             throw new ForgeReadFailed('it is the default branch now');
         }
 
@@ -210,6 +211,8 @@ final readonly class GitHubForgeBranches implements ForgeBranches
         if ($head->hash !== $branch->head->hash) {
             throw new ForgeReadFailed(sprintf('it moved to %s since it was listed at %s', $head->hash, $branch->head->hash));
         }
+
+        return $this->calls->text($repository, 'node_id');
     }
 
     // Only the form GitHub writes, read back unchanged, because any other string (an empty one too) would make a closed pull request pass for merged, which cleanup deletes first.

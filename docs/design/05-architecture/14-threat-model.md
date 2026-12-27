@@ -103,8 +103,9 @@ The Developer (`developer`, formerly the builder).
 #### The login of a build
 Decided in #5984: the login never enters the container the model's commands run in.
 - **Where it is:** `RunBuildJob` hands it to the job's egress proxy container, which runs nothing of the model. The gateway there (`docker/egress-proxy/login-gateway.mjs`) signs the CLI's requests in and sends them over TLS to `api.anthropic.com` alone. The CLI gets the gateway's address and a random pass that ends with the job.
-- **Why there:** a second user inside the job needs rights every job gives up, and Squid opens tunnels it cannot see into. The proxy container lives as long as its one job, and so does the gateway. It logs one line when it starts and, at most 20 times, that the vendor limits the account and answers it again, with the limit's end as a number; nothing else of a request.
-- **A hidden limit:** a job can hide its own limit, never make one up: over 1000 refused requests after it push the line out of what is read.
+- **Why there:** a second user inside the job needs rights every job gives up, and Squid opens tunnels it cannot see into. The proxy container lives as long as its one job, and so does the gateway. It logs one line when it starts and, at most 20 times, that the vendor limits the account or rejects its login and answers it again, with the limit's end as a number; nothing else of a request.
+- **A hidden limit or rejection:** a job can hide its own, never write such a line itself: over 1000 refused requests after it push the line out of what is read.
+- **A provoked rejection** (#6078): the gateway goes by the vendor's 401 alone. A command whose own request the vendor answers so for another reason takes its account out too, for a minute and with one report, unless a later message of the job is answered.
 - **What it signs in** (#5985): `POST /v1/messages` and `POST /v1/messages/count_tokens`, compared exactly as sent. Every other method or path gets 403 and never reaches the vendor, so the job's commands cannot use the login for the account's profile, its files, a batch that outlives the job or a new login.
 - **What stays open:** while the job runs, its commands can send those two requests as well, so they can spend the account. The gateway does not read a body, which may name any model or ask for a tool the vendor runs on its own servers, such as web search.
 - **On the engine:** whoever reaches the engine's socket can read the login in the proxy container's definition.
@@ -428,6 +429,8 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 - **The round budget** ([Reviews](07-reviews.md#review-convergence)): at the budget, a reviewer's tags and probe evidence decide whether a rejected head goes to the Maintainer. A steered reviewer that adds a tag and a probe to a P1 only buys more rounds and a hand-over, the cautious route. One that leaves a tag out cannot lift a tag a repeat inherits, and cannot end the rounds before the third reviewed head.
 
   Safeguards: the count and the outcome are plain code over the recorded votes and judged findings, recorded once with the verdict step under the round's and the change's locks. Only a head with a counted Code vote that is not blocked spends the budget.
+
+  A `merge` head goes to landing without a person, so a P1 whose tag or probe a steered reviewer left out can land once landing's own checks pass. The follow-up task lists what stayed open.
 
   The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It gets no label, so it is built only once a person with write access labels it.
 

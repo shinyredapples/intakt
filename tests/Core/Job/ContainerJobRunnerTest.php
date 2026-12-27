@@ -1161,6 +1161,16 @@ final class ContainerJobRunnerTest extends TestCase
         $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
 
         self::assertEquals(new VendorLimit(new DateTimeImmutable('@1762855200')), $result->vendorLimit);
+        self::assertFalse($result->loginRejected);
+    }
+
+    public function testAVendorRejectionTheProxyLoggedReachesTheJobsResultAndIsNoLimit(): void
+    {
+        $this->engine->proxyLogs('build-1', "login gateway: the vendor rejects the login of the account\n");
+
+        $result = $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertSame([true, null], [$result->loginRejected, $result->vendorLimit]);
     }
 
     public function testTheProxyAndTheNetworkAreRemovedAfterTheJob(): void

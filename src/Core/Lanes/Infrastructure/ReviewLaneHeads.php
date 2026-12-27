@@ -11,6 +11,7 @@ use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Lanes\Contract\HeadsForReviewers;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\AdmittedHead;
 use Intakt\Core\Lanes\Domain\AdmittedHeadTakenOutsideRoundTransaction;
@@ -22,14 +23,17 @@ use Intakt\Core\Lanes\Domain\ReviewLaneChoice;
 use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use NoDiscard;
+use Override;
 use PDO;
 use PgSql\Connection as PgSqlConnection;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 use Symfony\Component\Uid\Uuid;
 use Throwable;
 
 // Every write is one plain conditional statement, so two turns that read the same row never overwrite each other's facts, on SQLite, PostgreSQL, MySQL and MariaDB alike.
-final readonly class ReviewLaneHeads
+#[AsAlias(HeadsForReviewers::class)]
+final readonly class ReviewLaneHeads implements HeadsForReviewers
 {
     public const string UTC_INSTANT = 'utc_datetime_immutable';
     // Each lost attempt means a competing turn inserted or took the change's head meanwhile, so a few attempts cover every real interleaving and an endless race still fails loudly.
@@ -360,6 +364,13 @@ final readonly class ReviewLaneHeads
             static fn (mixed $finishedAt): HeadWait => null === $finishedAt ? HeadWait::ForCi : HeadWait::ForReviewer,
             $this->connection()->fetchFirstColumn('SELECT ci_finished_at FROM review_lane_head WHERE handed_over_at IS NULL'),
         );
+    }
+
+    #[Override]
+    #[NoDiscard]
+    public function waitIn(string $project): bool
+    {
+        return false !== $this->connection()->fetchOne('SELECT 1 FROM review_lane_head WHERE project = ? AND ci_finished_at IS NOT NULL AND handed_over_at IS NULL', [$project]);
     }
 
     // Keyed by the entry's id, which every replacement renews, so a turn that read a replaced entry leaves the newer one alone, even when the same head was pushed again.

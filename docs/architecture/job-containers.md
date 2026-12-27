@@ -148,9 +148,17 @@ The gateway answers 502 when the vendor cannot be reached or its certificate is 
 
 **A vendor limit (#4169).** The gateway sees the vendor's real answer, which the job cannot forge. When `POST /v1/messages` gets a 429, it writes `login gateway: the vendor limits the account until <seconds since 1970>` to standard output, or `with no end named`. The end comes from `retry-after` in seconds, else from `anthropic-ratelimit-unified-reset`.
 
-A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 limit lines are written, so a job cannot flood the log.
+A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 lines about a limit or a rejection (below) are written, so a job cannot flood the log.
 
-`EgressLog::limitIn()` takes the last of these lines, and `JobResult::$vendorLimit` holds a `VendorLimit` (its `resetsAt`, or null) only while a limit still stood when the job ended.
+After those 20, a 401 that follows a limit, or a 429 that follows a rejection, writes only the `answers the account again` line: the old state ends and the new one is not reported.
+
+`EgressLog::limitIn()` takes the last of the gateway's lines about the account, and `JobResult::$vendorLimit` holds a `VendorLimit` (its `resetsAt`, or null) only while a limit still stood when the job ended.
+
+**A login the vendor rejects (#6078).** When the vendor answers `POST /v1/messages` with a 401, the gateway writes `login gateway: the vendor rejects the login of the account`, once until its state changes. The 401 it gives a request without the pass writes nothing, and neither does a rejected token count.
+
+`EgressLog::rejectsTheLoginIn()` reads it, and `JobResult::$loginRejected` is true only when it is the last of those lines. A later answered message or limit ends it, because the vendor took the login then. A build takes the account out ([Build task](build-task.md#the-account-of-a-build-start)); a review job does not read it.
+
+The gateway judges the status alone. So a command whose own request the vendor answers with 401 for another reason is counted too, unless a later message is answered.
 
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 
@@ -165,13 +173,13 @@ Nothing in the code waits for the check: an automated build (#5976) and a Claude
 1. Build the image under a name of its own: `docker build -t intakt-login-check docker/egress-proxy`.
 2. Write a file with two lines: any pass, then the real login. Start the gateway with it: `docker run --rm -i --entrypoint node -p 127.0.0.1:3129:3129 intakt-login-check /usr/local/lib/intakt/login-gateway.mjs 3129 https://api.anthropic.com < <file>`.
 3. In another shell, set `ANTHROPIC_BASE_URL` to `http://127.0.0.1:3129`, `CLAUDE_CODE_OAUTH_TOKEN` to the pass and, as the job does, `CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC` to `1`, then run `claude -p "Run the command date and tell me its output" --allowedTools Bash`.
-4. Expect an answer with the date, and `login gateway: listens on port 3129` as the gateway's only output. A 502 means that the gateway got no trusted connection to the vendor, a 403 with `the gateway does not forward this operation` that the CLI needs an operation the list lacks.
+4. Expect an answer with the date, and `login gateway: listens on port 3129` as the gateway's only output. A 502 means that the gateway got no trusted connection to the vendor, a 403 with `the gateway does not forward this operation` that the CLI needs an operation the list lacks, and the output line `login gateway: the vendor rejects the login of the account` that the vendor refused the login.
 5. Run `curl -i -H "Authorization: Bearer <pass>" http://127.0.0.1:3129/v1/models` and expect that 403. Then stop the container and delete the file.
 6. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
 
 ### Refused requests
 
-Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). The login gateway's [limit lines](#the-login-gateway) go to the same log. After the job's container is removed, `EgressProxy::around()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
+Only refused requests are logged (`access_log none` for the allowed tunnels and for the health check's connections from `localhost`, then Squid's native format on standard output). The login gateway's [lines about the account](#the-login-gateway) go to the same log. After the job's container is removed, `EgressProxy::around()` reads the proxy's last 1000 log lines (`GET /containers/<name>/logs?stdout=true&tail=1000`, the engine's 8-byte frame headers removed by `EngineAnswer::demultiplexed()`), and `Infrastructure/EgressLog` picks the `TCP_DENIED` lines, for example:
 
 ```
 1762855200.123      0 192.0.2.3 TCP_DENIED/403 3924 CONNECT outside.example:443 - HIER_NONE/- text/html
@@ -181,7 +189,7 @@ Each distinct refusal (method and target, a target of printable ASCII, cut to 25
 
 A Codex review job can put its login in an address it asks for, and the ledger is append-only. A build or Claude Code review job cannot read its login, so for it this is a second fence. So `HeldLogin::redactedIn()` replaces the login in the whole target with `[redacted]` first; only then are equal refusals dropped and the target cut, so a cut inside the login leaves no part of it.
 
-The login is found in any letter case, because Squid logs a host in lower case, and percent-encoded. A login the job split or encoded in another way is not found.
+The login is found in any letter case, because Squid logs a host in lower case, and with any of its bytes percent-encoded. It is looked for from every place in the address, because decoding the whole address takes the first letters of a login after a stray `%` or `%3` as part of an encoded byte (#6086). A login the job split or encoded in another way, for example percent-encoded twice, is not found.
 
 The same list (`Job/Contract/EgressRefusal`) reaches the caller as `JobResult::$egressRefusals` (empty for a job without egress), so a caller can read its job's failure from a refusal without querying the ledger; the review job does so for a refused Codex refresh ([Review job](review-job.md)).
 
@@ -290,7 +298,7 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid` and installs `ca-certificates`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
-`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, the lines about a vendor limit, and a start without a usable pass and login.
+`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, the lines about a vendor limit and a rejected login, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.
 

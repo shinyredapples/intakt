@@ -72,6 +72,8 @@ A reviewer working in a review job, its own container, is different when that jo
 
 A Claude or Codex plan that is used up is no such failure: a substitute or another account of the same company takes over in the same round, or the reviewer waits until an account has room again. When the tool says when the plan resets, Intakt waits until then before it tries that account again, but never longer than a day at a time.
 
+Sometimes the tool names only a time that has just passed, which could also mean tomorrow. Intakt then waits ten minutes and tries again.
+
 A job whose tool ends normally but leaves no answer Intakt can read is different: it gets one more try in a new job.
 
 While the network is down, Intakt holds three kinds of start: a review you start, a queued reviewer and the watcher's review of a new pull request head. A reviewer that is already working carries on.

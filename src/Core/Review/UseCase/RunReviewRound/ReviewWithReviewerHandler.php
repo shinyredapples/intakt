@@ -42,6 +42,7 @@ use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Symfony\Component\Messenger\Bridge\Doctrine\Transport\DoctrineReceivedStamp;
+use Symfony\Component\Uid\UuidV7;
 use Throwable;
 
 #[AsCommandHandler]
@@ -106,7 +107,7 @@ final readonly class ReviewWithReviewerHandler
 
         $this->substitutes->waitForTheOthers($command->reviewerId);
 
-        $reviewer = $this->leases->take($command->reviewerId, $delivery?->getId());
+        $reviewer = BriefLocked::raisedByTaking(fn (): RoundReviewer => $this->leases->take($command->reviewerId, $delivery?->getId()));
         $roundId = $reviewer->round()->id();
 
         // Running means this worker holds it now; a finished one still tries to complete the round, because the worker that finished it may have stopped before it did.
@@ -118,6 +119,17 @@ final readonly class ReviewWithReviewerHandler
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
         $this->checkouts->discardOnceDone($command->reviewerId);
+    }
+
+    // Here and not in the catch-up's own use case, because a role prompt enters the system message verbatim, so conversations are started in one class, from a round reviewer's stored prompt. Without the round, because it is judged and nothing of it may count this run.
+    public static function catchUpConversationOf(RoundReviewer $reviewer, UuidV7 $run): ReviewerConversation
+    {
+        return new ReviewerConversation(
+            $reviewer->rolePrompt(),
+            $run,
+            lane: ReviewLane::ofRole($reviewer->roleName()),
+            catchUp: $run,
+        );
     }
 
     /**

@@ -13,6 +13,7 @@ use Intakt\Core\Merge\Domain\LandingAttempt;
 use Intakt\Core\Merge\Domain\LandingIdentity;
 use Intakt\Core\Merge\UseCase\FinishLanding\FinishLanding;
 use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Review\Contract\LandingCatchUps;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\DelayStamp;
@@ -26,6 +27,7 @@ final readonly class AttemptRecords
     public function __construct(
         private LandingAttempts $attempts,
         private LandingTurns $turns,
+        private LandingCatchUps $catchUps,
         private MessageBusInterface $commands,
         private ClockInterface $clock,
     ) {
@@ -55,6 +57,9 @@ final readonly class AttemptRecords
         }
 
         $this->turns->record(LedgerEventKind::HeadLanded, $attempt->project, ['change' => $attempt->change, 'head' => $attempt->head, 'main' => $attempt->main, 'identity' => $attempt->identity->value]);
-        $this->commands->dispatch(new ChangeLanded($attempt->project, $attempt->change, $this->turns->reviewedHeadOf($attempt), $at));
+        $landed = new ChangeLanded($attempt->project, $attempt->change, $this->turns->reviewedHeadOf($attempt), $at);
+        // Here and not from the queued message, because a due catch-up must commit or roll back with the landing it belongs to.
+        $this->catchUps->recordDue($landed, $attempt->landing());
+        $this->commands->dispatch($landed);
     }
 }

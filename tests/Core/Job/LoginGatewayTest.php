@@ -21,6 +21,7 @@ final class LoginGatewayTest extends TestCase
     private const string LOGIN = 'dummy login of the account';
     private const string PASS = 'pass-of-this-job';
     private const string SIGNED_IN = 'Authorization: Bearer '.self::PASS;
+    private const array REJECTED = [':status' => '401'];
 
     private string $folder;
 
@@ -233,6 +234,97 @@ final class LoginGatewayTest extends TestCase
         }
 
         self::assertSame([20, 20], [substr_count($this->proxy->output(), 'limits the account'), substr_count($this->proxy->output(), 'answers the account again')]);
+    }
+
+    public function testRepeatedVendorRejectionsWriteOneLineAndNothingOfTheLogin(): void
+    {
+        $this->limitTheAccount(self::REJECTED);
+
+        foreach (range(1, 3) as $ignored) {
+            self::assertStringStartsWith("HTTP/1.1 401 Unauthorized\r\n", $this->answerTo('POST /v1/messages?beta=true', self::SIGNED_IN));
+        }
+
+        self::assertSame(1, substr_count($this->proxy->standardOutput(), "login gateway: the vendor rejects the login of the account\n"));
+        self::assertStringNotContainsString(self::LOGIN, $this->proxy->output());
+    }
+
+    // The 401 of the gateway itself, which any command of the job can cause, must not take a working account out.
+    public function testAWrongPassAndARejectedTokenCountAreNoVendorRejection(): void
+    {
+        $this->limitTheAccount(self::REJECTED);
+
+        self::assertStringStartsWith("HTTP/1.1 401 Unauthorized\r\n", $this->answerTo('POST /v1/messages', 'Authorization: Bearer another-pass'));
+        self::assertStringStartsWith("HTTP/1.1 401 Unauthorized\r\n", $this->answerTo('POST /v1/messages/count_tokens', self::SIGNED_IN));
+
+        self::assertSame('', $this->proxy->standardOutput());
+
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        self::assertTrue(new EgressLog()->rejectsTheLoginIn($this->proxy->standardOutput()));
+    }
+
+    public function testAVendorRejectionEndsOnceTheVendorAnswersTheAccountAgain(): void
+    {
+        $this->limitTheAccount(self::REJECTED);
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        new Filesystem()->remove($this->folder.LocalEgressProxy::LIMITS);
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+
+        self::assertSame("login gateway: the vendor rejects the login of the account\nlogin gateway: the vendor answers the account again\n", $this->proxy->standardOutput());
+        self::assertFalse(new EgressLog()->rejectsTheLoginIn($this->proxy->standardOutput()));
+    }
+
+    // A limit after a rejection too, because the vendor limits only an account whose login it took.
+    public function testTheLastOfALimitAndAVendorRejectionStands(): void
+    {
+        $limited = ['anthropic-ratelimit-unified-reset' => '4102444800'];
+        $stands = [];
+
+        foreach ([$limited, self::REJECTED, $limited] as $refusal) {
+            $this->limitTheAccount($refusal);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+            $log = $this->proxy->standardOutput();
+            $stands[] = [new EgressLog()->limitIn($log)?->resetsAt?->getTimestamp(), new EgressLog()->rejectsTheLoginIn($log)];
+        }
+
+        self::assertSame([[4102444800, false], [null, true], [4102444800, false]], $stands);
+    }
+
+    public function testAJobWithVendorRejectionsOverAndOverCannotFloodTheLog(): void
+    {
+        foreach (range(1, 25) as $ignored) {
+            $this->limitTheAccount(self::REJECTED);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+            new Filesystem()->remove($this->folder.LocalEgressProxy::LIMITS);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        }
+
+        self::assertSame([20, 20], [substr_count($this->proxy->output(), 'rejects the login'), substr_count($this->proxy->output(), 'answers the account again')]);
+    }
+
+    /**
+     * @param array<string, string> $last
+     * @param array<string, string> $next
+     * @param array{bool, bool}     $lastStands
+     */
+    #[TestWith([self::REJECTED, ['anthropic-ratelimit-unified-reset' => '4200000000'], [false, true]], 'a rejection, then a limit')]
+    #[TestWith([['anthropic-ratelimit-unified-reset' => '4200000000'], self::REJECTED, [true, false]], 'a limit, then a rejection')]
+    public function testTheLastNoticeEndsOnceTheVendorAnswersOtherwise(array $last, array $next, array $lastStands): void
+    {
+        foreach (range(1, 19) as $day) {
+            $this->limitTheAccount(['anthropic-ratelimit-unified-reset' => (string) (4102444800 + 86400 * $day)]);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        }
+        $stands = [];
+
+        foreach ([$last, $next, $last, $next] as $refusal) {
+            $this->limitTheAccount($refusal);
+            $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+            $log = $this->proxy->standardOutput();
+            $stands[] = [new EgressLog()->limitIn($log) instanceof VendorLimit, new EgressLog()->rejectsTheLoginIn($log)];
+        }
+
+        self::assertSame([$lastStands, [false, false], [false, false], [false, false]], $stands);
+        self::assertSame(21, substr_count($this->proxy->standardOutput(), "\n"));
     }
 
     #[TestWith([self::PASS."\n"], 'no login')]

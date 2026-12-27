@@ -271,6 +271,24 @@ final class EgressProxyTest extends TestCase
         self::assertNull(new EgressLog()->limitIn($log));
     }
 
+    #[TestWith(["login gateway: the vendor rejects the login of the account\n", true], 'rejected')]
+    #[TestWith(["login gateway: the vendor limits the account with no end named\nlogin gateway: the vendor rejects the login of the account\n", true], 'rejected after a limit')]
+    #[TestWith(["login gateway: the vendor rejects the login of the account\nlogin gateway: the vendor answers the account again\n", false], 'answered again')]
+    #[TestWith(["login gateway: the vendor rejects the login of the account\nlogin gateway: the vendor limits the account with no end named\n", false], 'limited since')]
+    #[TestWith(["login gateway: the vendor rejects the login of the account, it says\n", false], 'a line with more')]
+    #[TestWith(['', false], 'an empty log')]
+    public function testOnlyTheLastLineOfTheLoginGatewaySaysAVendorRejectionStands(string $log, bool $rejected): void
+    {
+        self::assertSame($rejected, new EgressLog()->rejectsTheLoginIn(self::REFUSED_TUNNEL.PHP_EOL.$log.self::REFUSED_PORT.PHP_EOL));
+    }
+
+    #[TestWith(['http://login gateway: the vendor rejects the login of the account'], 'inside a target')]
+    #[TestWith(['http://x/%0Alogin%20gateway:%20the%20vendor%20rejects%20the%20login%20of%20the%20account'], 'after an encoded line end')]
+    public function testARequestTargetOfTheJobCannotPassForAVendorRejection(string $target): void
+    {
+        self::assertFalse(new EgressLog()->rejectsTheLoginIn($this->refusedRequestTo($target)));
+    }
+
     private function refusedRequestTo(string $address): string
     {
         return str_replace('http://outside.example/upload', $address, self::REFUSED_PLAIN_REQUEST).PHP_EOL;

@@ -30,6 +30,8 @@ use Intakt\Core\Merge\UseCase\FinishLanding\LandedBranch;
 use Intakt\Core\Merge\UseCase\FinishLanding\LandedTask;
 use Intakt\Core\Merge\UseCase\FinishLanding\LandingUnfinished;
 use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Review\Contract\CatchUpNotRecorded;
+use Intakt\Core\Review\Contract\LandingCatchUps;
 use Intakt\Plugin\Forge\Contract\BranchChangeState;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\GitHubForge\Contract\CloseOutcome;
@@ -435,6 +437,23 @@ final class FinishLandingHandlerTest extends KernelTestCase
         $this->expectException(LandingNotRecorded::class);
 
         $this->rig->deliverFinish($job, $this->forge, $refusing);
+    }
+
+    // As the refused landing line above, because the due catch-up is part of the same record.
+    public function testALandingWhoseDueCatchUpIsRefusedStaysOpenAndIsRetriedForAnHour(): void
+    {
+        $job = $this->changeWithAnOpenAttempt();
+        $this->rig->world->standing = static fn (): MainStanding => MainStanding::Landed;
+        $refusing = self::createStub(LandingCatchUps::class);
+        $refusing->method('recordDue')->willThrowException(CatchUpNotRecorded::of(self::PULL, new RuntimeException('the ledger is full')));
+        $this->rig->catchUps = $refusing;
+        self::assertSame(60_000, $this->rig->deliverFinish($job, $this->forge)?->getRetryDelay());
+        self::assertSame([[], null, 0], [$this->forge->writes, $this->storedAttempt()?->outcome, $this->timesLanded()]);
+        $this->rig->clock->sleep(60 * 60);
+
+        $this->expectException(CatchUpNotRecorded::class);
+
+        $this->rig->deliverFinish($job, $this->forge);
     }
 
     public function testARateLimitBringsTheJobBackAtTheReset(): void

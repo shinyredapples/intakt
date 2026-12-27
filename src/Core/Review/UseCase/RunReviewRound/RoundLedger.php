@@ -14,9 +14,12 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
+use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\CatchUpDue;
+use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpOwed;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
@@ -25,6 +28,7 @@ use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FollowUp;
+use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
@@ -48,6 +52,7 @@ use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Infrastructure\FindingKeys;
 use Intakt\Core\Review\Infrastructure\SettledCode;
+use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\BudgetHeadSettled;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Symfony\Component\DependencyInjection\Attribute\Target;
@@ -150,6 +155,38 @@ final readonly class RoundLedger
         ), $this->subjectOf($reviewer));
     }
 
+    // Without those already due, because two pushes of one reviewed head can both be read back as landed. By the round's id in the payload, because rows written before #4859 have no subject.
+    /**
+     * @return list<RoundReviewer>
+     */
+    public function reviewersOwingACatchUp(ReviewRound $round): array
+    {
+        $owing = array_diff($this->reviewersNamedBy(LedgerEventKind::CatchUpOwed, $round), $this->reviewersNamedBy(LedgerEventKind::CatchUpDue, $round));
+
+        return array_values(array_filter($round->reviewers(), static fn (RoundReviewer $reviewer): bool => in_array($reviewer->id()->toRfc4122(), $owing, true)));
+    }
+
+    public function catchUpDue(CatchUpDue $due): void
+    {
+        $this->append(LedgerEventKind::CatchUpDue, $due, $due->round);
+    }
+
+    // Redacted, because the answer is model text that may quote a held credential, and no publication redacts this row later; a reason of Intakt's own is key-safe already.
+    public function catchUpEnded(CatchUpEnded $ended): void
+    {
+        $redact = $this->redactor->redact(...);
+
+        $this->append(LedgerEventKind::CatchUpEnded, new CatchUpEnded(
+            $ended->round,
+            $ended->reviewer,
+            $ended->run,
+            $ended->decision,
+            array_map(static fn (Finding $finding): Finding => $finding->redactedWith($redact), $ended->findings),
+            array_map(static fn (FollowUpNote $note): FollowUpNote => new FollowUpNote($redact($note->text)), $ended->followUps),
+            $ended->reason,
+        ), $ended->round);
+    }
+
     public function reviewerFailed(RoundReviewer $reviewer, string $failure): void
     {
         $this->append(LedgerEventKind::ReviewerFailed, new ReviewerFailed(...$this->identify($reviewer), failure: $failure), $this->subjectOf($reviewer));
@@ -226,6 +263,30 @@ final readonly class RoundLedger
     public function escalationFailed(EscalationReviewFailed $failed): void
     {
         $this->append(LedgerEventKind::EscalationFailed, $failed);
+    }
+
+    // About its round, because every read of a budget head's review asks for this one row.
+    public function budgetHeadSettled(BudgetHeadSettled $settled): void
+    {
+        $this->append(LedgerEventKind::BudgetHeadSettled, $settled, $settled->round);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function reviewersNamedBy(LedgerEventKind $kind, ReviewRound $round): array
+    {
+        $id = $round->id()->toRfc4122();
+        $reviewers = [];
+        foreach ($this->ledger->readOfKindsMentioning(new Mentions($id), $kind) as $recorded) {
+            $fields = PayloadFields::of($recorded);
+            $reviewer = $fields->text('round') === $id ? $fields->text('reviewer') : null;
+            if (null !== $reviewer) {
+                $reviewers[] = $reviewer;
+            }
+        }
+
+        return $reviewers;
     }
 
     // An act entry is recorded as the act list holds it (highest severity, merged ids), so the review page shows it the way the console does; the merged findings stay recorded for their ids, each with its own judge's note, because the act list read back (StoredFindings::actListOf()) gives an entry its own note or else the first of a finding it merged.
@@ -337,7 +398,7 @@ final readonly class RoundLedger
         return $reviewer->round()->id()->toRfc4122();
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|CatchUpDue|CatchUpEnded|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished|BudgetHeadSettled $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

@@ -28,6 +28,8 @@ final readonly class ReworkDecision
         public ?LockInterface $running = null,
         private ?MergeMainCause $mergeMain = null,
         public ?string $ownerNote = null,
+        // Held until the run ended, so no second run of the same head starts beside it.
+        public ?LockInterface $headLock = null,
     ) {
     }
 
@@ -60,6 +62,11 @@ final readonly class ReworkDecision
     public function runningUnder(LockInterface $lock): self
     {
         return clone($this, ['running' => $lock]);
+    }
+
+    public function holdingItsHead(LockInterface $lock): self
+    {
+        return clone($this, ['headLock' => $lock]);
     }
 
     // The note the decision read, because an approval recorded since then would leave a rework accepted for a send-back with nothing to fix.
