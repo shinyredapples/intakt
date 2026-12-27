@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\RunCatchUp;
 
 use Doctrine\DBAL\Exception\RetryableException;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\RepositoryAttributesRefused;
 use Intakt\Core\Outage\Contract\Connectivity;
@@ -62,16 +63,19 @@ final readonly class CatchUpReview
     ) {
     }
 
-    // Null when no review took place, so the catch-up stays due and the next one is tried; an end is final, because a due catch-up that ended is never run again.
-    public function run(CatchUpDue $due): ?CatchUpEnded
+    // Null when no review took place, so the catch-up stays due and the next one is tried; an end counts as one attempt (CatchUpAttempt).
+    public function run(CatchUpAttempt $attempt): ?CatchUpEnded
     {
+        $due = $attempt->due;
         $run = new UuidV7(UuidV7::generate($this->clock->now()));
+        $accounts = new AccountChoice($attempt->except);
 
         try {
             $reviewer = $this->originalReviewerOf($due);
 
+            // Named after the review, whatever its end, because only then is the account known.
             return $reviewer instanceof RoundReviewer
-                ? $this->landed->checkedOut($due, $run, fn (LandedChange $landed): ?CatchUpEnded => $this->reviewed($due, $reviewer, $landed))
+                ? $this->landed->checkedOut($due, $run, fn (LandedChange $landed): ?CatchUpEnded => $this->reviewed($due, $this->requestFor($reviewer, $landed, $accounts), $landed))?->onAccount($accounts->used)
                 : CatchUpEnded::withoutVerdict($due, $run->toRfc4122(), self::ROUND_GONE);
         } catch (RetryableException|BuildCheckoutFailed|ExceptionInterface|IOException|RepositoryAttributesRefused $passing) {
             // Never an end, because no model was asked yet and a lock, a slow git, a full disk or a broken mirror says nothing about the change.
@@ -96,14 +100,30 @@ final readonly class CatchUpReview
         return array_find($reviewers, static fn (RoundReviewer $reviewer): bool => $reviewer->id()->toRfc4122() === $due->reviewer);
     }
 
-    private function reviewed(CatchUpDue $due, RoundReviewer $reviewer, LandedChange $landed): ?CatchUpEnded
+    // Only the task and the change: no open finding and no earlier verdict, because each could carry what the substitute found. Never a substitute, because the catch-up exists to hear the reviewer it replaced.
+    private function requestFor(RoundReviewer $reviewer, LandedChange $landed, AccountChoice $accounts): ReviewRequest
+    {
+        $round = $reviewer->round();
+        $lane = ReviewLane::ofRole($reviewer->roleName());
+        $diff = ReviewLane::Docs === $lane ? $this->docsPart->of($landed->diff) : $landed->diff;
+
+        return new ReviewRequest(
+            $landed->checkout,
+            new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $diff), [], self::FIRST_ROUND),
+            ReviewWithReviewerHandler::catchUpConversationOf($reviewer, $landed->run),
+            job: $this->jobs->ofLanded($reviewer, $landed->commits, $landed->run),
+            substitution: Substitution::NotYet,
+            accounts: $accounts,
+        );
+    }
+
+    // Given the finished request, because a failure while it is built asked no model, so run() judges it.
+    private function reviewed(CatchUpDue $due, ReviewRequest $request, LandedChange $landed): ?CatchUpEnded
     {
         $run = $landed->run->toRfc4122();
-        // Outside the try, because a failure here asked no model, so run() judges it.
-        $request = $this->requestFor($reviewer, $landed);
 
         try {
-            $verdict = $this->vendor->review($due->project, $reviewer->tier(), $request)->verdict;
+            $verdict = $this->vendor->review($due->project, $due->tier, $request)->verdict;
         } catch (SubstituteRequired|ProviderRateLimited|NoProviderLeft|VendorAccountBusy|VendorAccountOut|ProviderRejectedTheKey|LockedBeforeTheCall $noRoom) {
             $this->logger->info('The catch-up review of {change} by {role} stays due: {reason}', ['change' => $due->change, 'role' => $due->role, 'reason' => $noRoom::class]);
 
@@ -120,22 +140,6 @@ final readonly class CatchUpReview
         }
 
         return CatchUpEnded::withVerdict($due, $run, $this->ids->asTheRoundCounts($request->brief, $verdict->asRecorded()));
-    }
-
-    // Only the task and the change: no open finding and no earlier verdict, because each could carry what the substitute found. Never a substitute, because the catch-up exists to hear the reviewer it replaced.
-    private function requestFor(RoundReviewer $reviewer, LandedChange $landed): ReviewRequest
-    {
-        $round = $reviewer->round();
-        $lane = ReviewLane::ofRole($reviewer->roleName());
-        $diff = ReviewLane::Docs === $lane ? $this->docsPart->of($landed->diff) : $landed->diff;
-
-        return new ReviewRequest(
-            $landed->checkout,
-            new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $diff), [], self::FIRST_ROUND),
-            ReviewWithReviewerHandler::catchUpConversationOf($reviewer, $landed->run),
-            job: $this->jobs->ofLanded($reviewer, $landed->commits, $landed->run),
-            substitution: Substitution::NotYet,
-        );
     }
 
     // For every way a call ends without a verdict, an unreadable answer and a failed job included, because a connection cut during the call can cause each of them.

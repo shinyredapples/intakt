@@ -6,7 +6,9 @@ namespace Intakt\Core\Ai\Infrastructure;
 
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\CodexLoginState;
 use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
@@ -68,6 +70,13 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     #[Override]
     public function invoke(string|Model $model, array|string|object $input, array $options = []): DeferredResult
     {
+        $choice = $options[AccountChoice::OPTION] ?? null;
+        $allowed = $this->without($choice instanceof AccountChoice ? $choice->except : null) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($this->provider);
+        // Handed on whole, because the ranking, the waits and the failover of the call must then all leave the refused account out.
+        if ($allowed !== $this) {
+            return $allowed->invoke($model, $input, $options);
+        }
+
         $routerProvider = $this->modelWaits->routerProviderOf($model);
         $failures = new SendFailures($routerProvider);
         $readAt = $this->clock->now();
@@ -102,12 +111,15 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
             return $this;
         }
 
-        $usable = array_filter($this->platforms, $logins->hasLogin(...), ARRAY_FILTER_USE_KEY);
-        if ([] === $usable) {
-            return null;
-        }
+        return $this->over(array_filter($this->platforms, $logins->hasLogin(...), ARRAY_FILTER_USE_KEY));
+    }
 
-        return clone($this, ['platforms' => $usable, 'modelWaits' => new ModelWaits($this->provider, array_keys($usable), $this->cooldowns, $this->pinnedCooldowns)]);
+    // The same platform when it does not list the account, and null when it lists no other.
+    public function without(?string $accountKey): ?self
+    {
+        $others = array_filter($this->platforms, fn (string $name): bool => new Account($this->provider, $name)->key() !== $accountKey, ARRAY_FILTER_USE_KEY);
+
+        return count($others) === count($this->platforms) ? $this : $this->over($others);
     }
 
     public function isEveryAccountRejected(): bool
@@ -148,6 +160,18 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     public function getModelCatalog(): ModelCatalogInterface
     {
         return array_first($this->platforms)->getModelCatalog();
+    }
+
+    /**
+     * @param array<string, PlatformInterface> $platforms
+     */
+    private function over(array $platforms): ?self
+    {
+        if ([] === $platforms) {
+            return null;
+        }
+
+        return clone($this, ['platforms' => $platforms, 'modelWaits' => new ModelWaits($this->provider, array_keys($platforms), $this->cooldowns, $this->pinnedCooldowns)]);
     }
 
     private function isEveryAccountLimitedFor(?string $routerProvider, DateTimeImmutable $readAt): bool

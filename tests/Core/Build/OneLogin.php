@@ -19,12 +19,12 @@ final readonly class OneLogin implements AccountLogins
     {
     }
 
-    public function claudeCode(): AccountLogin
+    public function claudeCode(?string $except = null): AccountLogin
     {
         return new AccountLogin(new Account(Provider::ClaudeCode, Account::DEFAULT), $this->token);
     }
 
-    public function codex(): AccountLogin
+    public function codex(?string $except = null): AccountLogin
     {
         throw new LogicException('A build job runs on Claude Code only.');
     }

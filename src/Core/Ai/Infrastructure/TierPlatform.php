@@ -79,9 +79,14 @@ final readonly class TierPlatform implements TierInvoker
 
     // Records nothing, because a vendor also reads it after a started call.
     #[Override]
-    public function secondsUntilFree(ResolvedModel $model): int
+    public function secondsUntilFree(ResolvedModel $model, ?string $except = null): int
     {
-        return $this->secondsUntilFreeOver($this->platformOf($model->provider), $model);
+        $platform = $this->platformOf($model->provider);
+        if (!$platform instanceof AccountFailoverPlatform) {
+            return $this->secondsUntilFreeOver($platform, $model);
+        }
+
+        return $platform->without($except)?->secondsUntilFree($model->model) ?? AccountCooldowns::LONGEST_SECONDS;
     }
 
     // Invoked on the provider's own bundle platform because its catalog-based model router and model_catalog already know the configured model.

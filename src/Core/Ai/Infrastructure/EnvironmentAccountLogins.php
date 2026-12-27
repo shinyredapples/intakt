@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EnabledAccounts;
+use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountRanking;
 use InvalidArgumentException;
@@ -51,17 +52,17 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     }
 
     #[Override]
-    public function claudeCode(): AccountLogin
+    public function claudeCode(?string $except = null): AccountLogin
     {
         $accounts = array_map(static fn (AccountLogin $login): Account => $login->account, $this->logins);
 
-        return $this->logins[$this->pickAmong(Provider::ClaudeCode, $accounts)->name];
+        return $this->logins[$this->pickAmong(Provider::ClaudeCode, $accounts, $except)->name];
     }
 
     #[Override]
-    public function codex(): AccountLogin
+    public function codex(?string $except = null): AccountLogin
     {
-        $account = $this->pickAmong(Provider::Codex, $this->codexAccountsWithALogin());
+        $account = $this->pickAmong(Provider::Codex, $this->codexAccountsWithALogin(), $except);
 
         return new AccountLogin($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOver($account->name)));
     }
@@ -81,9 +82,15 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     /**
      * @param array<string, Account> $accounts
      */
-    private function pickAmong(Provider $provider, array $accounts): Account
+    private function pickAmong(Provider $provider, array $accounts, ?string $except): Account
     {
-        return new LoginPick($provider, $accounts, $this->cooldowns, $this->ranking, $this->clock)->account();
+        $allowed = array_filter($accounts, static fn (Account $account): bool => $account->key() !== $except);
+        // Apart from a provider without any login, because this one has a login that only this call may not take.
+        if ([] === $allowed && [] !== $accounts) {
+            throw EveryAccountCoolingDown::besideTheRefusedOne($provider);
+        }
+
+        return new LoginPick($provider, $allowed, $this->cooldowns, $this->ranking, $this->clock)->account();
     }
 
     // Only the accounts a call in the app's own process could use, because an enabled account without its kept login has no credential (ConfiguredAccountCredentials).

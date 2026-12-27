@@ -61,10 +61,14 @@ final readonly class ReviewerInJob implements JobReviewer
     {
         // The account the call runs on, never another's, because its usage is settled on that account; none for an API-key provider, because the review job refuses it for want of a CLI.
         $login = match ($model->provider) {
-            Provider::ClaudeCode => $this->logins->claudeCode(),
-            Provider::Codex => $this->logins->codex(),
+            Provider::ClaudeCode => $this->logins->claudeCode($request->accounts?->except),
+            Provider::Codex => $this->logins->codex($request->accounts?->except),
             default => null,
         };
+        // Before the job runs, because one that fails returns no verdict that names its account.
+        if ($login instanceof AccountLogin) {
+            $request->accounts?->sentTo($login->account);
+        }
         $clone = $this->clones->cloneAt($request->checkout->root(), $job->head);
 
         // Removed also when the job throws, because a head must not stay on the host.

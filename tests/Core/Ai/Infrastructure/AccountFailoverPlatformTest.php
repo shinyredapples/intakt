@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use Generator;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
@@ -40,6 +41,7 @@ use Symfony\AI\Platform\Exception\RateLimitExceededException;
 use Symfony\AI\Platform\Exception\RetryableExceptionInterface;
 use Symfony\AI\Platform\Exception\RuntimeException as PlatformRuntimeException;
 use Symfony\AI\Platform\Exception\ServerException;
+use Symfony\AI\Platform\Model;
 use Symfony\AI\Platform\PlatformInterface;
 use Symfony\AI\Platform\Result\DeferredResult;
 use Symfony\AI\Platform\Result\InMemoryRawResult;
@@ -103,6 +105,66 @@ final class AccountFailoverPlatformTest extends TestCase
         $logs = $logger->cleanLogs();
         self::assertSame('info', $logs[0][0]);
         self::assertSame(['provider' => 'anthropic', 'first' => 'default', 'next' => 'team'], $logs[0][2]);
+    }
+
+    public function testACallThatMayNotGoToAnAccountGoesToTheNextOneAndNamesItWithoutSendingTheChoice(): void
+    {
+        $first = new FailingWhenRead(new ServerException(503));
+        $sent = null;
+        $team = $this->answering(static function (Model $model, array|string|object $input, array $options) use (&$sent): string {
+            $sent = $options;
+
+            return 'second';
+        });
+        $choice = new AccountChoice('anthropic.default');
+
+        $result = $this->accounts($first, $team)->invoke('big', 'Review.', [AccountChoice::OPTION => $choice, 'effort' => 'high']);
+
+        self::assertSame('second', $result->asText());
+        self::assertSame([0, 'anthropic.team'], [$first->calls, $choice->used]);
+        self::assertIsArray($sent);
+        self::assertArrayNotHasKey(AccountChoice::OPTION, $sent);
+        self::assertSame('high', $sent['effort'] ?? null);
+    }
+
+    public function testACallThatMayNotGoToAnAccountNeverFallsBackToItWhenTheOtherOneIsLimited(): void
+    {
+        $first = new FailingWhenRead(new ServerException(503));
+        $choice = new AccountChoice('anthropic.default');
+        $answer = $this->accounts($first, new FailingWhenRead(new RateLimitExceededException(60)))->invoke('big', 'Review.', [AccountChoice::OPTION => $choice]);
+
+        try {
+            $answer->getResult();
+            self::fail('The limited account answered.');
+        } catch (EveryAccountCoolingDown) {
+        }
+
+        self::assertSame([0, 'anthropic.team'], [$first->calls, $choice->used]);
+    }
+
+    public function testACallThatMayNotGoToTheOnlyAccountIsRefusedBeforeItIsSent(): void
+    {
+        $only = new FailingWhenRead(new ServerException(503));
+        $choice = new AccountChoice('anthropic.default');
+        $platform = new AccountFailoverPlatform(Provider::Anthropic, [Account::DEFAULT => $only], $this->cooldowns, new NativeClock(), new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
+
+        try {
+            $platform->invoke('big', 'Review.', [AccountChoice::OPTION => $choice]);
+            self::fail('The refused account was asked.');
+        } catch (EveryAccountCoolingDown $out) {
+            self::assertSame(AccountCooldowns::LONGEST_SECONDS, $out->secondsUntilAnAccountIsFree);
+        }
+
+        self::assertSame([0, null], [$only->calls, $choice->used]);
+    }
+
+    public function testACallMovedAfterALimitNamesTheAccountThatAnsweredAsTheUsedOne(): void
+    {
+        $choice = new AccountChoice();
+
+        $this->accounts(new FailingWhenRead(new RateLimitExceededException(60)), $this->answering('second'))->invoke('big', 'Review.', [AccountChoice::OPTION => $choice])->asText();
+
+        self::assertSame('anthropic.team', $choice->used);
     }
 
     public function testAFailedAccountIsLoggedWithItsKeyAndTheFailureForTheLogToRedact(): void
