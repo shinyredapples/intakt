@@ -497,6 +497,27 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertFalse($this->engine->wasKilled('build-1'));
     }
 
+    public function testAnOptionalOutputThatDoesNotFitCostsNeitherALookNorTheEndTheOtherFiles(): void
+    {
+        $this->engine->hang('build-1');
+        $this->engine->windDownOnSignal('build-1');
+        $this->engine->behaveAs('build-1', static function (string $output): array {
+            $notes = fopen($output.'/notes.log', 'w');
+            self::assertNotFalse($notes);
+            ftruncate($notes, JobOutputDirectories::MAX_BYTES);
+            fclose($notes);
+            file_put_contents($output.'/result', 'x');
+
+            return [0, false];
+        });
+        $long = $this->longSpec('build-1');
+
+        $result = $this->whenJobRuns(new JobSpec($long->id, $long->image, $long->command, [], $long->limits, $long->egress, optionalOutput: 'notes.log'), watcher: $this->watcherSaying(true));
+
+        self::assertSame([[30, ['result']]], $this->looks);
+        self::assertSame([['result'], 'notes.log'], [$this->namesOf($result->output), $result->output->leftOut]);
+    }
+
     public function testAnImageThatDeclaresVolumesIsRefusedBeforeAContainerIsCreated(): void
     {
         $this->engine->declareVolumes('sample:latest', ['/var/cache', '/data']);

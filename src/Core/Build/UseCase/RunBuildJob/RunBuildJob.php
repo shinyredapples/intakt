@@ -88,6 +88,9 @@ final readonly class RunBuildJob
     // Covers a failed listing too, because the exception does not say which refusal it was.
     private const string REFUSED_OUTPUT = "no result: the runner refused the job's output: it could not be listed, or an entry in it is not a plain file or could not be read, or it passed the limit on entries or bytes\n";
 
+    // Appended to the outcome's log and not to build.log, because that file counts toward the same limits.
+    private const string CONVERSATION_LEFT_OUT = "no conversation is handed back: it did not fit the limits on the job's output\n";
+
     // Allowlisted with the gate's registries, because the CLI talks to this host only and the builder installs the project's dependencies.
     private const string VENDOR_HOST = 'api.anthropic.com';
 
@@ -179,7 +182,7 @@ final readonly class RunBuildJob
             // Written and turned into the spec inside the try, because once the prompt file exists every failure must remove it, a failed write and a refused input included.
             $this->filesystem->appendToFile($prompt, $this->prompts->textFor($job->brief));
             $heldLogin = $login instanceof EgressLogin ? new HeldLogin($login->token()) : null;
-            $spec = new JobSpec($job->jobId(), $job->image, $command, [$clone, new JobInput($prompt, self::PROMPT), $precheck], new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $this->egressFor($login), heldLogin: $heldLogin);
+            $spec = new JobSpec($job->jobId(), $job->image, $command, [$clone, new JobInput($prompt, self::PROMPT), $precheck], new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $this->egressFor($login), heldLogin: $heldLogin, optionalOutput: self::CONVERSATION);
             // Set only here, so whatever fails before the runner is called, of any exception class, never reads the cause.
             $reachedRunner = true;
             $outcome = $this->outcomeOfRunning($job, $spec, $clone->hostPath);
@@ -304,7 +307,7 @@ final readonly class RunBuildJob
 
     private function outcomeOf(JobResult $result): BuildJobOutcome
     {
-        $log = $result->output->contents(self::LOG) ?? '';
+        $log = $this->logIn($result->output);
 
         return match ($result->end->cause) {
             JobCause::MemoryKilled => new BuildJobOutcome(BuildVerdict::MemoryKilled, log: $log),
@@ -317,6 +320,13 @@ final readonly class RunBuildJob
                 default => $this->handedBack($result->output, $log),
             },
         };
+    }
+
+    private function logIn(JobOutput $output): string
+    {
+        $log = $output->contents(self::LOG) ?? '';
+
+        return self::CONVERSATION === $output->leftOut ? $this->withLineEnd($log).self::CONVERSATION_LEFT_OUT : $log;
     }
 
     // The builder's last line may lack its end, and the trusted line that follows must stand on a line of its own.

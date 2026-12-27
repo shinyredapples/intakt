@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Contract;
 
+use NoDiscard;
+
 final readonly class JobOutput
 {
     /** @var list<JobOutputFile> */
     private array $files;
+
+    // The name of the optional file that did not fit, because a caller must be able to tell a file left out from one the job never wrote.
+    public ?string $leftOut;
 
     public function __construct(JobOutputFile ...$files)
     {
@@ -17,6 +22,13 @@ final readonly class JobOutput
         }
 
         $this->files = array_values($byName);
+        $this->leftOut = null;
+    }
+
+    #[NoDiscard('the output itself is not changed')]
+    public function leavingOut(string $name): self
+    {
+        return clone($this, ['leftOut' => $name]);
     }
 
     /**

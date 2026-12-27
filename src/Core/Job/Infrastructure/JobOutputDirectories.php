@@ -44,7 +44,8 @@ final readonly class JobOutputDirectories
         return $directory;
     }
 
-    public function read(string $directory): JobOutput
+    // The optional file is read after all others, because a folder lists its entries in any order and that file must never take the room of one the result needs.
+    public function read(string $directory, ?string $optional = null): JobOutput
     {
         try {
             $entries = new DirectoryIterator($directory);
@@ -54,9 +55,17 @@ final readonly class JobOutputDirectories
 
         $files = [];
         $bytes = 0;
+        $last = null;
 
         foreach ($entries as $entry) {
             if ($this->isNoOutput($entry)) {
+                continue;
+            }
+
+            if ($optional === $entry->getFilename()) {
+                // An object of its own, because the iterator is its own entry and moves on.
+                $last = $entry->getFileInfo();
+
                 continue;
             }
 
@@ -64,19 +73,24 @@ final readonly class JobOutputDirectories
                 throw JobOutputRefused::tooMany(self::MAX_FILES);
             }
 
-            if ($bytes + $this->sizeOf($entry) > self::MAX_BYTES) {
-                throw JobOutputRefused::tooLarge($entry->getFilename(), self::MAX_BYTES);
-            }
-
-            $contents = $this->contentsOf($entry, self::MAX_BYTES - $bytes);
+            $contents = $this->contentsWithin($entry, self::MAX_BYTES - $bytes) ?? throw JobOutputRefused::tooLarge($entry->getFilename(), self::MAX_BYTES);
             $bytes += strlen($contents);
             $files[$entry->getFilename()] = $contents;
         }
 
-        ksort($files, SORT_STRING);
+        if (!$last instanceof SplFileInfo) {
+            return $this->outputOf($files);
+        }
 
-        // A name of digits became an integer key above, so each name is turned back into text.
-        return new JobOutput(...array_map(static fn (string $name, string $contents): JobOutputFile => new JobOutputFile($name, $contents), array_map(strval(...), array_keys($files)), $files));
+        $contents = count($files) < self::MAX_FILES ? $this->contentsWithin($last, self::MAX_BYTES - $bytes) : null;
+
+        if (null === $contents) {
+            return $this->outputOf($files)->leavingOut($last->getFilename());
+        }
+
+        $files[$last->getFilename()] = $contents;
+
+        return $this->outputOf($files);
     }
 
     public function remove(JobId $job): void
@@ -107,6 +121,18 @@ final readonly class JobOutputDirectories
     private function isNoOutput(DirectoryIterator $entry): bool
     {
         return $entry->isDot();
+    }
+
+    // Null for a file that does not fit, because the caller decides whether that refuses the output; the length is checked again after the read, because a running job's file can grow after its size was read.
+    private function contentsWithin(SplFileInfo $entry, int $left): ?string
+    {
+        if ($this->sizeOf($entry) > $left) {
+            return null;
+        }
+
+        $contents = $this->contentsOf($entry, $left);
+
+        return strlen($contents) > $left ? null : $contents;
     }
 
     // The job wrote this directory, so a link could point the orchestrator at a file of its own.
@@ -166,11 +192,7 @@ final readonly class JobOutputDirectories
 
         $contents = stream_get_contents($handle, $left + 1);
 
-        if (false === $contents) {
-            throw JobOutputRefused::unreadable($name);
-        }
-
-        return strlen($contents) > $left ? throw JobOutputRefused::tooLarge($name, self::MAX_BYTES) : $contents;
+        return false === $contents ? throw JobOutputRefused::unreadable($name) : $contents;
     }
 
     /**
@@ -179,6 +201,17 @@ final readonly class JobOutputDirectories
     private function isRegular(array $stat): bool
     {
         return self::REGULAR_FILE === ($stat['mode'] & self::FILE_TYPE);
+    }
+
+    /**
+     * @param array<array-key, string> $files
+     */
+    private function outputOf(array $files): JobOutput
+    {
+        ksort($files, SORT_STRING);
+
+        // A name of digits became an integer key, so each name is turned back into text.
+        return new JobOutput(...array_map(static fn (string $name, string $contents): JobOutputFile => new JobOutputFile($name, $contents), array_map(strval(...), array_keys($files)), $files));
     }
 
     // A job can leave a folder without any permission, which would stop its own cleanup and every later sweep; chmod follows a link, so a link it left is never touched.
