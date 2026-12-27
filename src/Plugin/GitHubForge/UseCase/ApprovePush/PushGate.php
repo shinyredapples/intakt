@@ -136,6 +136,6 @@ final readonly class PushGate
     // Only the request exactly as built now, never edited, counts, because the owner approves the diff the issue shows, and an admin can replace or edit a comment of the App.
     private function requestIndex(array $comments, string $request): ?int
     {
-        return array_find_key($comments, static fn (IssueComment $comment): bool => $comment->byThisApp && !$comment->edited && $request === $comment->body);
+        return array_find_key($comments, static fn (IssueComment $comment): bool => $comment->byThisApp && null === $comment->editedAt && $request === $comment->body);
     }
 }

@@ -808,6 +808,20 @@ final class ContainerJobRunnerTest extends TestCase
         self::assertContains('https_proxy=http://egress-proxy:3128', $definition['Env']);
     }
 
+    public function testAJobWithAnAllowlistReachesItsOwnLocalhostWithoutTheProxy(): void
+    {
+        $this->whenJobRuns($this->spec('build-1', egress: JobEgress::to(new EgressHosts('api.vendor.example'))));
+
+        self::assertSame(['NO_PROXY=localhost,127.0.0.1,::1', 'no_proxy=localhost,127.0.0.1,::1'], $this->proxyBypassOf('build-1'));
+    }
+
+    public function testAJobWithoutEgressGetsNoProxyBypass(): void
+    {
+        $this->whenJobRuns($this->spec('build-1'));
+
+        self::assertSame([], $this->proxyBypassOf('build-1'));
+    }
+
     public function testTheStartCheckRunsBeforeTheJobsCommandAndChecksItsInputs(): void
     {
         $this->whenJobRuns($this->spec('build-1', [new JobInput('/data/mirror/sample.git', '/input/repository')]));
@@ -1325,6 +1339,17 @@ final class ContainerJobRunnerTest extends TestCase
         $host = $this->engine->definitionOf($job)['HostConfig'];
 
         return $host;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function proxyBypassOf(string $job): array
+    {
+        $environment = $this->engine->definitionOf($job)['Env'];
+        self::assertIsArray($environment);
+
+        return array_values(array_filter($environment, static fn (mixed $variable): bool => is_string($variable) && 0 === stripos($variable, 'no_proxy=')));
     }
 
     private function markOf(string $job): string

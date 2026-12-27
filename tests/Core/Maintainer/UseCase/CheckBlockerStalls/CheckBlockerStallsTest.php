@@ -26,7 +26,6 @@ use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\CheckBlockerStalls;
 use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\CheckBlockerStallsHandler;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\Redactor;
-use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -35,10 +34,7 @@ use Intakt\Core\Review\Contract\RecordedIdentityMalformed;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
-use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\Infrastructure\StoredHoldingFindings;
-use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
-use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
@@ -702,9 +698,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
     private function holdingFindings(Ledger $ledger): StoredHoldingFindings
     {
         $rounds = new RoundLedgerReading($ledger, $this->fixture->ledgerPayloads(), new ConfiguredPrices([]));
-        $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), $rounds, new ChangeDecision());
-        $requests = new StoredChangeRequests($this->fixture->transactions(), $verdicts, $ledger, $this->fixture->ledgerPayloads(), $this->fixture->findingStore(), $rounds);
 
-        return new StoredHoldingFindings($this->fixture->transactions(), new StalledRounds(), $this->fixture->escalationsOfChange(), $requests, new WatchedHeads($ledger), $this->fixture->findingStore(), $rounds);
+        return new StoredHoldingFindings($this->fixture->transactions(), new StalledRounds(), $this->fixture->escalationsOfChange(), $this->fixture->changeRequests($ledger), new WatchedHeads($ledger), $this->fixture->findingStore(), $rounds);
     }
 }

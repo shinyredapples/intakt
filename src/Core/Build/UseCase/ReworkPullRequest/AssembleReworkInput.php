@@ -21,7 +21,7 @@ use Intakt\Plugin\Forge\Contract\HeadReviews;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\RedactedCiExcerpt;
 
-// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the head's act list, other reviews, failed check names (#4395, D2), the review lane's failed-job count for the head (#4672), its CI excerpt when the lane recorded one (#4788), why it merges main first, if it does (#5320, #5861), and the branch.
+// Reads and records only, because the rework run builds and pushes (#4396); the input is the task, the note of the owner's send-back (#6024), the head's act list, other reviews, failed check names (#4395, D2), the review lane's failed-job count for the head (#4672), its CI excerpt when the lane recorded one (#4788), why it merges main first, if it does (#5320, #5861), and the branch.
 final readonly class AssembleReworkInput
 {
     public function __construct(
@@ -35,7 +35,7 @@ final readonly class AssembleReworkInput
     ) {
     }
 
-    // The failed checks and the cause of a merge of main the decision read, because a rerun that passed since then would leave a rework accepted for red CI with no check to fix, and only the decision may let its run merge main.
+    // The failed checks, the owner's note and the cause of a merge of main the decision read, because a rerun that passed since then would leave a rework accepted for red CI with no check to fix, and only the decision may let its run merge main.
     /**
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
@@ -70,6 +70,7 @@ final readonly class AssembleReworkInput
             $sentBack?->failedJobs,
             $sentBack->cause ?? RedCiCause::CiFailed,
             $accepted->mergeMainCause(),
+            $accepted->ownerNote,
         );
     }
 

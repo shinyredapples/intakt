@@ -4,107 +4,263 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
-use Intakt\Plugin\Forge\Contract\AwaitedOwnerApproval;
+use Closure;
+use DateTimeImmutable;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
-use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
+use Intakt\Plugin\GitHubForge\Domain\OwnerSendBack;
 use Intakt\Plugin\GitHubForge\Domain\PushApproval;
-use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubHeadPushes;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubIssueComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerApprovals;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubOwnerReviews;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
+use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestReads;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
-use Symfony\Component\HttpClient\MockHttpClient;
-use Symfony\Contracts\HttpClient\ResponseInterface;
 
 #[CoversClass(GitHubOwnerApprovals::class)]
-#[UsesClass(AwaitedOwnerApproval::class)]
+#[CoversClass(GitHubOwnerReviews::class)]
+#[CoversClass(GitHubHeadPushes::class)]
 #[UsesClass(GitHubIssueComments::class)]
-#[UsesClass(PushApproval::class)]
+#[UsesClass(OwnerHeadDecision::class)]
+#[UsesClass(OwnerSendBack::class)]
 #[UsesClass(PullRequestAddress::class)]
+#[UsesClass(PullRequestReads::class)]
+#[UsesClass(PushApproval::class)]
 #[UsesClass(WatchedRepositories::class)]
 final class GitHubOwnerApprovalsTest extends TestCase
 {
-    private const string PULL = 'https://github.com/acme/widgets/pull/8';
+    private const string PULL = 'https://github.com/acme/widget/pull/8';
     private const string HEAD = '2222222222222222222222222222222222222222';
-    private const string OWNER = 'acme-owner';
-    private const string ROUND = '0198c1a0-0000-7000-8000-000000000001';
-    private const string EARLIER_ROUND = '0198c1a0-0000-7000-8000-000000000000';
+    private const string OTHER = '3333333333333333333333333333333333333333';
+    private const string OWNER = RecordedOwnerDecisions::OWNER;
 
-    private RecordedStatusOfPullRequest $pull;
+    private RecordedOwnerDecisions $pull;
 
-    public function testTheOwnersApproveLineForTheHeadAfterTheRoundsVerdictApprovesIt(): void
+    public function testTheOwnersCommentWrittenAfterThePushApprovesTheHead(): void
     {
-        $this->verdictOf(self::ROUND);
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T08:00:01Z');
 
-        self::assertTrue($this->approves(self::OWNER));
+        self::assertSame('approval 08:00:01 ', $this->newest());
     }
 
-    public function testAnApproveLineTheOwnerWroteBeforeTheRoundsVerdictApprovesNothing(): void
+    public function testTheOwnersApprovingReviewOfTheHeadApprovesItWithoutReadingThePushes(): void
     {
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
-        $this->verdictOf(self::ROUND);
+        $this->pull->reviewed('APPROVED', '2026-11-25T09:00:00Z');
 
-        self::assertFalse($this->approves(self::OWNER));
+        self::assertSame('approval 09:00:00 ', $this->newest());
+        self::assertSame(['comments', 'reviews'], $this->pull->read);
     }
 
-    // The publisher finds its verdict by the marker at the end, so an App comment that only quotes the marker shows the owner no verdict yet.
-    public function testAnAppCommentThatQuotesTheVerdictMarkerOpensNoApprovalWindow(): void
+    public function testTheOwnersChangesCommentSendsTheHeadBackWithItsNote(): void
     {
-        $this->pull->postedByTheApp('A note quoting '.sprintf(GitHubForge::VERDICT_MARKER, self::ROUND).' in its text.');
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
-        $this->verdictOf(self::ROUND);
-        $early = $this->approves(self::OWNER);
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        $this->pull->commented(self::OWNER, 'changes '.self::HEAD."\n\nKeep the old default.", '2026-11-25T09:00:00Z');
 
-        self::assertSame([false, true], [$early, $this->approves(self::OWNER)]);
+        self::assertSame('changes 09:00:00 Keep the old default.', $this->newest());
     }
 
-    // The approve answered an earlier round of the same head, so the owner never saw the findings of this one.
-    public function testAnApproveLineAfterTheVerdictOfAnEarlierRoundOfTheSameHeadApprovesNothing(): void
+    public function testTheOwnersReviewRequestingChangesSendsTheHeadBackWithItsText(): void
     {
-        $this->verdictOf(self::EARLIER_ROUND);
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
-        $this->verdictOf(self::ROUND);
+        $this->pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:00:00Z', ['body' => ' Keep the old default. ']);
 
-        self::assertFalse($this->approves(self::OWNER));
+        self::assertSame('changes 09:00:00 Keep the old default.', $this->newest());
     }
 
-    public function testAnApproveLineWithoutTheRoundsVerdictOnThePullRequestApprovesNothing(): void
+    public function testAReviewRequestingChangesWithoutASummarySendsTheHeadBackWithAnEmptyNote(): void
     {
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        $this->pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:00:00Z', ['body' => null]);
 
-        self::assertFalse($this->approves(self::OWNER));
+        self::assertSame('changes 09:00:00 ', $this->newest());
     }
 
-    public function testTheVerdictMarkerInAPersonsCommentMarksNoVerdict(): void
+    /**
+     * @param Closure(RecordedOwnerDecisions): void $written
+     */
+    #[DataProvider('wordsThatDecideNothing')]
+    public function testWordsThatAreNotTheOwnersForExactlyThisHeadDecideNothing(Closure $written): void
     {
-        $this->pull->commented(RecordedTrust::WRITER, sprintf(GitHubForge::VERDICT_MARKER, self::ROUND));
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        $written($this->pull);
 
-        self::assertFalse($this->approves(self::OWNER));
+        self::assertNull($this->newest());
     }
 
-    public function testAnApproveLineOfAnotherAccountApprovesNothing(): void
+    /**
+     * @return iterable<string, array{Closure(RecordedOwnerDecisions): void}>
+     */
+    public static function wordsThatDecideNothing(): iterable
     {
-        $this->verdictOf(self::ROUND);
-        $this->pull->commented(RecordedTrust::WRITER, 'approve '.self::HEAD);
-
-        self::assertFalse($this->approves(self::OWNER));
+        $after = '2026-11-25T09:00:00Z';
+        yield 'nothing at all' => [static function (): void {}];
+        yield 'an approval of another head' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(self::OWNER, 'approve '.self::OTHER, $after)];
+        yield 'a send-back of another head' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(self::OWNER, 'changes '.self::OTHER, $after)];
+        yield 'an approval by a short id' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(self::OWNER, 'approve '.substr(self::HEAD, 0, 12), $after)];
+        yield 'an approval in the second of the push' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(self::OWNER, 'approve '.self::HEAD, RecordedOwnerDecisions::PUSHED_AT)];
+        yield 'an approval by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(RecordedTrust::WRITER, 'approve '.self::HEAD, $after)];
+        yield 'a send-back by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->commented(RecordedTrust::WRITER, 'changes '.self::HEAD, $after)];
+        yield 'an approval an App posted with a token of the owner' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => $after, 'performed_via_github_app' => ['id' => 12345]]; }];
+        yield 'an edited approval' => [static function (RecordedOwnerDecisions $pull) use ($after): void { $pull->comments[] = ['user' => ['login' => self::OWNER, 'type' => 'User'], 'body' => 'approve '.self::HEAD, 'created_at' => $after, 'updated_at' => '2026-11-25T09:00:05Z', 'performed_via_github_app' => null]; }];
+        yield 'an approving review of another head' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => self::OTHER])];
+        yield 'an approving review whose commit is gone' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['commit_id' => null])];
+        yield 'an approving review by another account' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['user' => ['login' => RecordedTrust::WRITER, 'type' => 'User']])];
+        yield 'an approving review by an App of the same name' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['user' => ['login' => self::OWNER, 'type' => 'Bot']])];
+        yield 'an approving review an App submitted with a token of the owner' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['performed_via_github_app' => ['id' => 12345]])];
+        yield 'an approving review of a deleted account' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('APPROVED', $after, ['user' => null])];
+        yield 'a review that only comments' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('COMMENTED', $after, ['body' => 'approve '.self::HEAD])];
+        yield 'a review not submitted yet' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('PENDING', $after, ['submitted_at' => null])];
+        yield 'a dismissed review' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('DISMISSED', $after)];
     }
 
-    public function testNoOwnerLoginApprovesNothing(): void
+    /**
+     * @param list<array{string, string}> $words
+     */
+    #[DataProvider('decisionsInTurn')]
+    public function testTheOwnersNewestDecisionWinsAcrossCommentsAndReviews(array $words, ?string $newest): void
     {
-        $this->verdictOf(self::ROUND);
-        $this->pull->commented(self::OWNER, 'approve '.self::HEAD);
+        foreach ($words as [$word, $time]) {
+            $at = '2026-11-25T'.$time.'Z';
+            ctype_upper(str_replace('_', '', $word)) ? $this->pull->reviewed($word, $at) : $this->pull->commented(self::OWNER, $word.' '.self::HEAD, $at);
+        }
 
-        self::assertFalse($this->approves(''));
+        self::assertSame($newest, $this->newest());
+    }
+
+    /**
+     * @return iterable<string, array{list<array{string, string}>, ?string}>
+     */
+    public static function decisionsInTurn(): iterable
+    {
+        yield 'a send-back comment after an approving review' => [[['APPROVED', '09:00:00'], ['changes', '09:10:00']], 'changes 09:10:00 '];
+        yield 'an approving comment after a review requesting changes' => [[['CHANGES_REQUESTED', '09:00:00'], ['approve', '09:10:00']], 'approval 09:10:00 '];
+        yield 'an approving review after a send-back comment' => [[['changes', '09:00:00'], ['APPROVED', '09:10:00']], 'approval 09:10:00 '];
+        yield 'a review requesting changes after an approving comment' => [[['approve', '09:00:00'], ['CHANGES_REQUESTED', '09:10:00']], 'changes 09:10:00 '];
+        yield 'three comments' => [[['approve', '09:00:00'], ['changes', '09:10:00'], ['approve', '09:20:00']], 'approval 09:20:00 '];
+        yield 'both in one second, where nothing proves the approval came later' => [[['changes', '09:00:00'], ['APPROVED', '09:00:00']], 'changes 09:00:00 '];
+        yield 'an approval before a review somebody dismissed' => [[['approve', '09:00:00'], ['DISMISSED', '09:10:00']], null];
+        yield 'an approval after a review somebody dismissed' => [[['DISMISSED', '09:00:00'], ['approve', '09:10:00']], 'approval 09:10:00 '];
+        yield 'a send-back before a review somebody dismissed' => [[['changes', '09:00:00'], ['DISMISSED', '09:10:00']], 'changes 09:00:00 '];
+        yield 'a send-back before an approval that a dismissed review voids' => [[['changes', '09:00:00'], ['approve', '09:10:00'], ['DISMISSED', '09:15:00']], 'changes 09:00:00 '];
+    }
+
+    public function testApprovalsAreVoidedUpToTheNewestReviewSomebodyDismissed(): void
+    {
+        $this->pull->reviewed('DISMISSED', '2026-11-25T09:10:00Z');
+        $this->pull->reviewed('DISMISSED', '2026-11-25T09:00:00Z');
+        $this->pull->reviewed('DISMISSED', '2026-11-25T09:20:00Z', ['commit_id' => self::OTHER]);
+
+        $newest = $this->pull->reader()->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD));
+
+        self::assertSame('09:10:00', $newest->approvalsVoidedUntil?->format('H:i:s'));
+    }
+
+    public function testAnEditedSendBackCountsFromItsLastEdit(): void
+    {
+        $this->pull->editedByTheOwner('changes '.self::HEAD.' Stop.', '2026-11-25T08:30:00Z', '2026-11-25T09:05:00Z');
+        $this->pull->reviewed('APPROVED', '2026-11-25T09:00:00Z');
+
+        self::assertSame('changes 09:05:00 Stop.', $this->newest());
+    }
+
+    public function testADecisionOnTheSecondPageOfTheCommentsAndOfTheReviewsIsRead(): void
+    {
+        for ($entry = 0; $entry < 100; ++$entry) {
+            $this->pull->commented(RecordedTrust::WRITER, 'Looks fine.', '2026-11-25T08:30:00Z');
+            $this->pull->reviewed('COMMENTED', '2026-11-25T08:30:00Z');
+        }
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
+        $first = $this->newest();
+        $this->pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z');
+
+        self::assertSame(['approval 09:00:00 ', 'changes 09:10:00 '], [$first, $this->newest()]);
+    }
+
+    public function testAnApproveCommentFromBeforeTheHeadWasPushedAgainApprovesNothing(): void
+    {
+        $this->pull->pushes = [$this->pull->push(self::HEAD, '2026-11-25T10:00:00Z'), $this->pull->push(self::OTHER, '2026-11-25T09:30:00Z'), $this->pull->push(self::HEAD, RecordedOwnerDecisions::PUSHED_AT)];
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
+
+        self::assertNull($this->newest());
+    }
+
+    public function testAnApproveCommentOnAForksHeadCountsByTheForksOwnPushes(): void
+    {
+        $this->pull->source['repo'] = ['full_name' => 'someone/widget.fork'];
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
+
+        self::assertSame('approval 09:00:00 ', $this->newest());
+    }
+
+    /**
+     * @param Closure(RecordedOwnerDecisions): void $hidden
+     */
+    #[DataProvider('pushesGitHubDoesNotShow')]
+    public function testAnApproveCommentWhosePushGitHubDoesNotShowApprovesNothing(Closure $hidden): void
+    {
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
+        $hidden($this->pull);
+
+        self::assertNull($this->newest());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(RecordedOwnerDecisions): void}>
+     */
+    public static function pushesGitHubDoesNotShow(): iterable
+    {
+        yield 'the branch moved on since the listing' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['sha'] = self::OTHER; }];
+        yield 'the fork was deleted' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['repo'] = null; }];
+        yield 'the fork is hidden from the App' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['pushes'] = 404; }];
+        yield 'the push is not listed yet' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = []; }];
+    }
+
+    /**
+     * @param Closure(RecordedOwnerDecisions): void $broken
+     */
+    #[DataProvider('unreadableAnswers')]
+    public function testAnAnswerThatCannotBeReadFailsInsteadOfLettingAnApprovalStand(Closure $broken): void
+    {
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
+        $broken($this->pull);
+
+        $this->expectException(ForgeReadFailed::class);
+
+        $this->newest();
+    }
+
+    /**
+     * @return iterable<string, array{Closure(RecordedOwnerDecisions): void}>
+     */
+    public static function unreadableAnswers(): iterable
+    {
+        yield 'the comments are refused' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['comments'] = 403; }];
+        yield 'the reviews are refused' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['reviews'] = 403; }];
+        yield 'the pushes are refused' => [static function (RecordedOwnerDecisions $pull): void { $pull->statuses['pushes'] = 403; }];
+        yield 'a review that is no object' => [static function (RecordedOwnerDecisions $pull): void { $pull->reviews[] = 'review'; }];
+        yield 'a review without its author' => [static function (RecordedOwnerDecisions $pull): void { $pull->reviews[] = ['commit_id' => self::HEAD, 'state' => 'CHANGES_REQUESTED']; }];
+        yield 'a review whose commit is no commit id' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['commit_id' => 7])];
+        yield 'a review whose author has no name' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['user' => ['type' => 'User']])];
+        yield 'a review of the owner in an unknown state' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('WITHDRAWN', '2026-11-25T09:10:00Z')];
+        yield 'a review of the owner without its time' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['submitted_at' => null])];
+        yield 'a review of the owner whose text is no text' => [static fn (RecordedOwnerDecisions $pull) => $pull->reviewed('CHANGES_REQUESTED', '2026-11-25T09:10:00Z', ['body' => 7])];
+        yield 'a pull request without its branch' => [static function (RecordedOwnerDecisions $pull): void { $pull->source = ['sha' => self::HEAD]; }];
+        yield 'a head repository whose name leads elsewhere' => [static function (RecordedOwnerDecisions $pull): void { $pull->source['repo'] = ['full_name' => 'acme/..']; }];
+        yield 'pushes that are no list' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = ['after' => self::HEAD]; }];
+        yield 'a push without its time' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = [['after' => self::HEAD]]; }];
+        yield 'a push at a time that is no moment' => [static function (RecordedOwnerDecisions $pull): void { $pull->pushes = [$pull->push(self::HEAD, 'yesterday')]; }];
+    }
+
+    public function testAnInstallThatNamesNoOwnerReadsNothingAndDecidesNothing(): void
+    {
+        $this->pull->commented(self::OWNER, 'approve '.self::HEAD, '2026-11-25T09:00:00Z');
+
+        self::assertSame([null, []], [$this->pull->reader('')->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD))->decision, $this->pull->read]);
     }
 
     public function testAPullRequestOutsideTheProjectsRepositoryIsRefusedBeforeAnyRead(): void
@@ -112,48 +268,27 @@ final class GitHubOwnerApprovalsTest extends TestCase
         $this->expectException(ChangeNotFound::class);
 
         try {
-            $this->approvals(self::OWNER)->approvesHead('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new AwaitedOwnerApproval(new CommitId(self::HEAD), new ReviewToken(self::ROUND)));
+            $this->pull->reader()->newestDecisionOn('alpha', new ChangeId('https://github.com/acme/other/pull/8'), new CommitId(self::HEAD));
         } finally {
-            self::assertSame(0, $this->pull->commentReads);
+            self::assertSame([], $this->pull->read);
         }
-    }
-
-    public function testAFailedReadOfTheCommentsFailsAsAForgeRead(): void
-    {
-        $this->pull->commentReadsToFail = 1;
-
-        $this->expectException(ForgeReadFailed::class);
-
-        $this->approves(self::OWNER);
     }
 
     protected function setUp(): void
     {
-        $this->pull = new RecordedStatusOfPullRequest('/repos/acme/widgets/issues/8', RecordedTrust::OWN_IDENTITY);
+        $this->pull = new RecordedOwnerDecisions('acme/widget', 8, self::HEAD);
     }
 
-    private function verdictOf(string $round): void
+    // The kind, the time of day and the note in one line, so a test names all three at once.
+    private function newest(): ?string
     {
-        $this->pull->postedByTheApp("Intakt asks for changes on this head.\n\n".sprintf(GitHubForge::VERDICT_MARKER, $round));
+        $decision = $this->pull->reader()->newestDecisionOn('alpha', new ChangeId(self::PULL), new CommitId(self::HEAD))->decision;
+
+        return $decision instanceof OwnerHeadDecision ? $this->inOneLine($decision->kind, $decision->decidedAt, $decision->note) : null;
     }
 
-    private function approves(string $owner): bool
+    private function inOneLine(OwnerDecisionKind $kind, DateTimeImmutable $decidedAt, string $note): string
     {
-        return $this->approvals($owner)->approvesHead('alpha', new ChangeId(self::PULL), new AwaitedOwnerApproval(new CommitId(self::HEAD), new ReviewToken(self::ROUND)));
-    }
-
-    private function approvals(string $owner): GitHubOwnerApprovals
-    {
-        $identity = new RecordedTrust(TrustChecks::clock())->client();
-        $pull = $this->pull;
-        $http = new MockHttpClient(static function (string $method, string $url, array $options) use ($pull, $identity): ResponseInterface {
-            $path = (string) parse_url($url, PHP_URL_PATH);
-
-            return $pull->answers($path) ? $pull->answer($method, $path, '') : $identity->request($method, str_replace('/repos/acme/widgets/', '/repos/acme/widget/', $url), $options);
-        }, 'https://api.github.com');
-        $wiring = TrustChecks::wiring($http);
-        $repositories = new WatchedRepositories(['alpha' => ['github' => 'acme/widgets']]);
-
-        return new GitHubOwnerApprovals(new GitHubIssueComments($wiring->calls, $wiring->tokens, $repositories, '12345'), $repositories, new PushApproval(), $owner);
+        return sprintf('%s %s %s', $kind->value, $decidedAt->format('H:i:s'), $note);
     }
 }

@@ -47,7 +47,7 @@ Otherwise `intakt:build:size` may answer `split`: too big for one build. So is a
 2. The task stays open as their umbrella, with one comment naming the parts. It is never built itself: `intakt:queue:show` lists it as held, and the parts as tasks. Editing it later does not size it again.
 3. If the command stops halfway, run it again. It finishes from the plan and files no part twice.
 4. A task is split only once, and a part is never split again ([details](../reference/user-manual.md#sizing-a-new-task)).
-5. Once the last part is closed, the umbrella closes too, with a comment naming the parts. Until Intakt picks tasks on its own, `intakt:umbrellas:close <project>` does this step ([details](../reference/user-manual.md#closing-finished-umbrellas)).
+5. Once the last part is closed, the umbrella closes too, with a comment naming the parts. A worker filling a build slot does this, or `intakt:umbrellas:close <project>` ([details](../reference/user-manual.md#closing-finished-umbrellas)).
 
 ## Which tier a build runs on
 
@@ -105,7 +105,7 @@ Strings, YAML `run: |` blocks and shell here-documents do not count; a comment a
 
 A `TODO(#123): <reason>` comment naming an issue is allowed ([examples and exceptions](../reference/user-manual.md#when-the-left-undone-gate-reports-a-todo-comment-a-skipped-test-or-a-not-implemented-throw)).
 
-`intakt:build:task` runs these steps, stopping at a failure (for now by the build job): task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
+`intakt:build:task` runs these steps, stopping at a failure: task, mirror, clone, build job, hand-back check, pre-push check, push, pull request. A changed remote default branch stops the push or pull request step; build again to update the mirror. A refused pull request leaves the branch pushed; the task page shows why ([building one task](../reference/user-manual.md#building-one-task)).
 
 With an open Intakt pull request, an issue's second run stops at the task step, on any branch.
 
@@ -121,7 +121,9 @@ It also fails on a tracked `.gitignore` you changed or deleted without staging: 
 
 For a project with a `github` entry, the `--remote` of `intakt:build:task` must be that GitHub repository's `https://github.com/<owner>/<name>` address, or the command refuses it ([options](../reference/user-manual.md#building-one-task)).
 
-Before it hands a change back, the Developer can run Intakt's own check in the build job (`sh /input/precheck.sh`). It reports the refusals Intakt would otherwise give after the hand-back: no new commit on the task's branch, a branch that is not a fast-forward, a new merge commit, a commit git cannot write and a missing `PR.md`. The Developer fixes them in the same session. Intakt's own check after the hand-back still decides ([the builder's own check](../architecture/build-job.md#the-builders-own-check)).
+Before handing back, the Developer can run Intakt's check in the build job (`sh /input/precheck.sh`). It reports refusals early: no new commit on the task's branch, a branch that is not a fast-forward, a new merge commit, a commit git cannot write and a missing `PR.md`. Intakt's check after the hand-back still decides ([the builder's own check](../architecture/build-job.md#the-builders-own-check)).
+
+A `PR.md` the branch held before counts only when the Developer changed it, so old text cannot finish a build.
 
 A task with the `bug` label describes the bug in four parts: When, Today, Expected and Must keep working. If one is missing or empty, Intakt builds nothing and parks the task with a question that names the missing part, shown on the task's page in the dashboard ([bug tasks](../reference/user-manual.md#bug-tasks)).
 

@@ -140,7 +140,7 @@ final class RunCheckJobTest extends TestCase
         $this->whenTheJobLeaves(['check-result' => "passed\n"]);
 
         $spec = $this->ranSpec();
-        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast'], array_slice([...$spec->command], 9));
+        self::assertSame(['composer install --no-interaction --no-progress', 'bin/check --fast --skip=tests'], array_slice([...$spec->command], 9));
         self::assertSame(['repo.packagist.org', 'packagist.org', 'api.github.com', 'codeload.github.com'], [...$spec->egress->hosts]);
     }
 

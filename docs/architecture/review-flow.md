@@ -161,7 +161,7 @@ The other tests:
 
 **A split vote converges from the second reviewed head** (#4609, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the counted votes, `JudgedRounds` passes them to `Domain\CountedVotes::withSplitApproval()` with the round's reviewed-head position, each Code reviewer's verdict as given and the act list.
 
-The position (`ReviewRounds::reviewedHeadPosition()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
+The position (`ReviewedHeads::positionOf()`) is 1 plus the distinct heads of earlier judged rounds of the change on which at least one Code reviewer gave a counted vote that is not `blocked`. A retry or a second round on the same head adds none.
 
 From position 2, exactly one Code vote short of approval becomes `approve`: a `changes` whose findings are all P2 or P3 and none tagged (`Finding::isTagged()`: a `tags` entry or the `security` kind). It needs a Code reviewer whose own verdict is `approve`, every Code reviewer voting and no P1 or tagged finding on the act list.
 
@@ -177,7 +177,7 @@ Tests: `CountedVotesTest` covers both sides of each condition, each tag and the 
 
 <a id="the-round-budget"></a>**The round budget** (#4610, D1 of #4601; design: [Reviews](../design/05-architecture/07-reviews.md#review-convergence)). After the split, `DecidedRounds` decides the round's outcome through the same `RoundDecision` as `VerdictForTheLoop`, over the votes it is counting.
 
-Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`DecidedRounds::codeReviewerVoted()`).
+Only the outcome the loop publishes as `changes` spends the budget, with at least one Code vote that is not `blocked`: a `changes` decision, or an approval whose act list holds a P1 (published as `changes`, for example under a majority quorum). Both decide it through the one `ChangeDecision::published()`. Any other approval, a blocked round (a replay too) and a head no Code reviewer judged record nothing, and an earlier replay round is no reviewed head (`ReviewedHeads::codeReviewerVoted()`).
 
 For such a rejection, `Domain\ReviewedHeadBudget::outcomeOfRejection()` takes the same reviewed-head position as the split. Below the budget it gives null. The budget is 3, or 5 when an open finding of the round is tagged: one on `DecidedFindings::$actList` or wrapped in `$followUps` (the deferred ones), with the tags a repeat inherits. A P3 the verdict step marked `reject` or left unmarked is on neither list, so its tag does not extend the budget.
 
@@ -193,7 +193,11 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` does not hand its head to landing yet: the head is still sent back, and only `intakt:lanes:land` lands it (the automatic hand-over is planned, #6050).
+A `merge` does not hand its head to landing yet (the automatic hand-over is planned, #6050). The head is sent back until a person hands it over with `intakt:lanes:land`, and landing then makes every check it makes of an approved head.
+
+While landing has that head, waiting for the slot or holding it, `StoredChangeRequests::areAskedOn()` answers no. It reads the `budget` of the head's newest published round and, only for a `merge`, the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
+
+Nothing is stored for this. A head that leaves the queue while its pull request stays open (refused, released, past the wait ceiling) is sent back as before. A rejected head without that outcome is sent back also while landing has it. Tests: `BudgetHeadInLandingTest`, on SQLite with the command and the landing job.
 
 Once such a head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
 
@@ -400,7 +404,7 @@ When the `codex` events of such an answer show an expired token, the job runs on
 
 ## Checks a reviewer runs
 
-A head Intakt builds keeps its gating checks, as strict as before: the pre-push [check job](check-job.md) runs `bin/check --fast` (`PhpGateSteps::CHECK`), and CI runs the whole check on the pushed head. A local change has none; its author checks it.
+A head Intakt builds keeps its gating checks: the pre-push [check job](check-job.md) runs `bin/check --fast --skip=tests` (`PhpGateSteps::CHECK`), every gate of the fast check but the tests, and CI runs the whole check, tests included, on the pushed head. A local change has none; its author checks it.
 
 The check job records its result for the head it checked: the verdict, the duration and, when the output of its last step holds `bin/check`'s result line, the passed gates and the optional test count ([The recorded result](check-job.md#the-recorded-result)). Only the last step's output is read; a readable result line followed by other output still counts.
 
@@ -1245,23 +1249,29 @@ So a publication taken again with the same value (a Messenger retry, an owner as
 
 A recovery writes no line once a later round of the same change on the same head has been published (`ReviewRounds::recoverOwnerFindings()`), because the watcher takes the head's newest line as the one in force and an older round's line would replace the newer round's findings; the later round's own line, or its own recovery, stands for the head.
 
-The line is the boundary the watcher counts the owner's approval from ([Owner approvals](#owner-approvals)). A round whose open owner findings the recovery stored before this line existed has no line, so no approval is recorded for it until its next publication changes them.
+Without the line a round's owner findings wait for nobody ([Owner approvals](#owner-approvals)). A round whose open owner findings the recovery stored before this line existed has none until its next publication changes them.
 
-<a id="owner-approvals"></a>**Owner approvals** (issue #5040, part 3 of #4920). `Watcher/Contract/WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose open owner findings still wait on the owner at that head, or null. It reads the change's `owner_findings_published` and `owner_approved_head` lines in append order (every spelling, compared canonically, only that head).
+<a id="owner-approvals"></a>**Owner approvals and send-backs** (issues #5040 and #6023). The owner decides about a head, not about one review of it. `OwnerApprovedHeads::recordFor()` (`Watcher/UseCase/WatchPullRequests`) runs in the status pass of every watcher tick, for every open pull request, reviewed or not ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). It asks `OwnerApprovals::newestDecisionOn()` for the owner's newest decision on the listed head ([which words count](forge-contract.md#owner-decisions-are-read-per-head)).
 
-The newest publication line decides, so a later round or a withdrawal on the same head replaces the round before. An `owner_approved_head` line settles it only when it names that round and comes after its publication line, even in the same second.
+It then tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record. Under it, it compares the decision with the head's recorded one (`WatchedHeads::ownerDecisionOn()`) and appends a line only when the new one overrides it. So overlapping passes write one line, an older forge read that ends late replaces nothing, and a busy lock leaves the decision to the next pass.
 
-`Watcher/UseCase/WatchPullRequests/OwnerApprovedHeads::recordFor()` runs in the status pass of every watcher tick, for every open pull request ([Forge contract](forge-contract.md#the-status-pass-of-each-watcher-tick)). When a round waits (open owner findings, or an unapproved protected ask from `WatchedHeads::protectedAskAt()`, each by its own round), it asks `Plugin/Forge/Contract/OwnerApprovals::approvesHead()` with the head and the round's id as `AwaitedOwnerApproval` ([Capability tiers](capability-tiers.md)).
+`WatcherLedger::ownerDecided()` writes `owner_approved_head` (project, change, head, `decided_at`) or `owner_sent_back_head` (the same and `note`, the owner's text, redacted). `decided_at` is the forge's time. The note is untrusted text, so a reader that hands it to a model must fence it, as the [builder prompt](builder-prompt.md) does ([Prompt assembly](prompt-assembly.md)).
 
-On `true` it tries `PublicationHolds::tryToHold()` without waiting, the lock every publication of the change holds through its record, and reads both waits again under it: the open owner findings (`ownerFindingsOpenAt()`) and the protected ask (`protectedAskAt()`).
+The head's newest such line that is not void stands. An approval given before CI or any review stands through every later round of the same head, and another head has none. A decision once recorded stays when the owner deletes its comment; a later one replaces it.
 
-It appends `owner_approved_head` (project, change, head, round; `WatcherLedger::ownerApprovedHead()`) only when the same round still waits. When the forge read of one round fails, it still asks about the other round and rethrows the first failure afterwards.
+A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
-So two overlapping passes record one line, a round published while the forge was read is not settled by the earlier round's approval, and a busy lock leaves the approval to the next pass. The shared status reads these lines at the pull request's listed head, so the label and the board show open owner findings as waiting on you until such a line or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+A send-back recorded before a voided approval stands again. An approval line of an earlier release names no time, so any void takes it too; when the owner's comment still counts, the watcher records it anew.
 
-Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/OwnerApprovedHeadsOnSqliteTest.php`, on SQLite with a fake forge reader that forces each order: an approval after the publication recorded once over two passes, an earlier round's approval that leaves a new round on the same head open, a round published during the forge read, two overlapping passes, a held lock, and a failed read of one round's approval that still records the protected ask's approval of another round.
+`WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose owner findings are open at that head, or null. The newest `owner_findings_published` line decides, so a later round or a withdrawal replaces the round before. A standing approval settles them all, also those published later; a send-back or a voided approval leaves them open.
 
-They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the newer round's approval), which changes neither.
+Lines of earlier releases name a `round` and have no `decided_at`. They still settle that round's findings and ask, and decide nothing about the head. The shared status reads all these lines at the listed head, so the label and the board stop waiting on you once a decision is recorded or a replacement head is listed, and wait again when the approval is voided ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+
+A send-back of a task's head makes it a sent-back rework, with the note fenced for the Developer ([Rework](build-rework.md#the-owners-send-back), issue #6024); one of the Maintainer's own pull request is recorded, and `intakt:maintainer:sent-back` prints it with the note fenced (issue #6025). A head that waited on the owner reads as in review while its send-back stands. A head without open owner findings or an owner ask keeps its status.
+
+Tests: `OwnerApprovedHeadsOnSqliteTest`, on SQLite with a forge reader that forces each order: an early approval through later rounds, approval, send-back and approval in turn, an older read that ends after a newer decision, two overlapping passes, a held lock, a redacted note, a voided approval (also one an older read still carries), and an earlier release's line. `OwnerDecisionsRecordedOverGitHubTest` drives recorded GitHub answers to these lines.
+
+They also cover a publication taken again, a withdrawal, another head and project, a recovered round, and an older round recovered after a newer round of its head was published (with no owner findings, and open after the owner's approval), which changes neither. `OwnerDecisionReadsTest` covers when a head is read again.
 
 `WatchPullRequestsHandlerTest` runs it in a tick: an approval recorded beside the label, an approval read that fails for one pull request while the next is still approved and both labeled (logged, and rethrown at the end), and a label read that fails while the approval is still recorded and the label's failure is the one the tick reports.
 
@@ -1303,15 +1313,17 @@ It stays null when the forge took only an `Error` status for the round (a replay
 
 <a id="the-status-of-a-protected-head"></a>**The status of a protected head (#4921, part 3 of #4889):** for a `pending` round, `StoredLatestRoundStatus` reads `WatchedHeads::protectedAskAt()` for the head the newest listing holds. The ask is the first `owner_asked` line of that head (the publisher records one per head), found by the head because the ask and the approval write the pull request address with different escaping.
 
-No ask for the listed head (a replacement head, or an ask the ledger never took) is `InReview`; an ask without an `owner_approved_head` line naming its round after it is `WaitingOnYou`; with one it is `Approved`, like any approval. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
+No ask for the listed head (a replacement head, or an ask the ledger never took) is `InReview`; an ask the owner has not answered is `WaitingOnYou`. Once the head's standing decision is an approval, given before or after the ask, it is `Approved`, like any approval; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
 
 For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
 
-In the next watcher pass, `OwnerApprovedHeads` asks the forge whether the owner approved the ask's round at the listed head (as for owner findings, also when both are open on one head, each by its own round), records the line under the publication lock, and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
+In the next watcher pass, `OwnerApprovedHeads` records the owner's newest decision on the listed head under the publication lock and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
 
 A parked question comes first of all, before the round's state (issue #5178): when a question `Build\Contract\ParkedQuestions` holds for the project names the pull request and the head the newest listing holds (its `PullRequestHead`, which only a rework run sets), the status is `ReviewStatus::WaitingOnYou`, also for a round not judged yet and over red CI. Clearing the row, or a replacement naming no head or another head, ends the wait ([Dashboard](dashboard.md#parked-questions-in-the-shared-status)).
 
-Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when `isListedHeadRedSince()` finds red CI of that head since that round. The latest round need not be that round, so a head listed again waits again; the owner's approval of that round or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
+Open owner findings come before red CI and these three (issue #5128): when one of the change's kept publications left `OwnerFindings::Open` and `WatchedHeads::ownerFindingsOpenAt()` gives a round for the head the newest listing holds (`Watcher/Contract/ListedHeads`), the status is `ReviewStatus::WaitingOnYou`, or `WithBuilder` when the owner sent that head back or `isListedHeadRedSince()` finds red CI of it since that round.
+
+The latest round need not be that round, so a head listed again waits again; the owner's decision on the head or a replacement head ends the wait ([Dashboard](dashboard.md#owner-findings-in-the-shared-status)).
 
 <a id="red-ci-on-the-head"></a>Red CI on the head comes next (issue #4933): without open owner findings at the listed head, a decided round is `ReviewStatus::WithBuilder`, whatever its publication, when `Watcher/Contract/WatchedHeads::isRedSince()` finds red CI.
 
@@ -1353,7 +1365,7 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 
 The same test covers parked questions (#5178): one on the listed head waits before the first judged round and over red CI, one of a first build, another head, pull request 70, another project or an unlisted pull request does not, and clearing it, a replacement head or a replacement naming no head or another head ends the wait while a same-head replacement keeps it.
 
-The same test covers a protected ask at the listed head (waiting on you, approved by the owner's approval of its round and not by one of another head or round, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
+The same test covers a protected ask at the listed head (waiting on you, with the builder once the owner sent the head back and approved once they approve it later, an earlier release's approval that settles only its own round and head, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
 
 The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
 
@@ -1377,7 +1389,7 @@ It also checks that a change without rounds reads no other pull request's addres
 
 `Review/Contract/ChangeRequests::completedCycles(project, change)` counts the completed review cycles of a change from stored history (issue #4589, part 1 of #4427), next to `areAskedOn()`, which still answers only for the newest published round of one exact head.
 
-`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere.
+`StoredChangeRequests` reads every round of the change in the project through `ReviewRounds::ofEverySpelling()`, on any head and under any spelling of the change address. It counts each round that is decided, has a `published_at` and whose `VerdictForTheLoop` verdict is `Failure` with a comment: the test `areAskedOn()` starts from. A round that waits only on the owner ([Rework feedback](#rework-feedback)) still counts here, although `areAskedOn()` sends it nowhere. So does the round of a head the budget merges while [landing has it](#the-round-budget).
 
 Since issue #4672 it also reads the change's `red_ci_sent_back` rows ([Sending red CI back](lanes.md#sending-red-ci-back)), read as `RedCiSentBack` through `LedgerPayloads` and matched by `RedCiSentBack::isOf()` (`ChangeAddress::sameChange()`); a row that does not read is skipped. So is a row whose `contained_main` is false: the head did not hold main when its CI ran, so the failure may be main's (#5862).
 

@@ -8,7 +8,7 @@
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), conversation.log (what the session's model said, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file), question.json (only when QUESTION.json is a regular file) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), conversation.log (what the session's model said, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file the session wrote), question.json (only when QUESTION.json is a regular file the session wrote) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -718,28 +718,29 @@ if [ -n "$main_commits" ] && [ "$(printf '%s\n' "$main_commits" | wc -l)" -eq 1 
 else
     unset INTAKT_BUILD_MAIN
 fi
-# The bytes of a QUESTION.json the checkout already holds, read before the session and kept in a variable the builder cannot write:
-# the checkout's bytes and not the commit's, because a checkout that converts line endings holds other bytes than the commit.
+# Prints the hash of a file's bytes, and fails when it could not be taken or is empty, because an empty one would pass for a file the checkout did not hold.
 # Hashed by sha256sum and not by git, because git's hash follows the clone's settings (its object format, its filters), which the builder can write.
-# A hash that could not be taken is no baseline, because an empty one would make any question count as written, so none is handed back then.
-question_before=''
-question_hashed=1
-if [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
-    if ! question_before="$(sha256sum 2>/dev/null < QUESTION.json)" || [ -z "$question_before" ]; then
-        question_hashed=0
+hash_of() {
+    taken="$(sha256sum 2>/dev/null < "$1")" && [ -n "$taken" ] && printf '%s\n' "$taken"
+}
+# The bytes of a PR.md and a QUESTION.json the checkout already holds, read before the session and kept in variables the builder cannot write:
+# the checkout's bytes and not the commit's, because a checkout that converts line endings holds other bytes than the commit.
+# A hash that could not be taken is no baseline, so it gets words no hash can equal and the file is not handed back.
+unhashed='not hashed'
+baseline_of() {
+    if [ -f "$1" ] && [ ! -L "$1" ]; then
+        hash_of "$1" || printf '%s\n' "$unhashed"
     fi
-fi
+}
+text_before="$(baseline_of PR.md)"
+question_before="$(baseline_of QUESTION.json)"
 
 # The same baseline for REMAINDER.json, the work the builder left out for size: a file the checkout already holds is not this session's remainder,
 # and neither is a link or a folder it holds there, which has no bytes to hash and so gets words no hash can equal.
-remainder_before=''
-remainder_hashed=1
 if [ -L REMAINDER.json ] || [ -d REMAINDER.json ]; then
     remainder_before='no regular file'
-elif [ -f REMAINDER.json ]; then
-    if ! remainder_before="$(sha256sum 2>/dev/null < REMAINDER.json)" || [ -z "$remainder_before" ]; then
-        remainder_hashed=0
-    fi
+else
+    remainder_before="$(baseline_of REMAINDER.json)"
 fi
 
 # The egress allowlist lets only the vendor's API through, so the CLI's telemetry and update checks would only fail.
@@ -1084,25 +1085,26 @@ if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
     fi
 fi
 
-# A link is not followed, because it could point the text at any file the job can read.
-if [ -f PR.md ] && [ ! -L PR.md ]; then
-    cp PR.md "$output/pull-request.md"
-fi
-
-# The same for the question, which says the builder stopped to ask instead of building;
-# a QUESTION.json the checkout already held when the session started is not this builder's question, so it is handed back only when the session wrote it or changed its bytes.
+# Hands back a file of the checkout, given its baseline and its name in the output, only when the session wrote it or changed its bytes, because one the checkout already held is not this builder's.
 # The same sha256sum of the file's bytes as before the session, so no git setting the builder wrote in the clone reaches the comparison.
 # A hash that fails after the session is no change either, because only a hash that was taken can show other bytes.
 # The failed baseline is logged whether or not the file is still there, because the builder can remove it.
-if [ "$question_hashed" -eq 0 ]; then
-    echo 'QUESTION.json is not handed back: it could not be hashed before the session' >> "$log"
-elif [ -f QUESTION.json ] && [ ! -L QUESTION.json ]; then
-    if ! question_after="$(sha256sum 2>/dev/null < QUESTION.json)" || [ -z "$question_after" ]; then
-        echo 'QUESTION.json is not handed back: it could not be hashed after the session' >> "$log"
-    elif [ "$question_after" != "$question_before" ]; then
-        cp QUESTION.json "$output/question.json"
+# A link is not followed, because it could point the text at any file the job can read.
+hand_back() {
+    if [ "$2" = "$unhashed" ]; then
+        printf '%s is not handed back: it could not be hashed before the session\n' "$1" >> "$log"
+    elif [ -f "$1" ] && [ ! -L "$1" ]; then
+        if ! after="$(hash_of "$1")"; then
+            printf '%s is not handed back: it could not be hashed after the session\n' "$1" >> "$log"
+        elif [ "$after" != "$2" ]; then
+            cp "$1" "$output/$3"
+        fi
     fi
-fi
+}
+# An old description must not pass for this build's, because a session cut before it wrote one would then look finished.
+hand_back PR.md "$text_before" pull-request.md
+# The question says the builder stopped to ask instead of building.
+hand_back QUESTION.json "$question_before" question.json
 
 # The remainder against its own baseline, but one that cannot be collected ends the job with a code of its own and no bundle,
 # because the orchestrator would read a missing file as no remainder, push the smaller change and lose the work left out.
@@ -1113,11 +1115,11 @@ remainder_lost() {
 }
 # Not next to a question, because the orchestrator then takes the question alone, and a lost remainder must not cost it.
 if [ ! -f "$output/question.json" ] && { [ -e REMAINDER.json ] || [ -L REMAINDER.json ]; }; then
-    if [ "$remainder_hashed" -eq 0 ]; then
+    if [ "$remainder_before" = "$unhashed" ]; then
         remainder_lost 'it could not be hashed before the session'
     elif [ -L REMAINDER.json ] || [ ! -f REMAINDER.json ]; then
         [ "$remainder_before" = 'no regular file' ] || remainder_lost 'it is not a regular file'
-    elif ! remainder_after="$(sha256sum 2>/dev/null < REMAINDER.json)" || [ -z "$remainder_after" ]; then
+    elif ! remainder_after="$(hash_of REMAINDER.json)"; then
         remainder_lost 'it could not be hashed after the session'
     elif [ "$remainder_after" != "$remainder_before" ] && ! cp REMAINDER.json "$output/remainder.json" 2> /dev/null; then
         remainder_lost 'it could not be copied'

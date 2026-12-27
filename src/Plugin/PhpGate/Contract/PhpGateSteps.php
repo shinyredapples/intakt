@@ -10,7 +10,8 @@ final readonly class PhpGateSteps
     // The dependencies first, because the check job's clone holds no installed packages unless it copied a dependency snapshot, and this install then makes the files that depend on the tree.
     public const string INSTALL = 'composer install --no-interaction --no-progress';
 
-    public const string CHECK = 'bin/check --fast';
+    // Without the tests, because the whole suite does not end within the check job's time on its two processors, and CI runs it on the pushed head.
+    public const string CHECK = 'bin/check --fast --skip=tests';
 
     // Without --fast, because that leaves out every file that did not change against main, and on main's own head that is all of them.
     public const string CHECK_ONLY = 'bin/check --only=%s';

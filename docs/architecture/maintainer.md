@@ -1,8 +1,8 @@
 # The Maintainer's flow report, stall check and audit of main
 
-In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
+In short: `Core/Maintainer` does four things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
-It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). And it prints the [pull requests the owner sent back](#the-owners-send-back). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -46,7 +46,7 @@ A finding is named by its severity and title (its text when it has no title), re
 What the check reads:
 
 - `Lanes/Contract/MarkedBlockers::headsOfEachChange()`: the `blocker_marked` line of each marked head, grouped by pull request (project, issue, head and the moment the lane's look first saw the head green). The check takes the one of the listed head, because a slow confirmation can record an older head's line after its replacement's. `MarkConfirmedBlocker` appends the line once both labels are written, because the head's lane entry leaves when its review starts. A refused append is logged as an error and changes no admission.
-- `Review/Contract/HoldingFindings::mostSevereAt()`: the most severe finding that holds a head. A builder's finding counts while the published verdict asks for changes, an owner's P1 or P2 until the owner approves it. Both come from the published round, never from a newer unpublished one. It is null while a review of the pull request runs (up to its wait ceiling), while the strong tier looks at a P1 again, and while CI is red on the head.
+- `Review/Contract/HoldingFindings::mostSevereAt()`: the most severe finding that holds a head. A builder's finding counts while the published verdict asks for changes (not while [landing has a budget head](review-flow.md#the-round-budget)), an owner's P1 or P2 until the owner approves it. Both come from the published round, never from a newer unpublished one. It is null while a review runs (up to its wait ceiling), while the strong tier looks at a P1 again, and while CI is red on the head.
 - `HoldingFindings::isUnderReview()`: the same review and second look, asked on its own so a red check waits for them too.
 - `HoldingFindings::lacksApprovalAt()`: whether the newest published round of this exact head left it without an approval. A success status is one; a pending status (a protected head) is one only once `WatchedHeads::protectedAskAt()` reads the owner's recorded approval. It is false while a review runs.
 - `WatchedHeads::newestCiOn()`: what the head's newest CI line says: pending (not a wait for the head's commit), red (a failed or a cancelled run, not a failed boot) or neither. The check reads it once for a blocker, so a rerun recorded meanwhile cannot leave a red head neither red nor running.
@@ -71,6 +71,14 @@ The command reads who a task waits on from stored state, never from a `status:` 
 - Priority mix: the share of each priority; `hasTooManyUrgent($threshold)` is true when the urgent share is strictly above the threshold. Plain code never relabels.
 
 The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface`, the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third, printed in the finding cut to four decimals by moving the point in the share's shortest digits that read back as the same number, found without reading a PHP setting, never by multiplying or a rounding format; negative zero prints as `0%`) and strips control characters from titles.
+
+## The owner's send-back
+
+Built in issue #6025 (design: [Merge](../design/05-architecture/08-merge.md)). `intakt:maintainer:sent-back <project>` (`ReceiveSendBacksCommand`) prints the input `MaintainerPrompt` builds. No session starts from it yet.
+
+`StandingSendBacks` takes each head of the newest listing with a standing send-back (`Watcher\Contract\WatchedHeads::ownerDecisionOn()`). The forge must confirm that the Maintainer's App opened it (`ChangeAuthorship::isCreatedByMaintainer()`) and that the head is still the open one. After all forge reads it reads each decision again, so an approval recorded meanwhile drops that head. One failed read hands out nothing.
+
+Tests: `MaintainerSendBackOnSqliteTest`, `MaintainerPromptTest`.
 
 ## The audit of current main
 

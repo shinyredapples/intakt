@@ -50,9 +50,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    The tier's provider is checked before a login is picked, so a tier on another provider fails with `DeveloperNotOnClaudeCode` also without a Claude Code account.
 
-   Then `BuildLogin` refuses the build with `BuildLoginUnprotected`, before it picks an account, because the model's commands could still use the account through the job's login gateway, though they cannot read the login (#5877). The container parameter `intakt.build.automated_builds` (`BuildServices::AUTOMATED_BUILDS`) is `AutomatedBuilds::Refused` in every install; only the tests' services set it, for a dummy login.
-
-   Otherwise the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)).
+   Then the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)). The login goes to the job's proxy alone, so the commands the model runs cannot read it, but they can use the account until the job ends ([The login gateway](job-containers.md#the-login-gateway)).
 
    A failing engine (`DockerEngineFailed`) or a job event the ledger did not record (`JobEventNotRecorded`) after the runner was called reaches `BuildTask` as `BuildJobEndFailed`, which fails it with the original's unchanged message and the job's stop cause.
 
@@ -93,9 +91,9 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    A disk below a floor after the build job therefore does not stop this step. Then `UseCase/BuildTask/PrePushCheck` has `HandBackFile` write the same bundle to a new file and build the same `HandBack`, then calls `CheckJobs::run(CheckJob)`, the HandBack module's contract for the [check job](check-job.md) of `intakt:check:run` (implemented by `RunCheckJob`), with `<image>`.
 
-   It passes no configured command, so the gate's own steps run: `composer install` and `bin/check --fast` for the PHP gate, with an empty Composer cache. It passes no path named by the plan either, because neither a project's check command nor plan approval is configured yet.
+   It passes no configured command, so the gate's own steps run: `composer install` and `bin/check --fast --skip=tests` for the PHP gate (every gate of the fast check but the tests, which CI runs on the pushed head), with an empty Composer cache. It passes no path named by the plan either, because neither a project's check command nor plan approval is configured yet.
 
-   A saved install of the checked tree's lock files and platform ([when a check reuses one](check-job.md#in-short)), made through the gate's [dependency step](check-job.md#the-gate-plugin), may be copied in first, but it replaces neither step: `composer install` and `bin/check --fast` still run after the copy, and the install makes the generated files for the check's own clone.
+   A saved install of the checked tree's lock files and platform ([when a check reuses one](check-job.md#in-short)), made through the gate's [dependency step](check-job.md#the-gate-plugin), may be copied in first, but it replaces neither step: `composer install` and `bin/check --fast --skip=tests` still run after the copy, and the install makes the generated files for the check's own clone.
 
    `RunCheckJob` runs `CheckHandBack` again on the same bundle and the updated mirror. The hand-back check moves no ref of the mirror, but neither it nor `RunCheckJob` holds the mirror's lock (`UpdateMirror` takes `git-mirror-<project>` only to publish a new mirror), so another operation on the same mirror, for example another run's update of the project's mirror, can move its refs between the two checks.
 
@@ -173,13 +171,13 @@ A failed hand-back check or pre-push check records an [outcome cause](outcome-ca
 
 ## The account of a build start
 
-Issue #5181. `BuildTask::jobOf()` asks `BuildLogin::pick()` for the login, for a first build and a rework alike. `AccountLogins::claudeCode()` answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
+Issue #5181. `BuildTask::jobOf()` asks `AccountLogins::claudeCode()` for the login, for a first build and a rework alike. It answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
 
 The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stays behind the Ai module's contract; Build never calls it.
 
 - **One row per start:** `LoginPick` calls `AccountRanking::record()` once, before the job, so the ledger gets one `account_picked` row with the picked account and each left-out one with its cause and reset.
 - **Every account left out:** the row names no pick, `EveryAccountCoolingDown` fails the build job step, and no job starts. The run ends there and does not wait for the reset.
-- **No row:** a build refused with `BuildLoginUnprotected`, no account to sign in with (`NoAccountEnabled`) or every key rejected (`EveryKeyRejected`).
+- **No row:** no account to sign in with (`NoAccountEnabled`) or every key rejected (`EveryKeyRejected`).
 
 `LoginPick` decides again after it wrote the row, so an account that another worker's limit, reading or rejected key closes during the write is not used; the row then still names the earlier pick.
 
@@ -310,7 +308,7 @@ The request carries them as `pullRequest` (`BuildTaskRequest::$pullRequest`, #51
 - **Clone:** `BuildTaskRequest::cloned()` is a `Git\Contract\BranchHead` of the branch and `<head>` (a plain branch name without a `pullRequest`, as in `run()`), and `BuildCheckout::makeClone(<project>, <branch or BranchHead>, <folder>)` hands it to `MakeBuildClone` as a `TaskBranch` with that `head`.
 - **Head check:** after the fetch, `MakeBuildClone` reads the branch in the clone. When it is not at `<head>` (the branch moved after the decision), the clone is removed and the step fails with `the branch <branch> is at <commit>, not at the head <head> the build was asked to start at`.
 - **Deleted branch:** a branch the mirror does not hold (deleted after the decision, also when main now holds `<head>`) is never started at main: the step fails with `the mirror holds no branch <branch> at the head <head> the build was asked to start at`. So the build job only ever starts at the sent-back head.
-- **Build job:** the tier comes from the routing rules as in step 4 (the task's labels, no paths, setback or escalation). Unlike the brief of `run()`, the brief carries the `Rework`, so `DeveloperPrompt` adds the fenced act list, other reviews, failed check names and published text.
+- **Build job:** the tier comes from the routing rules as in step 4 (the task's labels, no paths, setback or escalation). Unlike the brief of `run()`, the brief carries the `Rework`, so `DeveloperPrompt` adds the fenced owner's note, act list, other reviews, failed check names and published text.
 - **End:** `BuildRun::stepsAfterTheTask()` leaves out `pull_request`, so the run ends at a passed `push` (`BuildTaskOutcome::$last` is `push`) and opens or updates no pull request. The forge shows the new head on the open pull request; its title and text stay as they are.
 
 The hand-back check requires the sent-back head as its base: when the base it read is not exactly `<head>` (the branch moved, or was deleted and a mirror refresh pruned it), the step fails with `the branch <branch> is not on the sent-back head the rework was accepted for, so nothing is pushed` (`BuildTaskTest::testAReworkWhoseBranchWasDeletedAndPrunedFromTheMirrorBeforeTheHandBackCheckPushesNothingAndDoesNotRecreateTheBranch`).
