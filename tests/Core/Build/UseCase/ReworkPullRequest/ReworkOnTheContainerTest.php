@@ -113,7 +113,7 @@ final class ReworkOnTheContainerTest extends KernelTestCase
         $tester = $this->rework(9);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 9 has no red CI run and no review asking for changes\n", $tester->getDisplay());
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 9 has no red CI run, no review asking for changes and no send-back by the owner\n", $tester->getDisplay());
     }
 
     public function testTheFourthRunOfARecordedRedHeadIsRefusedAndTheTaskNeedsAPersonOnce(): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
+use Closure;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
@@ -13,7 +14,7 @@ use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
 use Intakt\Plugin\GitHubForge\Contract\InstallationTokenNotMinted;
 use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 
-// The author GitHub reports for the pull request against this App's own bot account, read with the App's own proof, so neither a person nor another App passes as Intakt.
+// The author GitHub reports for the pull request against this App's own bot account, read with the App's own proof, or against the configured Maintainer App's, so neither a person nor another App passes as one of them.
 final readonly class GitHubChangeAuthorship implements ChangeAuthorship
 {
     public function __construct(
@@ -25,10 +26,23 @@ final readonly class GitHubChangeAuthorship implements ChangeAuthorship
 
     public function isCreatedByIntakt(ChangeId $change): bool
     {
-        try {
-            $login = $this->authorOf(PullRequestAddress::of($change));
+        return $this->isAuthorOf($change, fn (string $login): bool => $this->identities->isBot($login) && $this->identities->isOwn($login));
+    }
 
-            return $this->identities->isBot($login) && $this->identities->isOwn($login);
+    public function isCreatedByMaintainer(ChangeId $change): bool
+    {
+        return $this->isAuthorOf($change, $this->identities->isMaintainer(...));
+    }
+
+    /**
+     * @param Closure(string): bool $isTheOne
+     *
+     * @throws ForgeReadFailed
+     */
+    private function isAuthorOf(ChangeId $change, Closure $isTheOne): bool
+    {
+        try {
+            return $isTheOne($this->authorOf(PullRequestAddress::of($change)));
         } catch (ChangeNotFound|TrustNotChecked|InstallationNotReadBack|InstallationDoesNotMatchConfiguration|InstallationTokenNotMinted $unanswered) {
             throw new ForgeReadFailed(sprintf('The author of %s could not be checked against this App: %s', $change->value, $unanswered->getMessage()), 0, $unanswered);
         }

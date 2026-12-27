@@ -1,8 +1,8 @@
 # The Maintainer's flow report, stall check and audit of main
 
-In short: `Core/Maintainer` does three things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
+In short: `Core/Maintainer` does four things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
-It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). And it prints the [pull requests the owner sent back](#the-owners-send-back). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -71,6 +71,18 @@ The command reads who a task waits on from stored state, never from a `status:` 
 - Priority mix: the share of each priority; `hasTooManyUrgent($threshold)` is true when the urgent share is strictly above the threshold. Plain code never relabels.
 
 The door is `intakt:maintainer:flow-report <project>` (`ShowFlowReportCommand`); it takes the time from `ClockInterface`, the threshold from `maintainer.urgent_share` (`MaintainerConfiguration`, default one third, printed in the finding cut to four decimals by moving the point in the share's shortest digits that read back as the same number, found without reading a PHP setting, never by multiplying or a rounding format; negative zero prints as `0%`) and strips control characters from titles.
+
+## The owner's send-back
+
+Built in issue #6025 (design: [Merge](../design/05-architecture/08-merge.md)). `intakt:maintainer:sent-back <project>` (`ReceiveSendBacksCommand`) prints the input `MaintainerPrompt` builds. No session starts from it yet.
+
+`StandingSendBacks` takes each head of the newest listing with a standing send-back (`Watcher\Contract\WatchedHeads::ownerDecisionOn()`). The forge must confirm that the Maintainer's App opened it (`ChangeAuthorship::isCreatedByMaintainer()`) and that the head is still the open one. After all forge reads it reads each decision again, so an approval recorded meanwhile drops that head. One failed read hands out nothing.
+
+Tests:
+
+- `MaintainerSendBackOnMigratedInstallTest` (#6071) runs the whole way on the migrated tables: `WatchPullRequestsHandler` lists recorded GitHub answers and records the owner's word while CI is pending, and the registered command prints the input. It covers both kinds of send-back, decisions that do not count (another account, another head, an edited comment), a task's pull request beside the Maintainer's, both kinds of later approval, and an approval a tick records during the command's last forge read.
+- `MaintainerSendBackOnSqliteTest` covers the command's failures, notes and heads that moved on.
+- `MaintainerPromptTest` covers the text.
 
 ## The audit of current main
 

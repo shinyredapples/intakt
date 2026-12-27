@@ -28,6 +28,8 @@ final readonly class Rework
         public RedCiCause $redCiCause = RedCiCause::CiFailed,
         // Null for a rework of the branch alone, because only a merge of main the decision asked for may come back.
         public ?MergeMainCause $mergeMain = null,
+        // Null when the owner did not send this head back, and empty when they did without a word, because the Developer must learn of that send-back too.
+        public ?string $ownerNote = null,
     ) {
     }
 }

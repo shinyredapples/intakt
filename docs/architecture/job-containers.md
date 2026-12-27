@@ -27,7 +27,7 @@
 | `Tmpfs` | `/work` (`rw,exec,nosuid,nodev,uid=<uid>,gid=<gid>,mode=0700`, the ids of `User`) | `exec`, because Docker otherwise mounts a tmpfs `noexec` and no job could run a script of the project, such as `bin/check` (exit code 126, #6011); the job runs code it is given anyway, so `noexec` would protect nothing. The work area, gone with the container, and only the job's own: Docker otherwise gives the tmpfs the mode of the folder it creates for `WorkingDir` in an image without `/work`, root's 755, and the job could not write (#4700) |
 | `Entrypoint` | `/bin/sh -c <docker/job/start-check.sh> intakt-start-check <mark>`, the script's text read from the project folder for each job, and a mark of 32 hex digits from `random_bytes()`, new for every run | the [start check](#start-check) runs before the job's command in any image with a POSIX shell; the image's own entrypoint is not used |
 | `Cmd` | the inputs' container paths, `--`, then the job's command | the start check checks each input, then runs the command with `exec` |
-| `Env` | `HOME=/work`, `TMPDIR=/work`, `INTAKT_JOB_ID=<id>`, `INTAKT_JOB_OUTPUT=/output` only, with a kept folder `INTAKT_JOB_KEPT=/kept`, and with an allowlist `INTAKT_JOB_EGRESS=<hosts, space-separated>` and `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` set to `http://egress-proxy:3128` | a wiped home and own caches per job, no credential |
+| `Env` | `HOME=/work`, `TMPDIR=/work`, `INTAKT_JOB_ID=<id>`, `INTAKT_JOB_OUTPUT=/output` only, with a kept folder `INTAKT_JOB_KEPT=/kept`, and with an allowlist `INTAKT_JOB_EGRESS=<hosts, space-separated>` and `HTTP_PROXY`, `HTTPS_PROXY`, `http_proxy`, `https_proxy` set to `http://egress-proxy:3128`, and `NO_PROXY` and `no_proxy` set to `localhost,127.0.0.1,::1` | a wiped home and own caches per job, no credential; requests to the job's own container do not go to the proxy ([Egress](#egress)) |
 | `WorkingDir` | `/work` | |
 | `Mounts` | each input as a read-only bind, then the job's own output directory as a writable bind at `/output`, and, only for a job with a kept folder, that folder as the one other writable bind at `/kept`; the output limits of `JobOutputDirectories` apply to `/output` only | |
 | `User` | the orchestrator's uid and gid | the job can write its output directory, which only that user can read, and never runs as root |
@@ -107,6 +107,8 @@ The proxy's tmpfs at `/run/squid` belongs to its `proxy` user with mode 0700 (`u
 
 The proxy is the job's only way out. `Infrastructure/EgressProxyDefinition::squidConfigOf()` writes its whole Squid config, which reaches the container in `INTAKT_EGRESS_SQUID_CONF`; `docker/egress-proxy/entrypoint.sh` (copied into the image with `COPY --chmod=0755`, so it stays executable whatever mode the checkout gave it) writes it to `/run/squid/squid.conf` and runs `squid -N`. The config allows exactly one thing, a `CONNECT` to port 443 of a host on the allowlist (`dstdomain -n`, so an address in a request is never looked up to match a name), and ends with `http_access deny all`: a plain HTTP request, another port, an address or any other host is refused with 403. The image holds no allowlist of its own.
 
+A request to the job's own container does not go to the proxy, which would refuse it (#6062): `EgressRoute::through()` sets `NO_PROXY` and `no_proxy` to `localhost,127.0.0.1,::1`, so a test reaches the server it started. That opens nothing, because the job's network still has no other way out than the proxy. `review.sh` unsets both, and `build.sh` appends the host of the [login gateway](#the-login-gateway).
+
 ### The login gateway
 
 A job whose `JobEgress` holds an `EgressLogin` (a build or a Claude Code review with a login; `JobEgress::signedInWith()` refuses a host outside the allowlist) gets a second listener in the same proxy container: `docker/egress-proxy/login-gateway.mjs`, run by `node` on port 3129. `EgressProxyDefinition` passes the port, the vendor's `https://` origin, the job's pass and the login in the proxy's environment. The entrypoint pipes the pass and the login to the gateway's standard input and unsets the login.
@@ -134,7 +136,11 @@ A failure to create the proxy shows no login: `DockerEngine` marks a request's o
 
 #### The owner's check
 
-No real login has been tried through the gateway, no engine has run the image with it, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these, before #5877 lets builds start and before an install that reviews in jobs takes the version that signs Claude Code reviews in here (#5975):
+Done with a made-up login (Docker Engine 29.6.1, 2026-12-26): in the container of an automated build, a command found the login in no input, environment or command line, while the same search found the branch name. Its request through the gateway came back with the vendor's own `authentication_error`, and nothing was pushed.
+
+No real login has been tried through the gateway, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these.
+
+Nothing in the code waits for the check: an automated build (#5976) and a Claude Code review in a job (#5975) sign in here as soon as an account has a login. So do it before the first of either with a real login:
 
 1. Build the image: `docker build -t intakt-egress-proxy docker/egress-proxy`.
 2. Write a file with two lines: any pass, then the real login. Start the gateway with it: `docker run --rm -i --entrypoint node -p 127.0.0.1:3129:3129 intakt-egress-proxy /usr/local/lib/intakt/login-gateway.mjs 3129 https://api.anthropic.com < <file>`.
@@ -268,4 +274,4 @@ The work area's ids ran on a real engine for #4700, outside the tests, in an ima
 
 The need for the work area's `exec` comes from a run that issue #6011 records, made on a real engine before the option was in this code: release v0.5.39 without `exec` ended `bin/check` with `Permission denied` and exit code 126, and with `exec` added and nothing else changed `bin/check --fast` ran all its gates.
 
-The definition as it is now has not run on a real engine yet. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.
+With `exec` in this code, one build job ran on a real engine ([the owner's check](#the-owners-check)), but that run does not record a file run from the work area. `ContainerJobRunnerTest` checks only that the create request names `exec`, because the fake engine mounts nothing. The proxy's tmpfs keeps `noexec`, because it only holds a config.

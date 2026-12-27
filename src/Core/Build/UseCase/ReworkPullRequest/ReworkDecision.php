@@ -27,6 +27,7 @@ final readonly class ReworkDecision
         public ?CommitId $blockerMerge = null,
         public ?LockInterface $running = null,
         private ?MergeMainCause $mergeMain = null,
+        public ?string $ownerNote = null,
     ) {
     }
 
@@ -59,6 +60,12 @@ final readonly class ReworkDecision
     public function runningUnder(LockInterface $lock): self
     {
         return clone($this, ['running' => $lock]);
+    }
+
+    // The note the decision read, because an approval recorded since then would leave a rework accepted for a send-back with nothing to fix.
+    public function answering(?string $ownerNote): self
+    {
+        return clone($this, ['ownerNote' => $ownerNote]);
     }
 
     // Red CI first, because a released head that is red behind main must still learn that CI checks the merge.

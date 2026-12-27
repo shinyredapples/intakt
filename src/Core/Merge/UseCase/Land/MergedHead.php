@@ -7,6 +7,7 @@ namespace Intakt\Core\Merge\UseCase\Land;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\PreparedMerge;
+use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Domain\LandingRefusal;
 use Intakt\Core\Merge\Infrastructure\LandingSlots;
@@ -25,6 +26,7 @@ final readonly class MergedHead
         private LandingReadiness $readiness,
         private LandingBranches $branches,
         private HeadChecks $checks,
+        private ProtectedHeads $protected,
         private LandingSlots $slots,
         private TurnPush $pushes,
     ) {
@@ -113,8 +115,19 @@ final readonly class MergedHead
         };
     }
 
-    // The task and the pull request once more, because a person may have taken over or pushed while CI was read. CI tested the merge of one main commit, so a main that left it needs a new merge; a merge recorded without that commit, by the release before, counts as left.
+    // The protected paths once more, because the owner can protect a path while the merge waits for CI. The forge is read again after that check, because git takes long enough for a person to take the item over.
     private function greenOutcome(Land $land, DateTimeImmutable $readyAt, string $merged): BranchMerge|LandingRefusal|null
+    {
+        $landing = $this->landingOfTheMerge($land, $readyAt, $merged);
+        if (!$landing instanceof BranchMerge) {
+            return $landing;
+        }
+
+        return $this->protected->ofLanding($landing)->touchesProtectedPaths() ? LandingRefusal::ProtectedPaths : $this->landingOfTheMerge($land, $readyAt, $merged);
+    }
+
+    // The task and the pull request once more, because a person may have taken over or pushed while CI was read. CI tested the merge of one main commit, so a main that left it needs a new merge; a merge recorded without that commit, by the release before, counts as left.
+    private function landingOfTheMerge(Land $land, DateTimeImmutable $readyAt, string $merged): BranchMerge|LandingRefusal|null
     {
         $shown = $this->readiness->shownOfTheMerge($land, $readyAt, $merged);
 

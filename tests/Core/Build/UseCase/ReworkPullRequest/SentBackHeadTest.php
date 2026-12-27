@@ -10,7 +10,10 @@ use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\Contract\OwedRework;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
@@ -47,6 +50,28 @@ final class SentBackHeadTest extends TestCase
 
     public function testAHeadWithPassingChecksAndNoChangeRequestIsNotSentBack(): void
     {
+        self::assertNull($this->sentBack(CiRunState::Succeeded, false)->reworkOwedOn('app', $this->change()));
+    }
+
+    public function testAGreenHeadTheOwnerSentBackWithoutANoteIsSentBack(): void
+    {
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, 'a');
+
+        self::assertSame(OwedRework::SentBack, $this->sentBack(CiRunState::Succeeded, false)->reworkOwedOn('app', $this->change()));
+    }
+
+    public function testAHeadTheOwnerApprovedAfterSendingItBackIsNotSentBack(): void
+    {
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, 'a');
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead, 'a');
+
+        self::assertNull($this->sentBack(CiRunState::Succeeded, false)->reworkOwedOn('app', $this->change()));
+    }
+
+    public function testTheOwnersSendBackOfAnotherHeadDoesNotSendThisOneBack(): void
+    {
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, 'b');
+
         self::assertNull($this->sentBack(CiRunState::Succeeded, false)->reworkOwedOn('app', $this->change()));
     }
 
@@ -92,7 +117,14 @@ final class SentBackHeadTest extends TestCase
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('areAskedOn')->willReturn($asked);
 
-        return new SentBackHead($checks, $requests, new BlockerMergeRequests($this->ledger), $this->evidence);
+        return new SentBackHead($checks, $requests, new BlockerMergeRequests($this->ledger), $this->evidence, new WatchedHeads($this->ledger));
+    }
+
+    // Shaped as WatcherLedger records the owner's decision, because the rule reads only those rows.
+    private function ownerDecided(LedgerEventKind $kind, string $head): void
+    {
+        $payload = ['project' => 'app', 'change' => self::ADDRESS, 'head' => str_repeat($head, 40), 'decided_at' => '2026-11-10T11:00:00+00:00', 'note' => ''];
+        self::assertTrue($this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
     }
 
     private function change(): OpenChange

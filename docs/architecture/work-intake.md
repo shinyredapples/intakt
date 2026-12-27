@@ -1,6 +1,6 @@
 # Work intake from GitHub issues
 
-Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` holds the GitHub implementation, `Infrastructure\GitHubWorkSource`: its rules (`Domain\IntakeRules`), its stored state, the complete-listing sync that keeps that state, the pick and the close of a finished split's umbrella (all below). Its callers so far are the `intakt:queue:show` command ([below](#the-intaktqueueshow-command)) and the `intakt:umbrellas:close` command ([below](#closing-an-umbrella)); no build starts from it yet. The rules are those of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 1, eligible, and step 5, prioritized) and [Labels](../design/05-architecture/04-labels.md).
+Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` holds the GitHub implementation, `Infrastructure\GitHubWorkSource`: its rules (`Domain\IntakeRules`), its stored state, the complete-listing sync that keeps that state, the pick and the close of a finished split's umbrella (all below). Its callers are the fill of a build slot ([The build lane](lanes.md#build-slots)), the `intakt:queue:show` command ([below](#the-intaktqueueshow-command)) and the `intakt:umbrellas:close` command ([below](#closing-an-umbrella)). The rules are those of [Choosing work](../design/05-architecture/03-choosing-work.md) (step 1, eligible, and step 5, prioritized) and [Labels](../design/05-architecture/04-labels.md).
 
 ## Contract (`Plugin/WorkSource/Contract`)
 

@@ -25,13 +25,19 @@ final readonly class ListedHeads
     // With the address as the forge lists it, because the landing queue compares a head's address with the listing's exactly.
     public function of(string $project, string $change): ?ListedHead
     {
+        return array_find($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change));
+    }
+
+    /**
+     * @return list<ListedHead>
+     */
+    public function openHeadsOf(string $project): array
+    {
         /** @var list<array{change: string, head: string}> $rows */
-        $rows = $this->entities->createQuery(sprintf('SELECT s.change AS change, s.head AS head FROM %s s WHERE s.project = :project', SeenChange::class))
+        $rows = $this->entities->createQuery(sprintf('SELECT s.change AS change, s.head AS head FROM %s s WHERE s.project = :project ORDER BY s.change', SeenChange::class))
             ->setParameter('project', $project)
             ->getArrayResult();
 
-        $listed = array_find($rows, static fn (array $row): bool => ChangeAddress::sameChange($row['change'], $change));
-
-        return null === $listed ? null : new ListedHead($project, $listed['change'], $listed['head']);
+        return array_map(static fn (array $row): ListedHead => new ListedHead($project, $row['change'], $row['head']), $rows);
     }
 }

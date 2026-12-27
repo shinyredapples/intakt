@@ -42,7 +42,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
 {
     // An HTML comment, so the token is invisible on the pull request while the orchestrator can still match it.
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
-    // Public, because GitHubOwnerApprovals counts only an owner's approval posted after the verdict comment this marker finds.
+    // Public, because GitHubPublishedAnswers finds a posted verdict comment by the same marker.
     public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
     private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s %s part %d -->';
     private const string JSON = 'application/vnd.github+json';

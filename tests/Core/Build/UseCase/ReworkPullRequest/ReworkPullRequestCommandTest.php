@@ -13,7 +13,6 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Budget\Contract\WeeklyBuildShares;
 use Intakt\Core\Budget\Contract\WeeklyUseMeter;
-use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BlockerMerge;
 use Intakt\Core\Build\Contract\BlockerMergeRoute;
 use Intakt\Core\Build\Contract\BuildBrief;
@@ -33,7 +32,6 @@ use Intakt\Core\Build\Domain\DeveloperPrompt;
 use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\ReworkRefusal;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
-use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskOutcome;
@@ -132,6 +130,7 @@ use Intakt\Core\Review\Contract\RedCiSentBack;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalationsOfChange;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeText;
@@ -271,6 +270,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string BLOCKER_MERGE = '4871999999999999999999999999999999999999';
     private const string OTHER_HEAD = 'cccccccccccccccccccccccccccccccccccccccc';
+    private const string OWNER_FENCE = '/<<<UNTRUSTED owner note (fence-[0-9a-f]{16})>>>\nRename the option\.\n<<<END \1>>>/';
     private const array HAND_OVER_ROWS = [LedgerEventKind::TaskHandedOver, LedgerEventKind::HandOverCompleted];
     private const string SCRIPT = __DIR__.'/../../../../../docker/job/build.sh';
     private const string PRECHECK = __DIR__.'/../../../../../docker/job/precheck.sh';
@@ -293,6 +293,11 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
     /** @var ?list<OpenChange> */
     private ?array $openAfterCiRead = null;
+
+    // What another worker records while the CI, or later the pull request's text, is read, so a test forces that order.
+    private ?Closure $duringCiRead = null;
+
+    private ?Closure $duringTextRead = null;
 
     private bool $changesAsked = false;
 
@@ -997,7 +1002,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tester = $this->rework();
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $tester->getDisplay());
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run, no review asking for changes and no send-back by the owner\n", $tester->getDisplay());
         self::assertSame([[LedgerEventKind::ReworkRefused, 'nothing_to_rework']], $this->recorded());
     }
 
@@ -1033,12 +1038,69 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
     }
 
+    public function testAnApprovalRecordedBetweenThePickAndTheDecisionStartsNoRework(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, '09:00:00');
+        self::assertTrue($this->isSentBackInThePick());
+
+        // The CI read comes before the decision lock, so the approval lands between the two.
+        $this->duringCiRead = fn () => $this->ownerDecided(LedgerEventKind::OwnerApprovedHead, '09:10:00');
+
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $this->rework()->getDisplay());
+    }
+
+    public function testAnApprovalRecordedAfterTheDecisionLeavesTheAcceptedReworkItsNote(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, '09:00:00');
+        $this->duringTextRead = fn () => $this->ownerDecided(LedgerEventKind::OwnerApprovedHead, '09:10:00');
+
+        self::assertMatchesRegularExpression(self::OWNER_FENCE, $this->previewOfRework());
+    }
+
+    public function testARedHeadTheOwnerSentBackGetsBothItsFailedChecksAndTheNote(): void
+    {
+        $this->openedHere();
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, '09:00:00');
+
+        $display = $this->previewOfRework();
+
+        self::assertMatchesRegularExpression(self::OWNER_FENCE, $display);
+        self::assertStringContainsString('1 failed checks', $display);
+    }
+
+    public function testTheMergeOfMainAfterABlockerCarriesTheOwnersNoteBecauseItReplacesTheHead(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, '09:00:00');
+
+        $display = $this->previewOfRework();
+
+        self::assertStringStartsWith('rework accepted: a merge of main', $display);
+        self::assertMatchesRegularExpression(self::OWNER_FENCE, $display);
+    }
+
+    public function testAnOwnersSendBackCountsTowardTheRunLimitLikeAnyOther(): void
+    {
+        $this->openedHere();
+        $this->runs = [$this->ciRun('ci', CiRunState::Succeeded, 0)];
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead, '09:00:00');
+
+        array_map(fn (int $attempt): CommandTester => $this->rework(), range(1, 3));
+
+        self::assertStringStartsWith('rework refused (run_limit_reached)', $this->rework()->getDisplay());
+    }
+
     public function testAFailedRunThatARerunOfTheSameWorkflowPassedIsNoRedCi(): void
     {
         $this->openedHere();
         $this->runs = [$this->ciRun('ci', CiRunState::Failed, 0), $this->ciRun('ci', CiRunState::Succeeded, 60)];
 
-        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run, no review asking for changes and no send-back by the owner\n", $this->rework()->getDisplay());
     }
 
     public function testAFailedRunOfAnotherWorkflowStaysRedBesideAPassedOne(): void
@@ -1054,7 +1116,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->openedHere();
         $this->runs = [$this->ciRunOf('https://github.com/acme/widgets/pull/8', CiRunState::Failed), $this->ciRunOf(self::PULL, CiRunState::Succeeded)];
 
-        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run, no review asking for changes and no send-back by the owner\n", $this->rework()->getDisplay());
     }
 
     public function testAFailedRunOfThisPullRequestUnderAnotherSpellingIsRedCi(): void
@@ -1070,7 +1132,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $this->openedHere();
         $this->runs = [$this->ciRunOf('https://github.com/Acme/Widgets/pull/7', CiRunState::Failed), $this->ciRunOf(self::PULL, CiRunState::Succeeded, 60)];
 
-        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $this->rework()->getDisplay());
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run, no review asking for changes and no send-back by the owner\n", $this->rework()->getDisplay());
     }
 
     // Shaped as a run of a fork's pull request on the same commit, because the forge names no pull request of such a run.
@@ -1083,7 +1145,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         $tester = $this->rework();
 
-        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $tester->getDisplay());
+        self::assertSame("rework refused (nothing_to_rework): the current head of pull request 7 has no red CI run, no review asking for changes and no send-back by the owner\n", $tester->getDisplay());
         self::assertSame([[LedgerEventKind::ReworkRefused, 'nothing_to_rework']], $this->recorded());
     }
 
@@ -1217,7 +1279,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
 
         $tester = $this->rework();
 
-        self::assertSame("handed over: issue 42 is labelled intakt:needs-you and waits for you\nrework refused (nothing_to_rework): the current head of pull request 7 has no red CI run and no review asking for changes\n", $tester->getDisplay());
+        self::assertSame("handed over: issue 42 is labelled intakt:needs-you and waits for you\nrework refused (nothing_to_rework): the current head of pull request 7 has no red CI run, no review asking for changes and no send-back by the owner\n", $tester->getDisplay());
         self::assertSame([['acme', 42, HandOverTask::LABEL]], $this->labels->added);
         self::assertCount(1, $this->comments->posted);
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
@@ -1756,7 +1818,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('soleFailedGateOf')->willReturn($this->soleFailedGate);
 
-        return new SentBackHead($this->headChecks(), $this->changeRequests(), new BlockerMergeRequests($this->runsLedger), $evidence);
+        return new SentBackHead($this->headChecks(), $this->changeRequests(), new BlockerMergeRequests($this->runsLedger), $evidence, new WatchedHeads($this->ledger));
     }
 
     private function killedDuringThePushOfItsMergeOfMain(): void
@@ -1816,6 +1878,18 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $payload = StoredSerializerFactory::create()->serialize($sentBack, JsonEncoder::FORMAT);
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::RedCiSentBack, $payload, 'acme'))->succeeded());
+    }
+
+    // Shaped as WatcherLedger records the owner's decision, because the rework reads only those rows.
+    private function ownerDecided(LedgerEventKind $kind, string $time): void
+    {
+        $payload = ['project' => 'acme', 'change' => self::PULL, 'head' => self::HEAD, 'decided_at' => '2026-12-01T'.$time.'+00:00', 'note' => 'Rename the option.'];
+        self::assertTrue($this->ledger->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR)))->succeeded());
+    }
+
+    private function previewOfRework(): string
+    {
+        return $this->rework('acme', '7', ['verbosity' => OutputInterface::VERBOSITY_VERBOSE])->getDisplay();
     }
 
     private function sentBackWithExcerpt(string $head, int $failedJobs, RedactedCiExcerpt $excerpt): void
@@ -1931,7 +2005,11 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private function changeTexts(): ChangeTexts
     {
         $texts = self::createStub(ChangeTexts::class);
-        $texts->method('publishedOf')->willReturn(new ChangeText('feat: the thing', 'Published body.'));
+        $texts->method('publishedOf')->willReturnCallback(function (): ChangeText {
+            $this->duringTextRead?->__invoke();
+
+            return new ChangeText('feat: the thing', 'Published body.');
+        });
 
         return $texts;
     }
@@ -1959,6 +2037,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $checks = self::createStub(HeadChecks::class);
         $checks->method('ciStateOf')->willReturnCallback(function (string $project, CommitId $head): CiState {
+            $this->duringCiRead?->__invoke();
             $this->open = $this->openAfterCiRead ?? $this->open;
             $runs = $this->runs;
             $this->runs = $this->runsAfterFirstRead ?? $this->runs;
@@ -2007,7 +2086,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $parked = new ParkedTasks(ParkedTaskTable::inMemory(), $this->ledger, self::createStub(ManagerRegistry::class), new MockClock());
         $branches = $this->branchPush();
 
-        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger), new FileBuildRemainder(self::createStub(TaskParts::class)), new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin), new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger()));
+        return new BuildTask($admission, $checkout, $routing, $builds, new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, $texts), new PushStep($branches, $checkout), $parked, new PullRequestStep($branches, $checkout), $this->ledger, new PushRemoteCheck($repositories), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger), new FileBuildRemainder(self::createStub(TaskParts::class)), new OneLogin(), new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger()));
     }
 
     // Keeps the branch each push names and fails a test that opens a pull request, because a rework pushes to the one that is open.
