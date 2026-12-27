@@ -3233,13 +3233,17 @@ A split is one Code reviewer's approval beside one Code reviewer's request for c
 Since #4610, a change has a round budget: 3 reviewed heads, or 5 while a finding still open on the head is tagged (a deferred one too; a P3 the verdict step rejected or left unmarked is not open). When a head at or past the budget ends as `changes` (also an approval that still lists a P1, which is published as `changes`), the judging records one of two outcomes in its `judge_done` ledger row, as `budget`:
 
 - `hand_over` when a P1 to act on is tagged and carries `evidence` (the reviewer's probe file and a non-blank output). `intakt:build:rework` then refuses with `review_budget_reached` and hands the task over to the Maintainer, and `intakt:build:tier` and `intakt:build:model` choose no model for the change while that head is its latest (see [the architecture page](../architecture/review-flow.md#the-round-budget)).
-- `merge` otherwise. Intakt hands the head to the landing queue by itself. Where it publishes the verdict, it first waits a minute after the publication, and stops waiting for a publication an hour after the judging.
+- `merge` otherwise. Intakt hands the head to the landing queue by itself. Where it publishes the verdict, it first waits for a look at the pull request that began a minute or more after the publication, and stops waiting for a publication an hour after the judging.
 
-Nothing is handed over for a project Intakt only reviews, a head a newer one replaced or one with withdrawn verdicts, a head with an owner finding you have not settled or one you sent back, or a change handed to the Maintainer. The same holds when an escalation has no outcome after an hour, or the hand-over is 55 minutes or more late after the publication.
+The head counts as ready since the last change of the pull request that Intakt had looked at, not since the hand-over. So a comment or an edit after that look, once a minute, stops the landing (`pull_request_edited`), also when it came before the hand-over. Intakt's own verdict does not. Before it hands the head over, Intakt reads your comments once more, two minutes or more after the pull request's last change, and your `changes <sha>` leaves the head out.
+
+Nothing is handed over for a project Intakt only reviews, a head a newer one replaced or one with withdrawn verdicts, a head with an owner finding you have not settled or one you sent back, or a change handed to the Maintainer.
+
+The same holds when an escalation has no outcome after an hour, or the hand-over is 55 minutes or more late after the publication. It also holds when nothing was published and Intakt could not read your comments for an hour after the judging and the pull request's last change, or, when the pull request keeps changing, within three hours after the judging.
 
 Your approval of the head settles its owner findings for the hand-over too, also when Intakt publishes no verdict. Give it before the hand-over: a head already left out is not handed over again.
 
-When the hand-over itself fails, for example because the landing queue could not store it, Intakt tries it twice more within seconds. The minutes it waited for the publication or an escalation use up none of these tries. After the last one it ends in the failed messages; once the cause is fixed, run `php bin/console messenger:failed:retry`.
+When the hand-over itself fails, for example because the landing queue could not store it, Intakt tries it twice more within seconds. The minutes it waited before that, for the publication, an escalation or a look at the pull request, use up none of these tries. After the last one it ends in the failed messages; once the cause is fixed, run `php bin/console messenger:failed:retry`.
 
 The review does not send the head back while the hand-over is pending (at most an hour after the publication), while it waits for the landing slot and while it holds it. Landing makes all its usual checks. A head that is left out or refused, or leaves the queue without landing, is sent back as before.
 
@@ -4263,9 +4267,11 @@ It needs a Docker engine (see [Job containers](../architecture/job-containers.md
 
 Each project has one landing slot. When it is free, a head Intakt [marked as a blocker](#the-blocker-label) takes it first, otherwise the oldest head that is ready to land; the others wait in line while reviews and CI go on ([Merge](../architecture/merge.md)). When everything below passes, Intakt moves main to exactly that head.
 
-Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not edited since you handed it over and still targets main at that head, you did not send that head back, and main did not move.
+Before it merges, the landing step reads main, CI on exactly that head, the task and the pull request, and main again. The head passes only when CI succeeded on that commit, the pull request is open, not a draft, not `hands-off`, not changed since the head was ready and still targets main at that head, you did not send that head back, and main did not move.
 
-When a build opened the pull request, its task must also be open, not `hands-off` and not edited since then. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off`, a draft or your send-back in between still stops the landing.
+A head you hand over is ready at that moment. One Intakt hands over [at the round budget](#reviewing-a-branch) is ready since the pull request's last change that Intakt had looked at. A comment or a label is a change too.
+
+When a build opened the pull request, its task must also be open, not `hands-off` and not edited since the head was ready. Otherwise there is no task to read, so this part is skipped. Intakt reads the task and the pull request once more right before it moves main, so `hands-off`, a draft or your send-back in between still stops the landing.
 
 A head that passes has main merged into its branch; one that already holds main needs no merge. A clean merge is recorded as `landing_merge_prepared` and pushed to the branch: the head keeps its reviews, your approval and its place, and no new review starts. Any other new commit, even another merge of main, loses the place as usual.
 

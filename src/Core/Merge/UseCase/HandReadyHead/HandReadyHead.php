@@ -37,15 +37,12 @@ final readonly class HandReadyHead implements LandingQueue
 
     public function handReadyHead(string $project, ChangeId $change, CommitId $head): void
     {
-        $this->inTurnOf($project, function () use ($project, $change, $head): void {
-            if ($this->isPreparedMerge($project, $change->value, $head->hash)) {
-                return;
-            }
+        $this->queue(new ReadyHead($project, $change->value, $head->hash, $this->clock->now()));
+    }
 
-            $this->releaseAnOlderHeadOfTheChange($project, $change->value, $head->hash);
-            $this->slots->queue(new ReadyHead($project, $change->value, $head->hash, $this->clock->now()));
-            $this->turns->giveToTheNext($project);
-        });
+    public function handListedHead(string $project, OpenChange $listed): void
+    {
+        $this->queue(new ReadyHead($project, $listed->id->value, $listed->head->hash, $listed->updatedAt));
     }
 
     public function release(string $project, ChangeId $change, LandingRelease $why): bool
@@ -84,6 +81,19 @@ final readonly class HandReadyHead implements LandingQueue
             }
 
             return array_values(array_filter($open, static fn (OpenChange $change): bool => true === $holder?->isPreparedMerge($change->id->value, $change->head->hash)));
+        });
+    }
+
+    private function queue(ReadyHead $ready): void
+    {
+        $this->inTurnOf($ready->project, function () use ($ready): void {
+            if ($this->isPreparedMerge($ready->project, $ready->change, $ready->head)) {
+                return;
+            }
+
+            $this->releaseAnOlderHeadOfTheChange($ready->project, $ready->change, $ready->head);
+            $this->slots->queue($ready);
+            $this->turns->giveToTheNext($ready->project);
         });
     }
 
