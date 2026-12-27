@@ -11,6 +11,7 @@ use Doctrine\DBAL\Types\Types;
 use Doctrine\ORM\EntityManagerInterface;
 use DoctrineMigrations\Version20261029120000;
 use Intakt\Core\Ai\Contract\SavedAgentSessions;
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\RetentionConfiguration;
@@ -28,6 +29,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\Bridge\Doctrine\Types\UuidType;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Config\Definition\Exception\InvalidConfigurationException;
 use Symfony\Component\Config\Definition\Processor;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -39,6 +41,7 @@ use Symfony\Component\Uid\UuidV7;
 #[CoversClass(RetentionConfiguration::class)]
 #[CoversClass(RetentionSchedule::class)]
 #[UsesClass(ExpireConversations::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class ExpireConversationsTest extends KernelTestCase
 {
     private RoundFixture $fixture;
@@ -242,21 +245,7 @@ final class ExpireConversationsTest extends KernelTestCase
     public function testTheScheduleRunsTheTaskEveryTenMinutes(): void
     {
         self::assertSame('10 minutes', RetentionSchedule::INTERVAL);
-        self::assertCount(1, new RetentionSchedule()->getSchedule()->getRecurringMessages());
-    }
-
-    // Each start of the consumer starts the schedule afresh, so a first run due after the consumer's time limit would never come.
-    public function testTheFirstExpiryIsDueWellBeforeTheImageRecyclesTheSchedulerConsumer(): void
-    {
-        $entrypoint = (string) file_get_contents(self::getContainer()->getParameter('kernel.project_dir').'/docker/entrypoint.sh');
-        self::assertSame(1, preg_match('/messenger:consume scheduler_watcher scheduler_retention .*--time-limit=(\d+)/', $entrypoint, $match));
-        $timeLimit = (int) ($match[1] ?? 0);
-        $start = new DateTimeImmutable('2026-11-24 10:20:20');
-
-        $firstDue = new RetentionSchedule()->getSchedule()->getRecurringMessages()[0]->getTrigger()->getNextRunDate($start);
-
-        self::assertNotNull($firstDue);
-        self::assertLessThanOrEqual(intdiv($timeLimit, 2), $firstDue->getTimestamp() - $start->getTimestamp());
+        self::assertCount(1, new RetentionSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages());
     }
 
     #[DataProvider('settings')]

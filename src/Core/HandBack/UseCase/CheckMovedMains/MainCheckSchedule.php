@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\HandBack\UseCase\CheckMovedMains;
 
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Symfony\Component\Scheduler\Attribute\AsSchedule;
 use Symfony\Component\Scheduler\RecurringMessage;
 use Symfony\Component\Scheduler\Schedule;
@@ -15,8 +16,12 @@ final readonly class MainCheckSchedule implements ScheduleProviderInterface
 {
     public const string INTERVAL = '5 minutes';
 
+    public function __construct(private SchedulesAcrossRestarts $schedules)
+    {
+    }
+
     public function getSchedule(): Schedule
     {
-        return new Schedule()->add(RecurringMessage::every(self::INTERVAL, new QueueMainChecks()));
+        return $this->schedules->repeating(RecurringMessage::every(self::INTERVAL, new QueueMainChecks()));
     }
 }

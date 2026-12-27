@@ -814,6 +814,10 @@ docker run -d --name intakt -p 127.0.0.1:7781:7781 -v intakt-data:/app/var/data 
 
   A worker also ends on purpose after an hour or once it holds more than `WORKER_MEMORY_CEILING_MB` megabytes, between two messages, and is started again the same way. `docker stop` lets each worker finish the message it is on for up to 8 seconds, then stops what still runs; a message cut off is handed out again later.
 
+  A restart of the scheduler does not hold its timed tasks back: each one keeps its interval, for example the five minutes between two checks of a moved main. After a longer stop, a task runs once for all it missed.
+
+  On an install with many reviews, one look at a project's pull requests can take longer than a minute. The other timed tasks then run between two looks, and the watched projects take turns.
+
   The image sets PHP's own `memory_limit` to 512M, above the ceiling, so a worker past the ceiling finishes its message before it ends. Keep the ceiling below that limit if you raise it; the smoke test fails when it is not.
 - Start the container with `--restart unless-stopped`, so Docker starts it again after a crash or a reboot. When the web server itself stops, the container stops the workers and the scheduler and exits, so this restart brings all of them back.
 - The image has a health check (`intakt-healthcheck`) that runs every 30 seconds: `php bin/console intakt:server:health` (see [Checking the server](#checking-the-server)), then a request for the dashboard that may take up to 10 seconds, so a slow board on a large history stays healthy. It asks under `localhost:<DASHBOARD_PORT>`, or the host and port of `MERCURE_PUBLIC_URL` ([Behind a reverse proxy](#behind-a-reverse-proxy)); in the demo it also waits for the seed. Read it with `docker inspect --format '{{.State.Health.Status}}' intakt` (`healthy` or `unhealthy`).
