@@ -85,7 +85,7 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $started = $this->clock->now();
 
-        $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier));
+        $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier, $request->accounts?->except));
         $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
         SubstituteRequired::unlessAllowed($request, $this->substituteOf($configured, $answering));
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
@@ -144,10 +144,10 @@ final readonly class SymfonyAiVendor implements Vendor
         return new LockAwareUsage($this->usage);
     }
 
-    private function answering(string $project, Tier $tier): ResolvedModel
+    private function answering(string $project, Tier $tier, ?string $except = null): ResolvedModel
     {
         try {
-            return $this->tiers->answering($project, $tier);
+            return $this->tiers->answering($project, $tier, $except);
         } catch (EveryAccountCoolingDown|EveryProviderOut|EveryKeyRejected $out) {
             throw $this->typed($out);
         }
