@@ -17,6 +17,13 @@ final readonly class LookedHead
         public ?DateTimeImmutable $firstGreenAt = null,
         // Also true when this very look confirmed the head, because the row the turn read predates that write.
         public bool $blocker = false,
+        // The look's own number, so a write that comes long after the look can tell whether a later one started; empty when the look found its entry replaced or taken.
+        public ?int $number = null,
     ) {
+    }
+
+    public function numbered(?int $number): self
+    {
+        return clone ($this, ['number' => $number]);
     }
 }

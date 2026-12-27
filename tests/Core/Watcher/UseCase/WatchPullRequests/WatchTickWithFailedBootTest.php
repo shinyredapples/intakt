@@ -9,14 +9,26 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
+use Intakt\Core\Lanes\Infrastructure\LaneTasks;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\BootAt;
@@ -84,8 +96,16 @@ use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\RefusedDownload;
+use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
+use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkQueue;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightChecks;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\Infrastructure\ScriptedReviewRun;
 use Intakt\Tests\Core\Review\SampleIdentity;
@@ -98,6 +118,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
@@ -108,6 +129,7 @@ use Symfony\Component\HttpKernel\KernelInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
@@ -136,6 +158,9 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[UsesClass(WatchedTaskText::class)]
 #[UsesClass(ReviewerPrompt::class)]
 #[UsesClass(ReviewerAgent::class)]
+#[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(QueuePushedHead::class)]
 #[Group('persistence')]
 final class WatchTickWithFailedBootTest extends KernelTestCase
 {
@@ -636,6 +661,87 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame([false, true, false, false, true], $this->carriedBreakage);
         self::assertSame([$this->head], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
         self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+    }
+
+    // Filled once before main's refusal too, because the head's own retry must hold the cap of one, so the later start can only come from the wait for main (issue #6133).
+    public function testANormalBuildStartsWhileMainWaitsLongerThanAnHourAndTheHeadGetsItsRoundOnceBothBoot(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $duringItsOwnWait = $this->buildStartsAfterAFill();
+        $this->exportMain('cap-1-own-retry.txt');
+        $this->tickAfter(120);
+        array_map($this->tickAfter(...), array_fill(0, 61, 60));
+        $whileMainWaits = [$this->buildStartsAfterAFill(), $this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)];
+        $this->exportMain('cap-2-main-refused-for-an-hour.txt');
+
+        $this->mainInstallLog = null;
+        $this->headBoots = true;
+        $this->tickAfter(300);
+
+        $this->exportMain('cap-3-main-recovered.txt');
+        self::assertSame([0, [1, 1, []]], [$duringItsOwnWait, $whileMainWaits]);
+        self::assertSame([2, [$this->head], []], [$this->headBoots(), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'), $this->laneRows()]);
+    }
+
+    public function testAHeadKeepsItsFirstGreenTimeAndItsPromiseWhileMainWaitsWithoutHoldingTheReviewCap(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $before = $this->placeInTheLane();
+        $this->tickAfter(120);
+        $this->tickAfter(60);
+        $this->tickAfter(60);
+
+        self::assertNotNull($before[1]);
+        self::assertSame([$before, 1, true], [$this->placeInTheLane(), count($this->payloadsOf(LedgerEventKind::HeadRed)), $this->isWithinAReviewCapOfOne()]);
+    }
+
+    public function testAHeadIsLeftOutOfTheReviewCapOnlyWhileMainWaitsAndCountsAgainForItsOwnNextRetry(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $this->tickAfter(120);
+        $whileMainWaits = $this->isWithinAReviewCapOfOne();
+
+        $this->mainInstallLog = null;
+        $this->tickAfter(300);
+
+        self::assertSame([true, false], [$whileMainWaits, $this->isWithinAReviewCapOfOne()]);
+        self::assertSame([2, 2, []], [$this->headBoots(), count($this->payloadsOf(LedgerEventKind::HeadRed)), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+    }
+
+    // The slots fill while main waits, because from then on the head waits for a reviewer as well, and nobody asks main for it.
+    public function testAHeadThatFindsNoFreeReviewSlotWhileMainWaitsHoldsTheReviewCapAgain(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $this->tickAfter(120);
+        $whileMainWaits = $this->isWithinAReviewCapOfOne();
+        $this->fillTheReviewSlots();
+        $this->tickAfter(60);
+        $whileTheSlotsAreFull = $this->isWithinAReviewCapOfOne();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        self::assertSame([true, false, true], [$whileMainWaits, $whileTheSlotsAreFull, $this->isWithinAReviewCapOfOne()]);
+    }
+
+    // Forced order: a replacement and then the same commit again are listed while main boots for the first push, so the refusal ends a look at an entry that is gone.
+    public function testTheSameHeadPushedAgainWhileMainBootsDoesNotInheritTheWaitForMain(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $this->whileTheHeadBoots = function (): void {
+            $this->pushAReplacement();
+            $this->tick();
+            $this->pull['head'] = ['sha' => $this->head];
+            $this->relistAt('2026-11-05T00:00:00+00:00');
+            $this->tick();
+        };
+        $this->tickAfter(120);
+        self::assertSame([[false, true, false], $this->head, null], [$this->carriedBreakage, ...$this->placeInTheLane()], 'Main was asked for once, and the entry of the second push is new.');
+
+        $again = $this->reviewLane()->queued(self::PROJECT, new ChangeId('12'));
+        self::assertInstanceOf(ReviewLaneHead::class, $again);
+        $this->reviewLane()->recordFinished($again, $this->now(), (int) $this->reviewLane()->startLook($again));
+
+        self::assertSame([HeadWait::ForReviewer], $this->reviewLane()->waits());
     }
 
     // Past the time of its retry, because only then does main's refusal and not the back-off keep the head waiting, and a hand-over published now would name a failure that is not the head's.
@@ -1700,7 +1806,65 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $row = json_encode($this->storedMain(), JSON_THROW_ON_ERROR);
         $jobs = implode(', ', array_map(static fn (bool $head): string => $head ? 'head' : 'main', $this->carriedBreakage));
         $lines = array_map(fn (LedgerEventKind $kind): string => implode('', array_map(static fn (array $payload): string => $kind->value.' '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $this->payloadsOf($kind))), [LedgerEventKind::BootResultComputed, LedgerEventKind::MainBootFailed, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued]);
-        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("clock: %s\nboot jobs run: %s\nmain's newest row [state, download_refused]: %s\n%s", $this->now()->format(DATE_ATOM), $jobs, $row, implode('', $lines)));
+        $waits = implode(', ', array_map(static fn (HeadWait $wait): string => $wait->value, $this->reviewLane()->waits()));
+        $cap = sprintf("review lane [head, ci_finished_at]: %s\nqueued heads wait: %s\nbuild starts: %d\n", json_encode(array_map(static fn (array $lane): array => [$lane['head'], $lane['ci_finished_at']], $this->laneRows()), JSON_THROW_ON_ERROR), $waits, $this->buildStarts());
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("clock: %s\nboot jobs run: %s\nmain's newest row [state, download_refused]: %s\n%s%s", $this->now()->format(DATE_ATOM), $jobs, $row, $cap, implode('', $lines)));
+    }
+
+    // Main moves right after the head's own download was refused, because a retry is owed only after main booted once.
+    private function refuseTheDownloadsOfTheHeadAndThenOfMain(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->repository->commitFile('README.md', 'Main moved.');
+        $this->mainInstallLog = $this->installLog;
+    }
+
+    /**
+     * @return array{mixed, mixed}
+     */
+    private function placeInTheLane(): array
+    {
+        return [$this->laneRow()['head'], $this->laneRow()['ci_finished_at']];
+    }
+
+    private function isWithinAReviewCapOfOne(): bool
+    {
+        return $this->reviewCapOfOne()->isWithinTheCap();
+    }
+
+    // The installed slots, lane and database, with one normal task of another project to pick, because the watched one is no work source and the cap counts the heads of every project.
+    private function buildStartsAfterAFill(): int
+    {
+        $entities = $this->service(EntityManagerInterface::class);
+        $stateMachine = self::getContainer()->get('state_machine.lane_task');
+        self::assertInstanceOf(WorkflowInterface::class, $stateMachine);
+        $shares = ['gadgets' => 100];
+        $task = new Task(7, 'Task 7', null, null, TaskPriority::Normal);
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::listed([$task], []));
+        $source->method('nextWork')->willReturn(WorkPick::picked($task));
+        $fill = new FillBuildSlotHandler($source, new BuildSlots($this->connection()), new LaneTasks($entities), new BuildStarts($entities), $entities, $stateMachine, 1, $shares, $this->service(ClockInterface::class), $this->reviewCapOfOne(), HeadsInFlightChecks::off($source, $shares), new QueuedBuilds($this->connection()), new RolledBackClaim($this->service(ManagerRegistry::class)), NoHolds::forBuilds());
+        $fill(new FillBuildSlot('gadgets', 1));
+
+        return $this->buildStarts();
+    }
+
+    private function reviewCapOfOne(): ReviewCapAdmission
+    {
+        return new ReviewCapAdmission($this->reviewLane(), 1, new NullLogger());
+    }
+
+    private function reviewLane(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads($this->service(EntityManagerInterface::class));
+    }
+
+    private function buildStarts(): int
+    {
+        $starts = $this->connection()->fetchOne('SELECT COUNT(*) FROM build_start');
+        self::assertIsNumeric($starts);
+
+        return (int) $starts;
     }
 
     // The canary cannot run here, because the recorded repository has no bin/probe, so each one that was tried left one line.

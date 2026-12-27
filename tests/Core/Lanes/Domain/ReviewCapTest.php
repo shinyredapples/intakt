@@ -25,6 +25,7 @@ final class ReviewCapTest extends TestCase
         yield 'waiting for CI' => [HeadWait::ForCi];
         yield 'waiting for a runner' => [HeadWait::ForRunner];
         yield 'waiting for landing' => [HeadWait::ForLanding];
+        yield 'waiting until main can be booted' => [HeadWait::ForMain];
     }
 
     /**

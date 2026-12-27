@@ -64,6 +64,8 @@ framework:
             Intakt\Core\Lanes\UseCase\ReleaseBuildSlot\ReleaseBuildSlot: async
             # A check of main runs for minutes, so a queue worker runs it, never the scheduler's process, which watches the pull requests.
             Intakt\Core\HandBack\UseCase\CheckMovedMains\CheckMovedMains: async
+            # A review can run for an hour, so a queue worker runs it, never the scheduler's process, which watches the pull requests.
+            Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUp: async
             # Queued in the transaction that gave its head the landing slot, so a worker killed at any point leaves either a free slot or a holder with its landing job queued.
             Intakt\Core\Merge\UseCase\Land\Land: async
             # Queued in the transaction that records the push to main, so a worker killed during the push leaves a job that reads main back.
