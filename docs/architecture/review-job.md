@@ -132,7 +132,9 @@ It then logs `Account {account} failed.` at warning level, cools the account unt
 
 **How long a spent plan cools the account** (#5983). `AccountCooldowns::coolDownUntilPlanResets()` gets the CLI's message and the moment `ReviewJob::run()` started the job. The cooldown lasts until the reset of a window the measured readings show as spent, else until the date in that message, else 60 seconds, and at most a day.
 
-Both CLIs can leave the day out, and the job may be read after midnight or after the time itself. So the day is taken from the job's start, not from the reading (#6086); only Claude Code's 5-hour limit is dated by the reading, because its reset is never further ahead than five hours. Another Claude Code time that passed while the job ran may be the reset that came or tomorrow's; then the account cools down for ten minutes. [AI providers](ai-providers.md) has the rules and what they cost.
+Both CLIs can leave the day out, and the job may be read after midnight or after the time itself. So the day is taken from the job's start, not from the reading (#6086). Only Claude Code's 5-hour limit is dated by the reading, because its reset is never further ahead than five hours.
+
+Another Claude Code time that passed while the job ran may be the reset that came or tomorrow's; then the account cools down for ten minutes. [AI providers](ai-providers.md) has the rules and what they cost.
 
 A date that cannot be read, or that is not ahead, counts as missing. Codex names its date without a zone, so `review.sh` runs the CLI in UTC and Intakt reads it as UTC. Claude Code names the zone itself. [AI providers](ai-providers.md) lists the forms that are read.
 

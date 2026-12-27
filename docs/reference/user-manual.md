@@ -1831,7 +1831,9 @@ The one exception is a subscription account (`claude_code` or `codex`) whose pla
 2. without such a reset still ahead, and in a review job only, until the date the tool's own message names;
 3. without a date Intakt can read that is still ahead, for one minute.
 
-The tools can name a time without its day. Intakt then takes the day from when the review job started, so a time written just before midnight never pauses the account for the next day. When a time Claude Code names passed while the job ran, it can also mean tomorrow. Intakt then pauses the account for ten minutes and tries again. Claude Code's 5-hour limit is the exception to both: it always resets within five hours, so Intakt looks for the time in the five hours ahead only.
+The tools can name a time without its day. Intakt then takes the day from when the review job started, so a time written just before midnight never pauses the account for the next day. When a time Claude Code names passed while the job ran, it can also mean tomorrow. Intakt then pauses the account for ten minutes and tries again.
+
+Claude Code's 5-hour limit is the exception to both: it always resets within five hours, so Intakt looks for the time in the five hours ahead only.
 
 Today nothing outside the demo's replay records the readings of step 1. So on a real install the message's date decides in a review job, and a call in Intakt's own process cools the account down for one minute. Every reviewer on that account waits out the same cooldown, also in other workers on this computer.
 
