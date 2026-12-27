@@ -132,7 +132,7 @@ For a recorded merge, a send-back of the approved head and one of the merged com
 
 The check comes before the one for an edit, because the owner's comment also moves the pull request's update time. It reads the ledger and no forge, so a send-back counts from the watcher pass that records it. Until then, a comment written after the hand-over is refused as `pull_request_edited`.
 
-Only the owner's later approval of the same head lifts the refusal. The head has left the queue by then, so it is handed over again. An approval lifts nothing else: a protected head stays `protected_paths`.
+Only the owner's later approval of the same head lifts the refusal. The head has left the queue by then, so a person hands it over again with `intakt:lanes:land`: the hand-over at the round budget settles each round once and does not repeat. An approval lifts nothing else: a protected head stays `protected_paths`.
 
 ### While the merge is pushed
 
