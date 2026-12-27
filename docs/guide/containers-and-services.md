@@ -78,6 +78,8 @@ Intakt finds them in your project's config, your `compose.yaml`, the services yo
 
 With `INTAKT_CONTAINER_ENGINE=docker`, each Claude Code or Codex reviewer works in its own review job, with a read-only copy of the commit and only its AI company to reach. Except the Technical writer, it can hand a PHP probe to Intakt, which runs it offline within a budget and shows the output. The sidecars below are planned.
 
+Each job reaches its AI company only through a **proxy**, a doorkeeper outside its box that belongs to your Intakt version. Intakt builds it itself. Until it is there, these reviews wait, and the board says so and names the command that builds it by hand.
+
 Once built, a review job gets the same sidecars as the check job, so a reviewer can:
 - run the project's tests against a **real database**;
 - start **the changed application itself** in its box and call it, to see that it boots and answers;

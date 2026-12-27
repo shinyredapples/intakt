@@ -888,6 +888,8 @@ It asks `handedOver()` first without locks, then under the round's and the chang
 
 `EscalateRecurringP1Handler` runs that start, together with the round's and the change's locks and their transaction, inside `Budget\Contract\DeployReviewAdmission::startWhileOpen()`, so the round-start lock is given back only after the re-review has committed. While a deploy that found the install idle holds rounds back, or the round-start lock is busy, it starts nothing and throws `ReReviewHeldBack`, a recoverable failure, so the escalation comes back later and starts the re-review once the drain is lifted ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)).
 
+Before that lock and transaction it asks for the release's proxy image. While a project that reviews in containers lacks it, `ReReviewHeldBack` holds the re-review back the same way ([The proxy image](job-containers.md#the-proxy-image)).
+
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
 It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
 
@@ -1194,7 +1196,7 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 
 `GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write; for an answer that needs the current head, a moved head gets no write and a missing or malformed head fails as a write) and `EscalateRecurringP1Test`.
 
-`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
+`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again; a head waits unread while the proxy image is missing, and starts once it is there.
 
 **An empty diff.** `LocalChangeReview::startAt()` reads the change at the pinned head. When `ChangeAddress::pullRequestNumber()` names a pull request and the trimmed patch is empty, it throws the reportable `Forge\Contract\ForgeReadFailed` before `panelFor()` and `keepSnapshotOf()`, so no snapshot or round is stored. The watcher records `head_failed` and backs the head off. A binary or mode-only change is not empty; a local branch keeps its path. Test: `WatchTickOverRecordedGitHubTest::testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding`.
 
