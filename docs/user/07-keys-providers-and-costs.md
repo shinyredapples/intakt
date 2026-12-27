@@ -75,15 +75,15 @@ A Claude subscription does not tell Intakt, but the build hands back `usage.log`
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
+When a provider limits a call, the account that made it cools down until the provider's reset time, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
-Before the answer's first chunk, the call moves at once to the same provider's next ranked account; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
+Before the answer's first chunk, the call moves to the same provider's next ranked account; `intakt:team` shows it. A streamed answer cut off later is not continued.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A Codex account without its login file never counts as free. A substitute's verdict counts like the reviewer's own. With all out, the review ends blocked; with none, the reviewer waits out the reset.
+With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts like the reviewer's own. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 
 The ledger names a fallback and the model it replaced ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 
-When Claude rejects a login during a build, that account pauses one minute and is reported once. Builds started meanwhile use another. Renew it, because later ones try it again.
+When Claude rejects a login during a build, that account pauses one minute and is reported once. Builds started meanwhile use another. Renew it: later ones try it again.
 
 ## Reading the cost
 
