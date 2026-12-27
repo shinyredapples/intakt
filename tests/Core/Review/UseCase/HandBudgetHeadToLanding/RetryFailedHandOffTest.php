@@ -122,15 +122,6 @@ final class RetryFailedHandOffTest extends TestCase
         return new HandBudgetHeadToLanding('round', new DateTimeImmutable('2026-12-22 09:00:00Z'));
     }
 
-    private static function boundedRecoverable(?int $delay = null): RecoverableMessageHandlingException
-    {
-        return new RecoverableMessageHandlingException(
-            'bounded',
-            retryDelay: $delay,
-            forceRetry: false,
-        );
-    }
-
     private function failureOf(Envelope $envelope, Throwable $failure): HandlerFailedException
     {
         try {
@@ -142,16 +133,25 @@ final class RetryFailedHandOffTest extends TestCase
         self::fail('The failure must reach the worker.');
     }
 
+    // The bound of config/packages/messenger.yaml, without its jitter, so the delay is exact.
+    private static function strategy(): MultiplierRetryStrategy
+    {
+        return new MultiplierRetryStrategy(2, 1000, 2, 60000, 0.0);
+    }
+
+    private static function boundedRecoverable(?int $delay = null): RecoverableMessageHandlingException
+    {
+        return new RecoverableMessageHandlingException(
+            'bounded',
+            retryDelay: $delay,
+            forceRetry: false,
+        );
+    }
+
     private static function busThatFails(Throwable $failure): MessageBus
     {
         $handler = static fn (): never => throw $failure;
 
         return new MessageBus([new RetryFailedHandOff(new CountedRetries(self::strategy())), new HandleMessageMiddleware(new HandlersLocator(['*' => [$handler]]))]);
-    }
-
-    // The bound of config/packages/messenger.yaml, without its jitter, so the delay is exact.
-    private static function strategy(): MultiplierRetryStrategy
-    {
-        return new MultiplierRetryStrategy(2, 1000, 2, 60000, 0.0);
     }
 }
