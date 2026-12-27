@@ -16,7 +16,7 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
 
 - `rework accepted: run <n> of 3`;
 - `rework refused (<reason>): <reason in words>`, exit 1, the reason a `Domain/ReworkRefusal` value; for `run_limit_reached` (`ReworkDecision::limitReached()`), `past_split_tier` (`ReworkDecision::pastSplitTier()`) and `review_budget_reached` (`ReworkDecision::reviewBudgetReached()`, decided under the decision lock before `nothing_to_rework` and the run count ([Counting](#counting)), when `Review\Contract\ChangeEscalations::handedOverAtReviewBudget()` reports the [round budget](review-flow.md#the-round-budget)'s hand-over on the checked head) the decision carries the pull request, and a second line follows: `handed over: issue <n> is labelled intakt:needs-you and waits for you`, or `not handed over: <reason>` ([Hand-overs](hand-overs.md));
-- `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the ledger refuses the row, the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`), or the head's size cannot be measured (`PushedHeadSizing::screen()` throws or answers `Unread`) (`ReworkNotDecided`).
+- `rework not decided: <message>`, exit 1, when the forge cannot be read (`ForgeReadFailed`, `ForgeRateLimited`), the pull request closed or moved to another head during the decision, the decision lock is held, the [run lock](#one-run-per-head) cannot be taken for another reason than a run that holds it, the ledger refuses the row, the round budget's state cannot be read or keeps changing on the checked head (`handedOverAtReviewBudget()` throws `EscalationStillPending`), or the head's size cannot be measured (`PushedHeadSizing::screen()` throws or answers `Unread`) (`ReworkNotDecided`).
 
   No decision is recorded then, because every decision is one row. The size screening may already have recorded a row of its own ([The ledger](#the-ledger)).
 
@@ -43,7 +43,7 @@ It hands `ReworkRequest(project, number)` to `DecideRework::decide()` and prints
    - Of the kept runs, the newest of each workflow and event counts (`CiRun::isNewerRunOf()`), and one `failed` run is red CI. Each kept run that names the pull request is compared under the listed address, so a passed rerun replaces a failed run the forge listed under another spelling of it.
 4. **Below the limit:** see Counting.
 
-Under the decision lock, before step 3, the Counting limits or a [merge of main after a blocker](#after-a-blocker) decides anything, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)).
+Under the decision lock, a head with a run still going is refused first ([One run per head](#one-run-per-head)). Then, before step 3, the Counting limits or a [merge of main after a blocker](#after-a-blocker) decides anything, `DecideRework` asks the Lanes contract `PushedHeadSizing::screen()` whether the whole change of exactly this head is within the review size limit ([Size screening of a pushed head](lanes.md#size-screening-of-a-pushed-head)).
 
 A head past it is refused with `past_split_tier`: no run is spent, no job starts and no hold is set, and the command hands the task over with the cause `split_tier`, because the Maintainer splits it. A head whose change the watched clone could not give whole is `rework not decided` with the reason, never accepted unmeasured.
 
@@ -116,6 +116,19 @@ The decision and the input stay recorded whatever the run does, and a run that f
 
 The watcher measures the pushed head again before it reads its CI. Past the review size limit the head is handed to the Maintainer, with no review, send-back, further rework or hold. The hand-back check before the push does not rule that out, because its size measure [counts differently](review-flow.md#the-screening-and-the-builders-size-measure).
 
+## One run per head
+
+While an accepted run of a head is still going, every other request for that head is refused with `already_running` (issue #6101). The refusal counts no run, starts no build and hands nothing over.
+
+- **The lock:** `RunningReworks::start()` takes one Symfony Lock per pull request and head, without waiting. Its name is `ReworkRuns::subjectOf()` and the head's hash, so a run of an older head does not block a new one.
+- **Taken first:** `DecideRework` takes it under the decision lock, before the size, the round budget, a hold and the run count are read. A request during the third run is therefore refused as running, and the task is not handed over while its last run still builds.
+- **Held until the end:** an accepted decision carries it (`ReworkDecision::$headLock`), also for a [merge of main after a blocker](#after-a-blocker), and the command releases it after the push, failure, hold or hand-over. A refused or undecided request gives it back at once.
+- **Apart from the decision lock:** that one ends with the decision, because recording a [hold](#holds) at the end of a run takes it again.
+- **A killed run:** the lock ends with the run's process, so the next request is accepted. The killed run stays counted, because its `rework_accepted` row was recorded before the build.
+- **Its own store:** `Infrastructure/CloseOnExecFlockStore` locks a file in `%kernel.share_dir%/rework-runs` that it opens close-on-exec. With Symfony's `FlockStore`, a git command the run had started inherits the open file and keeps the lock after the run was killed.
+
+A lock that cannot be taken for another reason, such as a directory that cannot be written, ends as `rework not decided`.
+
 ## Holds
 
 A rework that changes nothing while a finding needs something outside the pull request holds its head instead of sending it to another review (issue #5320, [design](../design/05-architecture/09-maintainer-agent.md)).
@@ -159,7 +172,7 @@ When such a head lacks main's newest commit, its rework merges main first, becau
 
 ## Counting
 
-`DecideRework::MAX_RUNS` is 3. Under the Symfony Lock named by `ReworkRuns::subjectOf(<pull request>)`, taken without waiting, `DecideRework` first lists the open pull requests again: when the pull request is gone or its head is not the checked head, a push or a close came during the checks, and the decision ends as not decided.
+`DecideRework::MAX_RUNS` is 3. Under the Symfony Lock named by `ReworkRuns::subjectOf(<pull request>)`, taken without waiting, `DecideRework` first lists the open pull requests again: when the pull request is gone or its head is not the checked head, a push or a close came during the checks, and the decision ends as not decided. A head whose run is still going is refused with `already_running` ([One run per head](#one-run-per-head)).
 
 Next `ChangeEscalations::handedOverAtReviewBudget()` reads the round budget for the checked head: a hand-over refuses with `review_budget_reached` whatever the CI and reviews say, and a budget that cannot be read ends the decision as not decided. Then a held head is refused with `held` ([Holds](#holds)). Only then does a head without red CI, a request for changes or an owner's send-back get `nothing_to_rework`.
 
@@ -214,7 +227,10 @@ Tests, those of `UseCase/ReworkPullRequest` that use SQLite in the `persistence`
 - `tests/Core/Build/UseCase/HandOverTask/NewestBuildStepTest.php`: the newest build step row of the project's task, none for a task without one.
 - `ReworkPushesOnTheContainerTest.php` (`persistence`): the container's command with a project file of its own, `ScriptedJobRunner`, a local git remote and its own signing key and mirrors, taking a sent-back head to a new signed head on the same branch with one `change_opened` row, and recording its steps up to a `push` row without `next`; a rework that asks storing its question with the decided pull request and head, and a later rework whose build job built clearing it.
 - The same file, holds: an unchanged rework that names an outside change held without a push, a held head refused without using a run, a move of main releasing the hold once into a rework whose prompt asks to merge main, a failed run after the release leaving the next run an ordinary rework, and an unchanged rework without the line, or whose main cannot be read, not held.
-- The same file, red CI behind main: a red head behind main whose own check passed pushed with one merge of main, also when main moved after the forge named a commit the head holds, the same head on current main reworked without one, and a released hold still spent when its red head is also behind main.
+- The same file, one run per head: a second request forced into the build job of a run in another process, refused with one accepted row and one started build, and a run killed there with SIGKILL whose head is reworked by the next request, though a command the killed run started still runs.
+- `ReworkPullRequestCommandTest.php`, one run per head: a request during the third run handing nothing over, one during a merge of main after a blocker, a run of another head, the lock given back after a failed run, a refusal and an undecided request, and a lock that cannot be taken.
+- `tests/Core/Build/Infrastructure/CloseOnExecFlockStoreTest.php` (not in the group): one owner at a time, a command started under the lock not keeping it, and a directory or lock file that cannot be opened failing.
+- `ReworkPushesOnTheContainerTest.php`, red CI behind main: a red head behind main whose own check passed pushed with one merge of main, also when main moved after the forge named a commit the head holds, the same head on current main reworked without one, and a released hold still spent when its red head is also behind main.
 - `tests/Core/Build/UseCase/ReworkPullRequest/RedHeadBehindMainTest.php` (not in the group): each of the four questions answered no, each ledger row that proves no passed check of the head, and an unreadable clone, a missing answer and a project without a watched clone failing the read.
 - `tests/Plugin/LocalGitForge/UseCase/SizePushedHead/HoldsBaseAtHandlerTest.php` (not in the group): a head that holds both commits, one that lacks only the clone's or only the named one, and a named commit the clone lacks.
 - `ReworkPullRequestCommandTest.php`, red CI behind main: the prompt's request to merge main, an unreadable clone leaving the rework undecided with no run counted, and a head only a review sent back not merging main.
