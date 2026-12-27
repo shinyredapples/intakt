@@ -291,14 +291,6 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
     }
 
     /**
-     * @param array<mixed> $answer
-     */
-    private function json(array $answer): MockResponse
-    {
-        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
-    }
-
-    /**
      * @return array<string, mixed>
      */
     private function listed(int $number): array
@@ -308,7 +300,15 @@ final class MaintainerSendBackOnMigratedInstallTest extends KernelTestCase
         return ['number' => $number, 'html_url' => $address, 'state' => 'open', 'updated_at' => sprintf('2026-11-25T10:%02d:00Z', $this->minute), 'head' => ['ref' => 'branch/'.$number, 'sha' => RecordedTrust::headOf($address)->hash]];
     }
 
-    // The second read of a pull request by the command is its last, which confirms the head after the author.
+    /**
+     * @param array<mixed> $answer
+     */
+    private function json(array $answer): MockResponse
+    {
+        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
+    }
+
+    // At the second read, because the command reads the pull request for its author first and for its open head last.
     /**
      * @param array<mixed> $options
      */
