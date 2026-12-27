@@ -11,6 +11,15 @@ use Intakt\Gates\ProcessResult;
 use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\Scope;
 use Intakt\Gates\Workspace;
+use PhpParser\Error;
+use PhpParser\Node\Name;
+use PhpParser\Node\Stmt\GroupUse;
+use PhpParser\Node\UseItem;
+use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
+use PhpParser\ParserFactory;
+use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -261,6 +270,53 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame(['src/Core/Git/Contract/First.php', 'src/Core/Git/Contract/Second.php', 'src/Core/Git/Domain/Third.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function importsOfAGitClass(): iterable
+    {
+        yield 'a grouped import' => ['use Intakt\Core\Git\Contract\{First, Missing};'];
+        yield 'a grouped import from a namespace above' => ['use Intakt\Core\{Git\Contract\First, Missing};'];
+        yield 'an imported namespace' => ['use Intakt\Core\Git\Contract; Contract\First::run();'];
+        yield 'an imported namespace with an alias' => ['use Intakt\Core\Git\Contract as Forge; new Forge\First();'];
+        yield 'a full name in a string' => ["\$class = 'Intakt\Core\Git\Contract\First';"];
+    }
+
+    #[DataProvider('importsOfAGitClass')]
+    public function testTheScanFindsAGitClassHoweverGateCodeNamesIt(string $code): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\n".$code."\n");
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\n");
+        $sandbox->write('src/Core/Git/Contract/Unused.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
+    }
+
+    public function testTheScanFollowsAGroupedImportOfALoadedGitClass(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\nuse Intakt\\Core\\Git\\Contract\\First;\n");
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\nuse Intakt\\Core\\Git\\Domain\\{Third};\n");
+        $sandbox->write('src/Core/Git/Domain/Third.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php', 'src/Core/Git/Domain/Third.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
+    }
+
+    public function testAGateFileThatCannotBeParsedFailsTheScan(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\nuse Intakt\\Core\\Git\\{;\n");
+
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessage('tests/Gates/ReadTest.php cannot be parsed');
+
+        self::gitClassesTheGateCodeLoads($sandbox->root);
+    }
+
     public function testEveryScriptNamedButNotUsedIsStillNamed(): void
     {
         self::assertSame([], self::exceptionsWithoutTheirLine(dirname(__DIR__, 2)));
@@ -412,7 +468,7 @@ final class WorkspaceTest extends SandboxTestCase
     {
         $named = [];
         foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates']) as $file) {
-            $named = [...$named, ...self::gitClassesNamedIn($home, $file->getContents())];
+            $named = [...$named, ...self::gitClassesNamedIn($home, substr($file->getPathname(), strlen($home) + 1), $file->getContents())];
         }
 
         $loaded = [];
@@ -420,7 +476,7 @@ final class WorkspaceTest extends SandboxTestCase
             if (!in_array($class, $loaded, true)) {
                 $loaded[] = $class;
                 $code = (string) file_get_contents($home.'/'.$class);
-                $named = [...$named, ...self::gitClassesNamedIn($home, $code), ...self::neighborsNamedIn($home, $class, $code)];
+                $named = [...$named, ...self::gitClassesNamedIn($home, $class, $code), ...self::neighborsNamedIn($home, $class, $code)];
             }
         }
         sort($loaded);
@@ -428,15 +484,39 @@ final class WorkspaceTest extends SandboxTestCase
         return $loaded;
     }
 
+    // Because the parser reads no name in a string or in a file of another type, and the text scan stops at the brace of a grouped import, a class counts when either one finds it.
     /**
      * @return list<string>
      */
-    private static function gitClassesNamedIn(string $home, string $code): array
+    private static function gitClassesNamedIn(string $home, string $file, string $code): array
     {
-        preg_match_all('~Intakt\\\\Core\\\\(Git(?:\\\\\w+)+)~', $code, $names);
-        $paths = array_map(static fn (string $name): string => 'src/Core/'.str_replace('\\', '/', $name).'.php', $names[1]);
+        preg_match_all('~Intakt(?:\\\\\w+)+~', $code, $written);
+        $names = [...$written[0], ...(str_ends_with($file, '.php') ? self::namesParsedIn($file, $code) : [])];
+        $classes = array_filter(array_unique($names), static fn (string $name): bool => str_starts_with($name, 'Intakt\Core\Git\\'));
+        $paths = array_map(static fn (string $name): string => 'src/'.str_replace('\\', '/', substr($name, strlen('Intakt\\'))).'.php', $classes);
 
         return array_values(array_filter($paths, static fn (string $path): bool => is_file($home.'/'.$path)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function namesParsedIn(string $file, string $code): array
+    {
+        try {
+            $nodes = new NodeTraverser(new NameResolver())->traverse(new ParserFactory()->createForNewestSupportedVersion()->parse($code) ?? []);
+        } catch (Error $error) {
+            self::fail($file.' cannot be parsed: '.$error->getMessage());
+        }
+
+        $finder = new NodeFinder();
+        $names = array_map(static fn (Name $name): string => $name->toString(), $finder->findInstanceOf($nodes, Name::class));
+        // Because the resolver leaves the names of a grouped import without their prefix.
+        foreach ($finder->findInstanceOf($nodes, GroupUse::class) as $group) {
+            $names = [...$names, ...array_map(static fn (UseItem $item): string => $group->prefix->toString().'\\'.$item->name->toString(), $group->uses)];
+        }
+
+        return array_values($names);
     }
 
     // Because a class of the same namespace needs no import, every word that is the name of a file beside the class counts.
