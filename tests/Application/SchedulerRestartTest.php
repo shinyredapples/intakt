@@ -18,6 +18,7 @@ use Intakt\Core\Platform\Contract\PlatformServices;
 use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Review\UseCase\ExpireConversations\ExpireConversations;
 use Intakt\Core\Review\UseCase\ExpireConversations\RetentionSchedule;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProjectTurns;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherSchedule;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
@@ -47,6 +48,7 @@ use Symfony\Component\Yaml\Yaml;
 // Symfony's own worker and scheduler transports on one MockClock, every process built anew over the checkpoints on disk alone, so the restarts of a real install are forced instead of waited for (#6115).
 #[CoversClass(SchedulesAcrossRestarts::class)]
 #[CoversClass(WatcherSchedule::class)]
+#[CoversClass(ProjectTurns::class)]
 #[CoversClass(RetentionSchedule::class)]
 #[CoversClass(LandingSchedule::class)]
 #[CoversClass(BlockerStallSchedule::class)]
@@ -73,6 +75,8 @@ final class SchedulerRestartTest extends KernelTestCase
     private array $runs = [];
 
     private int $processes = 0;
+
+    private int $lookSeconds = 0;
 
     public function testTheFiveMinuteTasksRunOnTimeThoughTheirProcessEndsEveryTwoMinutes(): void
     {
@@ -117,6 +121,32 @@ final class SchedulerRestartTest extends KernelTestCase
         self::assertSame(array_sum(array_map(count(...), $this->runs)), $this->processes - 1);
     }
 
+    // A look on a large ledger: it outlasts its own minute and passes the ceiling, so every new process finds the next look overdue already.
+    public function testLooksLongerThanTheirIntervalHoldBackNoOtherTaskThoughEachEndsItsProcess(): void
+    {
+        $this->lookSeconds = 100;
+
+        $this->consumeForMinutes(31, static fn (): int => self::CEILING + 1);
+
+        self::assertSame([1, 2, 3, 4, 5, 6], $this->intervalsOf(QueueMainChecks::class, 5));
+        self::assertSame([1, 2, 3, 4, 5, 6], $this->intervalsOf(ReleaseStrandedClaims::class, 5));
+        self::assertSame([1, 2, 3], $this->intervalsOf(ExpireConversations::class, 10));
+        self::assertGreaterThanOrEqual(15, count($this->minutesOf(CheckLandingSlots::class)));
+        self::assertGreaterThanOrEqual(15, count($this->minutesOf(CheckBlockerStalls::class)));
+    }
+
+    public function testLooksLongerThanTheirIntervalTakeTurnsBetweenTheProjectsThoughEachEndsItsProcess(): void
+    {
+        $this->lookSeconds = 100;
+
+        $this->consumeForMinutes(31, static fn (): int => self::CEILING + 1);
+
+        $alpha = count($this->minutesOf(WatchPullRequests::class.' alpha'));
+        $beta = count($this->minutesOf(WatchPullRequests::class.' beta'));
+        self::assertGreaterThanOrEqual(15, $alpha + $beta);
+        self::assertLessThanOrEqual(1, abs($alpha - $beta), sprintf('alpha had %d looks and beta %d.', $alpha, $beta));
+    }
+
     public function testAfterALongStopEachTaskRunsOnceForAllItMissedAndThenKeepsItsOldMoments(): void
     {
         $this->consumeForMinutes(6);
@@ -132,7 +162,7 @@ final class SchedulerRestartTest extends KernelTestCase
 
     public function testAnInstallThatWatchesNoProjectKeepsAnEmptyWatcherSchedule(): void
     {
-        $schedule = new WatcherSchedule($this->projects(), new SchedulesAcrossRestarts(new FilesystemAdapter(directory: $this->checkpoints)))->getSchedule();
+        $schedule = $this->watcher(new FilesystemAdapter(directory: $this->checkpoints))->getSchedule();
 
         self::assertSame([], $schedule->getRecurringMessages());
     }
@@ -140,10 +170,8 @@ final class SchedulerRestartTest extends KernelTestCase
     // The container's own schedules, because a schedule added to the shared consumer without a checkpoint would silently start afresh with every process.
     public function testEveryScheduleOfTheImagesSharedConsumerKeepsItsCheckpoint(): void
     {
-        $entrypoint = (string) file_get_contents(dirname(__DIR__, 2).'/docker/entrypoint.sh');
-        self::assertSame(1, preg_match('/messenger:consume (scheduler_watcher(?: scheduler_\w+)*)/', $entrypoint, $consumed));
         $schedules = $this->schedules(new FilesystemAdapter(directory: $this->checkpoints));
-        self::assertEqualsCanonicalizing(explode(' ', $consumed[1] ?? ''), array_keys($schedules));
+        self::assertEqualsCanonicalizing($this->receiversOfTheSharedConsumer(), array_keys($schedules));
 
         foreach ($schedules as $name => $built) {
             $wired = self::getContainer()->get($built::class);
@@ -200,10 +228,12 @@ final class SchedulerRestartTest extends KernelTestCase
                 new StopWorkerOnMemoryLimitListener(self::CEILING, null, $memory)->onWorkerRunning($running);
             }
         });
+        $schedules = $this->schedules(new FilesystemAdapter(directory: $this->checkpoints));
         $transports = [];
 
-        foreach ($this->schedules(new FilesystemAdapter(directory: $this->checkpoints)) as $transport => $schedule) {
-            $transports[$transport] = new SchedulerTransport(new MessageGenerator($schedule, substr($transport, strlen('scheduler_')), $this->clock));
+        // In the entrypoint's order, because the worker asks the first receiver first after every message.
+        foreach ($this->receiversOfTheSharedConsumer() as $transport) {
+            $transports[$transport] = new SchedulerTransport(new MessageGenerator($schedules[$transport], substr($transport, strlen('scheduler_')), $this->clock));
         }
 
         new Worker($transports, $this->recordingBus(), $events, clock: $this->clock)
@@ -218,16 +248,29 @@ final class SchedulerRestartTest extends KernelTestCase
         $kept = new SchedulesAcrossRestarts($checkpoints);
         $named = [];
 
-        foreach ([new WatcherSchedule($this->projects('alpha', 'beta'), $kept), new RetentionSchedule($kept), new LandingSchedule($kept), new BlockerStallSchedule($kept), new StrandedClaimsSchedule($kept), new MainCheckSchedule($kept)] as $schedule) {
+        foreach ([$this->watcher($checkpoints, 'alpha', 'beta'), new RetentionSchedule($kept), new LandingSchedule($kept), new BlockerStallSchedule($kept), new StrandedClaimsSchedule($kept), new MainCheckSchedule($kept)] as $schedule) {
             $named['scheduler_'.new ReflectionClass($schedule)->getAttributes(AsSchedule::class)[0]->newInstance()->name] = $schedule;
         }
 
         return $named;
     }
 
-    private function projects(string ...$names): WatchedProjects
+    /**
+     * @return list<string>
+     */
+    private function receiversOfTheSharedConsumer(): array
     {
-        return new WatchedProjects(array_fill_keys($names, ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']), new RecordedTitle(), new TrustedAuthors());
+        $entrypoint = (string) file_get_contents(dirname(__DIR__, 2).'/docker/entrypoint.sh');
+        self::assertSame(1, preg_match('/messenger:consume (scheduler_\w+(?: scheduler_\w+)+)/', $entrypoint, $consumed));
+
+        return explode(' ', $consumed[1] ?? '');
+    }
+
+    private function watcher(FilesystemAdapter $checkpoints, string ...$names): WatcherSchedule
+    {
+        $projects = new WatchedProjects(array_fill_keys($names, ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']), new RecordedTitle(), new TrustedAuthors());
+
+        return new WatcherSchedule($projects, new ProjectTurns($projects, $checkpoints), new SchedulesAcrossRestarts($checkpoints));
     }
 
     private function recordingBus(): MessageBusInterface
@@ -235,6 +278,10 @@ final class SchedulerRestartTest extends KernelTestCase
         $record = function (object $message): void {
             $task = $message instanceof WatchPullRequests ? WatchPullRequests::class.' '.$message->project : $message::class;
             $this->runs[$task][] = (string) intdiv($this->clock->now()->getTimestamp() - $this->start->getTimestamp(), 60);
+
+            if ($message instanceof WatchPullRequests) {
+                $this->clock->sleep($this->lookSeconds);
+            }
         };
         $recorder = self::createStub(MiddlewareInterface::class);
         $recorder->method('handle')->willReturnCallback(static function (Envelope $envelope) use ($record): Envelope {
@@ -252,5 +299,14 @@ final class SchedulerRestartTest extends KernelTestCase
     private function minutesOf(string $task): array
     {
         return $this->runs[$task] ?? [];
+    }
+
+    // The number of the interval each run fell into, so a run may be late by part of an interval but none may be missing or doubled.
+    /**
+     * @return list<int>
+     */
+    private function intervalsOf(string $task, int $minutes): array
+    {
+        return array_map(static fn (string $minute): int => intdiv((int) $minute, $minutes), $this->minutesOf($task));
     }
 }

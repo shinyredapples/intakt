@@ -261,7 +261,7 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
         $messages = new StrandedClaimsSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages();
 
         self::assertEquals([RecurringMessage::every('5 minutes', new ReleaseStrandedClaims())->getTrigger()], array_map(static fn (RecurringMessage $message): object => $message->getTrigger(), $messages));
-        self::assertMatchesRegularExpression('/messenger:consume scheduler_watcher [^\n]*\bscheduler_stranded_claims\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
+        self::assertMatchesRegularExpression('/messenger:consume [^\n]*\bscheduler_stranded_claims\b[^\n]* scheduler_watcher\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
     }
 
     protected function setUp(): void

@@ -66,7 +66,7 @@ final class QueueMainChecksHandlerTest extends KernelTestCase
         $messages = new MainCheckSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages();
 
         self::assertEquals([RecurringMessage::every('5 minutes', new QueueMainChecks())->getTrigger()], array_map(static fn (RecurringMessage $message): object => $message->getTrigger(), $messages));
-        self::assertMatchesRegularExpression('/messenger:consume scheduler_watcher [^\n]*\bscheduler_main_check\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
+        self::assertMatchesRegularExpression('/messenger:consume [^\n]*\bscheduler_main_check\b[^\n]* scheduler_watcher\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
     }
 
     protected function setUp(): void
