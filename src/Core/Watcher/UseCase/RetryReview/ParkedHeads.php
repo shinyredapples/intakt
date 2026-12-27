@@ -49,16 +49,26 @@ final readonly class ParkedHeads
         return BootRetryState::Owed === $this->promises->of($project, $open)->state;
     }
 
-    // Writes no ask, because the promise already is one: an ask for a review on the round's row would be dropped at the start, over the withdrawal the failed boot published, and end the head's wait.
+    // Writes no ask, because the promise already is one, and an ask for a review made before the boot failed stays on the round's row until the promised boot passes.
+    /**
+     * @throws ReviewRetryRefused
+     */
     public function alreadyAsked(string $project, OpenChange $open): RetriedHead
     {
+        $stored = $this->rounds->roundAt($project, $open);
+        $reviewAsked = true === $stored?->retryWasRequested();
+
+        if ($reviewAsked) {
+            $this->refuseAVerdictThatEndsTheAsk($project, $open);
+        }
+
         $this->pending->enqueue($project, [$open]);
 
         return new RetriedHead(
             $project,
             $open,
-            $this->rounds->roundAt($project, $open)?->roundId(),
-            bootAsked: true,
+            $stored?->roundId(),
+            bootAsked: !$reviewAsked,
         );
     }
 
@@ -71,6 +81,16 @@ final readonly class ParkedHeads
         return $this->locks->whileFree($project, $open, fn (): RetriedHead => $this->askAt($project, $open)) ?? throw ReviewRetryRefused::headInWork($open);
     }
 
+    // Only for an ask on the round's row, because the start reads the verdict for no other head, so the promised boot of one starts its round whatever is published.
+    private function refuseAVerdictThatEndsTheAsk(string $project, OpenChange $open): void
+    {
+        $verdict = $this->retries->verdictAt($project, $open->id->value, $open->head);
+
+        if (!$verdict->leavesAnAskedRetryOpen()) {
+            throw ReviewRetryRefused::verdictStands($open, $verdict);
+        }
+    }
+
     private function askAt(string $project, OpenChange $open): RetriedHead
     {
         $parked = $this->handedBack->of($project, $open->id->value, $open->head->hash) ?? throw ReviewRetryRefused::headInWork($open);
@@ -81,7 +101,7 @@ final readonly class ParkedHeads
             // First, because a head without a round has the ledger read before the first write, and SQLite then refuses at once instead of waiting for another writer.
             SqliteWriteLock::takeFirst($this->entities->getConnection(), 'watcher_pending_head', 'head');
 
-            // Dropped, because the start would hold an earlier ask for a review against the verdict the failed boot withdrew, and start nothing.
+            // Dropped, because the asked boot replaces an earlier ask for a review, and the start would hold that one against a verdict this ask already looked past.
             if ($stored instanceof StartedRound) {
                 $this->rounds->dropRetry($stored);
             }

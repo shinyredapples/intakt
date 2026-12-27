@@ -14,6 +14,7 @@ final readonly class HeadVerdict
     private function __construct(
         public bool $published,
         public ?HeadStatus $status,
+        private bool $withdrawn = false,
     ) {
     }
 
@@ -27,10 +28,22 @@ final readonly class HeadVerdict
         return new self(true, $status);
     }
 
+    // Published all the same, because the forge shows a status on the head, but no review's judgement of it: Intakt took the round's verdicts back.
+    public static function withdrawn(?HeadStatus $status): self
+    {
+        return new self(true, $status, withdrawn: true);
+    }
+
     // An error is the review's own failure and no judgement of the head, so it is the one published status a retry may replace.
     public function allowsRetry(): bool
     {
         return !$this->published || HeadStatus::Error === $this->status;
+    }
+
+    // Wider than allowsRetry(), because a head that fails its boot after the ask has its round withdrawn with a published failure, and that answers no ask; only a verdict that still stands does.
+    public function leavesAnAskedRetryOpen(): bool
+    {
+        return $this->withdrawn || $this->allowsRetry();
     }
 
     public function describe(): string

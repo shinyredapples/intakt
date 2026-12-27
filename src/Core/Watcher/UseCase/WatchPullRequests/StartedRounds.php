@@ -246,14 +246,14 @@ final readonly class StartedRounds
         return $start();
     }
 
-    // Decided again inside the start, which for an admitted head runs while the change's publications are held, because a verdict published since the retry was asked must keep its round, also when the head moved away and returned since; the ask is then dropped, so the head is not asked again.
+    // Decided again inside the start, which for an admitted head runs while the change's publications are held, because a verdict published since the retry was asked must keep its round, also when the head moved away and returned since; the ask is then dropped, so the head is not asked again. A verdict withdrawn since keeps the ask, because the failed boot that withdrew it promised another one, and dropping the ask would leave the head without a review.
     private function retryRefused(?StartedRound $stored): bool
     {
         if (true !== $stored?->retryWasRequested()) {
             return false;
         }
 
-        if (true === $this->retries?->verdictAt($stored->project(), $stored->change(), new CommitId($stored->head()))->allowsRetry()) {
+        if (true === $this->retries?->verdictAt($stored->project(), $stored->change(), new CommitId($stored->head()))->leavesAnAskedRetryOpen()) {
             return false;
         }
 
