@@ -1199,7 +1199,7 @@ The first published round of exactly that head decides, in the order of `ofEvery
 
 `HeadVerdict::leavesAnAskedRetryOpen()` is also true when the deciding round's verdicts were withdrawn (`verdicts_stale`). It serves a retry asked before that withdrawal (issue #6132). The mark alone decides, whatever withdrew the round and whether or not the withdrawal's `failure` is published yet: the mark is never taken back, and the round publishes nothing but the withdrawal after it. A verdict a later round publishes is not withdrawn, so it ends the ask.
 
-The watcher's `intakt:review:retry` asks `allowsRetry()` before it marks the head's round. `StartedRounds` asks `leavesAnAskedRetryOpen()` inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
+The watcher's `intakt:review:retry` asks `allowsRetry()` before it marks the head's round. `StartedRounds` asks `leavesAnAskedRetryOpen()` inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). The command asks it too: before its tick for a request already on the row, and after the tick to say that a verdict stopped the round. Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
 
 ## A closed pull request
 

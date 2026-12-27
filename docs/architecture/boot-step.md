@@ -140,7 +140,7 @@ The promise counts against the same budget. A head whose retries ran out is ther
 
 A head that still waits for a boot retry (`BootRetries` answers `Owed`: an earlier ask, or a retry Intakt promised itself) gets no second ask. The command only makes it due and runs the tick, and the retry keeps its time. It never sets `retry_requested`.
 
-That flag may be set already: someone asked for a [review retry](forge-contract.md#retrying-a-review), and the boot before the fresh round met a refused download (issue #6132). The failed boot then withdraws the old round, which publishes a `failure`. The flag outlives that withdrawal, so the promised boot, once it passes, starts one fresh round. Only a published verdict that is not withdrawn ends the ask, and the command, run again meanwhile, refuses with it.
+That flag may be set already: someone asked for a [review retry](forge-contract.md#retrying-a-review), and the boot before the fresh round met a refused download (issue #6132). The failed boot then withdraws the old round, which publishes a `failure`. The flag outlives that withdrawal, so the promised boot, once it passes, starts one fresh round. Only a published verdict that still stands, other than `error`, stops the round. The command refuses with it during the wait and after the promised boot, because the flag then stays on the withdrawn round.
 
 `HeadLocks::whileFree()` writes the ask under the lock a tick holds while it settles the head. Otherwise a tick that boots the head right then would write its hand-back after the ask and end it. A lock that is taken refuses the command.
 
@@ -199,7 +199,7 @@ Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both s
 The one exception is a green head with no matching admission this tick (`SettleHead::waitsForAdmission()`). It is not booted when it holds no approval to lose; the gate then runs once the lane admits it, before its round starts. `StartedRounds::canWaitForAdmission()` says so when the pull request owes no withdrawal and one of these holds for the project, change and commit:
 
 - **No stored round.** A stale or ended round counts as stored.
-- **A requested [review retry](forge-contract.md#retrying-a-review)** on a stored round that is over, ended or stale (`StartedRound::waitsToBeRetried()`, issue #6003). A retry is refused while a published verdict stands, so no approval waits with it. The request stays stored until the lane admits the head, for example while it conflicts with main.
+- **A requested [review retry](forge-contract.md#retrying-a-review)** on a stored round that is over, ended or stale (`StartedRound::waitsToBeRetried()`, issue #6003). A retry is refused while a published verdict stands, so no approval of that round waits with it. The request stays stored until the lane admits the head, for example while it conflicts with main.
 
 A green head that is owed a [boot retry](#the-boot-retries) waits for its admission the same way, also over a withdrawn round. When its boot passes but no round can start (the slots filled meanwhile), the retry stays owed and the head boots again at its next admission.
 
