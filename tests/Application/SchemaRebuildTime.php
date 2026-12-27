@@ -13,7 +13,7 @@ final readonly class SchemaRebuildTime
     /**
      * @param resource $diagnostics
      */
-    public function __construct(private string $file, private mixed $diagnostics = STDERR)
+    public function __construct(public string $file, private mixed $diagnostics = STDERR)
     {
     }
 

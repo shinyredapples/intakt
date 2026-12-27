@@ -213,7 +213,7 @@ async() {
 
 # The watcher last, because a worker asks its receivers in this order: a tick that outlasts its minute and ends the process is due again at once, and would keep every receiver after it waiting forever (#6115).
 scheduler_watcher() {
-    exec php bin/console messenger:consume scheduler_retention scheduler_landing scheduler_blocker_stalls scheduler_stranded_claims scheduler_main_check scheduler_watcher --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
+    exec php bin/console messenger:consume scheduler_retention scheduler_landing scheduler_blocker_stalls scheduler_stranded_claims scheduler_main_check scheduler_catch_up scheduler_watcher --memory-limit="${WORKER_MEMORY_CEILING_MB}M" --time-limit=3600 --quiet
 }
 
 # Its own consumer, because a watcher tick can take longer than the resume poll's five seconds and would hold back the resume of steps an outage interrupted.

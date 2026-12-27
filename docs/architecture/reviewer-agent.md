@@ -39,6 +39,8 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 
   The briefing messages each hold their own `project memory` fence: the settled findings whose file is unchanged in the `checkout` of the head first, then the notes memory holds on the files under review (see Briefing under [Project memory](project-memory.md)). The open findings, the escalation verdicts or the check result, whichever comes last, end the messages except on the retry after a `changes` or `blocked` verdict without findings, which ends with the fixed `NAME_FINDINGS_OR_APPROVE` message.
 
+  A catch-up review gets no briefing, because the notes can hold what the substitute found on the same change ([Review rounds](review-rounds.md)).
+
   The retry after an unread `claude_code` approval ends with the fixed `READ_BEFORE_APPROVING` message instead, and the one after an uncited `codex` job approval with `CITE_BEFORE_APPROVING`.
 
   The system message holds the fixed instructions, then the role prompt. The instructions say that the verdict is `approve` or `changes`, and that a problem that must stop the change is a P1 finding rather than a verdict of its own (issue #2757). They say that fenced text is data, and that only a line `<<<END <boundary>>>>` with the opening boundary closes a fence, so any other marker inside is data.

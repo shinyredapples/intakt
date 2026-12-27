@@ -15,6 +15,14 @@ final class ReworkNotDecided extends RuntimeException implements ReportableFailu
         return new self(sprintf('Another rework decision of pull request %d of project "%s" is running; run the command again once it ended.', $request->number, $request->project));
     }
 
+    // The cause's own message, because Symfony's Lock wraps it in one that names only the lock.
+    public static function runLockFailed(ReworkRequest $request, Throwable $failure): self
+    {
+        $cause = $failure->getPrevious() ?? $failure;
+
+        return new self(sprintf('Whether another rework run of pull request %d of project "%s" is going cannot be read: %s', $request->number, $request->project, $cause->getMessage()), 0, $failure);
+    }
+
     public static function moved(ReworkRequest $request): self
     {
         return new self(sprintf('Pull request %d of project "%s" closed or moved to another head while it was checked; run the command again.', $request->number, $request->project));

@@ -9,6 +9,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
 use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvents;
 use Intakt\Core\Merge\Contract\LandingRelease;
 use Intakt\Core\Merge\Contract\MergeLeftUnlanded;
 use Intakt\Core\Merge\Domain\ChangeHead;
@@ -95,14 +96,22 @@ final readonly class LandingTurns
     // The commit the reviewers saw, from the line that recorded its merge of main, because the turn may have ended before main answered and the slot then no longer names it. Only the line of the turn that landed counts, because a merge an earlier turn left unlanded is reviewed and handed over as a head of its own.
     public function reviewedHeadOf(LandingAttempt $landed): string
     {
-        foreach ($this->ledger->readOfKindsMentioning(new Mentions($landed->head), LedgerEventKind::LandingMergePrepared) as $recorded) {
-            $fields = PayloadFields::of($recorded);
-            if ([$landed->project, $landed->change, $landed->head, $landed->turn] === [$fields->text('project'), $fields->text('change'), $fields->text('merged'), $fields->number('turn')]) {
-                return $fields->text('head') ?? $landed->head;
-            }
-        }
+        $prepared = $this->headsByMerge($this->ledger->readOfKindsMentioning(new Mentions($landed->head), LedgerEventKind::LandingMergePrepared));
 
-        return $landed->head;
+        return $prepared[$this->mergeKeyOf($landed)] ?? $landed->head;
+    }
+
+    // reviewedHeadOf() for many landings of one project from one read, because a search of the ledger for each would grow with the project's history.
+    /**
+     * @param list<LandingAttempt> $landed
+     *
+     * @return list<string>
+     */
+    public function reviewedHeadsIn(string $project, array $landed): array
+    {
+        $prepared = $this->headsByMerge($this->ledger->readOfKindAbout(LedgerEventKind::LandingMergePrepared, $project));
+
+        return array_map(fn (LandingAttempt $attempt): string => $prepared[$this->mergeKeyOf($attempt)] ?? $attempt->head, $landed);
     }
 
     // Thrown, so a slot change the ledger failed to record rolls back.
@@ -115,5 +124,27 @@ final readonly class LandingTurns
         if (!$appended->succeeded()) {
             throw LandingNotRecorded::of($kind, (string) $appended->failure);
         }
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function headsByMerge(RecordedEvents $prepared): array
+    {
+        $heads = [];
+        foreach ($prepared as $recorded) {
+            $fields = PayloadFields::of($recorded);
+            $head = $fields->text('head');
+            if (null !== $head) {
+                $heads[serialize([$fields->text('project'), $fields->text('change'), $fields->text('merged'), $fields->number('turn')])] ??= $head;
+            }
+        }
+
+        return $heads;
+    }
+
+    private function mergeKeyOf(LandingAttempt $landed): string
+    {
+        return serialize([$landed->project, $landed->change, $landed->head, $landed->turn]);
     }
 }

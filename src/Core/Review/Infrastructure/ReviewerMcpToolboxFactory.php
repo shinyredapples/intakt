@@ -21,10 +21,10 @@ final readonly class ReviewerMcpToolboxFactory
     ) {
     }
 
-    // Per request because the bearer credential names one round: that is how the server serves only the head under review.
+    // Per request because the bearer credential names one round or catch-up run: that is how the server serves only the change under review.
     public function create(ReviewRequest $request): ToolsOfRound
     {
-        $round = $request->conversation->round ?? throw new LogicException('A review over MCP needs the round whose head is under review.');
+        $round = $request->conversation->reads() ?? throw new LogicException('A review over MCP needs the round whose head is under review.');
 
         return new ToolsOfRound($this->tools, $this->http, $round);
     }
