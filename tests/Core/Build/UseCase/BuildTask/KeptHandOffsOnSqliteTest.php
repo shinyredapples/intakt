@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\KeptHandOffs;
@@ -26,7 +27,9 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
+use Symfony\AI\Agent\Bridge\Doctrine\DoctrineDbalMessageStore;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
+use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[Group('persistence')]
@@ -120,6 +123,25 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertFalse($this->connection->isTransactionActive());
     }
 
+    public function testAConversationTheRealStoreCannotReadIsLoggedAndOneItNoLongerHoldsLeavesTheNote(): void
+    {
+        $logger = new BufferingLogger();
+        $database = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $store = new DoctrineDbalMessageStore('conversation', $database);
+        $store->setup();
+        $handOffs = $this->loggingTo($logger, $store);
+        $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
+
+        foreach (['no JSON', '[]'] as $malformed) {
+            self::assertSame(1, $database->executeStatement('UPDATE conversation SET messages = ?', [$malformed]));
+            self::assertNull($handOffs->of($this->buildRun()));
+        }
+
+        self::assertCount(2, $logger->cleanLogs());
+        $database->executeStatement('DELETE FROM conversation');
+        self::assertSame('', $handOffs->of($this->buildRun())?->conversation);
+    }
+
     protected function setUp(): void
     {
         self::bootKernel();
@@ -131,12 +153,12 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         $this->handOffs = $this->loggingTo(new NullLogger());
     }
 
-    private function loggingTo(LoggerInterface $logger): KeptHandOffs
+    private function loggingTo(LoggerInterface $logger, ?MessageStoreInterface $conversations = null): KeptHandOffs
     {
         $redactor = self::createStub(Redactor::class);
         $redactor->method('redact')->willReturnCallback(static fn (string $text): string => new Redaction()->redact($text));
 
-        return new KeptHandOffs(new StoredHandOffNotes($this->connection), $this->conversations, $redactor, $logger);
+        return new KeptHandOffs(new StoredHandOffNotes($this->connection), $conversations ?? $this->conversations, $redactor, $logger);
     }
 
     private function buildRun(string $project = 'acme', int $task = 42): BuildRun

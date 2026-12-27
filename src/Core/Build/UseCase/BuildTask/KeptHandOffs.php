@@ -14,10 +14,13 @@ use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Finding;
 use Psr\Log\LoggerInterface;
+use Symfony\AI\Agent\Exception\ExceptionInterface as ConversationFailure;
 use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
+use Symfony\AI\Platform\Exception\ExceptionInterface as MessageFailure;
 use Symfony\AI\Platform\Message\AssistantMessage;
 use Symfony\AI\Platform\Message\Content\Text;
 use Symfony\AI\Platform\Message\MessageBag;
+use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerFailure;
 use Symfony\Component\Uid\UuidV7;
 
 // Stored and not only handed on, because a build that finds no other free account ends here and a later run of the task continues it.
@@ -33,7 +36,7 @@ final readonly class KeptHandOffs
 
     public function of(BuildRun $run): ?HandOff
     {
-        return $this->unlessTheDatabaseFails($run, function () use ($run): ?HandOff {
+        return $this->unlessAStoreFails($run, function () use ($run): ?HandOff {
             $note = $this->notes->of($run->project, $run->task);
 
             return $note instanceof HandOffNote ? new HandOff($note->text, $this->saidIn($note->conversation)) : null;
@@ -46,7 +49,7 @@ final readonly class KeptHandOffs
         // Redacted like every stored text, because the session could repeat what it read in a file.
         $handOff = new HandOff($this->noteOf($run, $branch, $stopped), $this->redactor->redact($stopped->limit->conversation ?? ''));
 
-        $this->unlessTheDatabaseFails($run, function () use ($run, $handOff): null {
+        $this->unlessAStoreFails($run, function () use ($run, $handOff): null {
             $this->store($run, $handOff);
 
             return null;
@@ -58,11 +61,30 @@ final readonly class KeptHandOffs
     // Once a build finished its work, because the note then no longer says where the task stands.
     public function drop(BuildRun $run): void
     {
-        $this->unlessTheDatabaseFails($run, function () use ($run): null {
+        $this->unlessAStoreFails($run, function () use ($run): null {
             $this->notes->drop($run->project, $run->task);
 
             return null;
         });
+    }
+
+    // Logged and not thrown, also for a conversation that no longer reads, because the note only helps the next session while a build that already ran must not be lost for it.
+    /**
+     * @template T
+     *
+     * @param Closure(): T $step
+     *
+     * @return T|null
+     */
+    private function unlessAStoreFails(BuildRun $run, Closure $step): mixed
+    {
+        try {
+            return $step();
+        } catch (Exception|ConversationFailure|MessageFailure|SerializerFailure $failure) {
+            $this->logger->error('The hand-off note of task {task} of project {project} could not be read or written, so its build goes on without it.', ['task' => $run->task, 'project' => $run->project, 'exception' => $failure]);
+
+            return null;
+        }
     }
 
     private function saidIn(UuidV7 $conversation): string
@@ -74,25 +96,6 @@ final readonly class KeptHandOffs
         }
 
         return implode("\n\n", $texts);
-    }
-
-    // Logged and not thrown, because the note only helps the next session while a build that already ran must not be lost for it.
-    /**
-     * @template T
-     *
-     * @param Closure(): T $step
-     *
-     * @return T|null
-     */
-    private function unlessTheDatabaseFails(BuildRun $run, Closure $step): mixed
-    {
-        try {
-            return $step();
-        } catch (Exception $failure) {
-            $this->logger->error('The hand-off note of task {task} of project {project} could not be read or written, so its build goes on without it.', ['task' => $run->task, 'project' => $run->project, 'exception' => $failure]);
-
-            return null;
-        }
     }
 
     // Only what Intakt itself knows, so nothing the stopped session wrote can pass for Intakt's word.

@@ -2263,6 +2263,19 @@ final class BuildTaskTest extends TestCase
         self::assertNotNull(array_last($this->stepsIn($ledger))['usage'] ?? null);
     }
 
+    public function testANextSessionThatIsStoppedAndFailsAtItsEndNamesItsStopCauseInTheFailedRow(): void
+    {
+        $this->logins = $this->loginsOf('default', 'team');
+        $failure = JobEventNotRecorded::for('job_ended', 'the database is locked');
+        $this->runner = $this->limitedBefore($this->runnerThatStopsAndFails(BuildStopCause::NoProgress, $failure));
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: '.$failure->getMessage(), $outcome->failure);
+        self::assertSame(BuildStopCause::NoProgress->value, array_last($this->stepsIn($ledger))['stop_cause'] ?? null);
+    }
+
     public function testABuildIsPushedAlsoWhenTheHandOffNotesCannotBeReadOrWritten(): void
     {
         $ledger = new InMemoryLedger();

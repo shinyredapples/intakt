@@ -56,7 +56,8 @@ final readonly class BuildJobOutcome
     {
         return match (true) {
             $this->built() => null,
-            $this->stoppedAtALimit() => self::AT_A_LIMIT.(null === $this->notHandedOn ? '' : ', and its work could not be handed on: '.$this->notHandedOn),
+            // The second also for a next session with a stop cause of its own, because the run still stands where the limit stopped it.
+            $this->stoppedAtALimit(), null !== $this->notHandedOn => self::AT_A_LIMIT.(null === $this->notHandedOn ? '' : ', and its work could not be handed on: '.$this->notHandedOn),
             default => $this->verdict->reason(),
         };
     }
