@@ -38,7 +38,7 @@ On a large ledger one watcher tick can take longer than its interval and pass th
 
 - **The watcher comes last:** Messenger asks the receivers in the order of the command line, and starts at the first again after a receiver had messages. So a new process first runs every other task that is due, and then one watcher tick. A due task waits for the tick that is running, not for all that follow. Only a process still below its ceiling looks at every project before it asks the other receivers again.
 - **Projects take turns:** a watcher message names no project. When it is sent, `ProjectTurns` picks the project after the last one, which it keeps under `watcher_last_project` in the same pool. With a fixed project per message, an overdue schedule would begin with the first project in every process, and the second would never be looked at.
-- **A turn that cannot be kept is an error:** when the pool refuses `watcher_last_project`, `ProjectTurnNotKept` names the project and ends the consumer before the look. Going on would give every look to that one project. The other tasks that are due still run first in the next process, and the watcher tries again there.
+- **A turn that cannot be kept is an error:** when the pool refuses `watcher_last_project`, `ProjectTurnNotKept` names the project and ends the consumer before the look. Going on would give every look to that one project. The other tasks still run when they are due, because the watcher comes last, and the watcher tries again with its next message.
 
 A tick that takes longer than a minute still makes the looks at each project rarer than one a minute.
 
