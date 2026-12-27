@@ -124,7 +124,7 @@ final class EgressProxyTest extends TestCase
     {
         $dockerfile = (string) file_get_contents(self::IMAGE_DIRECTORY.'/Dockerfile');
 
-        self::assertMatchesRegularExpression('~^RUN install -d -m 0755 /usr/local/lib/intakt\n(?:#.*\n)*COPY --chmod=0644 login-gateway\.mjs /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
+        self::assertMatchesRegularExpression('~^RUN install -d -m 0755 /usr/local/lib/intakt\n(?:#.*\n)*COPY login-gateway\.mjs /usr/local/lib/intakt/login-gateway\.mjs\n(?:#.*\n)*RUN chmod 0755 /usr/local/bin/intakt-egress-proxy \\\\\n    && chmod 0644 /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
         self::assertMatchesRegularExpression('~^USER 13:13\n(?:#.*\n)*RUN test -r /usr/local/lib/intakt/login-gateway\.mjs$~m', $dockerfile);
     }
 
