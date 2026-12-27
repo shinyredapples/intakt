@@ -370,7 +370,7 @@ It exits 1 on a finding, naming the field, the line and only the repository and 
 
 ### Which changes run the gate tests
 
-The gate tests run only when the change since the merge base with `--base` touches the gate definitions (`config/gates/`, `bin/check`, `composer.json`, `composer.lock`, the two PHPUnit configs) or what the gate tests read (`tests/Gates/`, `.github/`, `docs/showcase/`, `HardenedGit` in `src/Core/Git/Contract/` with the five classes it uses, and the scripts the gate tests or gates read or run: `bin/check-result`, `bin/console`, `bin/highlights`, `bin/instance`, `bin/probe`), committed or not. With no base found, or on the base itself (a full push run on main), they always run.
+The gate tests run only when the change since the merge base with `--base` touches the gate definitions (`config/gates/`, `bin/check`, `composer.json`, `composer.lock`, the two PHPUnit configs) or what the gate tests read (`tests/Gates/`, `.github/`, `docs/showcase/`, `HardenedGit` in `src/Core/Git/Contract/` with the classes it uses, and the scripts gate tests or gates read or run: `bin/check-result`, `bin/console`, `bin/highlights`, `bin/instance`, `bin/probe`), committed or not. With no base found, or on the base itself (a full push run on main), they always run.
 
 - A listed script matches only its own path: `bin/instance-report` is not `bin/instance`, and a change to `bin/check-result` is none to `bin/check`. A folder and the other entries match as a prefix.
 - Adding, deleting or renaming a file under `bin/` runs them, because the guard below reads which scripts exist. A rename counts as both of its paths, since the scope does not detect renames. An edit to the content or mode of an unlisted script that exists on both sides skips them.
