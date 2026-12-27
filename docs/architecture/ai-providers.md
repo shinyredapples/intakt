@@ -140,7 +140,7 @@ Both exceptions are caught.
 
 **An account a call may not go to** (#6145). A call whose options hold a `Contract\AccountChoice` never goes to its `except`, an account key. `AccountFailoverPlatform::invoke()` runs such a call over `without(except)`, so the ranking, the waits and the failover leave that account out. With no other account it throws `EveryAccountCoolingDown` with the longest wait before anything is sent, and records no pick, because nothing was ranked.
 
-`AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `AccountLogins::claudeCode()` and `codex()` take the same key for a review job. Only a [catch-up review](review-rounds.md) sets it.
+`AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `AccountLogins::claudeCode()` and `codex()` take the same key for a review job. `TierInvoker::answering()` and `secondsUntilFree()` take it too, so a model free only on that account is judged out and a pinned fallback another account can serve is chosen. Only a [catch-up review](review-rounds.md) sets it.
 
 **Cooldowns and failover.** `AccountFailoverPlatform::invoke()` reads once per account when its cooldown ends: `Contract\AccountCooldowns::freeAt()`, and for a model id that pins a router provider the later of that and the pin's own end (see "Pinned provider cooldowns" below). It ranks every account once through `Budget\Contract\AccountRanking::rank()`, drops the ones with a cooldown and sends only to the rest, in the ranking's order.
 
