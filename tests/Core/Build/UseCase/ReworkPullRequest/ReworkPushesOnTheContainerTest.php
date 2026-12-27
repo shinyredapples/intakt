@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 
+use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Build\Contract\IssueOfChange;
 use Intakt\Core\Build\Contract\ParkedQuestions;
@@ -21,6 +22,10 @@ use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
 use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
+use Intakt\Core\Job\Contract\JobResult;
+use Intakt\Core\Job\Contract\JobRunner;
+use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Lanes\UseCase\QueuePushedHead\SizePushedHead;
@@ -37,16 +42,19 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\LocalOpenChanges;
+use Intakt\Tests\Core\Build\ReadingDuringJobRunner;
 use Intakt\Tests\Core\Build\RecordedMainBranch;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Plugin\GitHubForge\RecordedOwnerDecisions;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\SecondProcess;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
@@ -55,6 +63,7 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Process\Process;
+use Throwable;
 
 // The whole command on the container with SQLite, the scripted runner and a local git remote, so the real wiring takes a sent-back head to a new head; key and mirrors are the test's own, so nothing goes under var.
 #[Group('persistence')]
@@ -73,6 +82,12 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
 {
     private const string CHANGE = 'https://github.com/acme/widgets/pull/10';
     private const string NEEDS_OUTSIDE = "feat(widgets): add the thing\n\nNeeds outside change: a release of the tool the builds run on\n";
+    private const string ALREADY_RUNNING = "rework refused (already_running): a rework run of the head of pull request 10 is still going, so no second one starts\n";
+    private const string BUILDING = 'building';
+    private const string BUILD_ON = 'build on';
+
+    // A minute, because the steps before the build job, or a whole second request, can outlast the default wait on a busy machine.
+    private const float SECONDS_TO_BUILD = 60.0;
     private const array IDENTITY = ['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com'];
 
     // The build's tier on Claude Code, because a build job runs only there; no `github` entry, so the local remote is the project's remote.
@@ -336,6 +351,58 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         self::assertSame([$steps, 0, $pushed], [count([...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]), count([...$this->ledger()->readOfKind(LedgerEventKind::ReworkHeld)]), $this->onTheRemote('rev-parse', 'feat/10')]);
     }
 
+    public function testASecondRequestWhileTheFirstBuildsIsRefusedSoOneRunIsCountedAndOneBuildStarts(): void
+    {
+        $first = $this->reworkInAnotherProcess();
+
+        try {
+            $first->waitFor(self::BUILDING, self::SECONDS_TO_BUILD);
+            $second = $this->rework('second-clone');
+            $first->mark(self::BUILD_ON);
+            $first->waitForItsEndAtMost(self::SECONDS_TO_BUILD);
+        } catch (Throwable $failure) {
+            $first->abandon();
+
+            throw $failure;
+        }
+
+        self::assertSame([Command::FAILURE, self::ALREADY_RUNNING], [$second->getStatusCode(), $second->getDisplay()]);
+        $built = $first->outcome();
+        self::assertStringStartsWith("rework accepted: run 1 of 3\n", $built);
+        self::assertStringEndsWith("rework pushed: the new head is on feat/10, the branch of pull request 10\n", $built);
+        self::assertSame('1', PayloadFields::of($this->only(LedgerEventKind::ReworkAccepted))->text('run'));
+        self::assertSame('already_running', PayloadFields::of($this->only(LedgerEventKind::ReworkRefused))->text('reason'));
+        self::assertSame(1, $this->startedBuilds());
+    }
+
+    // A command the first run started still lives when the retry comes, because a git command can outlive its killed run and must not keep the head taken.
+    public function testAfterThatProcessIsKilledTheNextRequestIsAcceptedThoughACommandItStartedStillRuns(): void
+    {
+        $first = $this->reworkInAnotherProcess();
+
+        try {
+            $first->waitFor(self::BUILDING, self::SECONDS_TO_BUILD);
+            $refused = $this->rework('second-clone');
+        } finally {
+            $first->abandon();
+        }
+
+        $command = $this->pidIn($this->folder.'/command.pid');
+
+        try {
+            $commandAlive = posix_kill($command, 0);
+            $retried = $this->rework('third-clone');
+        } finally {
+            posix_kill($command, SIGKILL);
+        }
+
+        self::assertSame(self::ALREADY_RUNNING, $refused->getDisplay());
+        self::assertTrue($commandAlive);
+        self::assertSame(Command::SUCCESS, $retried->getStatusCode(), $retried->getDisplay());
+        self::assertStringStartsWith("rework accepted: run 2 of 3\n", $retried->getDisplay());
+        self::assertSame(2, $this->startedBuilds());
+    }
+
     public static function tearDownAfterClass(): void
     {
         self::compiledContainers()->remove();
@@ -478,6 +545,68 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
         $tester->execute(['project' => 'acme', 'number' => '10', '--remote' => $this->remote->path, '--directory' => $this->folder.'/'.$clone, '--image' => 'intakt-job-acme:1'], ['verbosity' => $verbosity]);
 
         return $tester;
+    }
+
+    // The first run in a process of its own, stopped inside its build job until it is told to build on, because only that forces the second request into a build that is still going.
+    private function reworkInAnotherProcess(): SecondProcess
+    {
+        $entities = self::getContainer()->get('doctrine.orm.entity_manager');
+        self::assertInstanceOf(EntityManagerInterface::class, $entities);
+        // Closed before the fork, so each process opens a connection of its own instead of sharing one.
+        $entities->getConnection()->close();
+
+        return SecondProcess::forked(function (SecondProcess $process): string {
+            self::getContainer()->set(ReadingDuringJobRunner::class, $this->stoppedInTheBuildJob(function () use ($process): void {
+                $command = new Process([PHP_BINARY, '-r', 'sleep(120);']);
+                $command->start();
+                new Filesystem()->dumpFile($this->folder.'/command.pid', (string) ($command->getPid() ?? throw new RuntimeException('The command of the first run did not start.')));
+                $process->mark(self::BUILDING);
+                $process->waitFor(self::BUILD_ON, self::SECONDS_TO_BUILD);
+                $command->stop(0);
+            }));
+
+            return $this->rework('first-clone')->getDisplay();
+        });
+    }
+
+    // Checked before any signal is sent, because posix_kill() with 0 or a negative id signals a whole process group, the test runner included.
+    private function pidIn(string $file): int
+    {
+        $pid = is_file($file) ? file_get_contents($file) : false;
+
+        if (false === $pid || 1 !== preg_match('/^[1-9]\d*$/D', $pid)) {
+            self::fail(sprintf('The file "%s" holds no process id.', $file));
+        }
+
+        return (int) $pid;
+    }
+
+    /**
+     * @param Closure(): void $stop
+     */
+    private function stoppedInTheBuildJob(Closure $stop): JobRunner
+    {
+        return new readonly class($stop, new ScriptedJobRunner($this->folder.'/output')) implements JobRunner {
+            public function __construct(private Closure $stop, private JobRunner $jobs)
+            {
+            }
+
+            public function run(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
+            {
+                ($this->stop)();
+
+                return $this->jobs->run($spec, $watcher);
+            }
+        };
+    }
+
+    // The passed task steps after the first build's own run, because every build that starts records one.
+    private function startedBuilds(): int
+    {
+        return count(array_filter(
+            array_map(PayloadFields::of(...), [...$this->ledger()->readOfKind(LedgerEventKind::BuildStepEnded)]),
+            static fn (PayloadFields $fields): bool => ['task', 'passed'] === [$fields->text('step'), $fields->text('outcome')],
+        ));
     }
 
     // The opening row a later push of this install records, because the local forge lists a pull request at the head of its newest one.

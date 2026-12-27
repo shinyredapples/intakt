@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Contract;
 
+use Closure;
 use Symfony\AI\Platform\Contract\JsonSchema\Attribute\Schema;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 use Symfony\Component\Serializer\Attribute\Ignore;
@@ -179,6 +180,26 @@ final readonly class Finding
     public function withId(string $id): self
     {
         return clone ($this, ['id' => $id]);
+    }
+
+    // Every text of the model, one by one, because a redaction of the encoded finding could run past a value's closing quote.
+    /**
+     * @param Closure(string): string $redact
+     */
+    public function redactedWith(Closure $redact): self
+    {
+        $redacted = static fn (?string $text): ?string => null === $text ? null : $redact($text);
+
+        return clone ($this, [
+            'id' => $redact($this->id),
+            'file' => $redacted($this->file),
+            'symbol' => $redacted($this->symbol),
+            'text' => $redact($this->text),
+            'requirement' => $redacted($this->requirement),
+            'evidence' => $this->evidence instanceof Evidence ? new Evidence($redact($this->evidence->probe), $redact($this->evidence->output)) : null,
+            'title' => $redacted($this->title),
+            'search_target' => $this->search_target instanceof SearchTarget ? new SearchTarget($this->search_target->kind, $redact($this->search_target->value)) : null,
+        ]);
     }
 
     // One home for how a prompt lists a finding, so the reviewer's open findings and the builder's act list read alike.

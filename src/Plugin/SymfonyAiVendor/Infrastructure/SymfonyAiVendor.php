@@ -335,13 +335,13 @@ final readonly class SymfonyAiVendor implements Vendor
      */
     private function serverOptions(ResolvedModel $answering, ReviewRequest $request): array
     {
-        $round = $request->conversation->round;
+        $reads = $request->conversation->reads();
 
-        if ($answering->provider->readsTheCheckout() || !$round instanceof Uuid) {
+        if ($answering->provider->readsTheCheckout() || !$reads instanceof Uuid) {
             return [];
         }
 
-        return [ReviewServerAccess::OPTION => $this->servers->forRound($round)];
+        return [ReviewServerAccess::OPTION => $this->servers->forRound($reads)];
     }
 
     // Only a subscription CLI keeps a session it can resume; any other provider starts afresh, so a review is never continued on another vendor's session.
