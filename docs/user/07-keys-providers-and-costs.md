@@ -79,7 +79,7 @@ When a provider limits a call, the account that made it cools down until the res
 
 Before the answer's first chunk, the call moves at once to the same provider's next ranked account; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts like the reviewer's own. With all out, the review ends blocked; with none, the reviewer waits out the reset.
+With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A Codex account without its login file never counts as free. A substitute's verdict counts like the reviewer's own. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 
 The ledger names a fallback and the model it replaced ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 

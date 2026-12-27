@@ -536,6 +536,25 @@ final class ProjectTiersTest extends KernelTestCase
         self::assertArrayNotHasKey('codex', $this->parameterList($container, AiServices::DISABLED_PROVIDERS));
     }
 
+    // Account names no install uses, because the container reads the kept logins of the checkout itself.
+    public function testATierOnCodexAccountsWithoutAKeptLoginIsAnsweredByItsSubstitute(): void
+    {
+        file_put_contents($this->file, <<<'YAML'
+            codex: { model: gpt-6.2-sol, effort: high }
+            accounts:
+                codex: [nologin, nologin_either]
+            projects:
+                alpha-one:
+                    tiers:
+                        strong: { provider: codex, model: gpt-6.2-sol, substitutes: [{ provider: anthropic, model: big }] }
+            YAML);
+        $tiers = $this->bootedContainer()->get(TierPlatform::class);
+        self::assertInstanceOf(TierPlatform::class, $tiers);
+        $this->emptyDatabase();
+
+        self::assertSame(Provider::Anthropic, $tiers->answering('alpha-one', Tier::Strong)->provider);
+    }
+
     public function testWithoutItsSectionCodexIsLeftOutWithoutADisabledMessage(): void
     {
         $container = $this->bootedContainer();

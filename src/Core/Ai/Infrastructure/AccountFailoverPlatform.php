@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AgentSession;
+use Intakt\Core\Ai\Contract\CodexLoginState;
 use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\KeyRejected;
@@ -57,6 +58,8 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         private PinnedProviderCooldowns $pinnedCooldowns,
         private AccountRanking $ranking,
         private AccountPicks $picks,
+        // Only for Codex, because another provider's account is listed here only once its variables are set, while a Codex login is a file the owner copies in later.
+        private ?CodexLoginState $codexLogins = null,
     ) {
         $this->modelWaits = new ModelWaits($provider, array_keys($platforms), $cooldowns, $pinnedCooldowns);
         $this->cooling = new CoolingAccounts($provider, $ranking);
@@ -89,6 +92,27 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         });
 
         return $answer;
+    }
+
+    // The same accounts EnvironmentAccountLogins::codex() picks among for a review job, because an account without a login never cools down and would keep a substitute out for as long as the others are spent (issue #6105). Null when no account has a login.
+    public function withUsableAccounts(): ?self
+    {
+        $logins = $this->codexLogins;
+        if (!$logins instanceof CodexLoginState) {
+            return $this;
+        }
+
+        $usable = array_filter($this->platforms, static fn (string $name): bool => $logins->hasLogin($name), ARRAY_FILTER_USE_KEY);
+        if ([] === $usable) {
+            return null;
+        }
+
+        return clone($this, ['platforms' => $usable, 'modelWaits' => new ModelWaits($this->provider, array_keys($usable), $this->cooldowns, $this->pinnedCooldowns)]);
+    }
+
+    public function isEveryAccountRejected(): bool
+    {
+        return $this->isEveryKeyRejected(new SendFailures());
     }
 
     // 0 while an account can take the model, else the wait invoke() would report, so tier selection never picks a model whose every account waits for its pin (issue #2860) or is left out by measured room. Records nothing, because a vendor also reads it after a started call.
@@ -223,7 +247,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     // Never for a provider whose every key is rejected, because the ledger lists only accounts a call could have used; checked here, because another call can reject the last key after the waits were read. Each cooldown end is the one the lookup read, because one counted from now could pass a ceiling that ends later.
     private function recordPick(RankedAccounts $decision, AccountWaits $read): void
     {
-        if ($this->isEveryKeyRejected(new SendFailures())) {
+        if ($this->isEveryAccountRejected()) {
             return;
         }
 

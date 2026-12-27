@@ -45,6 +45,8 @@ A job signs in with one credential: the login its request carries (`ReviewJobReq
 
 For `codex` the pick is among the enabled accounts with a kept login. `CodexLogins::handedOver()` refreshes the login and writes the read-only copy in the app, under the account's lock, as `handOver()` does, and the job gets the contents written under that lock, never the call home read again; the job never refreshes. A refresh refused with HTTP 401 takes the account out (`coolDownRejected()`), as in the app's own process.
 
+Tier selection counts the same accounts (#6105, [Capability tiers](capability-tiers.md)). When the only account with a login is spent, the substitute reviews, although another listed account without a login never cools down.
+
 An access token the backend expires early is refreshed by the app and the job run once more (Expired Codex token, below).
 
 A `claude_code` login is in no input, argument or variable of the job (#5975). `ReviewJob` puts it on the job's egress (`JobEgress::signedInWith()`), as a build does, so the job's proxy holds it and signs the CLI's requests in ([The login gateway](job-containers.md#the-login-gateway)). The CLI gets the gateway's address and a random pass that ends with the job.
@@ -445,7 +447,7 @@ For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in
 
 It also shows that a stopped job and one whose CLI exited with 0 carry the limit. `CodexCliAccountErrorsTest` covers the lost login, the model outside the plan and the type each gets with one account, a free second one and a limited second one.
 
-`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute. `JobReviewVendorTest` covers the settled usage and the thrown types.
+`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, a lost login with a substitute, and a spent account beside a listed one without a login, where the substitute reviews at the next delivery. `JobReviewVendorTest` covers the settled usage and the thrown types.
 
 For an expired token, `ReviewJobTest` shows that a `token_expired` 401 throws `CodexTokenExpired` and cools nothing, that another 401 still cools the account, and that an agent message quoting the expiry asks for no refresh. `ReviewJobAnswerTest` pins which messages count.
 

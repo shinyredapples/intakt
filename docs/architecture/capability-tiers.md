@@ -9,11 +9,17 @@ For each enabled provider, `Infrastructure\ProjectModelCatalog` adds to the AI B
 
 The service `Infrastructure\TierPlatform` implements the contract `Contract\TierInvoker`, which other modules use instead of the class, with three methods: `answering()`, `invoke()` and `secondsUntilFree(ResolvedModel)`, the plain read of a model's wait (`AccountFailoverPlatform::secondsUntilFree()`, which records nothing) that `AccountLimitedVendor` uses after a started call. `answering(project, tier)` chooses the `ResolvedModel` a call runs on (a resolution failure throws its `TierResolutionFailure`).
 
-A tier without substitutes (`TierResolver::hasSubstitutes()` false) resolves its own model through `resolve()`, so a disabled provider throws `TierProviderDisabled`; when every account of its provider cools down from a rejected key (`AccountCooldowns::isEveryAccountRejected()`) it throws `Contract\EveryKeyRejected`, an `AuthenticationException` naming only the provider, and when its provider is otherwise out it throws `EveryAccountCoolingDown`.
+A tier without substitutes (`TierResolver::hasSubstitutes()` false) resolves its own model through `resolve()`, so a disabled provider throws `TierProviderDisabled`; when every account of its provider cools down from a rejected key (`AccountFailoverPlatform::isEveryAccountRejected()`) it throws `Contract\EveryKeyRejected`, an `AuthenticationException` naming only the provider, and when its provider is otherwise out it throws `EveryAccountCoolingDown`.
 
 A tier with substitutes configured (true even when every substitute is on a disabled provider) takes its own model from `configured()` and returns the first whose provider can answer, in this order: the own model, its pinned fallbacks (below), then the other entries of `TierResolver::substitutes()` as listed. A provider can answer when it is not disabled (`isDisabled()`), not every account of it is rejected, and an account is free for that model.
 
 For an `AccountFailoverPlatform` that means neither the account's window nor its pinned router provider is cooling and the account ranking by measured room keeps it (`AccountFailoverPlatform::secondsUntilStart()` is zero, which lets the call start and records nothing there; a wait above zero records the refused pick, at most once per provider, see [AI providers](ai-providers.md)).
+
+**Only accounts a review job could use count** (#6105). For `codex` each of these reads goes over the listed accounts with a kept login (`AccountFailoverPlatform::withUsableAccounts()`, which asks `CodexLoginState::hasLogin()` each time), the same accounts `EnvironmentAccountLogins::codex()` picks among.
+
+So a listed account without a login, which never cools down, neither keeps a substitute out while the others are spent nor turns a rejection of every login into a wait. A provider none of whose accounts has a login counts as `disabled` for a tier with substitutes. A tier without substitutes keeps its own model then, and its call or review job fails.
+
+Tests: `tests/Core/Ai/Infrastructure/TierPlatformCodexLoginTest.php`, and `ProjectTiersTest.php` for the wiring in `config/packages/ai.php`.
 
 For any other platform `AccountCooldowns::secondsUntilAnAccountIsFree()` is zero. On the tier's own provider every model is judged by itself. A substitute there is a pinned fallback only when it is the same model on another router provider (`ResolvedModel::isTheSameModelAs()`: the same `owner/model` in the `owner/model:provider` form `PinnedProvider::tailOf()` reads, or the same id, never counting `?options`; `llama3:8b` and `llama3:70b`, or two `ft:` models, differ), such as `moonshotai/Kimi-K3.1-Pro:together` after `moonshotai/Kimi-K3.1-Pro:deepinfra`.
 
@@ -29,7 +35,7 @@ A switch to another provider is logged at info level (`Provider {own} is out, so
 
 A rejection lasts as long as the window that ran when it came; after that a later cooldown replaces it and is reported as a wait.
 
-The choice reads the configuration, the cooldowns and the accounts' measured room only, never a failed call, so a refused request cannot pick its reviewer. When none can answer it throws `Contract\EveryProviderOut` with a `Contract\ProviderOutage` per provider it tried, its own and the enabled substitutes, each with a fixed reason: `disabled`, `keys rejected`, or the wait (`for 60 s`); the message holds provider names and those reasons only.
+The choice reads the configuration, the kept Codex logins, the cooldowns and the accounts' measured room only, never a failed call, so a refused request cannot pick its reviewer. When none can answer it throws `Contract\EveryProviderOut` with a `Contract\ProviderOutage` per provider it tried, its own and the enabled substitutes, each with a fixed reason: `disabled`, `keys rejected`, or the wait (`for 60 s`); the message holds provider names and those reasons only.
 
 Both paths note the clock's instant right before the wait read. After a wait above zero they ask whether every account of the provider is limited for the model by a window saved no later than that instant (`AccountFailoverPlatform::isEveryAccountLimited()`, else `AccountCooldowns::isEveryAccountLimited()`). When it is, the wait is `EveryAccountCoolingDown::rateLimited()` or `ProviderOutage::rateLimited()`, with the same message and reason and `isRateLimited` true; otherwise `isRateLimited` stays false.
 
