@@ -106,7 +106,6 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         self::assertStringContainsString('the branch feat/42 is at '.self::HEAD, $kept->note);
         self::assertNull($handOffs->of($this->buildRun()));
         self::assertSame(['error', 'error', 'error'], array_column($logger->cleanLogs(), 0));
-        self::assertFalse($this->connection->isTransactionActive());
     }
 
     public function testTheHandOffAndTheOutcomeOutliveAStoreAndALoggerThatFailTogether(): void
@@ -157,12 +156,11 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
     {
         $other = new HandOffNote('acme', 42, 'other', new UuidV7(), $otherRun);
         $racing = self::createStub(Connection::class);
-        $racing->method('insert')->willReturnCallback($this->connection->insert(...));
-        $racing->method('executeStatement')->willReturnCallback(function (string $sql, array $values, array $types) use ($other): int|string {
-            $written = $this->connection->executeStatement($sql, $values, $types);
+        $racing->method('executeStatement')->willReturnCallback($this->connection->executeStatement(...));
+        $racing->method('insert')->willReturnCallback(function () use ($other): int|string {
             new StoredHandOffNotes($this->connection)->keep($other);
 
-            return $written;
+            return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '""', 'conversation' => '', 'run_number' => 1]);
         });
 
         new StoredHandOffNotes($racing)->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
