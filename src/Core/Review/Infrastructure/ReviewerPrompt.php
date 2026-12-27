@@ -179,7 +179,7 @@ final readonly class ReviewerPrompt
         ];
 
         // User messages of their own, never part of the system message, so the notes stay data under the instructions' fencing rule; none for the docs lane, whose session reads only the docs, the task and its own findings, and none for a catch-up review, because the notes can hold what the substitute found on this very change.
-        foreach ($docs || $conversation->catchUp instanceof Uuid ? [] :($this->memory?->briefingOn($brief, $checkout) ?? []) as $briefing) {
+        foreach ($docs || $conversation->catchUp instanceof Uuid ? [] : ($this->memory?->briefingOn($brief, $checkout) ?? []) as $briefing) {
             $messages[] = $briefing;
         }
 

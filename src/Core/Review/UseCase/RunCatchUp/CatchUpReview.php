@@ -115,7 +115,12 @@ final readonly class CatchUpReview
         return new ReviewRequest(
             $landed->checkout,
             new ReviewBrief(new ChangeUnderReview($round->project(), $round->task(), $diff), [], self::FIRST_ROUND),
-            new ReviewerConversation($reviewer->rolePrompt(), $landed->run, lane: $lane, catchUp: $landed->run),
+            new ReviewerConversation(
+                $reviewer->rolePrompt(),
+                $landed->run,
+                lane: $lane,
+                catchUp: $landed->run,
+            ),
             job: $this->jobs->ofLanded($reviewer, $landed->commits, $landed->run),
             substitution: Substitution::NotYet,
         );

@@ -135,6 +135,11 @@ final class ReviewerPromptDocsLaneTest extends TestCase
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Explain the cart.', self::DIFF), [], 1);
 
         // A checkout without the files of the diff, so nothing is settled and only the notes are briefed.
-        return $prompt->messagesFor(new ReviewerConversation('Read it as a newcomer.', new UuidV7(), lane: $lane, catchUp: $catchUp), $brief, new Checkout(__DIR__));
+        return $prompt->messagesFor(new ReviewerConversation(
+            'Read it as a newcomer.',
+            new UuidV7(),
+            lane: $lane,
+            catchUp: $catchUp,
+        ), $brief, new Checkout(__DIR__));
     }
 }
