@@ -7,7 +7,7 @@ namespace Intakt\Tests\Core\Dashboard\UseCase;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Merge\Contract\ChangeLanded;
-use Intakt\Core\Merge\Infrastructure\StoredLandedChanges;
+use Intakt\Core\Merge\Infrastructure\StoredCompletedLandings;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Evidence;
@@ -33,7 +33,7 @@ use Symfony\Component\DomCrawler\Crawler;
 // Scripted verdicts, the real landing job and the real page on one database, so each test reads what the owner would.
 #[Group('persistence')]
 #[CoversClass(StoredBudgetMerges::class)]
-#[CoversClass(StoredLandedChanges::class)]
+#[CoversClass(StoredCompletedLandings::class)]
 final class BudgetMergesPageTest extends WebTestCase
 {
     // Spelled as a forge may list it, because a round stores the address in lower case and the listing must still match it.

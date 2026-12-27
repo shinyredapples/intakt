@@ -5,11 +5,11 @@ declare(strict_types=1);
 namespace Intakt\Core\Merge\Infrastructure;
 
 use Intakt\Core\Merge\Contract\ChangeLanded;
-use Intakt\Core\Merge\Contract\LandedChanges;
+use Intakt\Core\Merge\Contract\CompletedLandings;
 use Intakt\Core\Merge\Domain\LandingAttempt;
 use Override;
 
-final readonly class StoredLandedChanges implements LandedChanges
+final readonly class StoredCompletedLandings implements CompletedLandings
 {
     public function __construct(
         private LandingAttempts $attempts,

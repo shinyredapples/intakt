@@ -10,7 +10,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Merge\Contract\ChangeLanded;
-use Intakt\Core\Merge\Contract\LandedChanges;
+use Intakt\Core\Merge\Contract\CompletedLandings;
 use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\LandedBudgetMerges;
@@ -29,7 +29,7 @@ final readonly class StoredBudgetMerges implements LandedBudgetMerges
         private LedgerPayloads $payloads,
         private EntityManagerInterface $entities,
         private LatestJudgedRounds $latestRounds,
-        private LandedChanges $landings,
+        private CompletedLandings $landings,
     ) {
     }
 
