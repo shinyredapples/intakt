@@ -22,6 +22,7 @@ final class LoginGatewayTest extends TestCase
     private const string PASS = 'pass-of-this-job';
     private const string SIGNED_IN = 'Authorization: Bearer '.self::PASS;
     private const array REJECTED = [':status' => '401'];
+    private const array LIMITED = ['anthropic-ratelimit-unified-reset' => '4102444800'];
 
     private string $folder;
 
@@ -327,6 +328,66 @@ final class LoginGatewayTest extends TestCase
         self::assertSame(21, substr_count($this->proxy->standardOutput(), "\n"));
     }
 
+    /**
+     * @param array<string, string> $refusal
+     * @param array{bool, bool}     $stands
+     */
+    #[TestWith([self::LIMITED, [true, false]], 'a limit')]
+    #[TestWith([self::REJECTED, [false, true]], 'a rejected login')]
+    public function testARefusalStandsUntilAMessageSentAfterItIsAnswered(array $refusal, array $stands): void
+    {
+        $older = $this->sentToBeAnsweredLast();
+        $this->limitTheAccount($refusal);
+        self::assertStringNotContainsString(' 200 OK', $this->answerTo('POST /v1/messages', self::SIGNED_IN));
+
+        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $this->releasedAnswer($older));
+        self::assertSame($stands, $this->standing());
+        self::assertSame(1, substr_count($this->proxy->standardOutput(), "\n"));
+
+        new Filesystem()->remove($this->folder.LocalEgressProxy::LIMITS);
+        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $this->answerTo('POST /v1/messages', self::SIGNED_IN));
+        self::assertSame([false, false], $this->standing());
+        self::assertSame(1, substr_count($this->proxy->standardOutput(), 'answers the account again'));
+    }
+
+    // The repeat writes no line of its own, but the vendor still refused after it took the older request.
+    /**
+     * @param array<string, string> $refusal
+     * @param array{bool, bool}     $stands
+     */
+    #[TestWith([self::LIMITED, [true, false]], 'a limit')]
+    #[TestWith([self::REJECTED, [false, true]], 'a rejected login')]
+    public function testAMessageSentBeforeARepeatedRefusalDoesNotEndIt(array $refusal, array $stands): void
+    {
+        $this->limitTheAccount($refusal);
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+        new Filesystem()->remove($this->folder.LocalEgressProxy::LIMITS);
+        $older = $this->sentToBeAnsweredLast();
+        $this->limitTheAccount($refusal);
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+
+        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $this->releasedAnswer($older));
+        self::assertSame($stands, $this->standing());
+    }
+
+    /**
+     * @param array<string, string> $older
+     * @param array<string, string> $refusal
+     * @param array{bool, bool}     $stands
+     */
+    #[TestWith([self::REJECTED, self::LIMITED, [true, false]], 'a rejection, then a limit')]
+    #[TestWith([self::LIMITED, self::REJECTED, [false, true]], 'a limit, then a rejection')]
+    public function testAnOlderRefusalThatArrivesLastDoesNotReplaceTheStandingOne(array $older, array $refusal, array $stands): void
+    {
+        $this->limitTheAccount($older);
+        $connection = $this->sentToBeAnsweredLast();
+        $this->limitTheAccount($refusal);
+        $this->answerTo('POST /v1/messages', self::SIGNED_IN);
+
+        self::assertStringStartsWith(sprintf('HTTP/1.1 %s ', $older[':status'] ?? '429'), $this->releasedAnswer($connection));
+        self::assertSame($stands, $this->standing());
+    }
+
     #[TestWith([self::PASS."\n"], 'no login')]
     #[TestWith(["\n".self::LOGIN."\n"], 'no pass')]
     #[TestWith([self::PASS."\n".self::LOGIN."\x01\n"], 'a login no header can hold')]
@@ -399,6 +460,42 @@ final class LoginGatewayTest extends TestCase
         return $connection;
     }
 
+    // Returns once the vendor has the request, so every request a test sends next is the newer one.
+    /**
+     * @return resource
+     */
+    private function sentToBeAnsweredLast()
+    {
+        $before = count($this->proxy->requests());
+        $connection = $this->sent('POST /v1/messages?older', 'Connection: close', self::SIGNED_IN);
+        self::assertCount($before + 1, $this->awaitedRequests($before + 1));
+
+        return $connection;
+    }
+
+    // Released by a token count, because its own answer says nothing about the account.
+    /**
+     * @param resource $connection
+     */
+    private function releasedAnswer($connection): string
+    {
+        $this->answerTo('POST /v1/messages/count_tokens?release', self::SIGNED_IN);
+        $answer = (string) stream_get_contents($connection);
+        fclose($connection);
+
+        return $answer;
+    }
+
+    /**
+     * @return array{bool, bool}
+     */
+    private function standing(): array
+    {
+        $log = $this->proxy->standardOutput();
+
+        return [new EgressLog()->limitIn($log) instanceof VendorLimit, new EgressLog()->rejectsTheLoginIn($log)];
+    }
+
     private function assertRefused(int $status, string $message, string $answer): void
     {
         self::assertStringStartsWith(sprintf('HTTP/1.1 %d ', $status), $answer);
@@ -435,11 +532,11 @@ final class LoginGatewayTest extends TestCase
     /**
      * @return list<string>
      */
-    private function awaitedRequests(): array
+    private function awaitedRequests(int $number = 1): array
     {
         $deadline = hrtime(true) + 20_000_000_000;
 
-        while ([] === $this->proxy->requests() && hrtime(true) < $deadline) {
+        while (count($this->proxy->requests()) < $number && hrtime(true) < $deadline) {
             usleep(10_000);
         }
 
