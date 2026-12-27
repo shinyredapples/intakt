@@ -34,7 +34,9 @@ final readonly class ProjectTurns
         $position = array_search($last->get(), $names, true);
         // Back to the first project, because the last one may no longer be watched.
         $next = $names[false === $position ? 0 : ($position + 1) % count($names)];
-        $this->checkpoints->save($last->set($next));
+        if (!$this->checkpoints->save($last->set($next))) {
+            throw ProjectTurnNotKept::of($next);
+        }
 
         return [new WatchPullRequests($next)];
     }

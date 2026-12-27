@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProjectTurnNotKept;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProjectTurns;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
@@ -12,9 +13,11 @@ use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Cache\CacheItemPoolInterface;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 #[CoversClass(ProjectTurns::class)]
+#[CoversClass(ProjectTurnNotKept::class)]
 #[UsesClass(WatchedProjects::class)]
 #[UsesClass(WatchPullRequests::class)]
 final class ProjectTurnsTest extends TestCase
@@ -50,6 +53,19 @@ final class ProjectTurnsTest extends TestCase
         self::assertSame([], $this->turnsOf()->next());
     }
 
+    public function testATurnThePoolRefusesToKeepIsAFailureThatNamesTheProjectInsteadOfALook(): void
+    {
+        $this->turnsIn($this->turnsOf('alpha', 'beta', 'gamma'), 1);
+        $refusing = self::createStub(CacheItemPoolInterface::class);
+        $refusing->method('getItem')->willReturnCallback($this->checkpoints->getItem(...));
+        $refusing->method('save')->willReturn(false);
+
+        $this->expectException(ProjectTurnNotKept::class);
+        $this->expectExceptionMessage('The turn of the watched project "beta" cannot be kept');
+
+        $this->turnsOver($refusing, 'alpha', 'beta', 'gamma')->next();
+    }
+
     protected function setUp(): void
     {
         $this->checkpoints = new ArrayAdapter();
@@ -57,7 +73,12 @@ final class ProjectTurnsTest extends TestCase
 
     private function turnsOf(string ...$names): ProjectTurns
     {
-        return new ProjectTurns(new WatchedProjects(array_fill_keys($names, ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']), new RecordedTitle(), new TrustedAuthors()), $this->checkpoints);
+        return $this->turnsOver($this->checkpoints, ...$names);
+    }
+
+    private function turnsOver(CacheItemPoolInterface $checkpoints, string ...$names): ProjectTurns
+    {
+        return new ProjectTurns(new WatchedProjects(array_fill_keys($names, ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']), new RecordedTitle(), new TrustedAuthors()), $checkpoints);
     }
 
     /**
