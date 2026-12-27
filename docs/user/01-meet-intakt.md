@@ -64,7 +64,7 @@ While such a fix is open, a pull request whose only failure is that audit is not
 
 Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks include it. If the fix closes unmerged or anything else fails, it goes back as usual.
 
-When only you can settle a finding, approve that version with a review or the comment `approve <sha>`. It counts for later reviews too. To send it back, request changes in a review or comment `changes <sha>` with a note: its next rework gets it. For the Maintainer's own, `intakt:maintainer:sent-back` prints it. Edited comments never count.
+When only you can settle a finding, approve that version with a review or the comment `approve <sha>`. It counts for later reviews too. To send it back, request changes in a review or comment `changes <sha>` with a note: it cannot land unless you approve it later, and its next rework gets the note. For the Maintainer's own, `intakt:maintainer:sent-back` prints it. Edited comments never count.
 
 Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-labelled-share.md)). You can check one first: Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)).
 

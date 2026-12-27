@@ -8,7 +8,7 @@ Then it records the attempt and moves main to exactly that signed commit by a pu
 
 A second job closes the task, and deletes the branch once the forge reports the pull request merged.
 
-Two kinds of head do not land yet: one that touches a protected path (T64), and one of a pull request Intakt did not open (T65).
+A head the owner sent back is refused. Two kinds of head do not land yet: one that touches a protected path (T64), and one of a pull request Intakt did not open (T65).
 
 ## The owner's rule
 
@@ -89,13 +89,13 @@ A head that touches a protected path, or whose changes cannot be read, is `prote
 
 The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
 
-Four parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step does not read it yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
+Four parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step [refuses a send-back](#a-head-the-owner-sent-back) and does not read an approval of a protected head yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
 
-The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024). The landing step does not read the send-back, so do not hand a head you sent back to landing.
+The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024).
 
 The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issues #6025 and #6071), from the send-back the watcher recorded. No session starts from it yet.
 
-A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off` or an edit in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
+A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off`, an edit or an owner's send-back in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 
 A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, `keepMergedMain()` adds the main commit, and the step records `landing_merge_prepared` with the change, the head, the merged commit and the turn. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
@@ -122,6 +122,16 @@ A green merge then has its protected paths checked again (#6075), because the ow
 That check takes a while, so the task, the pull request and main are read once more after it, as for a head that already holds main. Then the merge goes on to the push to main.
 
 Queued, running or no CI, or a read that fails, clears `job_started_at` and raises `LandingHeld`, so the job comes back in a minute while the slot stays held, at most until the wait ceiling. A turn that ended during those reads is not retried. A main that moved, or a path that became protected, during the wait is noticed only at the green answer.
+
+### A head the owner sent back
+
+A head whose newest owner decision is a send-back is `owner_sent_back` (#6098), also with green CI and no protected path. `LandingReadiness` asks `Watcher\Contract\WatchedHeads::ownerDecisionOn()` at every read of the pull request: in `mergeOf()`, in `landingOf()` right before main moves, and in `shownOfTheMerge()` for a recorded merge. Nothing is kept between two looks.
+
+For a recorded merge, a send-back of the approved head and one of the merged commit both count, because the pull request shows either during the turn.
+
+The check comes before the one for an edit, because the owner's comment also moves the pull request's update time. It reads the ledger and no forge, so a send-back counts from the watcher pass that records it. Until then, a comment written after the hand-over is refused as `pull_request_edited`.
+
+Only the owner's later approval of the same head lifts the refusal. The head has left the queue by then, so it is handed over again. An approval lifts nothing else: a protected head stays `protected_paths`.
 
 ### While the merge is pushed
 
@@ -268,6 +278,8 @@ It also runs the protected-path check with real git on a mirror behind main, on 
 It also lands a marked blocker before an urgent head that was ready first, and lands the urgent head alone when the blocker has failed CI, moved to another head or a task a person took over. `LandingOrderTest` covers which marks count, and `HandReadyHeadTest` a blocker that waits for the holder and one that was replaced.
 
 `LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build. It also protects a path of a recorded merge between two deliveries of its job: the merge is refused, and main on the bare remote stays.
+
+The same test hands over a green head the owner sent back: main stays, and the head lands after a later approval. It also records a send-back while git prepares the merge, and one of the approved head or of its merge while CI runs.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
