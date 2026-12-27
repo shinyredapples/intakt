@@ -32,7 +32,7 @@ final readonly class ProjectTurns
         }
         $last = $this->checkpoints->getItem(self::LAST);
         $position = array_search($last->get(), $names, true);
-        // The first project again when the last one is no longer watched.
+        // Back to the first project, because the last one may no longer be watched.
         $next = $names[false === $position ? 0 : ($position + 1) % count($names)];
         $this->checkpoints->save($last->set($next));
 
