@@ -138,6 +138,10 @@ Both exceptions are caught.
 
 `TierPlatform` asks `withUsableAccounts()` once for each model a selection judges, and again for each call and each `secondsUntilFree()`. It returns the platform over the accounts with a kept login alone, so the others are never ranked, waited for, called or recorded in a pick. With no login at all it returns null: the provider counts as `disabled` beside substitutes, and otherwise the call goes over every listed account and fails ([Capability tiers](capability-tiers.md)).
 
+**An account a call may not go to** (#6145). A call whose options hold a `Contract\AccountChoice` never goes to its `except`, an account key. `AccountFailoverPlatform::invoke()` runs such a call over `without(except)`, so the ranking, the waits and the failover leave that account out. With no other account it throws `EveryAccountCoolingDown` with the longest wait before anything is sent.
+
+`AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `AccountLogins::claudeCode()` and `codex()` take the same key for a review job. Only a [catch-up review](review-rounds.md) sets it.
+
 **Cooldowns and failover.** `AccountFailoverPlatform::invoke()` reads once per account when its cooldown ends: `Contract\AccountCooldowns::freeAt()`, and for a model id that pins a router provider the later of that and the pin's own end (see "Pinned provider cooldowns" below). It ranks every account once through `Budget\Contract\AccountRanking::rank()`, drops the ones with a cooldown and sends only to the rest, in the ranking's order.
 
 The ranking is `Budget\Domain\MeasuredRoomRanking`, wired as the alias in `config/services.yaml`, passed by `config/packages/ai.php` and required by the constructor. Tests that need only the owner's order pass `tests/Core/Ai/Infrastructure/OwnersOrderRanking.php`.

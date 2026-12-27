@@ -1899,7 +1899,7 @@ Intakt then runs the due catch-up reviews by itself. Every minute it looks for o
 
 The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event with the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
 
-An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another. After a second failure Intakt starts no further try. Handing it to you is planned.
+An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another. After a second failure Intakt starts no further try. Handing it to the Maintainer is planned.
 
 A catch-up review keeps one queue worker busy while it runs, and uses the reviewer's accounts like any review. On an install from a clone, keep `php bin/console messenger:consume scheduler_catch_up` and `php bin/console messenger:consume async` running; the container image does it for you.
 

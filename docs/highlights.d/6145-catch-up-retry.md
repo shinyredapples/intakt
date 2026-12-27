@@ -1,0 +1,2 @@
+## Symfony AI Platform
+| `FailoverPlatform` without the account a retry must avoid | the one retry of a failed catch-up review fails over only among the provider's other accounts; the choice travels as a call option that Intakt takes out before the provider's platform; no new Symfony AI feature | in progress | T66 (#6145, part of #6035), `src/Core/Ai/Contract/AccountChoice.php`, `src/Core/Ai/Infrastructure/AccountFailoverPlatform.php`, `src/Core/Ai/Infrastructure/AccountPlatform.php` |
