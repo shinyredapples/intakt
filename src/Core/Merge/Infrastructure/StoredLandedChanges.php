@@ -7,7 +7,6 @@ namespace Intakt\Core\Merge\Infrastructure;
 use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Merge\Contract\LandedChanges;
 use Intakt\Core\Merge\Domain\LandingAttempt;
-use Intakt\Core\Review\Contract\ChangeAddress;
 use Override;
 
 final readonly class StoredLandedChanges implements LandedChanges
@@ -19,16 +18,14 @@ final readonly class StoredLandedChanges implements LandedChanges
     }
 
     #[Override]
-    public function of(string $project, string $change): array
+    public function in(string $project): array
     {
-        $ofChange = array_filter(
-            $this->attempts->landedIn($project),
-            static fn (LandingAttempt $attempt): bool => ChangeAddress::sameChange($attempt->change, $change),
-        );
+        $landed = $this->attempts->landedIn($project);
 
-        return array_values(array_map(
-            fn (LandingAttempt $attempt): ChangeLanded => new ChangeLanded($attempt->project, $attempt->change, $this->turns->reviewedHeadOf($attempt), $attempt->settledAt ?? $attempt->recordedAt),
-            $ofChange,
-        ));
+        return array_map(
+            static fn (LandingAttempt $attempt, string $reviewedHead): ChangeLanded => new ChangeLanded($attempt->project, $attempt->change, $reviewedHead, $attempt->settledAt ?? $attempt->recordedAt),
+            $landed,
+            $this->turns->reviewedHeadsIn($project, $landed),
+        );
     }
 }

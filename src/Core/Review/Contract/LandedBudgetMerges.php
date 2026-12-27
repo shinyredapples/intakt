@@ -8,7 +8,7 @@ use Intakt\Core\Merge\Contract\ChangeLanded;
 
 interface LandedBudgetMerges
 {
-    // Only completed landings, because a head the round budget merged is listed once it reached main.
+    // Completed landings, because the budget's decision alone does not say that the head reached main: landing can still refuse it, and a newer head can replace it.
     /**
      * @return list<ChangeLanded>
      */

@@ -10,6 +10,7 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Doctrine\DBAL\LockMode;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Query;
+use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Platform\Contract\SqliteWriteLock;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
@@ -161,6 +162,27 @@ final readonly class ReviewRounds
 
         return array_find($rounds, static fn (ReviewRound $round): bool => $round->identity()->commits->head->hash === $head)
             ?? $this->judgedUnderAnOldSpelling($project, $change, $head);
+    }
+
+    // The id of latestJudgedAt() for each landed head of one project, by the landing's key; a head no round judged is left out. One read of columns for them all, because a list of landings must not load the diffs of their rounds or run a query for each.
+    /**
+     * @param array<int, ChangeLanded> $landings
+     *
+     * @return array<int, string>
+     */
+    public function idsOfLatestJudgedAt(string $project, array $landings): array
+    {
+        $judged = $this->judgedColumnsOf($project, $landings);
+        $ids = [];
+        foreach ($landings as $key => $landed) {
+            $ofChange = $this->newestFirst($judged[ChangeAddress::canonical($landed->change)] ?? [], static fn (array $row): string => $row['change'], $landed->change);
+            $latest = array_find($ofChange, static fn (array $row): bool => VerdictIdentity::headHashOfRecorded($row['identity']) === $landed->reviewedHead);
+            if (null !== $latest) {
+                $ids[$key] = $latest['id']->toRfc4122();
+            }
+        }
+
+        return $ids;
     }
 
     // Newest first: the canonical sequence by number, then the rounds migration Version20261122100000 left under another spelling, which predate it and among which the highest number decides, as judgedUnderAnOldSpelling() orders them. Matched by the canonical form, because the caller may name the change as the forge lists it.
@@ -359,6 +381,35 @@ final readonly class ReviewRounds
         }
 
         return $changes;
+    }
+
+    // Iterated and grouped by the canonical address, because every spelling of a change counts and the project's other rounds must not stay in memory.
+    /**
+     * @param array<int, ChangeLanded> $landings
+     *
+     * @return array<string, list<array{id: Uuid, change: string, identity: string}>>
+     */
+    private function judgedColumnsOf(string $project, array $landings): array
+    {
+        $judged = [];
+        foreach ($landings as $landed) {
+            $judged[ChangeAddress::canonical($landed->change)] = [];
+        }
+
+        /** @var iterable<array{id: Uuid, change: string, identity: string}> $rows */
+        $rows = $this->entities->createQuery(sprintf('SELECT r.id AS id, r.change.change AS change, r.identity AS identity FROM %s r WHERE r.subject.project = :project AND r.state = :judged ORDER BY r.change.number DESC', ReviewRound::class))
+            ->setParameter('project', $project)
+            ->setParameter('judged', RoundState::Judged->value)
+            ->toIterable(hydrationMode: Query::HYDRATE_ARRAY);
+
+        foreach ($rows as $row) {
+            $change = ChangeAddress::canonical($row['change']);
+            if (isset($judged[$change])) {
+                $judged[$change][] = $row;
+            }
+        }
+
+        return $judged;
     }
 
     // Skipped once a later round of the head was published, because the watcher takes the head's newest publication line as the one in force, and a recovered older round appended after it would replace the newer round's findings with obsolete ones; the later round's own line, or its own recovery, speaks for the head. The check holds only because the caller (OwnerFindingsRecovery) holds the change's publication lock, which a publication of any round of the change holds through its record; this round's row lock alone does not stop another round's publication. For a round left under an old spelling, the later rounds include the canonical sequence's (laterRoundsOnItsHead()), because those are stored canonically and come after it.

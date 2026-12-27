@@ -6,9 +6,9 @@ namespace Intakt\Core\Merge\Contract;
 
 interface LandedChanges
 {
-    // Matched however the pull request address is spelled, because the forge and the review rounds spell it differently.
+    // The whole project in one answer, because a caller that asked for each change would read every landing of the project again each time.
     /**
      * @return list<ChangeLanded>
      */
-    public function of(string $project, string $change): array;
+    public function in(string $project): array;
 }

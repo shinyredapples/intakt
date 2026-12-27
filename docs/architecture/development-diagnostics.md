@@ -15,7 +15,9 @@ FrameworkBundle's profiler (`framework.profiler` in `config/packages/framework.y
 
   `tests/Core/Dashboard/UseCase/ReviewsPageQueriesTest.php` writes three rounds and asserts that `/reviews` runs 14 queries, the same as for one round.
 
-  Eight read `ledger_event`: the endings of the unjudged rounds come from one `RoundEndingLookup` per page read, not one read per round, the controller hands the project names it read to the shell as `project_names`, one read each finds the handed-over tasks, the stalled blockers and the advisory alerts for the You count, the project filter's built projects seek only the newest build step (#5085), and the filter's reviewed projects come from one read of the `review_started` rows alone.
+  `BudgetMergesPageTest` beside it counts the page's queries with one and with three merges at the review budget, which are the same number, and finds none that reads a diff.
+
+  Nine read `ledger_event`: one finds the merges at the review budget in the `judge_done` rows (#4612), the endings of the unjudged rounds come from one `RoundEndingLookup` per page read, the controller hands the project names it read to the shell as `project_names`, one read each finds the handed-over tasks, the stalled blockers and the advisory alerts for the You count, the project filter's built projects seek only the newest build step (#5085), and the filter's reviewed projects come from one read of the `review_started` rows alone.
 
   Two more read the outage notices and the drains in effect (#4632) for the You count, two the kept build state's position and its tasks (`CurrentBuildTasks::all()`), and the last one the rounds a replaced head ended, once for all unjudged rounds (#5958).
 

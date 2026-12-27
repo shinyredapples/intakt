@@ -22,9 +22,11 @@ use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\UseCase\ReviewChange\DeferringVerdictStep;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Support\DiffRead;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use Symfony\Bridge\Doctrine\Middleware\Debug\DebugDataHolder;
 use Symfony\Bundle\FrameworkBundle\KernelBrowser;
 use Symfony\Component\DomCrawler\Crawler;
 
@@ -151,6 +153,23 @@ final class BudgetMergesPageTest extends WebTestCase
         self::assertSame(['alpha', self::PULL, '333333333333', '2026-12-19 10:00:00 UTC'], $row->filter('td')->each(static fn (Crawler $cell): string => $cell->text()));
     }
 
+    // Four of the sixteen exist because the budget merged something: the changes it merged, then the project's landings, merges of main and judged rounds, once each however many merges it has.
+    public function testMoreMergesAtTheBudgetRunNoMoreQueriesAndLoadNoDiff(): void
+    {
+        $this->rejectedAtTheBudget(self::PULL);
+        $this->land(self::PULL, LandingRig::THIRD);
+        $ofOneMerge = $this->queriesOfTheReviewsPage();
+
+        foreach ([self::SECOND_PULL, self::THIRD_PULL] as $change) {
+            $this->rejectedAtTheBudget($change);
+            $this->land($change, LandingRig::THIRD);
+        }
+        $ofThreeMerges = $this->queriesOfTheReviewsPage();
+
+        self::assertSame([16, 16, 3], [count($ofOneMerge), count($ofThreeMerges), count($this->listed())]);
+        self::assertSame([], array_values(array_filter($ofThreeMerges, DiffRead::isMadeBy(...))));
+    }
+
     protected function setUp(): void
     {
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
@@ -234,6 +253,21 @@ final class BudgetMergesPageTest extends WebTestCase
     private function listed(): array
     {
         return $this->reviewsPage()->filter('#budget-merges tbody tr')->each(static fn (Crawler $row): string => implode(' ', array_slice($row->filter('td')->each(static fn (Crawler $cell): string => $cell->text()), 0, 3)));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function queriesOfTheReviewsPage(): array
+    {
+        $queries = self::getContainer()->get('doctrine.debug_data_holder');
+        self::assertInstanceOf(DebugDataHolder::class, $queries);
+        // Cleared, because each page load of an install starts without the rounds this process judged.
+        $this->review->entities->clear();
+        $queries->reset();
+        $this->reviewsPage();
+
+        return array_values(array_map(static fn (array $query): string => is_string($query['sql']) ? $query['sql'] : '', array_merge(...array_values($queries->getData()))));
     }
 
     private function reviewsPage(): Crawler

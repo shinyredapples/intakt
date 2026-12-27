@@ -217,7 +217,9 @@ The task lists every finding on the act list and every deferred one, by severity
 
 A rate limit brings the filing back at the reset, and a failed call every minute for an hour after the landing; then it reaches the failure transport. Tests: `FileBudgetFollowUpTest`.
 
-The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and asks `Merge\Contract\LandedChanges` for their completed landings (`landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw). A landing is listed when the latest judged round of that commit is one of those rounds, as the follow-up filing reads it.
+The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and picks their landings from `Merge\Contract\LandedChanges::in()`: the project's `landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw. A landing is listed when the latest judged round of that commit is one of those rounds, as the follow-up filing reads it.
+
+The list has no limit, because the owner sees every such merge. So each project's landings, merges of main and judged rounds are read once, however many merges it has. `ReviewRounds::idsOfLatestJudgedAt()` decides the latest rounds from columns, in the order of `latestJudgedAt()`, and loads no diff.
 
 The listing does not wait for the follow-up task, and it writes nothing. Tests: `BudgetMergesPageTest`.
 
