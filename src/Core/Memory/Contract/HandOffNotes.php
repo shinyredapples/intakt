@@ -12,6 +12,6 @@ interface HandOffNotes
 
     public function of(string $project, int $task): ?HandOffNote;
 
-    // Not the note of a run that started later either, because the older run's build does not finish that one's work.
+    // Nor the note of a run that started later, because the older run's build does not finish that work.
     public function drop(string $project, int $task, int $runNumber): void;
 }
