@@ -110,6 +110,24 @@ final class OptionalJobOutputTest extends TestCase
         $this->whenTheOutputHolds(['bundle' => 1]);
     }
 
+    public function testALinkInTheOptionalFilesPlaceBeyondTheMostEntriesIsStillRefused(): void
+    {
+        symlink('/', $this->folder.'/'.self::OPTIONAL);
+
+        $this->expectExceptionObject(JobOutputRefused::notAPlainFile(self::OPTIONAL));
+
+        $this->whenTheOutputHolds($this->files(JobOutputDirectories::MAX_FILES));
+    }
+
+    public function testAFolderInTheOptionalFilesPlaceBeyondTheMostEntriesIsStillRefused(): void
+    {
+        mkdir($this->folder.'/'.self::OPTIONAL);
+
+        $this->expectExceptionObject(JobOutputRefused::notAPlainFile(self::OPTIONAL));
+
+        $this->whenTheOutputHolds($this->files(JobOutputDirectories::MAX_FILES));
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-optional-output-'.bin2hex(random_bytes(4));

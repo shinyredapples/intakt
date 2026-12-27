@@ -54,6 +54,8 @@ final readonly class JobOutputDirectories
             return $this->outputOf($files);
         }
 
+        // Checked before the room for it, because a link or a folder the job put there refuses the output also when no entry is left for the file.
+        $this->refuseUnlessPlain($last);
         $left = self::MAX_BYTES - array_sum(array_map(strlen(...), $files));
         $contents = count($files) < self::MAX_FILES ? $this->contentsWithin($last, $left) : null;
 
@@ -160,6 +162,14 @@ final readonly class JobOutputDirectories
         return new JobOutput(...array_map(static fn (string $name, string $contents): JobOutputFile => new JobOutputFile($name, $contents), array_map(strval(...), array_keys($files)), $files));
     }
 
+    // The job wrote this directory, so a link could point the orchestrator at a file of its own.
+    private function refuseUnlessPlain(SplFileInfo $entry): void
+    {
+        if ($entry->isLink() || !$entry->isFile()) {
+            throw JobOutputRefused::notAPlainFile($entry->getFilename());
+        }
+    }
+
     // Null for a file that does not fit, because the caller decides whether that refuses the output; the length is checked again after the read, because a running job's file can grow after its size was read.
     private function contentsWithin(SplFileInfo $entry, int $left): ?string
     {
@@ -172,12 +182,9 @@ final readonly class JobOutputDirectories
         return strlen($contents) > $left ? null : $contents;
     }
 
-    // The job wrote this directory, so a link could point the orchestrator at a file of its own.
     private function sizeOf(SplFileInfo $entry): int
     {
-        if ($entry->isLink() || !$entry->isFile()) {
-            throw JobOutputRefused::notAPlainFile($entry->getFilename());
-        }
+        $this->refuseUnlessPlain($entry);
 
         return $entry->getSize();
     }

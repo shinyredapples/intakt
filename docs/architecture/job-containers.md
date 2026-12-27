@@ -91,7 +91,7 @@ flowchart TD
 - The output directory is `var/jobs/<id>` under the project folder. A directory of the same id left from an earlier run is removed before the job starts. No other job's output directory is mounted into a job, so a job cannot read another job's output.
 - The output is read with bounds checked before anything is allocated, because the job's memory limit does not cover what it writes to the host bind mount and the orchestrator holds the output in memory: the entries are counted as they are listed and refused past 1000, and each file's size is added before it is read and the output refused once the total exceeds 16 MiB. A link in the output directory is refused rather than followed, because the job wrote it and could point it at a file of the orchestrator.
 
-  The job's optional file (`JobSpec::$optionalOutput`) is read after all others, whatever order the folder lists them in, and only into the room they leave: it is left out when it would be entry 1001 or pass the 16 MiB, also by growing after its size was read. A link or a folder in its place still refuses the output, unless it is entry 1001 and so never opened.
+  The job's optional file (`JobSpec::$optionalOutput`) is read after all others, whatever order the folder lists them in, and only into the room they leave: it is left out when it would be entry 1001 or pass the 16 MiB, also by growing after its size was read. A link or a folder in its place always refuses the output: its type is checked before the room for it.
 
   A look at a running job reads the output the same way.
 
