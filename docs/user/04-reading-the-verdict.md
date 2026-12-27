@@ -93,6 +93,8 @@ From the second reviewed commit, an approval beside a request for only P2 or P3 
 
 A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged P1 a test proved goes to the Maintainer. Otherwise Intakt lines it up to merge by itself, or sends it back if it can't. Once landed, its open findings become one follow-up.
 
+A finding only you can settle stops that merge until you approve the commit.
+
 ## The rest of the page
 
 The **Full record** link at the bottom of the main view opens the rest of the page:
