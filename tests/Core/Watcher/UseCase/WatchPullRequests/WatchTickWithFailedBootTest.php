@@ -532,6 +532,21 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame([], $this->publishedOnTheForge(), 'The retry itself publishes no approval.');
     }
 
+    public function testAHeadWhoseDownloadWasCutOffGetsAllThreeRetriesAndItsRoundOnceOneBoots(): void
+    {
+        $this->failItsInstallWith(ComposerLog::cutOff());
+        $this->tickAfter(120);
+        $this->tickAfter(600);
+        $whileCutOff = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head)];
+
+        $this->headBoots = true;
+        $this->tickAfter(1800);
+
+        $this->exportRetry('download-cut-off.txt');
+        self::assertSame([3, [], false], $whileCutOff);
+        self::assertSame([4, [$this->head]], [$this->headBoots(), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')]);
+    }
+
     public function testAHeadWhoseDownloadStaysRefusedIsHandedBackOnceNamingTheDownloadAndStartsNoRound(): void
     {
         $this->publishOnTheRecordingForge();

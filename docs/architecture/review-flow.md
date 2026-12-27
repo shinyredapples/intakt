@@ -1171,7 +1171,7 @@ One transaction stores the reason on the lane entry, clears its finished mark an
 
 It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head, and `intakt:review:retry` [boots the same head again](boot-step.md#a-boot-someone-asks-for).
 
-Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a refused package download up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
+Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a [refused package download](boot-step.md#a-refused-download), one that was cut off included, up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
 
 Only a boot that passes lets a fresh round start. When no retry is left, or a retry ends in anything else, the head is handed back with the reason before the last retry and what that retry said ([The boot retries](boot-step.md#the-boot-retries)).
 

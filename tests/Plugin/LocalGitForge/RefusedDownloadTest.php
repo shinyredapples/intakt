@@ -73,6 +73,30 @@ final class RefusedDownloadTest extends TestCase
         self::assertFalse(RefusedDownload::endedInstall(trim($log), self::REGISTRIES));
     }
 
+    public function testATransferCutOffWithCurlError18CountsLikeAConnectionLostWithError56(): void
+    {
+        $logs = [
+            18 => ComposerLog::cutOff(),
+            56 => ComposerLog::failedWith('curl error 56 while downloading '.ComposerLog::PACKAGE.': Recv failure: Connection reset by peer'),
+        ];
+
+        $refused = array_map(static fn (string $log): bool => RefusedDownload::endedInstall(trim($log), self::REGISTRIES), $logs);
+
+        self::assertSame([18 => true, 56 => true], $refused);
+    }
+
+    public function testATransferCutOffWithCurlError18CountsOnlyForARegistryHost(): void
+    {
+        $logs = [
+            'registry' => ComposerLog::cutOff('https://codeload.github.com/phpstan.zip'),
+            'other host' => ComposerLog::cutOff('https://packages.example.com/phpstan.zip'),
+        ];
+
+        $refused = array_map(static fn (string $log): bool => RefusedDownload::endedInstall(trim($log), self::REGISTRIES), $logs);
+
+        self::assertSame(['registry' => true, 'other host' => false], $refused);
+    }
+
     private static function clone(string $why): string
     {
         return "Failed to execute git clone --mirror -- https://github.com/acme/widgets.git /tmp/composer/vcs/https---github.com-acme-widgets.git/\n\nCloning into bare repository '/tmp/composer/vcs/https---github.com-acme-widgets.git'...\nfatal: unable to access 'https://github.com/acme/widgets.git/': ".$why;

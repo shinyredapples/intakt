@@ -1055,7 +1055,7 @@ The result is booted, failed or crashed. Failed carries the reason `bin/instance
 
 Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on a retry (below). Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change.
 
-Two results of main are kept for 5 minutes only: a crash, and an install that failed because a package registry or GitHub refused a download or could not be reached. Within them main is not booted again; the next time its result is needed after them, it is. A refused download that a release before this rule stored stays until main gets a new commit.
+Two results of main are kept for 5 minutes only: a crash, and an install that failed because a package registry or GitHub refused a download, cut it off or could not be reached. Within them main is not booted again; the next time its result is needed after them, it is. A refused download that a release before this rule stored stays until main gets a new commit.
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
@@ -1070,7 +1070,7 @@ For a trusted author's head, a head goes back, like red CI, only when it fails w
 Two failures of a head with green CI are tried again first, without a push and once a review slot is free:
 
 - The reason is exactly `no answer within 30 seconds: the server log is empty`: the head boots once more, after about 60 seconds.
-- `composer install` failed because a package registry or GitHub refused a download (HTTP 429 or 5xx) or could not be reached: the head boots up to three more times, after about 2, 10 and 30 minutes. A head gets at most three such retries in all, and one after an empty log counts too.
+- `composer install` failed because a package registry or GitHub refused a download (HTTP 429 or 5xx), cut it off before the whole file arrived (curl error 18, for example) or could not be reached: the head boots up to three more times, after about 2, 10 and 30 minutes. A head gets at most three such retries in all, and one after an empty log counts too.
 
 If a retry boots, the review starts. If it crashes, cannot run or fails for another reason, or no retry is left, the head goes to the Maintainer with the reason before the last retry and what that retry said. A download that keeps being refused is named there.
 
