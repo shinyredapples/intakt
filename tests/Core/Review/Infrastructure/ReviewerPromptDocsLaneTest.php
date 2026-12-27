@@ -97,6 +97,12 @@ final class ReviewerPromptDocsLaneTest extends TestCase
         self::assertStringContainsString(self::NOTE, implode("\n", $this->userTexts(ReviewLane::Code)));
     }
 
+    // The notes can hold what the substitute found on this very change.
+    public function testACatchUpReviewGetsNoProjectMemoryNotesBecauseTheyCanHoldTheSubstitutesFindings(): void
+    {
+        self::assertStringNotContainsString(self::NOTE, implode("\n", $this->userTexts(ReviewLane::Code, new UuidV7())));
+    }
+
     public function testTheTechnicalWriterIsToldThatProposalsGoToTheOwner(): void
     {
         self::assertStringContainsString('a requirement that starts with "Proposal:"', ReviewerPrompt::TECHNICAL_WRITER_INSTRUCTIONS);
@@ -111,14 +117,14 @@ final class ReviewerPromptDocsLaneTest extends TestCase
     /**
      * @return list<string>
      */
-    private function userTexts(ReviewLane $lane): array
+    private function userTexts(ReviewLane $lane, ?UuidV7 $catchUp = null): array
     {
-        $users = array_filter($this->messages($lane)->getMessages(), static fn (MessageInterface $message): bool => $message instanceof UserMessage);
+        $users = array_filter($this->messages($lane, $catchUp)->getMessages(), static fn (MessageInterface $message): bool => $message instanceof UserMessage);
 
         return array_values(array_map(static fn (UserMessage $message): string => (string) $message->asText(), $users));
     }
 
-    private function messages(ReviewLane $lane): MessageBag
+    private function messages(ReviewLane $lane, ?UuidV7 $catchUp = null): MessageBag
     {
         $memory = self::createStub(ProjectMemory::class);
         $memory->method('relevantTo')->willReturnCallback(static fn (MemoryQuery $query): RelevantMemory => RelevantMemory::within(
@@ -129,6 +135,6 @@ final class ReviewerPromptDocsLaneTest extends TestCase
         $brief = new ReviewBrief(new ChangeUnderReview('alpha', 'Explain the cart.', self::DIFF), [], 1);
 
         // A checkout without the files of the diff, so nothing is settled and only the notes are briefed.
-        return $prompt->messagesFor(new ReviewerConversation('Read it as a newcomer.', new UuidV7(), lane: $lane), $brief, new Checkout(__DIR__));
+        return $prompt->messagesFor(new ReviewerConversation('Read it as a newcomer.', new UuidV7(), lane: $lane, catchUp: $catchUp), $brief, new Checkout(__DIR__));
     }
 }

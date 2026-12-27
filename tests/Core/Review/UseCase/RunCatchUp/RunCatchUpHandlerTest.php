@@ -247,6 +247,19 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertSame([[$decision, $reason]], array_map(static fn (array $row): array => [$row['decision'] ?? null, $row['reason'] ?? null], $this->results()));
     }
 
+    public function testASecretTheReviewerQuotesIsRedactedInTheRecordedAnswer(): void
+    {
+        $this->due('older');
+        $quote = 'Sends Bearer abcdefgh12345678';
+        $this->answer = static fn (): Verdict => new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, $quote, FixableBy::Developer, false, null, null)], [], [new FollowUpNote($quote)]);
+
+        $this->worker()();
+
+        $recorded = json_encode($this->results(), JSON_THROW_ON_ERROR);
+        self::assertSame(2, substr_count($recorded, '"text":"Sends [redacted]"'));
+        self::assertStringNotContainsString('abcdefgh12345678', $recorded);
+    }
+
     public function testACatchUpWhoseVendorRefusesTheCallStaysDue(): void
     {
         $this->due('older');
