@@ -21,7 +21,7 @@ final readonly class RunningReworks
     ) {
     }
 
-    // Null while another run of the head is going.
+    // Null while another run of the head is going, because only a lock store that fails leaves the request undecided.
     /**
      * @throws ReworkNotDecided
      */

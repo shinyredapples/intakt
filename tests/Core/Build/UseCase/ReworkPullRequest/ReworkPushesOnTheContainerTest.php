@@ -85,9 +85,9 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
     private const string BUILDING = 'building';
     private const string BUILD_ON = 'build on';
 
-    // Longer than the steps before the build job, and the second request, take on a busy machine.
+    // A minute, because the steps before the build job, or a whole second request, can outlast the default wait on a busy machine.
     private const float SECONDS_TO_BUILD = 60.0;
-    private const array IDENTITY =['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com'];
+    private const array IDENTITY = ['-c', 'user.name=Builder', '-c', 'user.email=builder@example.com'];
 
     // The build's tier on Claude Code, because a build job runs only there; no `github` entry, so the local remote is the project's remote.
     private const string PROJECTS = "projects:\n    acme:\n        tiers:\n            strong: { provider: claude_code, model: claude-opus-5-5 }\n            standard: { provider: claude_code, model: claude-sonnet-5-5 }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
