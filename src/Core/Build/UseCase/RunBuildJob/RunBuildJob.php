@@ -182,7 +182,16 @@ final readonly class RunBuildJob
             // Written and turned into the spec inside the try, because once the prompt file exists every failure must remove it, a failed write and a refused input included.
             $this->filesystem->appendToFile($prompt, $this->prompts->textFor($job->brief));
             $heldLogin = $login instanceof EgressLogin ? new HeldLogin($login->token()) : null;
-            $spec = new JobSpec($job->jobId(), $job->image, $command, [$clone, new JobInput($prompt, self::PROMPT), $precheck], new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS), $this->egressFor($login), heldLogin: $heldLogin, optionalOutput: self::CONVERSATION);
+            $spec = new JobSpec(
+                $job->jobId(),
+                $job->image,
+                $command,
+                [$clone, new JobInput($prompt, self::PROMPT), $precheck],
+                new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
+                $this->egressFor($login),
+                heldLogin: $heldLogin,
+                optionalOutput: self::CONVERSATION,
+            );
             // Set only here, so whatever fails before the runner is called, of any exception class, never reads the cause.
             $reachedRunner = true;
             $outcome = $this->outcomeOfRunning($job, $spec, $clone->hostPath);
