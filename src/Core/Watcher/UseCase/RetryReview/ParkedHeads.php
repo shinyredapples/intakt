@@ -49,7 +49,7 @@ final readonly class ParkedHeads
         return BootRetryState::Owed === $this->promises->of($project, $open)->state;
     }
 
-    // Writes no ask, because the promise already is one, and an ask for a review made before the boot failed stays on the round's row until the promised boot passes.
+    // Writes no ask, because the promise already is one, and an ask for a review made before the boot failed stays on the round's row until a fresh round replaces it.
     /**
      * @throws ReviewRetryRefused
      */

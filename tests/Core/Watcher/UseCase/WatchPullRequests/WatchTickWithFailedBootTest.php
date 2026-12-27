@@ -33,6 +33,7 @@ use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
@@ -1136,6 +1137,39 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
+    // Asked and listed again after the promised boot, because no round and no hand-back follows a stopped start in the ledger, so the promise alone would admit the head once more.
+    public function testAnAskedReviewRetryStaysStoppedWhileTheOtherReviewsVerdictStands(): void
+    {
+        $this->stopTheAskedReviewAtItsPromisedBoot();
+
+        $again = $this->askToRetry();
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(60);
+        self::assertSame(4, $this->headBoots(), 'The relisted head reached a start again.');
+        $repeated = $this->askToRetry();
+
+        $this->exportAsked('asked-review-4-after-the-promised-boot.txt', $repeated);
+        self::assertSame([Command::FAILURE, Command::FAILURE], [$again->getStatusCode(), $repeated->getStatusCode()]);
+        self::assertStringContainsString('has a published verdict with status failure, so no round starts', $this->answerOf($again));
+        self::assertStringContainsString('has a published verdict with status failure, so no round starts', $this->answerOf($repeated));
+        self::assertCount(2, $this->storedRounds());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // The other side of the test above: with the verdict withdrawn, no review of the head stands, so the kept ask gets its round.
+    public function testAStoppedReviewRetryGetsItsRoundOnceTheOtherReviewsVerdictIsWithdrawn(): void
+    {
+        $this->stopTheAskedReviewAtItsPromisedBoot();
+        $rounds = $this->service(ReviewRounds::class);
+        array_map(static fn (string $round) => $rounds->withLockedRound(Uuid::fromString($round), static fn (ReviewRound $locked) => $locked->markVerdictsStale()), $this->roundIds());
+
+        $again = $this->askToRetry();
+
+        self::assertSame(Command::SUCCESS, $again->getStatusCode());
+        self::assertStringContainsString('Started review round', $this->answerOf($again));
+        self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
     // Forced order: the other review publishes between the ask and the boot, so the failed boot withdraws its verdict too, and no review of the head stands.
     public function testAnAskedReviewRetryGetsItsRoundWhenTheFailedBootWithdrewAnotherReviewsVerdictToo(): void
     {
@@ -1597,6 +1631,17 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->completeTheOldRound();
 
         return $asked;
+    }
+
+    private function stopTheAskedReviewAtItsPromisedBoot(): void
+    {
+        $this->askForAReviewWhoseDownloadIsRefused();
+        $this->startAnotherReviewOfTheHead();
+        $this->publishAFailureOfTheOtherReview();
+        $this->headBoots = true;
+        $this->tickAfter(120);
+        self::assertSame(3, $this->headBoots(), 'The promised boot ran.');
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
     // Through the installed command bus and not the watcher, because the watcher starts no second round on a head that has one.

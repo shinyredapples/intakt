@@ -257,7 +257,10 @@ final readonly class StartedRounds
             return false;
         }
 
-        $this->dropRetry($stored);
+        // Kept on a withdrawn round, because its row is replaceable without the ask and its promised boot stays owed in the ledger, so only the ask makes the next start read the verdict again.
+        if (!$stored->withdrawalWasRequested()) {
+            $this->dropRetry($stored);
+        }
 
         return true;
     }
