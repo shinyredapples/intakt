@@ -101,7 +101,11 @@ final class NextBuildAccountTest extends TestCase
         $before = ini_set('error_log', $file);
 
         try {
-            $accounts->coolDown(new BuildJobOutcome(BuildVerdict::NoCommits, login: $this->login('default'), limit: new AccountLimit(null, '')));
+            $accounts->coolDown(new BuildJobOutcome(
+                BuildVerdict::NoCommits,
+                login: $this->login('default'),
+                limit: new AccountLimit(null, ''),
+            ));
             self::assertNull($accounts->after($this->login('default')));
             $logged = (string) file_get_contents($file);
         } finally {
