@@ -6,8 +6,8 @@ namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
 use Closure;
 use Generator;
-use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountChoice;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -438,27 +438,27 @@ final class SymfonyAiVendorTest extends KernelTestCase
     }
 
     /**
-     * @return iterable<string, array{string|Throwable}>
+     * @return iterable<string, array{Closure(): string}>
      */
     public static function firstAnswersTheVendorAsksAgainAfter(): iterable
     {
-        yield 'no verdict' => ['not a verdict'];
-        yield 'a cut stream, asked again unstreamed' => [new IncompleteStreamException('The answer ended before it was complete.')];
-        yield 'an answer stopped by the output limit' => [new MaxOutputTokensException('Truncated at the output limit.')];
+        yield 'no verdict' => [static fn (): string => 'not a verdict'];
+        yield 'a cut stream, asked again unstreamed' => [self::cutAgain(...)];
+        yield 'an answer stopped by the output limit' => [static fn (): never => throw new MaxOutputTokensException('Truncated at the output limit.')];
     }
 
+    /**
+     * @param Closure(): string $first
+     */
     #[DataProvider('firstAnswersTheVendorAsksAgainAfter')]
-    public function testTheVendorsOwnSecondCallKeepsTheAccountChoiceOfTheReview(string|Throwable $first): void
+    public function testTheVendorsOwnSecondCallKeepsTheAccountChoiceOfTheReview(Closure $first): void
     {
         $choices = [];
-        $answer = static function (Model $model, array|string|object $input, array $options) use (&$choices, $first): string {
-            $choices[] = $options[AccountChoice::OPTION] ?? null;
+        $answers = [$first, static fn (): string => VerdictDocument::fromTheDesign()->json()];
+        $answer = static function (Model $model, array|string|object $input, array $options) use (&$choices, $answers): string {
+            $choices[] = $options[AccountChoice::OPTION];
 
-            return match (true) {
-                1 < count($choices) => VerdictDocument::fromTheDesign()->json(),
-                $first instanceof Throwable => throw $first,
-                default => $first,
-            };
+            return $answers[count($choices) - 1]();
         };
         $request = $this->request();
         $choice = new AccountChoice('anthropic.default');

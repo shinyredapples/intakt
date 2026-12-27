@@ -194,17 +194,10 @@ final class TierPlatformTest extends TestCase
 
     public function testTheWaitOfACallThatMayNotGoToAnAccountIsTheOtherAccountsAndTheLongestWithoutAnother(): void
     {
-        $clock = new MockClock();
-        $cooldowns = new AccountWindowsOnAClock($clock, [Provider::Anthropic->value => [Account::DEFAULT, 'team']]);
-        $cooldowns->coolDown(new Account(Provider::Anthropic, 'team'), 60);
-        $wait = function (array $names, ?string $except) use ($clock, $cooldowns): int {
-            $accounts = new AccountFailoverPlatform(Provider::Anthropic, array_fill_keys($names, $this->platform(Provider::Anthropic)), $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
+        $both = [Account::DEFAULT, 'team'];
 
-            return new TierPlatform(new ConfiguredTierResolver([], []), new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $accounts]), $cooldowns, new NullLogger(), $clock)->secondsUntilFree(new ResolvedModel(Provider::Anthropic, 'big'), $except);
-        };
-
-        self::assertSame([0, 60, 0], [$wait([Account::DEFAULT, 'team'], null), $wait([Account::DEFAULT, 'team'], 'anthropic.default'), $wait([Account::DEFAULT, 'team'], 'anthropic.team')]);
-        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $wait([Account::DEFAULT], 'anthropic.default'));
+        self::assertSame([0, 60, 0], [$this->waitWhileTeamCools($both, null), $this->waitWhileTeamCools($both, 'anthropic.default'), $this->waitWhileTeamCools($both, 'anthropic.team')]);
+        self::assertSame(AccountCooldowns::LONGEST_SECONDS, $this->waitWhileTeamCools([Account::DEFAULT], 'anthropic.default'));
     }
 
     public function testACallGoesToTheProviderOfTheModelItIsGiven(): void
@@ -260,6 +253,20 @@ final class TierPlatformTest extends TestCase
         $platform->invoke(new ResolvedModel(Provider::ClaudeCode, 'cli', 16000), TierRequest::of('review'))->asText();
 
         self::assertSame([], $sent['cli'] ?? null);
+    }
+
+    /**
+     * @param non-empty-list<string> $names
+     */
+    private function waitWhileTeamCools(array $names, ?string $except): int
+    {
+        $clock = new MockClock();
+        $cooldowns = new AccountWindowsOnAClock($clock, [Provider::Anthropic->value => $names]);
+        $cooldowns->coolDown(new Account(Provider::Anthropic, 'team'), 60);
+        $accounts = new AccountFailoverPlatform(Provider::Anthropic, array_fill_keys($names, $this->platform(Provider::Anthropic)), $cooldowns, $clock, new NullLogger(), new NoPinnedProviderCooldowns(), new OwnersOrderRanking(), new PicksInMemory());
+        $platforms = new ServiceLocator([Provider::Anthropic->value => static fn (): PlatformInterface => $accounts]);
+
+        return new TierPlatform(new ConfiguredTierResolver([], []), $platforms, $cooldowns, new NullLogger(), $clock)->secondsUntilFree(new ResolvedModel(Provider::Anthropic, 'big'), $except);
     }
 
     /**
