@@ -103,7 +103,7 @@ Open **Projects** in the menu: every configured or reviewed project gets one car
 
    The limit line says when expiring room let a new task start past the limit, until that build ends or a newer count is below the limit. No weekly use is read yet, so not today.
 
-   The Waiting on you count is on the card only. **Projects** in the breadcrumb goes back. Nothing can be changed from here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link; its card still links to its reviews.
+   The Waiting on you count is on the card only. **Projects** in the breadcrumb goes back. Nothing can be changed here. A name with a `.` or `..` segment, such as `team/../alpha`, has no **Open project page** link; its card still links to its reviews.
 
 Both pages update as reviews and pull requests change. Without live updates, reload.
 
