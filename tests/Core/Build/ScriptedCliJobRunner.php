@@ -60,12 +60,17 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             $ended = new JobEnd(JobCause::Exited, $script->run());
             $files->dumpFile($this->cli.'/vendor-requests', implode("\n", $proxy->requests()));
             $files->dumpFile($this->cli.'/proxy-output', $proxy->output());
-            $limit = new EgressLog()->limitIn($proxy->standardOutput());
+            $log = $proxy->standardOutput();
         } finally {
             $proxy->stop();
         }
 
-        return new JobResult($ended, new JobOutputDirectories($this->cli)->read($this->cli.'/output'), vendorLimit: $limit);
+        return new JobResult(
+            $ended,
+            new JobOutputDirectories($this->cli)->read($this->cli.'/output'),
+            vendorLimit: new EgressLog()->limitIn($log),
+            loginRejected: new EgressLog()->rejectsTheLoginIn($log),
+        );
     }
 
     private function keep(JobSpec $spec, Filesystem $files): void

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Contract;
 
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
+
+#[Exclude]
 final readonly class JobResult
 {
     /**
@@ -19,6 +22,8 @@ final readonly class JobResult
         public array $egressRefusals = [],
         // Null unless the vendor's last answer to the job's CLI was a limit, because a CLI can wait out a short one and go on.
         public ?VendorLimit $vendorLimit = null,
+        // True only when the vendor's own last answer rejected the login, as the job's proxy saw it, because the job can forge whatever its CLI prints.
+        public bool $loginRejected = false,
     ) {
     }
 

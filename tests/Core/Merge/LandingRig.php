@@ -40,6 +40,7 @@ use Intakt\Core\Merge\UseCase\Land\MainPush;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
 use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Merge\UseCase\Land\TurnPush;
+use Intakt\Core\Review\Contract\LandingCatchUps;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -78,6 +79,9 @@ final class LandingRig implements MessageBusInterface
     // Set by a test that fails the finishing job's own statements, because every other test runs them on the real connection.
     public ?FailingAttemptConnection $failing = null;
 
+    // Null takes the application's, because only a test of a refused or unreadable catch-up needs one of its own.
+    public ?LandingCatchUps $catchUps = null;
+
     public readonly MockClock $clock;
 
     public readonly LockFactory $lockFactory;
@@ -91,7 +95,7 @@ final class LandingRig implements MessageBusInterface
     /** @var list<object> */
     public array $dispatched = [];
 
-    public function __construct(TestContainer $container)
+    public function __construct(private readonly TestContainer $container)
     {
         EmptyDatabase::in($container);
         $manager = $container->get(EntityManagerInterface::class);
@@ -170,7 +174,7 @@ final class LandingRig implements MessageBusInterface
         $attempts = new LandingAttempts($connection);
         $locks = new LandingJobLocks($this->lockFactory);
         $ends = new TurnEnd($slots, $turns);
-        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $turns, $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends);
+        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $turns, $this->catchUps(), $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends);
         $lastMerge = new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns);
 
         return new LandHandler($slots, $locks, $this->clock, $guard ?? $this->world, $lastMerge, $this->mergedHead($slots), $mainPush, $ends);
@@ -188,7 +192,7 @@ final class LandingRig implements MessageBusInterface
 
     public function records(?Ledger $ledger = null): AttemptRecords
     {
-        return new AttemptRecords($this->attempts(), $this->turns($ledger), $this, $this->clock);
+        return new AttemptRecords($this->attempts(), $this->turns($ledger), $this->catchUps(), $this, $this->clock);
     }
 
     public function failingAttempts(): FailingAttemptConnection
@@ -292,6 +296,11 @@ final class LandingRig implements MessageBusInterface
         }
 
         return $lines;
+    }
+
+    private function catchUps(): LandingCatchUps
+    {
+        return $this->catchUps ?? $this->container->get(LandingCatchUps::class);
     }
 
     private function lineOf(RecordedEvent $recorded): string
