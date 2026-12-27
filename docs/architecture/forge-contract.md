@@ -518,7 +518,7 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 `Plugin/Forge/Contract/ChangeAuthorship::isCreatedByIntakt(ChangeId)` (issue #3001) answers whether Intakt's own App created a change, from the author the forge sets; unlike `AuthorTrust`, a read that fails throws `ForgeReadFailed` (or `ForgeRateLimited`) instead of answering. `GitHubForge`'s `Infrastructure/GitHubChangeAuthorship` is its only implementation; the watcher asks it only for an open pull request whose opening records predate openings or that has no opening record at all, never for one with a recorded `change_handed_to_intakt` or `change_not_handed_to_intakt` line, and leaves a pull request whose author it cannot read for the next tick ([Pull requests handed to Intakt](handed-to-intakt.md)). Tests: `tests/Plugin/GitHubForge/GitHubChangeAuthorshipTest.php`.
 
-`ChangeAuthorship::isCreatedByMaintainer(ChangeId)` (issue #6025) answers the same for the configured Maintainer App (`GITHUB_MAINTAINER_APP_SLUG`), fails the same way, and is `false` while none is configured. `intakt:maintainer:sent-back` asks it. Tests: `MaintainerSendBackOnSqliteTest`.
+`ChangeAuthorship::isCreatedByMaintainer(ChangeId)` (issue #6025) answers the same for the configured Maintainer App (`GITHUB_MAINTAINER_APP_SLUG`), fails the same way, and is `false` while none is configured. `intakt:maintainer:sent-back` asks it. Tests: `MaintainerSendBackOnSqliteTest`, `MaintainerSendBackOnMigratedInstallTest`.
 
 ### Open pull request listing
 

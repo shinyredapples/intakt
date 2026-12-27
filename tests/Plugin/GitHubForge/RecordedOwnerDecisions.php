@@ -146,9 +146,10 @@ final class RecordedOwnerDecisions
         };
     }
 
+    // With the pull request's number, because GitHub's node ids are unique across pull requests and the edit read names nothing else.
     private function nodeWith(?string $lastEdit): string
     {
-        $node = 'IC_'.count($this->comments);
+        $node = 'IC_'.$this->number.'_'.count($this->comments);
         $this->lastEdits[$node] = $lastEdit;
 
         return $node;
