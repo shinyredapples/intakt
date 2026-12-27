@@ -83,9 +83,9 @@ Otherwise another caller refreshed it already, and the kept login is copied as i
 
 The same read rule applies to a `codex` `changes` whose findings are each a P3 or a search target (`name`, `file` or `test`), which `Verdict::mayCountAsApproval()` also accepts, because a refuted claim can let it count as approval.
 
-**The same errors in a review job** (#5982). No platform sees a job's CLI, so `CodexCliAccountErrors` matches its messages against `CodexAccountFailure`, stores the same kind of cooldown and returns the same typed error. For a spent plan it also hands on the message, whose reset can end the cooldown (#5983, see "Limit marks" below). The reviewer then goes to a substitute or another account, or waits, as after a call in the app's own process ([Review job](review-job.md#account-errors-of-a-job)).
+**The same errors in a review job** (#5982). No platform sees a job's CLI, so `CodexCliAccountErrors` matches its messages against `CodexAccountFailure`, stores the same kind of cooldown and returns the same typed error. For a spent plan it also hands on the message and the job's start, because the reset named there can end the cooldown (#5983, #6086, see "Limit marks" below). The reviewer then goes to a substitute or another account, or waits, as after a call in the app's own process ([Review job](review-job.md#account-errors-of-a-job)).
 
-A `claude_code` job whose result names a spent plan in its own `api_error` value cools its account down the same way, through `coolDownUntilPlanResets()` with the result's text (#5990, #5983, `JobAccountErrors`).
+A `claude_code` job whose result names a spent plan in its own `api_error` value cools its account down the same way, through `coolDownUntilPlanResets()` with the result's text and the job's start (#5990, #5983, #6086, `JobAccountErrors`).
 
 **Files read for a cut diff** (#5191). `CompletedCodexTurn` also implements `Contract\ReviewFileReads`: `filesReadThrough(access, tool)` lists, each once, the `path` argument of every call of the named tool that counts as a read by the rule above (a refused, failed, unfinished or other-server call names none).
 
@@ -187,17 +187,23 @@ A cooldown lasts the reset the provider sent; without one (`coolDownLimited()` o
 That cooldown lasts, at most a day (#5983):
 
 1. until the latest `resetsAt` still ahead among the account's windows whose last reading through `Budget\Contract\MeasuredUse::of()` is at or above 100 percent;
-2. else until the reset the CLI of a [review job](review-job.md#account-errors-of-a-job) names in its message, when it is readable and ahead;
+2. else until the reset the CLI of a [review job](review-job.md#account-errors-of-a-job) names in its message, when it is readable and ahead, or for ten minutes when the message leaves open whether that reset has come (below);
 3. else 60 seconds.
 
-`Infrastructure\CliPlanReset::in()` reads that message. It knows only the forms the pinned CLIs write; any other text, an impossible date and a reset that is not ahead count as none:
+`Infrastructure\CliPlanReset::in()` reads that message with the moment the job started (`$jobStartedAt`), because the message was written between then and now. It knows only the forms the pinned CLIs write; any other text, an impossible date and a reset that is not ahead count as none:
 
 | CLI | Forms | Zone | What a missing part means |
 |---|---|---|---|
-| Codex | `try again at Jan 2nd, 2027 9:00 AM.` or `try again at 3:00 PM.`, at the end of the message | UTC, which `review.sh` sets for the job | no day: today |
-| Claude Code | `resets 9am (UTC)`, `resets Dec 29, 6:30am (UTC)` or `resets Jan 3, 2027, 6:05am (UTC)` | the one in the parentheses | no year: this year; no day: the next such time |
+| Codex | `try again at Jan 2nd, 2027 9:00 AM.` or `try again at 3:00 PM.`, at the end of the message | UTC, which `review.sh` sets for the job | no day: the day the job started |
+| Claude Code | `resets 9am (UTC)`, `resets Dec 29, 6:30am (UTC)` or `resets Jan 3, 2027, 6:05am (UTC)` | the one in the parentheses | no year: this year; no day: the first such time from five minutes before the job started |
 
-A Claude Code time without a day that passed less than an hour ago is the reset that just came, not tomorrow's, so it counts as none.
+**A Codex time without a day (#6086).** Codex leaves the day out only on the day of the reset. So a job that wrote `11:59 PM` before midnight and is read after it names no reset ahead, and the account is not kept out for the new day. A message written after midnight by a job that started before it names none either: that costs one more job after 60 seconds, which then starts on the new day.
+
+**A Claude Code time without a day (#6086).** Claude Code leaves the day out within the next 24 hours, so a time that passed can be tomorrow's:
+
+- Passed more than five minutes before the job started: tomorrow's, because the job wrote the message later. The five minutes allow for the seconds the CLI cuts and for clocks that differ.
+- Passed since then: the reset that just came or tomorrow's, and nothing tells which. The account cools down for ten minutes. That costs a usable account up to ten minutes, or a spent one a single further job, whose own later start settles the day.
+- A message that names the `5-hour limit`: a time more than five hours (and those five minutes) ahead has passed, so it counts as none.
 
 A read of the measured use that throws is logged at warning level (`The measured readings of account {account} could not be read.`) and counts as no measured reset, so the provider's limit still reaches the caller. Only the demo's `Budget\UseCase\ReplayDay\DayReplay` records readings today.
 
