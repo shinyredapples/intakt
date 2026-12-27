@@ -2813,7 +2813,7 @@ Then the job runs `composer install` and then `bin/check --fast --skip=tests` in
 
 The analysers start from a copy of what an earlier check of main found out ([The check of main's head](#the-check-of-mains-head)). The check's output names main's commit and the copy's age in minutes, or says that none was found.
 
-While a check runs, that copy sits in a folder of its own under `var/gates-cache-runs` and goes when the check ends. When Intakt is stopped in the middle of a check, the folder stays until the next check of any commit removes it. The folder of a check that still runs is never touched, so there is nothing to clean up by hand.
+While a check runs, that copy sits in a folder of its own under `var/gates-cache-runs` and goes when the check ends. When Intakt is killed in the middle of a check, the folder stays until the next check of another commit removes it. The folder of a check that still runs is never touched, so there is nothing to clean up by hand.
 
 `--check-command="make check"` runs your own command instead. It has to install what it needs itself, and it gets no such copy.
 
