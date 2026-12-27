@@ -54,8 +54,8 @@ final class CloneAccessTest extends TestCase
         $worker->start();
         // Up to the end of the line and checked, because process 0 in a signal means the test's own group.
         $worker->waitUntil(static fn (): bool => str_contains($worker->getOutput(), "\n"));
-        self::assertSame(1, preg_match('/^child ([1-9]\d*)$/m', $worker->getOutput(), $reported), $worker->getErrorOutput());
-        $this->child = (int) $reported[1];
+        self::assertMatchesRegularExpression('/\Achild [1-9]\d*\n\z/', $worker->getOutput(), $worker->getErrorOutput());
+        $this->child = (int) substr($worker->getOutput(), strlen('child '));
         self::assertTrue(new CloneAccess()->isGranted($this->clone));
 
         $worker->signal(self::SIGKILL);

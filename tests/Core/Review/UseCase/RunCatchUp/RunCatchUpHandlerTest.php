@@ -6,7 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunCatchUp;
 
 use Closure;
 use DateTimeImmutable;
-use Doctrine\DBAL\Driver\PDO\Exception as DriverException;
+use Doctrine\DBAL\Driver\PDO\Exception;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -66,10 +66,10 @@ use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use Mcp\Exception\ToolCallException;
-use PHPUnit\Framework\Attributes\CoversClass;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Override;
 use PDOException;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use RuntimeException;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -327,7 +327,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
      */
     public static function failuresBeforeTheVendorIsAsked(): iterable
     {
-        yield 'a locked database' => [new LockWaitTimeoutException(DriverException::new(new PDOException('database is locked')), null)];
+        yield 'a locked database' => [new LockWaitTimeoutException(Exception::new(new PDOException('database is locked')), null)];
         yield 'a git call past its time limit' => [new ProcessTimedOutException(new Process(['git', 'diff']), ProcessTimedOutException::TYPE_GENERAL)];
         yield 'a full disk' => [new IOException('No space left on device.')];
         yield 'a mirror that cannot be read' => [BuildCheckoutFailed::because(new RuntimeException('no mirror'))];
@@ -367,6 +367,9 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         // The folder the application's review server reads, because its own service must refuse the credential.
         $folder = self::getContainer()->getParameter('kernel.project_dir').'/var/review-checkouts';
         $this->clones = new HeadClones(new class extends Filesystem {
+            /**
+             * @param string|iterable<mixed> $files
+             */
             #[Override]
             public function remove(string|iterable $files): void
             {
@@ -415,7 +418,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     protected function tearDown(): void
     {
         $this->git->remove();
-        new Filesystem()->remove(array_filter([$this->left]));
+        new Filesystem()->remove($this->left ?? []);
         parent::tearDown();
     }
 

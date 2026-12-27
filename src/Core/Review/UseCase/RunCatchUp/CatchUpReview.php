@@ -38,7 +38,7 @@ use Intakt\Plugin\Vendor\Contract\VendorAccountOut;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Exception\IOException;
-use Symfony\Component\Process\Exception\ExceptionInterface as ProcessFailure;
+use Symfony\Component\Process\Exception\ExceptionInterface;
 use Symfony\Component\Uid\UuidV7;
 use Throwable;
 
@@ -73,7 +73,7 @@ final readonly class CatchUpReview
             return $reviewer instanceof RoundReviewer
                 ? $this->landed->checkedOut($due, $run, fn (LandedChange $landed): ?CatchUpEnded => $this->reviewed($due, $reviewer, $landed))
                 : CatchUpEnded::withoutVerdict($due, $run->toRfc4122(), self::ROUND_GONE);
-        } catch (RetryableException|BuildCheckoutFailed|ProcessFailure|IOException|RepositoryAttributesRefused $passing) {
+        } catch (RetryableException|BuildCheckoutFailed|ExceptionInterface|IOException|RepositoryAttributesRefused $passing) {
             // Never an end, because no model was asked yet and a lock, a slow git, a full disk or a broken mirror says nothing about the change.
             $this->logger->warning('The catch-up review of {change} by {role} could not be prepared and stays due: {reason}', ['change' => $due->change, 'role' => $due->role, 'reason' => $passing::class]);
 
