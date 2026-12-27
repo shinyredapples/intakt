@@ -11,8 +11,6 @@ use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\HandOffCause;
-use Intakt\Core\Build\Contract\AutomatedBuilds;
-use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
 use Intakt\Core\Build\UseCase\RunBuildJob\AccountLimit;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -25,7 +23,6 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(NextBuildAccount::class)]
-#[UsesClass(BuildLogin::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(AccountLimit::class)]
 final class NextBuildAccountTest extends TestCase
@@ -100,7 +97,7 @@ final class NextBuildAccountTest extends TestCase
 
     private function accounts(AccountLogins $logins, ?AccountCooldowns $cooldowns = null): NextBuildAccount
     {
-        return new NextBuildAccount(new BuildLogin($logins, AutomatedBuilds::WithADummyLogin), $cooldowns ?? self::createStub(AccountCooldowns::class), $this->picks, $this->clock);
+        return new NextBuildAccount($logins, $cooldowns ?? self::createStub(AccountCooldowns::class), $this->picks, $this->clock);
     }
 
     private function login(string $name): AccountLogin

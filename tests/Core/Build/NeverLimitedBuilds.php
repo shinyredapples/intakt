@@ -6,11 +6,10 @@ namespace Intakt\Tests\Core\Build;
 
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Budget\Contract\WeeklyBuildShares;
 use Intakt\Core\Budget\Contract\WeeklyUseMeter;
-use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
-use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\ContinuedBuildJob;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
@@ -42,10 +41,10 @@ trait NeverLimitedBuilds
     {
         $work = new StoppedWork(new HandBackCheck($checkout, self::createStub(HandBackChecks::class), $files, new BuildChangeSize(new HardenedGit(), '')), new PushStep(self::createStub(BranchPush::class), $checkout), $checkout);
 
-        return $this->continuedWith($builds, $work, new BuildLogin(new OneLogin(), AutomatedBuilds::Refused));
+        return $this->continuedWith($builds, $work, new OneLogin());
     }
 
-    private function continuedWith(RunBuildJob $builds, StoppedWork $work, BuildLogin $logins): ContinuedBuildJob
+    private function continuedWith(RunBuildJob $builds, StoppedWork $work, AccountLogins $logins): ContinuedBuildJob
     {
         $accounts = new NextBuildAccount($logins, self::createStub(AccountCooldowns::class), new PicksInMemory(), new MockClock());
         $shares = $this->weeklyShares ?? new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger());

@@ -89,11 +89,15 @@ A head that touches a protected path, or whose changes cannot be read, is `prote
 
 The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
 
-One part of that approval is built: the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
+Four parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step does not read it yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
+
+The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024). The landing step does not read the send-back, so do not hand a head you sent back to landing.
+
+The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issue #6025). No session starts from it yet.
 
 A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off` or an edit in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 
-A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, `keepMergedMain()` adds the main commit, and the step records `landing_merge_prepared` with the change, the head and the merged commit. Only then does the same job go on to `UseCase\Land\MergedHead`.
+A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, `keepMergedMain()` adds the main commit, and the step records `landing_merge_prepared` with the change, the head, the merged commit and the turn. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
 `MergedHead::outcomeOf()` reads the task, main's name and the pull request, which must show the approved head or the merged commit. Before the push, an edit since the hand-off is refused, the content digest is stored and `publishMerge()` pushes.
 
@@ -111,9 +115,13 @@ A comment reworded, or a review sent without a comment on a line, before that fi
 
 The watcher's own label pass must not count as such an edit. So while the merge is listed during its turn, `StoredLatestRoundStatus` reads owner asks, owner findings and parked questions at the approved head (`Contract\LandingBoard::reviewedHeadOf()`), and the `status:` label and the board card stay as they were. A label write for any other reason, such as putting back one a person changed, still counts.
 
-It then reads CI on exactly the merged commit. Green reads the task, the pull request and main once more and goes on to the push to main. A main that is no longer the commit the merge holds is `main_moved`, because CI tested another main. Failed releases as `merged_head_ci_failed`; cancelled is `ci_not_green`.
+It then reads CI on exactly the merged commit. Failed releases as `merged_head_ci_failed`; cancelled is `ci_not_green`. Green reads the task, the pull request and main once more. A main that is no longer the commit the merge holds is `main_moved`, because CI tested another main.
 
-Queued, running or no CI, or a read that fails, clears `job_started_at` and raises `LandingHeld`, so the job comes back in a minute while the slot stays held, at most until the wait ceiling. A turn that ended during those reads is not retried. A main that moved during the wait is noticed only at the green answer.
+A green merge then has its protected paths checked again (#6075), because the owner can protect a path and restart Intakt while CI runs. `ofLanding()` judges the merged commit against the main it holds, by the list the running Intakt was started with. A merge that is protected now, or can no longer be read, is `protected_paths`, and main stays.
+
+That check takes a while, so the task, the pull request and main are read once more after it, as for a head that already holds main. Then the merge goes on to the push to main.
+
+Queued, running or no CI, or a read that fails, clears `job_started_at` and raises `LandingHeld`, so the job comes back in a minute while the slot stays held, at most until the wait ceiling. A turn that ended during those reads is not retried. A main that moved, or a path that became protected, during the wait is noticed only at the green answer.
 
 ### While the merge is pushed
 
@@ -202,7 +210,7 @@ Main is judged by one read. For a commit that is neither the recorded one nor th
 
 `UseCase\FinishLanding\FinishLandingHandler` runs apart from the landing job, so the next head does not wait for it. Its message is queued with the attempt and comes 10 seconds later, so a worker killed during the push still leaves a job that reads main back.
 
-1. **Settle:** an open attempt is asked about through `standingOnMain()`, every minute until main answers. `moved` closes it with nothing more to do. Whichever job settles first records `head_landed`, once.
+1. **Settle:** an open attempt is asked about through `standingOnMain()`, every minute until main answers. `moved` closes it with nothing more to do. Whichever job settles first records `head_landed`, once, and queues `Contract\ChangeLanded` in the same transaction. That message names the head the reviewers saw, also when its merge of main landed. Only the landing turn's merge line counts, so a merge an earlier turn left unlanded keeps its own hash; the [review's follow-up](review-flow.md#the-round-budget) starts from it.
 2. **Close the task** (`LandedTask`): only the task Intakt's build record names, with one comment naming the landed commit. A task that is already closed is left as it is. `task_done_at` then records the step, so a retry of the next one never closes a task that a person reopened, also when the forge had closed it without a comment.
 3. **Delete the branch** (`LandedBranch`): once the forge reports the pull request merged, the head is [archived](branch-cleanup.md#archive) and the branch deleted.
 
@@ -253,11 +261,11 @@ It also runs the protected-path check with real git on a mirror behind main, on 
 
 It also lands a marked blocker before an urgent head that was ready first, and lands the urgent head alone when the blocker has failed CI, moved to another head or a task a person took over. `LandingOrderTest` covers which marks count, and `HandReadyHeadTest` a blocker that waits for the holder and one that was replaced.
 
-`LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build.
+`LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build. It also protects a path of a recorded merge between two deliveries of its job: the merge is refused, and main on the bare remote stays.
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
-`MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it.
+`MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it. It also protects the merge, makes it unreadable, and changes the task and the pull request during the last protected-path check.
 
 `MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells Intakt's own pull requests from those of another bot, the Maintainer's App and a person.
 

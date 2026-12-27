@@ -6,6 +6,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
@@ -20,7 +21,7 @@ use Symfony\Component\Clock\ClockInterface;
 final readonly class NextBuildAccount
 {
     public function __construct(
-        private BuildLogin $logins,
+        private AccountLogins $logins,
         private AccountCooldowns $cooldowns,
         private AccountPicks $picks,
         private ClockInterface $clock,
@@ -50,7 +51,7 @@ final readonly class NextBuildAccount
     public function after(AccountLogin $limited): ?AccountLogin
     {
         try {
-            $next = $this->logins->pick();
+            $next = $this->logins->claudeCode();
         } catch (EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled) {
             return null;
         }

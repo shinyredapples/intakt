@@ -13,7 +13,6 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
-use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
@@ -48,7 +47,6 @@ use Intakt\Core\Build\Domain\ToolLabel;
 use Intakt\Core\Build\Domain\UsageReading;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
-use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
@@ -169,7 +167,6 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(ScriptedJobRunner::class)]
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
-#[UsesClass(BuildLogin::class)]
 #[UsesClass(WeeklyShareOfBuild::class)]
 #[UsesClass(OneLogin::class)]
 #[UsesClass(BuildJobEndFailed::class)]
@@ -805,7 +802,7 @@ final class BuildTaskParksOnSqliteTest extends KernelTestCase
         $umbrellas = self::createStub(SplitUmbrellas::class);
         $umbrellas->method('of')->willReturn(new UmbrellaTasks());
 
-        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($this->checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger()), new FileBuildRemainder(self::createStub(TaskParts::class)), new BuildLogin(new OneLogin(), AutomatedBuilds::WithADummyLogin), $this->neverLimited($builds, $checkout, $files));
+        return new BuildTask(new TaskAdmission($reads, $umbrellas, new OpenPullRequestOfTask($this->ledger(), self::createStub(OpenChanges::class))), $checkout, $routing, $builds, new HandBackCheck($checkout, $checks ?? self::createStub(HandBackChecks::class), $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PrePushCheck($this->checkJobs, $files, new NoRegressionTests(), new NullLogger()), new PullRequestTextCheck($checkout, self::createStub(PullRequestTextRound::class)), new PushStep(self::createStub(BranchPush::class), $checkout), $parked, new PullRequestStep(self::createStub(BranchPush::class), $checkout), $this->ledger(), new PushRemoteCheck(self::createStub(ConfiguredRepositories::class)), new LockFactory(new InMemoryStore()), new EarlierBuildJobs($this->ledger()), new FileBuildRemainder(self::createStub(TaskParts::class)), new OneLogin(), $this->neverLimited($builds, $checkout, $files));
     }
 
     private function question(): string

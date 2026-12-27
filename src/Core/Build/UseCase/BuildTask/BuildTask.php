@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Closure;
+use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
@@ -70,7 +71,7 @@ final readonly class BuildTask
         private LockFactory $locks,
         private EarlierBuildJobs $earlierJobs,
         private FileBuildRemainder $remainders,
-        private BuildLogin $login,
+        private AccountLogins $logins,
         private ContinuedBuildJob $continued,
     ) {
     }
@@ -246,7 +247,7 @@ final readonly class BuildTask
 
         try {
             $outcome = $this->continued->outcomeOf($request, $run, $this->jobOf($request, $run, $task));
-        } catch (BuildRoutingNotConfigured|BuildLoginUnprotected|EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
+        } catch (BuildRoutingNotConfigured|EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
             return $failure->getMessage();
         } catch (BuildJobEndFailed $failure) {
             return EndedStep::of(BuildStep::BuildJob, $failure->getMessage(), $failure->stopCause);
@@ -424,7 +425,7 @@ final readonly class BuildTask
         $this->builds->refuseAnotherProvider($request->project, $choice->tier);
         $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), $run->rework, TaskKind::fromLabels($labels));
 
-        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run), $this->login->pick());
+        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run), $this->logins->claudeCode());
     }
 
     // Cleared once a later build job built, because the question an earlier one asked no longer says where the task stands.

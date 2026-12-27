@@ -25,7 +25,6 @@ use Intakt\Core\Budget\Contract\WeeklyBuildShares;
 use Intakt\Core\Budget\Contract\WeeklyUseMeter;
 use Intakt\Core\Budget\Contract\WeeklyUseStart;
 use Intakt\Core\Budget\Contract\WindowUse;
-use Intakt\Core\Build\Contract\AutomatedBuilds;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
@@ -63,8 +62,6 @@ use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
 use Intakt\Core\Build\UseCase\BuildTask\AcceptedChange;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
-use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
-use Intakt\Core\Build\UseCase\BuildTask\BuildLoginUnprotected;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
 use Intakt\Core\Build\UseCase\BuildTask\BuildStepNotRecorded;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
@@ -379,14 +376,12 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(ReadBackLedger::class)]
 #[UsesClass(RunBuildJob::class)]
 #[UsesClass(RecordedBuildStops::class)]
-#[UsesClass(BuildLogin::class)]
 #[UsesClass(WeeklyShareOfBuild::class)]
 #[UsesClass(WeeklyUseStart::class)]
 #[UsesClass(WindowUse::class)]
 #[UsesClass(Usage::class)]
 #[UsesClass(Account::class)]
 #[UsesClass(AccountLogin::class)]
-#[UsesClass(BuildLoginUnprotected::class)]
 #[UsesClass(OneLogin::class)]
 #[UsesClass(DeveloperNotOnClaudeCode::class)]
 #[UsesClass(BuildJobEndFailed::class)]
@@ -504,8 +499,6 @@ final class BuildTaskTest extends TestCase
     private UmbrellaTasks $umbrellas;
 
     private AccountLogins $logins;
-
-    private AutomatedBuilds $automatedBuilds = AutomatedBuilds::WithADummyLogin;
 
     /** @var list<string> */
     private array $openPullRequests = [];
@@ -1633,19 +1626,25 @@ final class BuildTaskTest extends TestCase
         self::assertSame($refusal, $ledger->payloads()[3]['failure']);
     }
 
-    public function testABuildWhoseLoginWouldBeUnprotectedPicksNoLoginAndStartsNoJob(): void
+    public function testABuildPicksOneAccountAndGivesItsLoginToTheJobsProxyAlone(): void
     {
         $logins = $this->createMock(AccountLogins::class);
-        $logins->expects(self::never())->method('claudeCode');
+        $logins->expects(self::once())->method('claudeCode')->willReturn(new AccountLogin(new Account(Provider::ClaudeCode, 'team'), 'PLANT-login'));
         $this->logins = $logins;
-        $this->automatedBuilds = AutomatedBuilds::Refused;
-        $ledger = new InMemoryLedger();
+        $ran = null;
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec) use (&$ran): JobResult {
+            $ran = $spec;
 
-        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([]));
+        });
+        $this->runner = $runner;
 
-        $refusal = new BuildLoginUnprotected()->getMessage();
-        self::assertSame([BuildStep::BuildJob, $refusal], [$outcome->last, $outcome->failure]);
-        self::assertSame(['passed', 'passed', 'passed', 'failed'], array_column($ledger->payloads(), 'outcome'));
+        (void) $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertInstanceOf(JobSpec::class, $ran);
+        self::assertSame('PLANT-login', $ran->egress->login?->token());
+        self::assertStringNotContainsString('PLANT-login', implode("\n", [...$ran->command]));
     }
 
     public function testACloneThatIsNoFolderAnymoreEndsAtTheBuildJobStepAndNoJobRuns(): void
@@ -2829,9 +2828,8 @@ final class BuildTaskTest extends TestCase
 
         $handBacks = new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), self::PRECHECK));
         $pushes = new PushStep($branches, $checkout);
-        $login = new BuildLogin($this->logins, $this->automatedBuilds);
 
-        return new BuildTask($admission, $checkout, $this->routing, $builds, $handBacks, new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, $pushes, $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), $login, $this->continuedWith($builds, new StoppedWork($handBacks, $pushes, $checkout), $login));
+        return new BuildTask($admission, $checkout, $this->routing, $builds, $handBacks, new PrePushCheck($checkJobs, $files, $this->regressionTests ?? new NoRegressionTests(), new NullLogger()), $texts, $pushes, $parked, new PullRequestStep($branches, $checkout), $steps, new PushRemoteCheck($configured), $this->locks, new EarlierBuildJobs($steps), new FileBuildRemainder($this->filedParts ??= new FiledParts(new InMemoryLedger())), $this->logins, $this->continuedWith($builds, new StoppedWork($handBacks, $pushes, $checkout), $this->logins));
     }
 
     // Records in the run's own ledger, as the container wires it, so the push's events sit between the steps' events.

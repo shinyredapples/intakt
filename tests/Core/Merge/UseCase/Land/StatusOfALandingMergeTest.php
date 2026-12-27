@@ -23,6 +23,8 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
+use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
@@ -130,7 +132,7 @@ final class StatusOfALandingMergeTest extends KernelTestCase
         $round = $this->review->transactions()->latestPublicationOf('alpha', self::PULL)['id'] ?? self::fail('The round was not published.');
         $this->review->askTheOwnerAt(self::PULL, LandingRig::FIRST, $round->toRfc4122());
         if ($approved) {
-            new WatcherLedger($this->review->ledger())->ownerApprovedHead('alpha', $this->openAt(LandingRig::FIRST), $round->toRfc4122());
+            new WatcherLedger($this->review->ledger())->ownerDecided('alpha', $this->openAt(LandingRig::FIRST), new OwnerHeadDecision(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-19T09:00:00+00:00')));
         }
 
         $this->listAt(LandingRig::FIRST);

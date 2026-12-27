@@ -75,11 +75,11 @@ A Claude subscription does not tell Intakt, but the build hands back `usage.log`
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, at most one day and at least one second. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools; the account does when that pause cannot be saved.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools; the account does when that pause cannot be saved.
 
-Before the answer's first chunk, the call moves to the next ranked account of the same provider, never to another provider's; `intakt:team` shows that hand-off. An answer cut off later is not continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves the same way.
+Before the answer's first chunk, the call moves at once to the same provider's next ranked account; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves the same way.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed. With all substitutes out, the review ends blocked; with none named, the reviewer waits out the reset. When no pause can be saved, it waits even with substitutes.
+With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts like the reviewer's own. With all out, the review ends blocked; with none, the reviewer waits out the reset. When no pause can be saved, it waits anyway.
 
 The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 
@@ -110,7 +110,7 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-Intakt refuses builds for now: a build's commands cannot read the token, but could still use your account ([#5877](https://github.com/shinyredapples/intakt/issues/5877)).
+A build's commands cannot read the token, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)).
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 

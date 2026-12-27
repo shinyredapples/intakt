@@ -8,8 +8,13 @@ use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Merge\Contract\LandingBoards;
+use Intakt\Core\Merge\Contract\LandingHead;
+use Intakt\Core\Review\Contract\BudgetOutcome;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeRequests;
 use Intakt\Core\Review\Contract\RedCiSentBack;
+use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\BuilderFeedback;
 use Intakt\Core\Review\Domain\CycleTally;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -30,6 +35,7 @@ final readonly class StoredChangeRequests implements ChangeRequests
         private LedgerPayloads $payloads,
         private StoredFindings $findings,
         private RoundLedgerReading $judgeSteps,
+        private LandingBoards $landing,
     ) {
     }
 
@@ -45,8 +51,20 @@ final readonly class StoredChangeRequests implements ChangeRequests
             return false;
         }
 
-        // With a comment only, because the loop also publishes a failure without one when it withdraws its review of a head that no longer boots, which asks for no change. Not when every entry is the owner's, because that request waits on the owner as a Needs-you card and the builder cannot settle it on its branch.
-        return $this->asksForChanges($round) && !$this->waitsOnlyOnTheOwner($round);
+        // With a comment only, because the loop also publishes a failure without one when it withdraws its review of a head that no longer boots, which asks for no change.
+        if (!$this->asksForChanges($round)) {
+            return false;
+        }
+
+        $judged = $this->judgeSteps->judgeDoneOf($round->id()->toRfc4122());
+
+        // Not when every entry is the owner's, because that request waits on the owner as a Needs-you card and the builder cannot settle it on its branch.
+        if ($this->waitsOnlyOnTheOwner($round, $judged)) {
+            return false;
+        }
+
+        // Asked of the queue as it is now and never of the recorded hand-over, because a refused head leaves the queue and must go back to the builder.
+        return BudgetOutcome::Merge !== $judged?->budget || !$this->isInLanding($project, $change, $head);
     }
 
     public function completedCycles(string $project, string $change): int
@@ -69,9 +87,17 @@ final readonly class StoredChangeRequests implements ChangeRequests
         return HeadStatus::Failure === $verdict->status && null !== $verdict->comment;
     }
 
-    private function waitsOnlyOnTheOwner(ReviewRound $round): bool
+    private function waitsOnlyOnTheOwner(ReviewRound $round, ?VerdictStepDone $judged): bool
     {
-        return new BuilderFeedback()->waitsOnlyOnTheOwner($this->findings->actListOf($round, $this->judgeSteps->judgeDoneOf($round->id()->toRfc4122())));
+        return new BuilderFeedback()->waitsOnlyOnTheOwner($this->findings->actListOf($round, $judged));
+    }
+
+    private function isInLanding(string $project, string $change, CommitId $head): bool
+    {
+        $board = $this->landing->of($project);
+        $inLanding = $board->holder instanceof LandingHead ? [$board->holder, ...$board->waiting] : $board->waiting;
+
+        return array_any($inLanding, static fn (LandingHead $landing): bool => ChangeAddress::sameChange($landing->change->value, $change) && $landing->head->equals($head));
     }
 
     // Without those of heads behind main, because what failed there may be main's, and the rework merges main first.

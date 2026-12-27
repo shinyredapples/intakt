@@ -12,6 +12,7 @@ use Intakt\Core\Build\Contract\SentBackHeads;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\BlockerMergeRequests;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
 use Intakt\Core\Review\Contract\ChangeRequests;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CiGateEvidence;
 use Intakt\Plugin\Forge\Contract\CiRun;
@@ -169,14 +170,15 @@ final class KindsOfReworksTest extends TestCase
     {
         $pull = $this->pull(7);
         $change = new ChangeId($pull->url);
-        $merges = new BlockerMergeRequests(new InMemoryLedger());
+        $ledger = new InMemoryLedger();
+        $merges = new BlockerMergeRequests($ledger);
         self::assertTrue($merges->record(new BlockerMerge('app', $change, $pull->head, $change, $pull->head, 'audit'), BlockerMergeRoute::MergeMain));
         $requests = self::createStub(ChangeRequests::class);
         $requests->method('areAskedOn')->willReturn($asked);
         $evidence = self::createStub(CiGateEvidence::class);
         $evidence->method('soleFailedGateOf')->willReturn($soleFailedGate);
 
-        return new KindsOfReworks(new SentBackHead($checks, $requests, $merges, $evidence), self::createStub(BaseConflicts::class))->of('app', [3 => $pull])[3];
+        return new KindsOfReworks(new SentBackHead($checks, $requests, $merges, $evidence, new WatchedHeads($ledger)), self::createStub(BaseConflicts::class))->of('app', [3 => $pull])[3];
     }
 
     private function ciStateOfPullSeven(CiRunState $state): CiState

@@ -63,11 +63,7 @@ final readonly class DecideRework
         return $this->underDecisionLock(
             $request,
             $change,
-            // The head's own failure first and a change request last, because SentBackHead::reworkOwedOn() ranks the pick that way.
-            fn (): ReworkDecision => $this->sentBack->failsUnexcused($request->project, $change, $failedChecks)
-                ? $this->nextRun($request, $change, $failedChecks)
-                : $this->mergeAfterBlocker($request, $change)
-                    ?? ($this->sentBack->isAskedToChange($request->project, $change) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework)),
+            fn (): ReworkDecision => $this->runOwedOn($request, $change, $failedChecks),
         );
     }
 
@@ -91,6 +87,26 @@ final readonly class DecideRework
         $this->runs->recordRefused($request, $change, $refusal);
 
         return ReworkDecision::refused($refusal);
+    }
+
+    // The head's own failure first and a change request last, because SentBackHead::reworkOwedOn() ranks the pick that way. The owner's note goes with whichever run starts, also a merge of main, because the head that run pushes is another one and the send-back counts for this head only.
+    /**
+     * @param list<FailedCheck> $failedChecks
+     *
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ReworkNotDecided
+     */
+    private function runOwedOn(ReworkRequest $request, OpenChange $change, array $failedChecks): ReworkDecision
+    {
+        $ownerNote = $this->sentBack->ownerNoteOn($request->project, $change);
+
+        $decision = $this->sentBack->failsUnexcused($request->project, $change, $failedChecks)
+            ? $this->nextRun($request, $change, $failedChecks)
+            : $this->mergeAfterBlocker($request, $change)
+                ?? (null !== $ownerNote || $this->sentBack->isAskedToChange($request->project, $change) ? $this->nextRun($request, $change, $failedChecks) : $this->refuse($request, $change, ReworkRefusal::NothingToRework));
+
+        return $decision->answering($ownerNote);
     }
 
     /**

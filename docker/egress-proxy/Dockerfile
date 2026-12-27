@@ -9,6 +9,8 @@ RUN apt-get update \
 
 # With its mode set here, because COPY keeps the mode of the checkout, and a checkout without the executable bit would stop the entrypoint from running.
 COPY --chmod=0755 entrypoint.sh /usr/local/bin/intakt-egress-proxy
+# Made first, because BuildKit gives a folder that COPY creates the mode of the file, and in a folder of mode 0644 the proxy's user cannot open the gateway.
+RUN install -d -m 0755 /usr/local/lib/intakt
 # Run by node, and only for a job whose CLI signs in with a login.
 COPY --chmod=0644 login-gateway.mjs /usr/local/lib/intakt/login-gateway.mjs
 
@@ -16,5 +18,7 @@ COPY --chmod=0644 login-gateway.mjs /usr/local/lib/intakt/login-gateway.mjs
 # By number and checked at build, because EgressProxyDefinition gives the tmpfs at /run/squid these ids: the proxy can write there and nobody else.
 RUN test "$(id -u proxy):$(id -g proxy)" = 13:13
 USER 13:13
+# As that user, so an image whose gateway it cannot read fails here and not in every job that signs in.
+RUN test -r /usr/local/lib/intakt/login-gateway.mjs
 
 ENTRYPOINT ["/usr/local/bin/intakt-egress-proxy"]
