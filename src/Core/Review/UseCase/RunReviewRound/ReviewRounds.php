@@ -176,7 +176,7 @@ final readonly class ReviewRounds
             ->setHint(Query::HINT_REFRESH, true)
             ->getResult();
 
-        return $this->newestFirst($rounds, static fn (ReviewRound $round): string => $round->change(), $change);
+        return SpellingsOfChange::newestFirst($rounds, static fn (ReviewRound $round): string => $round->change(), $change);
     }
 
     // Across every spelling of the change, because a round left under an old spelling still published a verdict on the head.
@@ -193,7 +193,7 @@ final readonly class ReviewRounds
     {
         /** @var list<array{id: Uuid, change: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
         $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.state AS state, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
-        $ofChange = $this->newestFirst($rows, static fn (array $row): string => $row['change'], $change);
+        $ofChange = SpellingsOfChange::newestFirst($rows, static fn (array $row): string => $row['change'], $change);
         $latest = array_first($ofChange);
 
         if (null === $latest) {
@@ -212,7 +212,7 @@ final readonly class ReviewRounds
     {
         /** @var list<array{change: string, identity: string, stale: bool, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
         $rows = $this->spellingsQuery('r.change.change AS change, r.identity AS identity, r.verdictsStale AS stale, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
-        $ofChange = $this->newestFirst($rows, static fn (array $row): string => $row['change'], $change);
+        $ofChange = SpellingsOfChange::newestFirst($rows, static fn (array $row): string => $row['change'], $change);
         // Stops at the first match, because an older identity with an invalid commit fails to decode and must not hide the answer a newer round gives.
         $published = array_find($ofChange, static fn (array $row): bool => VerdictIdentity::headHashOfRecorded($row['identity']) === $head->hash && $row['publishedAt'] instanceof DateTimeImmutable);
 
@@ -401,7 +401,7 @@ final readonly class ReviewRounds
         return new KeptPublication($row['publishedAt'], $row['published'], $row['publishedStatusAt'], $row['ownerFindings'], $row['ownerFindingsAt']);
     }
 
-    // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.
+    // Narrowed to the change's own spellings, because the read runs for every open pull request on each watcher pass and must not grow with the project's history. Any other address is stored as its canonical form; a pull request spelling holds /pull/<n> in its path, and SpellingsOfChange::newestFirst() drops /pull/123 for /pull/12. A substring search instead of LIKE, because SQLite's LIKE stops at a NUL byte, which the canonical form trims from a stored spelling.
     private function spellingsQuery(string $select, string $project, string $change): Query
     {
         $number = ChangeAddress::pullRequestNumber($change);
@@ -410,26 +410,6 @@ final readonly class ReviewRounds
         return $this->entities->createQuery(sprintf('SELECT %s FROM %s r WHERE r.subject.project = :project AND %s ORDER BY r.change.number DESC', $select, ReviewRound::class, $spelling))
             ->setParameter('project', $project)
             ->setParameter('change', null === $number ? ChangeAddress::canonical($change) : '/pull/'.$number);
-    }
-
-    // The canonical sequence first, because the rounds migration Version20261122100000 left under another spelling predate it; among those the highest number decides, as judgedUnderAnOldSpelling() orders them.
-    /**
-     * @template T
-     *
-     * @param list<T>            $rounds
-     * @param Closure(T): string $changeOf
-     *
-     * @return list<T>
-     */
-    private function newestFirst(array $rounds, Closure $changeOf, string $change): array
-    {
-        $canonical = ChangeAddress::canonical($change);
-        $ofChange = array_values(array_filter($rounds, static fn (mixed $round): bool => ChangeAddress::canonical($changeOf($round)) === $canonical));
-
-        return [
-            ...array_filter($ofChange, static fn (mixed $round): bool => $changeOf($round) === $canonical),
-            ...array_filter($ofChange, static fn (mixed $round): bool => $changeOf($round) !== $canonical),
-        ];
     }
 
     /**
