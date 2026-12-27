@@ -88,10 +88,10 @@ final readonly class NextBuildAccount
     private function report(Account $limited, Throwable $failure): void
     {
         try {
-            $this->logger->error('The cooldown of {account} after a build at its limit, or the pick of the next account, failed.', ['account' => $limited->key(), 'exception' => $failure]);
+            $this->logger->error('Cooling {account} down at its limit, or picking the next account, failed.', ['account' => $limited->key(), 'exception' => $failure]);
             // Boundary: the build's outcome again, which a logger that cannot write must not replace.
         } catch (Throwable $unlogged) {
-            error_log(sprintf("Build's logger failed (%s) while reporting: The cooldown of %s after a build at its limit, or the pick of the next account, failed.", get_debug_type($unlogged), $limited->key()));
+            error_log(sprintf("Build's logger failed (%s) while reporting: Cooling %s down at its limit, or picking the next account, failed.", get_debug_type($unlogged), $limited->key()));
         }
     }
 }

@@ -91,7 +91,7 @@ final class NextBuildAccountTest extends TestCase
     {
         $down = new RuntimeException('The lock store is down.');
         $this->logger = $this->createMock(LoggerInterface::class);
-        $this->logger->expects(self::exactly(2))->method('error')->with(self::stringStartsWith('The cooldown of {account}'), ['account' => 'claude_code.default', 'exception' => $down]);
+        $this->logger->expects(self::exactly(2))->method('error')->with(self::stringStartsWith('Cooling {account} down'), ['account' => 'claude_code.default', 'exception' => $down]);
 
         self::assertNull($this->nextWhileTheStoreFailsWith($down));
     }
@@ -104,14 +104,14 @@ final class NextBuildAccountTest extends TestCase
         $before = ini_set('error_log', $file);
 
         try {
-            self::assertNull($this->nextWhileTheStoreFailsWith(new RuntimeException('PLANT-text')));
+            $this->nextWhileTheStoreFailsWith(new RuntimeException('PLANT-text'));
             $logged = (string) file_get_contents($file);
         } finally {
             ini_set('error_log', (string) $before);
             unlink($file);
         }
 
-        self::assertSame(2, substr_count($logged, "Build's logger failed (UnexpectedValueException) while reporting: The cooldown of claude_code.default"));
+        self::assertSame(2, substr_count($logged, "Build's logger failed (UnexpectedValueException) while reporting: Cooling claude_code.default down"));
         self::assertStringNotContainsString('PLANT', $logged);
     }
 

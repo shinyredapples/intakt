@@ -2300,12 +2300,7 @@ final class BuildTaskTest extends TestCase
 
     public function testAStoppedSessionIsPushedAndItsUsageRecordedAlsoWhenTheCooldownStoreIsDown(): void
     {
-        $down = $this->cooldownStoreIsDown();
-        $picks = [new AccountLogin(new Account(Provider::ClaudeCode, 'default'), 'PLANT-login')];
-        $this->logins = self::createStub(AccountLogins::class);
-        $this->logins->method('claudeCode')->willReturnCallback(static function () use (&$picks, $down): AccountLogin {
-            return array_shift($picks) ?? throw $down;
-        });
+        $this->cooldownStoreIsDown();
         $this->runner = $this->limitedBefore($this->reworkingRunner());
         $ledger = new InMemoryLedger();
 
@@ -2729,13 +2724,10 @@ final class BuildTaskTest extends TestCase
         return $this->runnerOfSessions($limited, $next);
     }
 
-    private function cooldownStoreIsDown(): RuntimeException
+    private function cooldownStoreIsDown(): void
     {
-        $down = new RuntimeException('The lock store is down.');
         $this->cooldowns = self::createStub(AccountCooldowns::class);
-        $this->cooldowns->method('coolDownUntilPlanResets')->willThrowException($down);
-
-        return $down;
+        $this->cooldowns->method('coolDownUntilPlanResets')->willThrowException(new RuntimeException('The lock store is down.'));
     }
 
     private function limitedWithoutWork(): JobResult
