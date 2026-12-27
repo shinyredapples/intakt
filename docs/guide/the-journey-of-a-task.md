@@ -202,7 +202,7 @@ flowchart TD
 - **A finished change goes first.** An approved change with green checks that needs nothing else is merged before any new review starts, whatever its priority: waiting only makes more work.
 - **Changes to the rules** are yours to merge today ([What needs you](how-intakt-works.md#what-needs-you-and-what-doesnt)). A file protected while checks run counts too.
 - After merging, it **reads the result back**, then closes the task.
-- **A merged pull request always shows as merged**: Intakt deletes the branch only after the forge confirms the merge, and never with a newer commit on it.
+- **A merged pull request always shows as merged**: Intakt deletes only an unchanged branch, once the forge confirms merging.
 
 ## 7. Afterwards
 
@@ -210,6 +210,8 @@ flowchart TD
 - **Follow-ups:** P3 notes that need their own design, tests or files outside the change become a follow-up task. The Maintainer checks each note against the code, drops what's already fixed, and turns the rest into small buildable tasks. Planned: such a follow-up waits for the next stage (milestone) instead of the one being finished, unless it fixes something that blocked the original or no later stage is open; it says which stage it came from, so you can move it back. That is the default: you can list it as a setting the Maintainer's weekly review may try other values for, within limits you set. Planned: a task that is itself a follow-up or a cleanup task files no further follow-ups for its own nice-to-have notes. They are listed in the merge note and dropped, so follow-ups stop breeding follow-ups. A real problem a reviewer itself noted for later (not a nice-to-have) is still filed; one the judge would put off is not filed, it stays on the Developer's to-fix list.
 - **Project memory:** what was learned (a fixed finding, a recurring failure and its cause) goes into the project memory, so the next Developer and reviewers are briefed.
 - **Unblocking:** tasks that said `Waits for` this one become eligible.
+- **Tidying up:** the task's branch is cleaned up.
+
 ## When things go wrong
 
 | Situation | What Intakt does |
