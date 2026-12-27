@@ -54,6 +54,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
@@ -386,7 +387,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
             $first->abandon();
         }
 
-        $command = (int) file_get_contents($this->folder.'/command.pid');
+        $command = $this->pidIn($this->folder.'/command.pid');
 
         try {
             $commandAlive = posix_kill($command, 0);
@@ -558,7 +559,7 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
             self::getContainer()->set(ReadingDuringJobRunner::class, $this->stoppedInTheBuildJob(function () use ($process): void {
                 $command = new Process([PHP_BINARY, '-r', 'sleep(120);']);
                 $command->start();
-                file_put_contents($this->folder.'/command.pid', (string) $command->getPid());
+                new Filesystem()->dumpFile($this->folder.'/command.pid', (string) ($command->getPid() ?? throw new RuntimeException('The command of the first run did not start.')));
                 $process->mark(self::BUILDING);
                 $process->waitFor(self::BUILD_ON, self::SECONDS_TO_BUILD);
                 $command->stop(0);
@@ -566,6 +567,18 @@ final class ReworkPushesOnTheContainerTest extends KernelTestCase
 
             return $this->rework('first-clone')->getDisplay();
         });
+    }
+
+    // Checked before any signal is sent, because posix_kill() with 0 or a negative id signals a whole process group, the test runner included.
+    private function pidIn(string $file): int
+    {
+        $pid = is_file($file) ? file_get_contents($file) : false;
+
+        if (false === $pid || 1 !== preg_match('/^[1-9]\d*$/D', $pid)) {
+            self::fail(sprintf('The file "%s" holds no process id.', $file));
+        }
+
+        return (int) $pid;
     }
 
     /**
