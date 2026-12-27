@@ -1197,13 +1197,15 @@ A red-CI send-back counts toward the review cycle limit only when the head held 
 
 ## Retrying a head
 
-`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::publicationAt()`, which reads from the database on every call. It selects each round's change address, recorded identity and publication as columns, never its diff.
+`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::verdictAt()`, which reads from the database on every call. It selects each round's change address, recorded identity, stale mark and publication as columns, never its diff.
 
 The first published round of exactly that head decides, in the order of `ofEverySpelling()`: every spelling of the address, newest first. So a later round of another head or an unpublished round of the same head hides nothing. The identities of older rounds are not decoded once it is found. A recorded identity without its five parts matches no head. With no such round the head is unpublished; otherwise the round's kept status is the status.
 
 `HeadVerdict::allowsRetry()` is true only for an unpublished head or the status `error`. A publication without a kept status (before migration `Version20261212110000`, or written again by the release before) counts as published and is refused, because it may have been an approval.
 
-The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
+`HeadVerdict::leavesAnAskedRetryOpen()` is also true when the deciding round's verdicts were withdrawn (`verdicts_stale`). It serves a retry asked before that withdrawal (issue #6132). The mark alone decides, whatever withdrew the round and whether or not the withdrawal's `failure` is published yet: the mark is never taken back, and the round publishes nothing but the withdrawal after it. A verdict a later round publishes is not withdrawn, so it ends the ask.
+
+The watcher's `intakt:review:retry` asks `allowsRetry()` before it marks the head's round. `StartedRounds` asks `leavesAnAskedRetryOpen()` inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). The command asks it too: before its tick for a request already on the row, and after the tick to say that a verdict stopped the round. Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
 
 ## A closed pull request
 

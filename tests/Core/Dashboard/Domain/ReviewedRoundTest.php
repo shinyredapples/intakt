@@ -92,6 +92,39 @@ final class ReviewedRoundTest extends TestCase
         self::assertSame([], $round->stoppableReviewers());
     }
 
+    public function testARoundInReviewAwaitsUpdatesAlsoOnceEveryReviewerFinished(): void
+    {
+        self::assertTrue($this->round()->awaitsUpdates());
+        self::assertTrue($this->round()->withOutcomes([$this->answered('a', Decision::Approve), $this->answered('b', Decision::Approve)])->awaitsUpdates());
+    }
+
+    public function testAJudgedRoundAwaitsNoUpdates(): void
+    {
+        self::assertFalse($this->judged()->withOutcomes([$this->started('a')])->awaitsUpdates());
+    }
+
+    public function testARoundEndedByAReplacedHeadAwaitsUpdatesWhileAReviewerIsQueuedRunningOrInterrupted(): void
+    {
+        $blocked = $this->started('a')->blocked('a newer push');
+        $awaits = fn (ReviewerOutcome ...$outcomes): bool => $this->round()->withOutcomes(array_values($outcomes))->endedAs(new RoundEnding(RoundEnds::HeadReplaced, 'A newer push.'))->awaitsUpdates();
+
+        self::assertTrue($awaits($blocked));
+        self::assertTrue($awaits($blocked, $this->started('b')));
+        self::assertTrue($awaits($blocked, $this->started('b')->interrupted(1)));
+        self::assertFalse($awaits($blocked, $this->answered('b', Decision::Approve)));
+        self::assertFalse($awaits($blocked, $this->started('b')->stopped()));
+    }
+
+    #[TestWith([RoundEnds::JudgingFailed])]
+    #[TestWith([RoundEnds::NoOutcomeInTime])]
+    public function testARoundThatEndedOtherwiseAwaitsNoUpdates(RoundEnds $end): void
+    {
+        $round = $this->round()->withOutcomes([$this->started('a')])->endedAs(new RoundEnding($end, 'It ended.'));
+
+        self::assertFalse($round->endedByReplacedHead());
+        self::assertFalse($round->awaitsUpdates());
+    }
+
     public function testARunningReviewerOfARoundInReviewCanBeStopped(): void
     {
         self::assertSame(['a'], $this->round()->withOutcomes([$this->started('a')])->stoppableReviewers());

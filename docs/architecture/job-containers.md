@@ -11,11 +11,17 @@
 - `JobSpec`: a `JobId`, the image, the command (a `JobCommand`: the program and its arguments, in order), a list of `JobInput` (a host path mounted read-only at a container path), `JobLimits` (memory in bytes, CPUs, run time in seconds), a `JobEgress` and, optionally, a `JobKeptFolder`. It has no environment field, so nothing the orchestrator holds (forge token, signing key, API keys) can be passed to a job.
 - `HeldLogin` (`JobSpec::$heldLogin`, optional): the secret values of the login the job signs in with. It is never handed to the job; the runner uses it to keep the login out of the [recorded refusals](#refused-requests). A Codex review job, which gets its login as an input, and a build or Claude Code review job, whose login only its proxy holds, set it.
 - `JobKeptFolder` (`JobSpec::$kept`): an absolute host folder, mounted writable at `/kept`, so a job can hand back more than its output directory may hold. The caller makes and removes it, never the runner. Two jobs use one: the dependency install job (`DependencyJobs`) and a check job with a gates cache (`CheckGatesCache`).
+- `JobSpec::$optionalOutput` (optional): the name of one output file the caller's result can do without. When the output fits its limits only without that file, the runner leaves it out instead of refusing the output, and `JobOutput::$leftOut` names it (null otherwise, also when the job wrote no such file). Only the build job names one, its [`conversation.log`](build-job.md#conversation-left-out).
 - `JobEgress`: `JobEgress::none()` (no network at all, for probe jobs and a check job whose gate names no registry) or `JobEgress::to(EgressHosts)`, the exact host names the job may reach (each kept once).
 
   A check job passes its gate's registry hosts ([Check job](check-job.md)), a build job its vendor's API and the gate's registry hosts ([Build job](build-job.md)), with the login for its proxy when it has one ([The login gateway](#the-login-gateway)), and a review job its vendor's host alone, for Claude Code with the login for its proxy too ([Review job](review-job.md)).
 - `JobResult`: a `JobEnd` (the `JobCause` and the exit code) and the `JobOutput` (the files the job left in its output directory, each a `JobOutputFile` with its name and contents; `files()` lists them, one per name with the last contents winning, and `contents()` reads one by name), the start checks that failed (`failedStartChecks`, see [Start check](#start-check)) and the requests the egress proxy refused (`egressRefusals`, see [Egress](#egress)); the ledger records both too.
-- Refusals: `JobRefused` for a job id that is not 1 to 63 of `a-z`, `0-9`, `.`, `_`, `-` starting with a letter or digit, for a limit of zero or less, for an input whose host path is relative or whose container path is relative, `/`, or on or under `/work`, `/output` or `/kept` (after `..` is resolved), for a kept folder whose host path is relative, for an empty allowlist, for an allowlisted host that is not a lowercase host name of at most 253 characters with labels of 1 to 63 of `a-z`, `0-9`, `-` (not starting or ending with `-`) and a top-level domain of 2 to 63 letters (so no address, wildcard, leading or trailing dot, port, space or line break), for a job id that is already running, and for an image that declares volumes. `DockerEngineFailed` when the socket is missing, the engine does not answer, refuses a call (with the engine's message) or answers a body this client cannot read (a proxy log whose frames do not add up included). `JobOutputRefused` for an output entry that is a link, a folder or anything else but a plain file, or that cannot be read, for an output of more than 1000 entries, and for an output of more than 16 MiB in total (`JobOutputDirectories::MAX_FILES`, `MAX_BYTES`). `JobEventNotRecorded` when the ledger refuses the job's end.
+- `JobRefused` for a job id that is not 1 to 63 of `a-z`, `0-9`, `.`, `_`, `-` starting with a letter or digit, for a job id that is already running, for a limit of zero or less, for an image that declares volumes, for a kept folder whose host path is relative, and for an input whose host path is relative or whose container path is relative, `/`, or on or under `/work`, `/output` or `/kept` (after `..` is resolved).
+
+  Also for an empty allowlist, and for an allowlisted host that is not a lowercase host name of at most 253 characters with labels of 1 to 63 of `a-z`, `0-9`, `-` (not starting or ending with `-`) and a top-level domain of 2 to 63 letters (so no address, wildcard, leading or trailing dot, port, space or line break).
+- `DockerEngineFailed` when the socket is missing, the engine does not answer, refuses a call (with the engine's message) or answers a body this client cannot read (a proxy log whose frames do not add up included).
+- `JobOutputRefused` for an output entry that is a link, a folder or anything else but a plain file, or that cannot be read, and for an output of more than 1000 entries or 16 MiB, its optional file not counted (`JobOutputDirectories::MAX_FILES`, `MAX_BYTES`).
+- `JobEventNotRecorded` when the ledger refuses the job's end.
 
 ## The container
 
@@ -85,9 +91,15 @@ flowchart TD
 - The output directory is `var/jobs/<id>` under the project folder. A directory of the same id left from an earlier run is removed before the job starts. No other job's output directory is mounted into a job, so a job cannot read another job's output.
 - The output is read with bounds checked before anything is allocated, because the job's memory limit does not cover what it writes to the host bind mount and the orchestrator holds the output in memory: the entries are counted as they are listed and refused past 1000, and each file's size is added before it is read and the output refused once the total exceeds 16 MiB. A link in the output directory is refused rather than followed, because the job wrote it and could point it at a file of the orchestrator.
 
+  The job's optional file (`JobSpec::$optionalOutput`) is read after all others, whatever order the folder lists them in, and only into the room they leave: it is left out when it would be entry 1001 or pass the 16 MiB, also by growing after its size was read. A link or a folder in its place always refuses the output: its type is checked before the room for it.
+
+  A look at a running job reads the output the same way.
+
   Because a watched job is read while it runs and can change a file after any check by its path, each file is opened without waiting (`fopen` mode `rbn`, so a named pipe never holds the read).
 
-  A file is read only when the opened handle and the path, checked again after the open, are both a regular file of the same device and inode (a file renamed away in between is refused too, with the stat warning muted so the error handler does not end the run); at most one byte past what the 16 MiB leave is read, and a file that grew past them is refused.
+  A file is read only when the opened handle and the path, checked again after the open, are both a regular file of the same device and inode (a file renamed away in between is refused too, with the stat warning muted so the error handler does not end the run).
+
+  At most one byte past what the 16 MiB leave is read; a file that grew past them is refused, or left out when it is the optional one.
 - Before an output directory is removed (after the run, or by the sweep), every folder under it that is not a link is set to mode 0700, because a job can leave a folder without any permission, which would otherwise stop its own cleanup and every later sweep. Links are never touched: `chmod` would follow one to the file it points at.
 
 ## Egress
@@ -233,6 +245,8 @@ Each run holds a lock named after its job (`intakt-job-<id>`, Symfony Lock on th
 Every run calls it before it starts its own container, so the next job cleans up after a crash. The run passes its own job id (`removeAll(JobId)`): since it holds that job's lock and has not created its container yet, every container and network of this install labeled with that id is a crashed run's and is removed without the lock (`job_container_removed` and `job_network_removed` as well).
 
 Otherwise the engine would refuse the names `intakt-job-<id>` and `intakt-egress-<id>` with 409 Conflict and a retry of that job would fail. `php bin/console intakt:job:sweep` runs it on demand and lists the containers it removed (the networks it removed are in the ledger only).
+
+The sweep leaves the kept folders (`JobKeptFolder`) alone, because their caller owns them. The next check job removes the gates cache folder of a killed check, by that folder's own lock ([The gates cache store](check-job.md#the-gates-cache-store)). The next install of the same lock files and platform removes a leftover install folder.
 
 ### The sweep at start
 

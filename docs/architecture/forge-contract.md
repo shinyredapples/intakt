@@ -760,11 +760,11 @@ It refuses a head without a `watcher_started_round` row (`noRoundStarted`), beca
 
 A head parked for a failed boot is the exception (issue #5970): it may have no row at all. `ParkedHeads` then asks for a boot in the ledger instead of on the row ([Boot step](boot-step.md#a-boot-someone-asks-for)), and only a boot that passes starts the round.
 
-A published verdict still refuses such a head, unless its round was withdrawn (`StartedRound::withdrawalWasRequested()`), because the failed boot itself withdrew that verdict. The refusal `headInWork` means that a tick is settling the head right now. An earlier `retry_requested` is dropped, since the start would hold it against the withdrawn verdict.
+A published verdict still refuses such a head, unless its round was withdrawn (`StartedRound::withdrawalWasRequested()`), because the failed boot itself withdrew that verdict. The refusal `headInWork` means that a tick is settling the head right now. An earlier `retry_requested` is dropped, because the asked boot replaces it.
 
 The exemption reads the watcher's row, not the round that published. A round started outside the watcher after the withdrawal is therefore not told apart: its published verdict does not refuse the command either.
 
-A head that still waits for a boot retry is not asked about its verdict and gets neither ask: the command only makes it due and runs the tick, with or without a row.
+A head that still waits for a boot retry gets neither ask: the command only makes it due and runs the tick, with or without a row (`ParkedHeads::alreadyAsked()`). Its verdict is read only when the row carries `retry_requested` from before the failed boot. A verdict that ends that ask (below) is then the refusal `verdictStands`, because the promised boot would start no round.
 
 For any other head, in one transaction it then sets `retry_requested` on that head's `watcher_started_round` row (migration `Version20261219100000`, default false; `StartedRounds::requestRetry()`, conditioned on the round id it read) and makes the head due with `PendingHeads::enqueue()`. After that it dispatches `WatchPullRequests` for the project on `command.bus`, the same tick the Scheduler runs.
 
@@ -772,13 +772,17 @@ In that tick an ended row with `retry_requested` counts as replaceable, like a s
 
 A head the lane does not admit, for example because it conflicts with main, is not booted and keeps the flag, so it boots once and gets its round when the lane admits it ([Boot step](boot-step.md#in-the-watcher), issue #6003).
 
-Every row with the flag is checked, a stale one too. A verdict that stands clears the flag and starts nothing; otherwise the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
+Every row with the flag is checked, a stale one too. A verdict that stands starts nothing and clears the flag, except on a withdrawn round (below). A withdrawn verdict keeps the ask (`HeadVerdict::leavesAnAskedRetryOpen()`, issue #6132), because a boot that failed after the ask withdrew it, and the head would be left without a review.
+
+When the start goes ahead, the fresh round's row replaces the old one (`replaceEarlierRound()` deletes a stale or retried row), and its `round_queued` line is owed as for any start.
+
+A withdrawn round (`StartedRound::withdrawalWasRequested()`) keeps the flag also when a standing verdict stops the start. Its row is stale and so replaceable without the flag, and the promised boot stays owed in the ledger, because neither a round nor a hand-back follows it. The flag therefore makes every later tick and command read the verdict again. They start nothing while it stands; once it is withdrawn too, the next command starts the round.
 
 After the tick, the command reads the project's recorded listing again and refuses a pull request it no longer lists (`notOpen`) or lists on another head (`headMoved`), because the tick listed the forge after the command's first read.
 
-It then reads the row again: a new round id is started. A head that is parked for its boot now is the refusal `headNotBooted`, because no later tick starts it. After an ask on the row, a cleared flag on the old round is the refusal `verdictPublishedSince`. Anything else waits for a later tick.
+It then reads the row again: a new round id is started. A head that is parked for its boot now is the refusal `headNotBooted`, because no later tick starts it. After an ask on the row, a cleared flag on the old round, or a verdict that ends the ask, is the refusal `verdictPublishedSince`. Anything else waits for a later tick.
 
-Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick).
+Tests: `tests/Core/Watcher/UseCase/RetryReview/RetryReviewCommandTest.php` (`persistence` group, real ticks over `RecordedPullRequests`, forced-order publications, moved heads and closed pull requests between the ask and the tick). `WatchTickWithFailedBootTest` covers an asked retry whose boot meets a refused download: asked once, asked again, stopped by another review's verdict, and asked again after that stop.
 
 ### Verdict identity
 

@@ -583,9 +583,11 @@ The reviewer is then asked once more (the second try's text replaces it, as belo
 
 The review page of a round that is not judged yet and has not ended (blocked with no outcome in time or because a newer push replaced its head, or failed because its judging failed) shows them without a reload: the round's "N of M reviewers finished" line and its "N of M reviewers started" line under Reviewers, and the same count in the current state block.
 
-A round ended by a newer push still changes by itself while one of its reviewers runs.
+When a newer push ends the round while the page is open, the page shows that without a reload too. The main view gets the card "Blocked: a newer push replaced the head under review" and loses the current state block and the **Stop** button. The Full record shows the same reason under the round's heading; its live log stays until you reload.
 
-The block goes once the Code reviewers' verdict step decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
+A reviewer still running in that round keeps its "Stop this reviewer" button on the Full record until it ends. The page takes the outcome of every reviewer that has not finished, also of one still waiting to start, and also when you open the page after the round ended.
+
+The block also goes once the Code reviewers' verdict step decides, and the round's head turns from muted "In progress" to its outcome, or to muted "Checked" when it has no recorded outcome.
 
 Each finished reviewer's outcome shows with its icon ("Approved", "Changes requested", "Blocked" or "Failed"; muted "answered" when its outcome could not be read, muted "stopped" for a stopped one) in the reviewer table as a reload shows it, and in the current state block, with why a failed or blocked one ended. The finding count of a reviewer the table already listed appears after a reload.
 
@@ -2298,6 +2300,10 @@ A head handed to the Maintainer because it failed to boot is accepted too, also 
 
 A head that still waits for a boot retry, because you asked before or because Intakt promised one itself, is accepted as well, also without a round. The command asks for nothing new and the retry keeps its time. It only runs the watcher's tick.
 
+A review you asked for outlives a refused download. The failed boot shows a `failure` on the pull request, because it withdraws the old round, but your request stays: when the promised boot passes, one fresh round starts. You need not ask again.
+
+Another review may publish its own verdict on that head meanwhile. While that verdict stands, no round starts, and the command says so with exit code 1, also when you run it again after the promised boot. The status `error` stops nothing, and neither does a verdict a failed boot has withdrawn.
+
 The command then runs one watcher tick of the project. The fresh round passes every check a new head passes: CI, the boot check, the budget, the review lane (a handed-over head stays with the Maintainer), the review cycles and a free review slot. It is no approval. When the tick starts the round, the command prints `Started review round <id> on head <head> of <change> (project <project>).`
 
 When the tick finds the pull request closed or on another head, the command fails with exit code 1 and the same message as before the tick.
@@ -2580,7 +2586,7 @@ Each job gets a fresh container that is thrown away afterwards: its system files
 
 It gets none of Intakt's keys or tokens, except that a Codex review job gets a read-only copy of the login of the account it runs on ([Job images](#job-images)). It has its own memory and CPU limit, so a job that runs out of memory is stopped alone.
 
-What a job hands back is bounded too: at most 1000 files and 16 MiB in total, so a job that writes more fails instead of exhausting Intakt's memory. An image that declares volumes is refused, because a job could write into them.
+What a job hands back is bounded too: at most 1000 files and 16 MiB in total, so a job that writes more fails instead of exhausting Intakt's memory. One file is an exception: a build's record of what its session said is left out when the rest fits only without it ([Running a build](#a-conversation-left-out)). An image that declares volumes is refused, because a job could write into them.
 
 The ledger records how each job ended (`job_ended`): `exited` with its exit code, `oom` when its memory limit stopped it, or `timed_out` when it ran past its time and was stopped (a job that runs out of memory just before it is stopped still counts as `oom`).
 
@@ -2816,6 +2822,8 @@ Two kinds of failed merge end the check before any step runs:
 Then the job runs `composer install` and then `bin/check --fast --skip=tests` in that clone: every gate of the fast check but the tests, which are left to CI on the pushed head. Nothing from the build's own folder or downloads is reused. It may reach Packagist and GitHub's archives only. The job may start with a saved copy of the libraries installed for the same lock files, checked against its PHP version first; otherwise it installs them itself.
 
 The analysers start from a copy of what an earlier check of main found out ([The check of main's head](#the-check-of-mains-head)). The check's output names main's commit and the copy's age in minutes, or says that none was found.
+
+While a check runs, that copy sits in a folder of its own under `var/gates-cache-runs` and goes when the check ends. When Intakt is killed in the middle of a check, the folder stays until the next check of another commit removes it. The folder of a check that still runs is never touched, so there is nothing to clean up by hand.
 
 `--check-command="make check"` runs your own command instead. It has to install what it needs itself, and it gets no such copy.
 
@@ -4134,6 +4142,8 @@ The content hash is `none` without a bundle, when the commits change no content,
 These lines are read once the job ended, so `check running` is always `no`, and the failing tests are always 0 for now. A job whose output was refused prints neither line. The figures read while the job runs decide the no-progress stop ([the build limits](#the-build-limits), [When a build runs long](../user/07-keys-providers-and-costs.md#when-a-build-runs-long)).
 
 The Developer gets the copy's branches, the [instructions](#what-a-developer-is-told), and a network that reaches only Anthropic's API and the package registries. A question comes first: a build that ended with a valid question exits with 0 and writes no bundle, whatever commits or `PR.md` it also left (see [the question paragraph](#a-build-that-ends-with-a-question)); only a job that ran out of memory or time, or whose output was too big, not plain files or not cleared, fails before its question is read. When it left no question, made at least one commit on the branch and wrote `PR.md`, the command writes the commits as a git bundle to `<bundle>`, prints `bundle <bundle>`, `pull request text:` and the text, and exits with 0. Check the bundle with `intakt:hand-back:check` before you trust it ([Checking what a build hands back](#checking-what-a-build-hands-back)). Otherwise (it accepted neither a valid question nor a complete change) it prints the end of the build's log and the reason (no commit, which is also what you see when the job could not prepare the copy of the branch, so check that the copy exists and holds the branch; no pull request text, out of memory, out of time after an hour, an output too big or not plain files, or files the Developer put in the output folder itself that the job could not remove), writes no bundle and exits with 1. A second build of the same branch of the same project is refused while one runs.
+
+<a id="a-conversation-left-out"></a>A build also hands back up to 64 KiB of what its session said, for a build that met a usage limit. When the output is too big only because of that file, Intakt leaves it out and keeps the commits, the pull request text and the usage. The build's log then says `no conversation is handed back: it did not fit the limits on the job's output`. The command prints that log only when a build fails.
 
 A `PR.md` the branch already held when the build started counts only when the Developer changed its bytes as checked out (the job compares SHA-256 digests from before and after the session). A session that ends early and leaves the old text fails with `failed: the build wrote no pull request text to PR.md`. When a digest cannot be taken, the file does not count and the build's log says why. The check below does not report an unchanged `PR.md`.
 
