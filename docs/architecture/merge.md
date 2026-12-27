@@ -64,7 +64,8 @@ A blocker waits for a head that already holds the slot. The landing step below n
 
 ## Who calls it
 
-- `intakt:lanes:land <project> <change> <head>` hands over a manually verified head. It requires a configured project, nonempty change and full lowercase hash. Automatic hand-off awaits the readiness check in part 2.
+- `intakt:lanes:land <project> <change> <head>` hands over a manually verified head. It requires a configured project, nonempty change and full lowercase hash. Automatic hand-off of approved heads awaits the readiness check in part 2.
+- A head merged at the review's round budget is handed over by `Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHandler` ([The round budget](review-flow.md#the-round-budget)).
 - A listing calls `releaseClosed()` through `ReviewLaneQueue` before it queues pushes, so a closed or replaced head never takes the slot. It leaves the returned prepared merges out of the watcher's pending heads, so they start no round and mark no verdicts stale. On a failure it queues nothing and the next listing tries again.
 - A push reaches `QueuePushedHead::queue()`, which calls `receivePush()` with the review lane's queueing as `review`. Recognition, queueing and release share one transaction under the slot lock, so a merge the landing job records meanwhile waits for it and then finds the turn gone: the commit is reviewed or kept, never both. A prepared merge gets no review lane entry. It logs and rethrows a failure. The watcher continues with other heads and retries this one next tick.
 - `intakt:merge:release <project> <change> <reason>` requires a configured project, nonempty change and exact `Contract\LandingRelease` value.
@@ -91,7 +92,7 @@ The check compares with the main commit this landing read (`ofLanding()`), so wh
 
 Four parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step [refuses a send-back](#a-head-the-owner-sent-back) and does not read an approval of a protected head yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
 
-The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024).
+The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024). The hand-over at the round budget leaves such a head out.
 
 The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issues #6025 and #6071), from the send-back the watcher recorded. No session starts from it yet.
 
