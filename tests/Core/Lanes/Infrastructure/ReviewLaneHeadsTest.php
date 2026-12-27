@@ -328,34 +328,58 @@ final class ReviewLaneHeadsTest extends KernelTestCase
 
     public function testAHeadThatWaitsForMainLeavesTheReviewersQueueWithItsFirstGreenTimeUntilTheWaitEnds(): void
     {
-        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+        $look = $this->lookThatFoundTheHeadGreen();
 
-        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
-        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
-        $waiting = [$this->heads()->waits(), $this->queued()->waitsForMain, $this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->lookAgainAt->format('H:i')];
-        $this->heads()->endWaitForMain($this->pushed(self::FIRST));
+        $this->heads()->startWaitForMain($this->queued(), $look);
+        $this->heads()->startWaitForMain($this->queued(), $look);
+        $waiting = [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i'), $this->queued()->lookAgainAt->format('H:i')];
+        $this->heads()->endWaitForMain($this->queued(), $look);
 
-        self::assertSame([[HeadWait::ForMain], true, '10:01', '10:00'], $waiting);
-        self::assertSame([[HeadWait::ForReviewer], false, '10:01'], [$this->heads()->waits(), $this->queued()->waitsForMain, $this->queued()->ciFinishedAt?->format('H:i')]);
+        self::assertSame([[HeadWait::ForMain], '10:01', '10:00'], $waiting);
+        self::assertSame([[HeadWait::ForReviewer], '10:01'], [$this->heads()->waits(), $this->queued()->ciFinishedAt?->format('H:i')]);
     }
 
-    public function testAWaitForMainOfAnotherCommitChangeOrProjectLeavesTheQueuedHeadWaitingForAReviewer(): void
+    // Forced order: the look at the first push of the commit writes after pushes A, B and A, so only the entry's id tells the two entries apart.
+    public function testAWaitForMainOfAReplacedEntryLeavesTheSameCommitPushedAgainWaitingForAReviewer(): void
     {
-        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), 1);
+        $look = $this->lookThatFoundTheHeadGreen();
+        $replaced = $this->queued();
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:02'));
+        self::assertSame($look, $this->lookThatFoundTheHeadGreen());
 
-        $this->heads()->startWaitForMain($this->pushed(self::SECOND));
-        $this->heads()->startWaitForMain(new PushedHead('alpha', new ChangeId('8'), new CommitId(self::FIRST)));
-        $this->heads()->startWaitForMain(new PushedHead('beta', new ChangeId('7'), new CommitId(self::FIRST)));
+        $this->heads()->startWaitForMain($replaced, $look);
 
-        self::assertSame([[HeadWait::ForReviewer], 1], [$this->heads()->waits(), $this->rows()]);
+        self::assertSame([HeadWait::ForReviewer], $this->heads()->waits());
+    }
+
+    public function testTheEndOfAReplacedEntrysWaitKeepsTheWaitOfTheSameCommitPushedAgain(): void
+    {
+        $look = $this->lookThatFoundTheHeadGreen();
+        $replaced = $this->queued();
+        $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:02'));
+        $again = $this->lookThatFoundTheHeadGreen();
+        $this->heads()->startWaitForMain($this->queued(), $again);
+
+        $this->heads()->endWaitForMain($replaced, $look);
+
+        self::assertSame([HeadWait::ForMain], $this->heads()->waits());
+    }
+
+    public function testALookThatFoundItsEntryGoneNeitherStartsNorEndsAWaitForMain(): void
+    {
+        $look = $this->lookThatFoundTheHeadGreen();
+        $this->heads()->startWaitForMain($this->queued(), null);
+        $unmarked = $this->heads()->waits();
+        $this->heads()->startWaitForMain($this->queued(), $look);
+        $this->heads()->endWaitForMain($this->queued(), null);
+
+        self::assertSame([[HeadWait::ForReviewer], [HeadWait::ForMain]], [$unmarked, $this->heads()->waits()]);
     }
 
     public function testAPushEndsTheWaitForMainOfTheHeadItReplaces(): void
     {
-        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
-        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
+        $look = $this->lookThatFoundTheHeadGreen();
+        $this->heads()->startWaitForMain($this->queued(), $look);
 
         $this->heads()->queue($this->pushed(self::SECOND), $this->at('10:10'));
         $this->heads()->recordFinished($this->queued(), $this->at('10:11'), 1);
@@ -367,7 +391,7 @@ final class ReviewLaneHeadsTest extends KernelTestCase
     {
         $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
 
-        $this->heads()->startWaitForMain($this->pushed(self::FIRST));
+        $this->heads()->startWaitForMain($this->queued(), $this->heads()->startLook($this->queued()));
 
         self::assertSame([HeadWait::ForCi], $this->heads()->waits());
     }
@@ -376,6 +400,16 @@ final class ReviewLaneHeadsTest extends KernelTestCase
     {
         EmptyDatabase::in(self::getContainer());
         new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+    }
+
+    private function lookThatFoundTheHeadGreen(): int
+    {
+        $this->heads()->queue($this->pushed(self::FIRST), $this->at('10:00'));
+        $look = $this->heads()->startLook($this->queued());
+        self::assertIsInt($look);
+        $this->heads()->recordFinished($this->queued(), $this->at('10:01'), $look);
+
+        return $look;
     }
 
     private function heads(): ReviewLaneHeads

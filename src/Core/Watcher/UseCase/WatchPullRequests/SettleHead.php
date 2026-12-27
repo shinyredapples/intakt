@@ -30,7 +30,7 @@ final readonly class SettleHead
         $this->withdrawBeforeTheRetry($project, $decision);
         $decision = $this->bootedIfGreen($project, $decision, $admitted);
         // Before a round can start, because a start that is refused leaves the head waiting for a reviewer and no longer for main.
-        $this->withoutRound->noteWaitForMain($project->name, $decision);
+        $this->starts->noteWaitForMain($decision, $admitted);
         // One task for the whole settling, so the stale check and the round start see the same title read.
         $task = $project->taskAt($decision->change);
 

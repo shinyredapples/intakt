@@ -18,18 +18,6 @@ final readonly class HeadsWithoutRound
     ) {
     }
 
-    // On every settled head and not only on one that waited, because main may boot, CI may turn red or the review slots may fill since the last look, and each of these ends the wait (issue #6133).
-    public function noteWaitForMain(string $project, HeadDecision $decision): void
-    {
-        if ($decision->waitsForMain()) {
-            $this->reviewLane->startWaitForMain($project, $decision->change);
-
-            return;
-        }
-
-        $this->reviewLane->endWaitForMain($project, $decision->change);
-    }
-
     public function record(string $project, HeadDecision $decision): void
     {
         if ($decision->isReadAgain()) {

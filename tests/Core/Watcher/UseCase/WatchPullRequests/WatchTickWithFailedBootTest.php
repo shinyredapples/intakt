@@ -19,6 +19,7 @@ use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Lanes\Infrastructure\BuildStarts;
 use Intakt\Core\Lanes\Infrastructure\LaneTasks;
@@ -713,6 +714,27 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->tickAfter(60);
 
         self::assertSame([true, false, true], [$whileMainWaits, $whileTheSlotsAreFull, $this->isWithinAReviewCapOfOne()]);
+    }
+
+    // Forced order: a replacement and then the same commit again are listed while main boots for the first push, so the refusal ends a look at an entry that is gone.
+    public function testTheSameHeadPushedAgainWhileMainBootsDoesNotInheritTheWaitForMain(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $this->whileTheHeadBoots = function (): void {
+            $this->pushAReplacement();
+            $this->tick();
+            $this->pull['head'] = ['sha' => $this->head];
+            $this->relistAt('2026-11-05T00:00:00+00:00');
+            $this->tick();
+        };
+        $this->tickAfter(120);
+        self::assertSame([[false, true, false], $this->head, null], [$this->carriedBreakage, ...$this->placeInTheLane()], 'Main was asked for once, and the entry of the second push is new.');
+
+        $again = $this->reviewLane()->queued(self::PROJECT, new ChangeId('12'));
+        self::assertInstanceOf(ReviewLaneHead::class, $again);
+        $this->reviewLane()->recordFinished($again, $this->now(), (int) $this->reviewLane()->startLook($again));
+
+        self::assertSame([HeadWait::ForReviewer], $this->reviewLane()->waits());
     }
 
     // Past the time of its retry, because only then does main's refusal and not the back-off keep the head waiting, and a hand-over published now would name a failure that is not the head's.

@@ -46,16 +46,4 @@ interface ReviewLaneQueue
      * @throws Exception
      */
     public function handBackFailedBoot(string $project, OpenChange $head, string $reason): void;
-
-    // For a head that waits only because main could not be booted: its entry stops holding the install-wide review cap, because no reviewer can move it, and keeps its finished mark and due time, so it keeps its place. Only the entry of exactly this commit; a change without one gets none. It lasts until endWaitForMain(), a push or a round start.
-    /**
-     * @throws Exception
-     */
-    public function startWaitForMain(string $project, OpenChange $head): void;
-
-    // For every other look at a head, whatever it found, so a wait that is over never keeps a head out of the review cap. Changes nothing for a head that did not wait.
-    /**
-     * @throws Exception
-     */
-    public function endWaitForMain(string $project, OpenChange $head): void;
 }

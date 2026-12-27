@@ -76,16 +76,6 @@ final readonly class QueuePushedHead implements ReviewLaneQueue
         $this->heads->handBackFailedBoot(new PushedHead($project, $head->id, $head->head), $this->sentBackUntil(), $reason);
     }
 
-    public function startWaitForMain(string $project, OpenChange $head): void
-    {
-        $this->heads->startWaitForMain(new PushedHead($project, $head->id, $head->head));
-    }
-
-    public function endWaitForMain(string $project, OpenChange $head): void
-    {
-        $this->heads->endWaitForMain(new PushedHead($project, $head->id, $head->head));
-    }
-
     private function sentBackUntil(): DateTimeImmutable
     {
         return $this->clock->now()->modify(sprintf('+%d seconds', self::LOOK_AGAIN_AFTER_SENT_BACK_SECONDS));
