@@ -1672,6 +1672,45 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
         parent::tearDown();
     }
 
+    /**
+     * @return array{Uuid, string, Crawler}
+     */
+    private function givenAnOpenPageOfTwoWorkingReviewers(): array
+    {
+        $round = $this->givenAStoredRoundWhoseHeadCanBeReplaced();
+        $id = $round->toRfc4122();
+        $this->ledger->startReviewer($id, 'security');
+        $this->ledger->startReviewer($id, 'correctness');
+
+        return [$round, $id, $this->bothViews('/reviews/'.$id)];
+    }
+
+    private function givenAStoredRoundWhoseHeadCanBeReplaced(): Uuid
+    {
+        $this->givenRoundsEndAsListed();
+        $round = $this->givenTheHubRecordsWhatIsPublishedForARoundWithoutSummary();
+        $this->ledger->startRoundOf('feat/thing', $round->toRfc4122(), 1);
+
+        return $round;
+    }
+
+    // Asked at each read, because the page is opened before the round ends.
+    private function givenRoundsEndAsListed(): void
+    {
+        $lookup = self::createStub(RoundEndingLookup::class);
+        $lookup->method('ofUnjudged')->willReturnCallback(fn (string $round): ?RoundEnding => $this->endings[$round] ?? null);
+        $endings = self::createStub(RoundEndings::class);
+        $endings->method('lookup')->willReturn($lookup);
+        self::getContainer()->set(RoundEndings::class, $endings);
+    }
+
+    private function givenTheReplacedHeadBlocks(Uuid $round, string $reviewer, RoundProgress $progress): void
+    {
+        $this->endings[$round->toRfc4122()] = new RoundEnding(RoundEnds::HeadReplaced, RoundReviewer::HEAD_REPLACED);
+        $this->ledger->blockReviewer($round->toRfc4122(), $reviewer, RoundReviewer::HEAD_REPLACED);
+        $this->publishedUpdates()->roundChanged($round, $progress);
+    }
+
     private function longFinding(): Finding
     {
         return new Finding('F1', Severity::P2, 'src/discount.js', 3, null, str_repeat('The discount is applied twice when the cart holds a voucher. ', 6), FixableBy::Builder, false, null, null);
@@ -1983,45 +2022,6 @@ final class ReviewPageLiveUpdatesTest extends DashboardPageTestCase
     private function pairsOf(Crawler $list): array
     {
         return $list->filter('dt')->each(static fn (Crawler $term): array => [$term->text(), $term->nextAll()->first()->text()]);
-    }
-
-    /**
-     * @return array{Uuid, string, Crawler}
-     */
-    private function givenAnOpenPageOfTwoWorkingReviewers(): array
-    {
-        $round = $this->givenAStoredRoundWhoseHeadCanBeReplaced();
-        $id = $round->toRfc4122();
-        $this->ledger->startReviewer($id, 'security');
-        $this->ledger->startReviewer($id, 'correctness');
-
-        return [$round, $id, $this->bothViews('/reviews/'.$id)];
-    }
-
-    private function givenAStoredRoundWhoseHeadCanBeReplaced(): Uuid
-    {
-        $this->givenRoundsEndAsListed();
-        $round = $this->givenTheHubRecordsWhatIsPublishedForARoundWithoutSummary();
-        $this->ledger->startRoundOf('feat/thing', $round->toRfc4122(), 1);
-
-        return $round;
-    }
-
-    // Asked at each read, because the page is opened before the round ends.
-    private function givenRoundsEndAsListed(): void
-    {
-        $lookup = self::createStub(RoundEndingLookup::class);
-        $lookup->method('ofUnjudged')->willReturnCallback(fn (string $round): ?RoundEnding => $this->endings[$round] ?? null);
-        $endings = self::createStub(RoundEndings::class);
-        $endings->method('lookup')->willReturn($lookup);
-        self::getContainer()->set(RoundEndings::class, $endings);
-    }
-
-    private function givenTheReplacedHeadBlocks(Uuid $round, string $reviewer, RoundProgress $progress): void
-    {
-        $this->endings[$round->toRfc4122()] = new RoundEnding(RoundEnds::HeadReplaced, RoundReviewer::HEAD_REPLACED);
-        $this->ledger->blockReviewer($round->toRfc4122(), $reviewer, RoundReviewer::HEAD_REPLACED);
-        $this->publishedUpdates()->roundChanged($round, $progress);
     }
 
     private function givenARunningRound(): void
