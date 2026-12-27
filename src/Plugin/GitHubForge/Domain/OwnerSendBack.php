@@ -4,7 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Plugin\GitHubForge\Domain;
 
-// The owner's `changes <sha>` with the note after it. An edited comment counts here, unlike an approval (PushApproval), because a send-back can only stop a head, and an owner who corrects their note must not lose it; it counts from its last edit (GitHubOwnerApprovals).
+// The owner's `changes <sha>` with the note after it. An edited comment never counts, as for an approval (PushApproval), because every account with write access can edit the owner's comment, and it keeps the owner as its author. An edit the listed times hide is refused by GitHubOwnerApprovals, because only a further read shows it.
 final readonly class OwnerSendBack
 {
     // The full commit id only, as for an approval, and nothing after it that would make it another id.
@@ -12,7 +12,7 @@ final readonly class OwnerSendBack
 
     public function noteIn(IssueComment $comment, string $owner, string $head): ?string
     {
-        if (!$comment->byPerson || 0 !== strcasecmp($comment->author, $owner)) {
+        if (!$comment->byPerson || null !== $comment->editedAt || 0 !== strcasecmp($comment->author, $owner)) {
             return null;
         }
 

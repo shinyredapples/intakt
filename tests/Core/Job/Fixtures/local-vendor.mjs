@@ -2,7 +2,7 @@
 import { appendFileSync, existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 
-const [file, limitsFile] = process.argv.slice(2);
+const [file, refusalsFile] = process.argv.slice(2);
 
 createServer((request, response) => {
     // Never ended here, so a test sees the first part arrive alone and what becomes of a request its sender gave up.
@@ -19,17 +19,18 @@ createServer((request, response) => {
     request.on('data', (part) => parts.push(part));
     request.on('end', () => {
         record({ method: request.method, path: request.url, headers: request.headers, body: Buffer.concat(parts).toString() });
-        const limit = limits()[request.headers.authorization];
-        response.writeHead(limit === undefined ? 200 : 429, { 'content-type': 'application/json', ...limit });
-        response.end(limit === undefined ? '{"answered":true}' : '{"type":"error","error":{"type":"rate_limit_error","message":"dummy limit"}}');
+        const refusal = refusals()[request.headers.authorization];
+        const { ':status': status = '429', ...headers } = refusal ?? { ':status': '200' };
+        response.writeHead(Number(status), { 'content-type': 'application/json', ...headers });
+        response.end(refusal === undefined ? '{"answered":true}' : `{"type":"error","error":{"type":"dummy_error","message":"dummy ${status}"}}`);
     });
 }).listen(0, '127.0.0.1', function () {
     process.stdout.write(`${this.address().port}\n`);
 });
 
-// The headers of the 429 each limited authorization gets, read at every request, so a test limits an account and frees it again while the vendor runs.
-function limits() {
-    return existsSync(limitsFile) ? JSON.parse(readFileSync(limitsFile, 'utf8')) : {};
+// The headers of the 429 each refused authorization gets, or of the status its `:status` names, read at every request, so a test refuses an account and frees it again while the vendor runs.
+function refusals() {
+    return existsSync(refusalsFile) ? JSON.parse(readFileSync(refusalsFile, 'utf8')) : {};
 }
 
 function record(line) {

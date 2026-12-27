@@ -182,7 +182,7 @@ final class LandingRig implements MessageBusInterface
 
     public function mergedHead(LandingSlots $slots, ?LockFactory $locks = null): MergedHead
     {
-        return new MergedHead($this->readiness(), $this->world, $this->world, $slots, new TurnPush($slots, new LandingJobLocks($locks ?? $this->lockFactory)));
+        return new MergedHead($this->readiness(), $this->world, $this->world, $this->world, $slots, new TurnPush($slots, new LandingJobLocks($locks ?? $this->lockFactory)));
     }
 
     public function attempts(): LandingAttempts

@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
@@ -43,6 +44,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
 use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunningBuildWatch;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
@@ -70,12 +72,15 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Gate\Contract\Gate;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
+use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Filesystem\Exception\IOException;
@@ -91,6 +96,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(RunningBuildWatch::class)]
 #[CoversClass(BuildJobObserver::class)]
 #[UsesClass(AccountLogin::class)]
+#[UsesClass(RejectedBuildLogin::class)]
 #[UsesClass(BuildStopRule::class)]
 #[UsesClass(BuildWatch::class)]
 #[UsesClass(BuildProgress::class)]
@@ -165,6 +171,8 @@ final class RunBuildJobTest extends TestCase
     private ?string $promptFolder = null;
 
     private ?Gate $gate = null;
+
+    private ?RejectedBuildLogin $rejectedLogin = null;
 
     private string $workingDirectory = '';
 
@@ -699,6 +707,30 @@ final class RunBuildJobTest extends TestCase
 
         self::assertSame([false, false, true], $looks);
         self::assertSame([BuildVerdict::Built, 'BUNDLE', BuildStopCause::RunawayCeiling], [$outcome->verdict, $outcome->bundle, $outcome->stopCause]);
+    }
+
+    public function testARejectedLoginThatCanNeitherBeTakenOutNorLoggedKeepsTheBuildsStopCauseAndUsage(): void
+    {
+        $this->limits = new BuildLimits(10, 600, 1000, 10000, 9000);
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('coolDownRejected')->willThrowException(new RuntimeException('no space left on device'));
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new RuntimeException('no space left on device'));
+        $this->rejectedLogin = new RejectedBuildLogin($cooldowns, $logger);
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher): JobResult {
+            self::assertInstanceOf(JobWatcher::class, $watcher);
+            $this->clock->sleep(3300);
+            self::assertTrue($this->asks($watcher, $this->usageOf(42)));
+            $watcher->signalled();
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([...$this->usageOf(42), 'build.log' => self::SESSION_STOPPED]), loginRejected: true);
+        });
+        $this->expectErrorLog();
+
+        $outcome = $this->useCase($runner, new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'))->run($this->jobHolding($this->login()));
+
+        self::assertSame([BuildVerdict::NoCommits, BuildStopCause::RunawayCeiling, 42], [$outcome->verdict, $outcome->stopCause, $outcome->observation?->untrusted->usage->usage?->total()]);
     }
 
     #[TestWith([true])]
@@ -1311,6 +1343,6 @@ final class RunBuildJobTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock));
+        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock), $this->rejectedLogin ?? new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
     }
 }

@@ -69,19 +69,21 @@ A stopped build's ledger line names why, also when its job then fails. If the ru
 A Claude subscription does not tell Intakt, but the build hands back `usage.log`, the token counts of each of its messages, written as it runs, so a stopped build still hands back what it spent.
 
 1. After each build, Intakt reads that file in a locked-down process and writes its counts into the build's ledger line.
-2. The file is the build's to write, so a file too big, or with no counts or broken ones, gets a reason instead of a number, never a zero.
+2. A file that is too big, or has no counts or broken ones, gets a reason instead of a number.
 3. To check a kept file, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
 4. Its `context` shows the first turn's size and largest tool results ([details](../reference/user-manual.md#what-fills-a-builds-context)).
 
 ## When a provider says "slow down"
 
-When a provider limits a call, the account that made it cools down until the reset time the provider sent, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools; the account does when that pause cannot be saved.
+When a provider limits a call, the account that made it cools down until the reset time the provider sent, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
 Before the answer's first chunk, the call moves at once to the same provider's next ranked account; `intakt:team` shows that hand-off. A streamed answer cut off later is not continued.
 
-With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts like the reviewer's own. With all out, the review ends blocked; with none, the reviewer waits out the reset. When no pause can be saved, it waits anyway.
+With no free account, a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts like the reviewer's own. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 
-The ledger names a fallback's model and the one it stood in for ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
+The ledger names a fallback and the model it replaced ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
+
+When Claude rejects a login during a build, that account pauses one minute and is reported once. Builds started meanwhile use another. Renew it, because later ones try it again.
 
 ## Reading the cost
 

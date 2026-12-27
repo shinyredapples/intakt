@@ -10,6 +10,8 @@ use Intakt\Core\Job\Contract\JobMountProbeResult;
 use Intakt\Core\Job\Infrastructure\ContainerState;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\DockerJobMountProbe;
+use Intakt\Core\Job\Infrastructure\EgressProxyImage;
+use Intakt\Core\Job\Infrastructure\EgressProxySources;
 use Intakt\Core\Job\Infrastructure\EngineAnswer;
 use Intakt\Core\Job\Infrastructure\InstallLabels;
 use Intakt\Core\Job\Infrastructure\JobInstall;
@@ -30,6 +32,8 @@ use Symfony\Component\Process\Process;
 #[CoversClass(MountProbeRun::class)]
 #[CoversClass(JobMountProbeResult::class)]
 #[UsesClass(DockerEngine::class)]
+#[UsesClass(EgressProxyImage::class)]
+#[UsesClass(EgressProxySources::class)]
 #[UsesClass(EngineAnswer::class)]
 #[UsesClass(ContainerState::class)]
 #[UsesClass(InstallLabels::class)]
@@ -85,11 +89,34 @@ final class DockerJobMountProbeTest extends TestCase
         $this->probe();
 
         foreach ($this->fake->mountProbeDefinitions() as $definition) {
-            self::assertSame('intakt-egress-proxy', $definition['Image']);
             self::assertSame(sprintf('%d:%d', posix_getuid(), posix_getgid()), $definition['User']);
             self::assertTrue($definition['NetworkDisabled']);
             self::assertSame(['ReadonlyRootfs' => true, 'NetworkMode' => 'none', 'CapDrop' => ['ALL'], 'SecurityOpt' => ['no-new-privileges']], array_diff_key($definition['HostConfig'], ['Mounts' => true]));
         }
+    }
+
+    public function testEveryProbeRunsInTheProxyImageOfTheReleaseAlsoAfterAnUpdate(): void
+    {
+        $this->fake->images->holdOnly('intakt-egress-proxy');
+
+        $this->probe();
+
+        $asked = $this->fake->images->asked();
+        self::assertCount(1, $asked);
+        self::assertStringStartsWith('intakt-egress-proxy:', $asked[0]);
+        self::assertSame(array_fill(0, count(DockerJobMountProbe::FOLDERS), $asked[0]), array_column($this->fake->mountProbeDefinitions(), 'Image'));
+    }
+
+    public function testAProxyImageThatCannotBeBuiltFailsTheProbeOnceAndBlamesNoFolder(): void
+    {
+        $this->fake->images->holdOnly('intakt-egress-proxy');
+        $this->fake->images->failBuildsWith('no route to host');
+
+        $failure = $this->failureOfTheProbe();
+
+        self::assertStringContainsString('no route to host', $failure);
+        self::assertCount(1, $this->fake->images->asked());
+        self::assertSame([], $this->fake->mountProbeDefinitions());
     }
 
     public function testTheProbeLeavesNoContainerAndNoMarkerBehindAlsoAfterAFailure(): void
@@ -159,13 +186,11 @@ final class DockerJobMountProbeTest extends TestCase
         self::assertCount(count($results), array_filter($results, static fn (JobMountProbeResult $result): bool => str_starts_with((string) $result->failure, 'Failed to acquire the')));
     }
 
-    public function testEveryFolderReportsTheEngineErrorWhenTheEngineIsDown(): void
+    public function testAnEngineThatIsDownFailsTheProbeOnceWithTheEngineError(): void
     {
         $this->fake->goDown();
 
-        $failures = $this->failuresByFolder();
-
-        self::assertCount(count(DockerJobMountProbe::FOLDERS), array_filter($failures, static fn (?string $failure): bool => str_starts_with((string) $failure, 'The Docker Engine is not reachable')));
+        self::assertStringStartsWith('The Docker Engine is not reachable', $this->failureOfTheProbe());
     }
 
     public function testEachProbeUsesNewNamesSoTwoProbesNeverMeet(): void
@@ -224,7 +249,18 @@ final class DockerJobMountProbeTest extends TestCase
     {
         $engine = new DockerEngine($this->fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
 
-        return new DockerJobMountProbe($engine, new JobLocks($this->locks), $filesystem ?? new Filesystem(), $this->project, 'intakt-egress-proxy')->probeEveryFolder();
+        return new DockerJobMountProbe($engine, new JobLocks($this->locks), $filesystem ?? new Filesystem(), $this->project, ShippedEgressProxyImage::on($engine))->probeEveryFolder();
+    }
+
+    private function failureOfTheProbe(): string
+    {
+        try {
+            $this->probe();
+        } catch (DockerEngineFailed $failure) {
+            return $failure->getMessage();
+        }
+
+        self::fail('The probe ran.');
     }
 
     private function folder(string $folder): string

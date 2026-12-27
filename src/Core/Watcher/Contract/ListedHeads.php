@@ -19,11 +19,19 @@ final readonly class ListedHeads
     // Null for a pull request the newest listing of the project does not hold (closed, or not listed yet). As columns, so a row another worker's listing wrote since is read from the database and not from this worker's identity map.
     public function headOf(string $project, string $change): ?string
     {
+        return array_first(array_filter($this->openHeadsOf($project), static fn (ListedHead $listed): bool => ChangeAddress::sameChange($listed->change, $change)))?->head;
+    }
+
+    /**
+     * @return list<ListedHead>
+     */
+    public function openHeadsOf(string $project): array
+    {
         /** @var list<array{change: string, head: string}> $rows */
-        $rows = $this->entities->createQuery(sprintf('SELECT s.change AS change, s.head AS head FROM %s s WHERE s.project = :project', SeenChange::class))
+        $rows = $this->entities->createQuery(sprintf('SELECT s.change AS change, s.head AS head FROM %s s WHERE s.project = :project ORDER BY s.change', SeenChange::class))
             ->setParameter('project', $project)
             ->getArrayResult();
 
-        return array_first(array_filter($rows, static fn (array $row): bool => ChangeAddress::sameChange($row['change'], $change)))['head'] ?? null;
+        return array_map(static fn (array $row): ListedHead => new ListedHead($project, $row['change'], $row['head']), $rows);
     }
 }

@@ -8,7 +8,6 @@ use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Contract\JobEgress;
 use Intakt\Core\Job\Contract\JobServices;
 use Intakt\Core\Job\Contract\JobSpec;
-use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 // The whole Squid config travels in the proxy's environment, so the image holds no policy that could drift from this one.
 final readonly class EgressProxyDefinition
@@ -28,19 +27,13 @@ final readonly class EgressProxyDefinition
 
     private const int SECOND_NS = 1_000_000_000;
 
-    public function __construct(
-        #[Autowire(param: JobServices::EGRESS_PROXY_IMAGE)]
-        private string $image,
-    ) {
-    }
-
     /**
      * @return array<string, mixed>
      */
-    public function of(JobSpec $spec, string $network): array
+    public function of(JobSpec $spec, string $network, string $image): array
     {
         return [
-            'Image' => $this->image,
+            'Image' => $image,
             'Env' => ['INTAKT_EGRESS_SQUID_CONF='.$this->squidConfigOf($spec->egress), ...$this->gatewayEnvironmentOf($spec->egress->login)],
             'Labels' => [JobServices::JOB_LABEL => $spec->id->value],
             // Healthy once Squid, and the login gateway of a job that has one, accept a connection on their ports, checked with bash's /dev/tcp because the image has no HTTP client; the start interval needs Engine API 1.44.

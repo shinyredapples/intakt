@@ -9,7 +9,7 @@ Other modules ask through `Contract/ProtectedHeads::of(project, head)`, implemen
 Two callers ask:
 
 - the owner ask on an approved head of a pull request handed to Intakt, through `of()` ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts));
-- the landing step, through `ofLanding()`, which refuses a protected or unreadable head as `protected_paths` ([Merge](merge.md#the-landing-step)), also one the owner approved: landing it is T64.
+- the landing step, through `ofLanding()`, which refuses a protected or unreadable head as `protected_paths` ([Merge](merge.md#the-landing-step)), also one the owner approved: landing it is T64. It asks before it merges main in, about the head and the prepared merge, and again about the recorded merge once its CI is green, right before main moves. So a path the owner protected while CI ran counts too.
 
 ## The list is owner config
 

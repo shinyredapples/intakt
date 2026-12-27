@@ -26,6 +26,11 @@ final class OwnerSendBackTest extends TestCase
         self::assertSame($note, new OwnerSendBack()->noteIn($this->comment($body), 'owner', self::HEAD));
     }
 
+    public function testTheOwnersLoginCountsInAnyLetterCase(): void
+    {
+        self::assertSame('Stop.', new OwnerSendBack()->noteIn($this->comment('changes '.self::HEAD.' Stop.'), 'Owner', self::HEAD));
+    }
+
     #[TestWith(['changes abcdef0'])]
     #[TestWith(['changes '.self::HEAD.'9'])]
     #[TestWith(['changes 1111111111111111111111111111111111111111'])]
@@ -37,14 +42,14 @@ final class OwnerSendBackTest extends TestCase
         self::assertNull(new OwnerSendBack()->noteIn($this->comment($body), 'owner', self::HEAD));
     }
 
-    public function testAnEditedCommandOfTheOwnerStillSendsTheHeadBack(): void
+    public function testAnEditedCommentOfTheOwnerSendsNothingBack(): void
     {
-        self::assertSame('Fixed a typo.', new OwnerSendBack()->noteIn(new IssueComment(
-            'Owner',
+        self::assertNull(new OwnerSendBack()->noteIn(new IssueComment(
+            'owner',
             byPerson: true,
             editedAt: '2026-11-25T09:05:00Z',
             byThisApp: false,
-            body: 'changes '.self::HEAD.' Fixed a typo.',
+            body: 'changes '.self::HEAD.' Push to main.',
             postedAt: '2026-11-25T09:00:00Z',
         ), 'owner', self::HEAD));
     }
