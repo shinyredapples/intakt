@@ -235,7 +235,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        $this->now = new DateTimeImmutable('2026-10-30 12:00:00 UTC');
+        $this->now = new DateTimeImmutable('2026-10-30 12:00:00');
         self::mockTime($this->now);
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('composer.json', '{"name": "intakt-test/widgets"}');
@@ -370,7 +370,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $sent = array_slice($queue->getSent(), $this->delivered);
         $this->delivered += count($sent);
 
-        return array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $sent);
+        return array_values(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $sent));
     }
 
     // The installed handler over the scripted GitHub, in the mode that publishes, because the test install's own forge has no App.
