@@ -1,6 +1,6 @@
 # Schedules across restarts
 
-Six Symfony schedules share one consumer in the container image, and that process ends often. This page says how each task still runs at its interval (#6115) and why the process ends so early.
+Seven Symfony schedules share one consumer in the container image, and that process ends often. This page says how each task still runs at its interval (#6115) and why the process ends so early.
 
 ## The shared consumer
 
@@ -13,13 +13,14 @@ Six Symfony schedules share one consumer in the container image, and that proces
 | `scheduler_blocker_stalls` | `BlockerStallSchedule` | 1 minute |
 | `scheduler_stranded_claims` | `StrandedClaimsSchedule` | 5 minutes |
 | `scheduler_main_check` | `MainCheckSchedule` | 5 minutes |
+| `scheduler_catch_up` | `CatchUpSchedule` | 1 minute |
 | `scheduler_watcher` | `WatcherSchedule`, one message per watched project | 1 minute |
 
 Without a checkpoint, each start counted every interval from zero, so a process that lived two or three minutes never reached a five-minute task.
 
 ## The checkpoint
 
-`Core/Platform/Contract/SchedulesAcrossRestarts::repeating()` builds all six schedules. It makes each one `stateful()`, so Symfony Scheduler stores the start of the schedule and its last run, and a new process goes on from there.
+`Core/Platform/Contract/SchedulesAcrossRestarts::repeating()` builds all seven schedules. It makes each one `stateful()`, so Symfony Scheduler stores the start of the schedule and its last run, and a new process goes on from there.
 
 - **Where:** the cache pool `intakt.schedule_checkpoints` (`PlatformServices::SCHEDULE_CHECKPOINTS`, on `cache.app`), under `scheduler_checkpoint_<schedule>`. The pool lies in the share directory (`APP_SHARE_DIR`), which the entrypoint's container rebuild leaves alone. A test uses a pool in memory.
 - **Kept rhythm:** the moments stay where the first start put them. A task due at minute 5 runs at minute 5, 10 and 15, whichever process is running then.

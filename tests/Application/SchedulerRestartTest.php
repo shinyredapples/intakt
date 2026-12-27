@@ -18,6 +18,8 @@ use Intakt\Core\Platform\Contract\PlatformServices;
 use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Review\UseCase\ExpireConversations\ExpireConversations;
 use Intakt\Core\Review\UseCase\ExpireConversations\RetentionSchedule;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpSchedule;
+use Intakt\Core\Review\UseCase\RunCatchUp\QueueCatchUp;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProjectTurns;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherSchedule;
@@ -54,6 +56,7 @@ use Symfony\Component\Yaml\Yaml;
 #[CoversClass(BlockerStallSchedule::class)]
 #[CoversClass(StrandedClaimsSchedule::class)]
 #[CoversClass(MainCheckSchedule::class)]
+#[CoversClass(CatchUpSchedule::class)]
 #[UsesClass(WatchedProjects::class)]
 #[UsesClass(WatchPullRequests::class)]
 final class SchedulerRestartTest extends KernelTestCase
@@ -103,6 +106,7 @@ final class SchedulerRestartTest extends KernelTestCase
         self::assertSame($everyMinute, $this->minutesOf(WatchPullRequests::class.' beta'));
         self::assertSame($everyMinute, $this->minutesOf(CheckLandingSlots::class));
         self::assertSame($everyMinute, $this->minutesOf(CheckBlockerStalls::class));
+        self::assertSame($everyMinute, $this->minutesOf(QueueCatchUp::class));
     }
 
     // The worst order: the process ends after each single message, so tasks due at one moment, two of them in one schedule, are spread over several processes.
@@ -115,6 +119,7 @@ final class SchedulerRestartTest extends KernelTestCase
         self::assertSame($everyMinute, $this->minutesOf(WatchPullRequests::class.' beta'));
         self::assertSame($everyMinute, $this->minutesOf(CheckLandingSlots::class));
         self::assertSame($everyMinute, $this->minutesOf(CheckBlockerStalls::class));
+        self::assertSame($everyMinute, $this->minutesOf(QueueCatchUp::class));
         self::assertSame(['5', '10'], $this->minutesOf(QueueMainChecks::class));
         self::assertSame(['5', '10'], $this->minutesOf(ReleaseStrandedClaims::class));
         self::assertSame(['10'], $this->minutesOf(ExpireConversations::class));
@@ -133,6 +138,7 @@ final class SchedulerRestartTest extends KernelTestCase
         self::assertSame([1, 2, 3], $this->intervalsOf(ExpireConversations::class, 10));
         self::assertGreaterThanOrEqual(15, count($this->minutesOf(CheckLandingSlots::class)));
         self::assertGreaterThanOrEqual(15, count($this->minutesOf(CheckBlockerStalls::class)));
+        self::assertGreaterThanOrEqual(15, count($this->minutesOf(QueueCatchUp::class)));
     }
 
     public function testLooksLongerThanTheirIntervalTakeTurnsBetweenTheProjectsThoughEachEndsItsProcess(): void
@@ -248,7 +254,7 @@ final class SchedulerRestartTest extends KernelTestCase
         $kept = new SchedulesAcrossRestarts($checkpoints);
         $named = [];
 
-        foreach ([$this->watcher($checkpoints, 'alpha', 'beta'), new RetentionSchedule($kept), new LandingSchedule($kept), new BlockerStallSchedule($kept), new StrandedClaimsSchedule($kept), new MainCheckSchedule($kept)] as $schedule) {
+        foreach ([$this->watcher($checkpoints, 'alpha', 'beta'), new RetentionSchedule($kept), new LandingSchedule($kept), new BlockerStallSchedule($kept), new StrandedClaimsSchedule($kept), new MainCheckSchedule($kept), new CatchUpSchedule($kept)] as $schedule) {
             $named['scheduler_'.new ReflectionClass($schedule)->getAttributes(AsSchedule::class)[0]->newInstance()->name] = $schedule;
         }
 
