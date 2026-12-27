@@ -202,7 +202,7 @@ It leaves a head out when:
 - an owner P1 or P2 is open and no approval of the owner stands on the head, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
 - an escalation still has no outcome an hour after the judging;
 - the message is handled 55 minutes or more after the publication, because the send-back may be about to start;
-- nothing was published, and the owner's decision is still unread an hour after the judging and after the pull request's newest listed change (asked last, so any other reason is the one recorded).
+- nothing was published, and the owner's decision on the newest listed change is still unread (asked last, so any other reason is the one recorded). The limit is an hour after the judging and after that change, and at the latest three hours after the judging, however often the pull request changes.
 
 Owner findings come from two places: the head's `owner_findings_published` line and the round's own act list, because a verdict that is not published writes no line. A standing approval settles both, so `LandingExclusions` reads it first. An approval the forge voided settles neither, and no approval lifts another exclusion.
 

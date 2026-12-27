@@ -3227,7 +3227,7 @@ The head counts as ready since the last change of the pull request that Intakt h
 
 Nothing is handed over for a project Intakt only reviews, a head a newer one replaced or one with withdrawn verdicts, a head with an owner finding you have not settled or one you sent back, or a change handed to the Maintainer.
 
-The same holds when an escalation has no outcome after an hour, or the hand-over is 55 minutes or more late after the publication. It also holds when nothing was published and Intakt could not read your comments for an hour after the judging and the pull request's last change.
+The same holds when an escalation has no outcome after an hour, or the hand-over is 55 minutes or more late after the publication. It also holds when nothing was published and Intakt could not read your comments for an hour after the judging and the pull request's last change, or, when the pull request keeps changing, within three hours after the judging.
 
 Your approval of the head settles its owner findings for the hand-over too, also when Intakt publishes no verdict. Give it before the hand-over: a head already left out is not handed over again.
 

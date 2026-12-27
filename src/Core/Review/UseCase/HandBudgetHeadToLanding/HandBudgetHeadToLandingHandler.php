@@ -80,10 +80,10 @@ final readonly class HandBudgetHeadToLandingHandler
         return $exclusion ?? ($this->isNeverReadInTime($round, $read, $decidedAt) ? BudgetHeadOutcome::Overdue : null);
     }
 
-    // Because a head without a publication has no other deadline and its hand-off would come back forever. Counted from the newest change if that is later than the judging, because one listed a moment ago is read by one of the next passes.
+    // Because a head without a publication has no other deadline and its hand-off would come back forever.
     private function isNeverReadInTime(ReviewRound $round, ?LastRead $read, DateTimeImmutable $decidedAt): bool
     {
-        return $read instanceof LastRead && !$read->coversTheOwnersDecision() && !$round->publishedAt() instanceof DateTimeImmutable && $this->handOffs->isOverdue(max($decidedAt, $read->change->updatedAt));
+        return $read instanceof LastRead && !$read->coversTheOwnersDecision() && !$round->publishedAt() instanceof DateTimeImmutable && $this->handOffs->isUnreadTooLong($decidedAt, $read->change->updatedAt);
     }
 
     // Only for a verdict the project publishes. The timeout ends only the wait for a missing one, because a publication that comes late edits the pull request like any other.

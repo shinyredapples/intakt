@@ -528,7 +528,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     }
 
     // The hour of the unread change and not of the judging, because a comment a moment old is read by one of the next passes.
-    public function testAHeadWithoutAPublicationIsLeftOutOnlyWhenItsNewestChangeStayedUnreadForAnHour(): void
+    public function testAHeadWithoutAPublicationIsLeftOutOnceItsNewestChangeStayedUnreadForAnHour(): void
     {
         $this->rejectedAtTheBudget();
         $this->review->clock->modify('+1 hour');
@@ -540,6 +540,32 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $this->deliver();
 
         $this->assertLeftOut('overdue');
+    }
+
+    // Each new change restarts the hour, so only the limit since the judging ends the wait while the reads of the comments keep failing.
+    public function testAHeadWithoutAPublicationThatKeepsChangingUnreadIsLeftOutThreeHoursAfterTheJudging(): void
+    {
+        $this->rejectedAtTheBudget();
+        foreach (['+59 minutes', '+59 minutes', '+59 minutes', '+2 minutes +59 seconds'] as $later) {
+            $this->review->clock->modify($later);
+            $this->review->listOnly(new OpenChange(new ChangeId(self::PULL), new CommitId(LandingRig::THIRD), $this->review->clock->now()));
+            $this->postponed();
+        }
+
+        $this->review->clock->modify('+1 second');
+        $this->deliver();
+
+        $this->assertLeftOut('overdue');
+    }
+
+    public function testAHeadWithoutAPublicationWhoseLastChangeWasReadIsHandedOverAlsoThreeHoursAfterTheJudging(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->review->clock->modify('+3 hours');
+
+        $this->deliver();
+
+        self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
     }
 
     public function testAReplacedHeadWhoseNewChangeIsUnreadForAnHourIsRecordedAsReplaced(): void
