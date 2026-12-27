@@ -918,7 +918,9 @@ The board shows the same reading in a row under its columns, read once each time
 unhealthy: the hub reports unhealthy
 ```
 
-`php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds three the board cannot report: the `web server`, the background `workers` and the job mounts. It calls no model. It changes only what the job mounts check needs: short-lived marker files and probe containers, which it removes again, and, when the engine lacks this release's [proxy image](#job-containers), that image, which the check builds and which stays on the engine.
+`php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds three the board cannot report: the `web server`, the background `workers` and the job mounts. It calls no model.
+
+It changes only what the job mounts check needs: short-lived marker files and probe containers, which it removes again, and, when the engine lacks this release's [proxy image](#job-containers), that image, which the check builds and which stays on the engine.
 
 It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers`, `forge`, then one `job mount <folder>` per job folder: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
