@@ -22,7 +22,7 @@ The owl's call is one of three outcomes:
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
 - **Blocked:** a reviewer failed, the round is a replay, or counted approvals fell short of quorum. A comment says why only when no reviewer gave a verdict.
 
-Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
+Plain code decides the outcome from the votes and the list, never from a reviewer's wording.
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
@@ -42,7 +42,7 @@ A loop change then shows the `intakt/review` error starting "Review cycles used 
 
 ## The list To fix
 
-On the main view, each row is one thing to change. It sits in its urgency's group and shows only the finding's short title, with a small symbol for its kind (security, logic, no test, tidy-up or other), and the place. A finding recorded before titles and kinds were kept shows its first sentence and no symbol. On a desktop the three groups stand side by side; on a phone they stack, Urgent first. A group with nothing in it says "None". Press a row to open the finding's own page: the whole text, where it sits (the file as a few lines with the finding's line marked, or with no line marked and "Line not recorded" when the line is not known, and any code the reviewer quoted, as written; Intakt keeps no copy of the code itself, so it shows none), who reported it and how serious each reviewer found it, and the owl's call. **Back to the review** returns to the list.
+On the main view, each row is one thing to change. It sits in its urgency's group and shows only the finding's short title, with a symbol for its kind (security, logic, no test, tidy-up or other), and the place. A finding recorded before titles and kinds were kept shows its first sentence and no symbol. On a desktop the three groups stand side by side; on a phone they stack, Urgent first. An empty group says "None". Press a row to open the finding's own page: the whole text, where it sits (the file as a few lines with the finding's line marked, or with no line marked and "Line not recorded" when the line is not known, and any code the reviewer quoted, as written; Intakt keeps no copy of the code itself), who reported it and how serious each reviewer found it, and the owl's call. **Back to the review** returns to the list.
 
 ![Five finding cards from the list To fix: F1, P1, the discount check changed from "amount >= 100" to "amount > 100", at src/discount.js:3, also reported as F6, Fix now; F2, P1, command injection through customerName and execSync, at src/report.js:4, also reported as F5 and F7, Fix now; F3 and F4, P2, new functions without tests; F8, P3, a base charge written twice in src/shipping.js:6, Fix now](../assets/guide/findings.webp)
 
@@ -52,7 +52,7 @@ The **Full record** lists the same findings as cards. Read a card from left to r
 2. **The id,** such as F1. It names this problem for the rest of the review.
 3. **The text.** What is wrong, and often how to fix it.
 4. **The place,** a file and a line, such as `src/discount.js:3`.
-5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once. Each other id is listed once.
+5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once.
 6. **The owl's call,** in plain words: **Fix now**.
 
 Start with the P1 cards.
@@ -92,6 +92,8 @@ From round two, a new P1 or P2 drops to P3, unless marked a regression or naming
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
 A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged P1 a test proved goes to the Maintainer. Otherwise Intakt lines it up to merge by itself, or sends it back if it can't. Once landed, its open findings become one follow-up.
+
+To stop it, comment `changes <sha>`. A comment or an edit Intakt has not read yet stops it too.
 
 ## The rest of the page
 

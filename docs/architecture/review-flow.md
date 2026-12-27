@@ -193,7 +193,7 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handReadyHead()` with the address the forge lists. Landing then makes every check it makes of an approved head.
+A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handListedHead()` with the pull request as `ListedHeads::lastReadOf()` gives it: the address the forge lists, the head and the update time. Landing then makes every check it makes of an approved head.
 
 It leaves a head out when:
 
@@ -201,9 +201,15 @@ It leaves a head out when:
 - the listing holds another head or none, or a newer round exists;
 - an owner P1 or P2 is open, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
 - an escalation still has no outcome an hour after the judging;
-- the message is handled 55 minutes or more after the publication, because the send-back may be about to start.
+- the message is handled 55 minutes or more after the publication, because the send-back may be about to start;
+- nothing was published an hour after the judging, and the watcher has not read the owner's decision since the pull request last changed.
 
-Landing refuses a pull request edited after the hand-over, and a published verdict's comment and label are edits. So where verdicts are published, the handler waits until one minute after the publication, coming back every minute (`HandOffNotDue`). When nothing is published an hour after the judging, it stops waiting for a publication. A verdict published shortly before that hour, or later, still gets its full minute.
+The head is ready as of the watcher's last read of the pull request, not as of the hand-over (#6113), so landing refuses every change that read did not see ([The landing step](merge.md#the-landing-step)). `Watcher\Contract\LastRead` holds that read. The message comes back every minute (`HandOffNotDue`) until the read is far enough:
+
+- **The verdict is in it.** A published verdict's comment and label are changes too. So where verdicts are published, the watcher's listing must begin a minute or more after the publication (`LastRead::beganAtOrAfter()`). When nothing is published an hour after the judging, the handler stops waiting for a publication. A later one counts as an edit.
+- **The owner's decision is in it.** A listing shows that something changed, not what. So the status pass must have read the owner's decision at exactly the listed update time (`LastRead::coversTheOwnersDecision()`). A send-back it finds leaves the head out.
+
+An edit of the text that this read did see does not stop the landing. The watcher stores both times with its [listing](forge-contract.md#what-the-watcher-last-read).
 
 One `budget_head_settled` ledger line per round records `handed_to_landing` or why the head was left out, so a repeated delivery does nothing, also after landing refused the head. A queue that refuses the hand-over writes no line, and Messenger retries the message.
 

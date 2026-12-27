@@ -628,6 +628,15 @@ A moment counts only while `green_head` is the listed head. After a rollback the
 
 After the listing's flush, `SeenListings::record()` clears the moment of each pull request whose head moved with one more `UPDATE`. `record()` runs both in one transaction of its own (a savepoint inside the tick's), so no other worker sees the new head with the old moment, and a failure in between keeps the old head. `intakt:status` reads it for its overdue heads ([Status read model](status.md)).
 
+<a id="what-the-watcher-last-read"></a>**What the watcher last read** (#6113). Two more columns say how far the watcher's knowledge of an open pull request goes (migration `Version20261227090000`, both empty until the first tick after it):
+
+- `listed_at`: when the newest listing began. The tick stamps every open pull request of the project in the listing's transaction, also when the listing was unchanged (HTTP 304).
+- `owner_read_updated_at`: the update time at which the status pass last read the owner's decision on the listed head. `StatusMirrors` writes it after `OwnerApprovedHeads::recordFor()` recorded the decision, never after a failed read or a busy lock.
+
+The second is a time and not a flag, because a listing that shows a later update makes the read stale without a write, also under the release before after a rollback. A new head clears it, because a push can share the update time of the head before.
+
+`Watcher\Contract\ListedHeads::lastReadOf()` returns both with the pull request as a `LastRead`. The hand-over to landing at [the round budget](review-flow.md#the-round-budget) waits for them. Tests: `ListedHeadsTest` and `WatchPullRequestsHandlerTest`.
+
 `Plugin/Forge/Contract/ChangeHeads::isHeadOf(project, ChangeId, CommitId)` (#4792) tells whether a change is still open on that head.
 
 `GitHubWatchReads` reads `GET /repos/{owner}/{name}/pulls/<n>` of a pull request in the project's own repository (another address is `ForgeReadFailed`, with no request) and asks `BudgetReserve` for no listing slot, so the reserve cannot leave the head pending. A closed pull request answers false. Tests: `tests/Plugin/GitHubForge/GitHubWatchReadsTest.php`.
