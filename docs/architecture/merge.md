@@ -92,7 +92,7 @@ The check compares with the main commit this landing read (`ofLanding()`), so wh
 
 Four parts of that approval are built. The watcher records the owner's newest decision on each open head, an approval or a send-back ([Review flow](review-flow.md#owner-approvals), issue #6023); the landing step does not read it yet. And the GitHub client [refuses to write the owner's decision](forge-contract.md#owner-decisions-are-never-written), so no `approve <sha>` or `changes <sha>` on a pull request comes from Intakt (issue #6022).
 
-The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024). The landing step does not read the send-back, so do not hand a head you sent back to landing.
+The third part acts on a send-back of a task's head: `intakt:build:rework` accepts that head and gives the Developer the owner's note, fenced ([The owner's send-back](build-rework.md#the-owners-send-back), issue #6024). The landing step does not read the send-back, so do not hand a head you sent back to landing. The hand-over at the round budget leaves such a head out.
 
 The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issues #6025 and #6071), from the send-back the watcher recorded. No session starts from it yet.
 

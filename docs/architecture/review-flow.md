@@ -199,7 +199,7 @@ It leaves a head out when:
 
 - the project is reviewer-for-loop, or the round's verdicts were withdrawn;
 - the listing holds another head or none, or a newer round exists;
-- an owner P1 or P2 is open, or the change is with the Maintainer;
+- an owner P1 or P2 is open, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
 - an escalation still has no outcome an hour after the judging;
 - the message is handled 55 minutes or more after the publication, because the send-back may be about to start.
 

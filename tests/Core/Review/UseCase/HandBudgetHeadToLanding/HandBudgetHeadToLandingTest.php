@@ -188,6 +188,27 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         self::assertNull($this->rig->holderOf('alpha'));
     }
 
+    public function testAHeadTheOwnerSentBackIsNotHandedToLanding(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead);
+
+        $this->deliver();
+
+        $this->assertLeftOut('sent_back_by_the_owner');
+    }
+
+    public function testAHeadTheOwnerApprovedAfterSendingItBackIsHandedOver(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->ownerDecided(LedgerEventKind::OwnerSentBackHead);
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead);
+
+        $this->deliver();
+
+        self::assertSame([self::PULL, ['handed_to_landing']], [$this->rig->holderOf('alpha'), $this->settled()]);
+    }
+
     public function testAHeadHandedToTheMaintainerForAP1ThatCameBackIsNotHandedToLanding(): void
     {
         $this->sameP1OnHeads(1, 2, 3);
@@ -356,6 +377,13 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     {
         $line = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => LandingRig::FIRST], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
         self::assertTrue($this->review->ledger()->append(new LedgerEvent(LedgerEventKind::ChangeHandedToIntakt, $line))->succeeded());
+    }
+
+    // Appended as the watcher writes it, because the hand-off reads the decision from the ledger and never from the forge.
+    private function ownerDecided(LedgerEventKind $kind): void
+    {
+        $line = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => LandingRig::THIRD, 'decided_at' => '2026-12-19T09:00:00+00:00', 'note' => ''], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        self::assertTrue($this->review->ledger()->append(new LedgerEvent($kind, $line))->succeeded());
     }
 
     private function deliver(int $position = 0): void

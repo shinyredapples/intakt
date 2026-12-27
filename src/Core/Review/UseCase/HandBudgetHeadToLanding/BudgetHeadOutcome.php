@@ -14,6 +14,8 @@ enum BudgetHeadOutcome: string
     // Also by a newer round of the same head, because that round's own outcome then decides.
     case Replaced = 'replaced';
     case OwnerFindingOpen = 'owner_finding_open';
+    // Kept out here, because landing does not read the owner's send-back itself.
+    case SentBackByTheOwner = 'sent_back_by_the_owner';
     case WithTheMaintainer = 'with_the_maintainer';
     // An escalation without an answer in time may still hold the head, so landing never gets it on a guess.
     case EscalationPending = 'escalation_pending';

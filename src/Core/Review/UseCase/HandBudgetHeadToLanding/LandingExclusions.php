@@ -16,6 +16,7 @@ use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 
 // Only what the budget's recorded outcome cannot know, because it was decided with the round and these can change until the hand-off; everything about the head itself is landing's to check.
 final readonly class LandingExclusions
@@ -38,7 +39,8 @@ final readonly class LandingExclusions
         return match (true) {
             ProjectMode::ReviewerForLoop === $this->modes->of($round->project()) => BudgetHeadOutcome::OnlyReviewed,
             $round->hasStaleVerdicts() => BudgetHeadOutcome::VerdictsWithdrawn,
-            $listed?->head !== $round->headHash(), !$this->isTheNewestOfItsChange($round) => BudgetHeadOutcome::Replaced,
+            !$listed instanceof ListedHead, $listed->head !== $round->headHash(), !$this->isTheNewestOfItsChange($round) => BudgetHeadOutcome::Replaced,
+            OwnerDecisionKind::Changes === $this->heads->ownerDecisionOn($listed)?->kind => BudgetHeadOutcome::SentBackByTheOwner,
             $this->hasAnOpenOwnerFinding($round) => BudgetHeadOutcome::OwnerFindingOpen,
             $this->isWithTheMaintainer($round) => BudgetHeadOutcome::WithTheMaintainer,
             default => null,
