@@ -15,7 +15,6 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
-use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -131,20 +130,16 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return $sentBack || $this->heads->isListedHeadRedSince($listed, $round) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
     }
 
-    // Pending alone proves neither an ask nor an approval, so the ledger's ask for the listed head decides: waiting on the owner until the owner's decision on that head is recorded, then approved like any approval, or with the builder once the owner sent it back; no ask for the listed head (a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
+    // Pending alone proves neither an ask nor an approval, so the ledger's lines of the listed head decide: waiting on the owner from the ask until the owner's decision on that head is recorded, then approved like any approval, or with the builder once the owner sent it back; neither an ask nor a decision (a head not ready for the owner yet, a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
     private function protectedStatusOf(string $project, string $change): ReviewStatus
     {
         $head = $this->listedHeadOf($project, $change);
-        $ask = null === $head ? null : $this->heads->protectedAskAt($project, $change, $head);
 
-        if (!$ask instanceof ProtectedAsk) {
-            return ReviewStatus::InReview;
-        }
-
-        return match ($ask->state) {
+        return match (null === $head ? null : $this->heads->protectedAskStateAt($project, $change, $head)) {
             ProtectedAskState::Approved => ReviewStatus::Approved,
             ProtectedAskState::SentBack => ReviewStatus::WithBuilder,
             ProtectedAskState::Open => ReviewStatus::WaitingOnYou,
+            null => ReviewStatus::InReview,
         };
     }
 }

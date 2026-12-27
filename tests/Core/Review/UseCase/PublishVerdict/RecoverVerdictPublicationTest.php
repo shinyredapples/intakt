@@ -372,11 +372,9 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     private function deliver(PublishVerdict $publication, ?ForgeWrites $forge = null): void
     {
         $handed = new HandedOverChanges($this->fixture->ledger());
-        $protected = self::createStub(ProtectedHeads::class);
-        $protected->method('of')->willReturn(ProtectedChanges::touching(new Paths()));
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), new RoundLedgerReading($this->fixture->ledger(), $this->fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
         $mirror = new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), new RecordingStatusLabels(['status:in-review']));
-        $handler = new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed), $verdicts, new OwnerAsks($handed, $protected, $this->fixture->ledger()), $forge ?? $this->github->forge(), new ChangePublications($this->locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities()));
+        $handler = new PublishVerdictHandler($this->fixture->transactions(), new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed), $verdicts, $this->ownerAsks(),$forge ?? $this->github->forge(), new ChangePublications($this->locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities()));
 
         try {
             $handler($publication);
@@ -403,9 +401,19 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
 
     private function pass(string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop', ?MessageBusInterface $commands = null): void
     {
-        $recovery = new RecoverVerdictPublication(new ConfiguredProjectModes(['alpha' => $mode]), $this->fixture->transactions(), $this->clock, $commands ?? $this->queue);
+        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($this->fixture->ledger()));
+        $recovery = new RecoverVerdictPublication($published, $this->fixture->transactions(), $this->ownerAsks(), $this->clock, $commands ?? $this->queue);
 
         $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now()));
+    }
+
+    // No path is protected, because these tests follow a verdict nobody has to be asked about.
+    private function ownerAsks(): OwnerAsks
+    {
+        $protected = self::createStub(ProtectedHeads::class);
+        $protected->method('of')->willReturn(ProtectedChanges::touching(new Paths()));
+
+        return new ReadinessWorld()->asks($this->fixture, $protected);
     }
 
     private function deliverQueued(?ForgeWrites $forge = null): void

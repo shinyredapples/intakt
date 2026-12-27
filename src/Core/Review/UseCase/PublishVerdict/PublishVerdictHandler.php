@@ -59,10 +59,10 @@ final readonly class PublishVerdictHandler
         $this->publishLatestStateOf($command->roundId);
     }
 
-    // Under the lock, because a retry waits in the queue while the head moves on or another delivery publishes; the listed head is the pull request's current one as soon as it is listed, before any round of it exists.
+    // Under the lock, because a retry waits in the queue while the head moves on or another delivery publishes; a published round is retried only for the owner's request it still owes; the listed head is the pull request's current one as soon as it is listed, before any round of it exists.
     private function retryIsObsolete(ReviewRound $round): bool
     {
-        return $round->publishedAt() instanceof DateTimeImmutable || $this->listed->headOf($round->project(), $round->change()) !== $round->headHash();
+        return ($round->publishedAt() instanceof DateTimeImmutable && !$this->ownerAsks->isStillOwedFor($round)) || $this->listed->headOf($round->project(), $round->change()) !== $round->headHash();
     }
 
     // Read under the lock, because a judging or a stale mark committed while another publication of the change held it is only seen by a read after that one's write.
@@ -100,6 +100,14 @@ final readonly class PublishVerdictHandler
     {
         $publication = $this->verdicts->publicationOf($round);
         $ask = $this->ownerAsks->askFor($round, $publication->verdict);
+
+        // Nothing written again, because the forge already shows that the owner is asked later.
+        if (OwnerAskStep::Deferred === $ask?->step && HeadStatus::Pending === $round->publishedStatus()) {
+            $this->rounds->lookAgainSoon($round);
+
+            return;
+        }
+
         $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings), $ask);
     }
 
@@ -114,12 +122,16 @@ final readonly class PublishVerdictHandler
         }
 
         // Before the publication is announced and the label follows, because the status of a protected head reads the ask: without its line the head would show in review until the next pass.
-        if ($ask instanceof OwnerAsk) {
+        if (OwnerAskStep::Asking === $ask?->step) {
             $this->ownerAsks->record($round, $ask);
         }
 
         if (HeadStatus::Error !== $verdict->status) {
             $this->recordPublication($round, $verdict->status, $publication->ownerFindings);
+        }
+
+        if (OwnerAskStep::Deferred === $ask?->step) {
+            $this->rounds->lookAgainSoon($round);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.

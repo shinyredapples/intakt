@@ -404,7 +404,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
      */
     private function askMarker(int $part, array $asks = ['Ask, part 1.', 'Ask, part 2.']): string
     {
-        return '<!-- intakt-owner-ask: '.self::TOKEN.' '.hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR)).' part '.$part.' -->';
+        return '<!-- intakt-owner-ask: '.self::HEAD.' '.hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR)).' part '.$part.' -->';
     }
 
     /**

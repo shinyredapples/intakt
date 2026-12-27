@@ -246,6 +246,12 @@ final readonly class ReviewRounds
         });
     }
 
+    // The first pause again and not the growing ones of a failed publication, because CI, a review or main may make the head ready at any time and the owner's answer waits on it.
+    public function lookAgainSoon(ReviewRound $round): void
+    {
+        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->armPublicationRetry($this->clock->now()));
+    }
+
     // Narrowed by the columns only, because the marker that tells a kept status is checked on the loaded round (ReviewRound::publishedBeforeOwnerFindingsWereKept()).
     /**
      * @return list<Uuid>

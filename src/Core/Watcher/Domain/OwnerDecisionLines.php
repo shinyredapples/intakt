@@ -47,6 +47,11 @@ final readonly class OwnerDecisionLines
         return null;
     }
 
+    public function askState(): ?ProtectedAskState
+    {
+        return $this->ask()->state ?? $this->standingState();
+    }
+
     // The lines without the approvals the forge voided. An older release's approval goes with any void, because it names no time to compare, and the watcher records the owner's approval again with its time when it still counts.
     /**
      * @return list<RecordedEvent>
@@ -69,6 +74,15 @@ final readonly class OwnerDecisionLines
         $moments = array_filter(array_map(fn (RecordedEvent $line): ?DateTimeImmutable => $this->momentIn($line, 'voided_until'), $voids));
 
         return [] === $moments ? null : max($moments);
+    }
+
+    private function standingState(): ?ProtectedAskState
+    {
+        return match ($this->standing()?->kind) {
+            OwnerDecisionKind::Approval => ProtectedAskState::Approved,
+            OwnerDecisionKind::Changes => ProtectedAskState::SentBack,
+            null => null,
+        };
     }
 
     private function decisionIn(RecordedEvent $line): ?OwnerHeadDecision
@@ -101,10 +115,7 @@ final readonly class OwnerDecisionLines
      */
     private function answerTo(string $round, array $later): ProtectedAskState
     {
-        return match ($this->standing()?->kind) {
-            OwnerDecisionKind::Approval => ProtectedAskState::Approved,
-            OwnerDecisionKind::Changes => ProtectedAskState::SentBack,
-            null => array_any($later, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerApprovedHead === $line->event->kind && $round === PayloadFields::of($line)->text('round')) ? ProtectedAskState::Approved : ProtectedAskState::Open,
-        };
+        return $this->standingState()
+            ?? (array_any($later, static fn (RecordedEvent $line): bool => LedgerEventKind::OwnerApprovedHead === $line->event->kind && $round === PayloadFields::of($line)->text('round')) ? ProtectedAskState::Approved : ProtectedAskState::Open);
     }
 }

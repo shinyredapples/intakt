@@ -183,7 +183,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
     }
 
-    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; the marker names a digest of the whole ask, so a retry whose protected paths changed posts the ask it records instead of finding the old one.
+    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; it names the head and not the round, so a later round of the head finds an ask whose record failed instead of asking again; and it names a digest of the whole ask, so a retry whose protected paths changed posts the ask it records instead of finding the old one.
     /**
      * @return array<string, list<string>>
      */
@@ -191,7 +191,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     {
         $asks = [...$verdict->ownerAsks];
         $digest = hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR | JSON_INVALID_UTF8_SUBSTITUTE));
-        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->token->value, $digest, $part + 1), array_keys($asks));
+        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->head->hash, $digest, $part + 1), array_keys($asks));
 
         return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
     }
