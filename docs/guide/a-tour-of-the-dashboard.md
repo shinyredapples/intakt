@@ -53,11 +53,13 @@ With the live connection down, a list still shows everything written down. A run
   - Beside the accounts (under them on a smaller screen), **Roles** lists each role with its accounts. A Developer account the build cannot run on says "(the build runtime cannot run it)".
   - Each measured window shows as a bar of the share used and its age, or "No window measured yet.". No reset times or ceilings.
   - An API key shows its spend today and this week, estimated, or "unknown" when a call's usage was not read in full. Not built: reserved and forecast bars; adding, renaming, testing an account.
-- **Reviews** (`/reviews`): one row per review round, newest first, named by the change and the round ("sample-change, round 2"). A round that has ended starts its row with how it ended, in larger type before the name (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon).
+- **Reviews** (`/reviews`): one row per review round, newest first, named by the change and the round ("sample-change, round 2"). An ended round's row starts with how it ended, in larger type (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon).
 
-  Under the name you see the project, while the round is still running **In progress** with a green dot (an older round judged without a recorded outcome says **Checked**), how many findings the judge looked at once it is judged, how many reviewers took part, and how long ago it started ("2 h ago"; rest the pointer on it to see the exact time).
+  Under the name: the project, **In progress** with a green dot while it runs (**Checked** for an older round judged without a recorded outcome), the judged finding count, the reviewer count and its age ("2 h ago"; hover for the exact time).
 
-  Add `?project=name` to the address to pick that project in the project filter at the top (see below). Click anywhere on a row to open its review. The round's long id is in small type under the row; click it once to select it for copying.
+  `?project=name` picks that project in the filter at the top. Click a row to open its review. The long round id sits below; click once to select it.
+
+  A table above the rounds, **Merged at the review budget**, lists each change that used up its reviewed versions and merged with findings still open. It shows the project, the change, the reviewed commit and the time it merged, newest first. You have nothing to approve.
 
   Above the rounds, under "Pull requests that failed", a card for each pull request that failed when Intakt last tried it names it, says whether Intakt waits to retry or handed it to the Maintainer, then why it failed (in red), how often in a row, and the next try; a card saying "CI cancelled" gives the recorded reason instead. It goes once its pull request moves on or closes.
 
@@ -125,13 +127,13 @@ With the live connection down, a list still shows everything written down. A run
 
   A round the judge never decided gives its reason under its heading. "Failed: the judging failed" means the judge could not finish. "Blocked: no outcome in time" means the time limit ran out, often because no review worker was running: start it and review again. "Blocked: a newer push replaced the head under review" means new changes arrived first.
 
-  Such a round stops counting as running: the "Now" box, the live log, the Stop button and each reviewer's "Stop this reviewer" button go away. After a newer push, a reviewer still working keeps its button. Once the judge is done, the round's heading says its outcome (Approved, Changes requested, Blocked, or Failed when every reviewer failed).
+  Such a round stops counting as running: the "Now" box, the live log and all stop buttons go away. After a newer push, an open page drops the box and the Stop button by itself, and a reviewer still working keeps its button until it ends. Once the judge is done, the round's heading says its outcome (Approved, Changes requested, Blocked, or Failed when every reviewer failed).
 
   A reviewer that failed says so in plain words, such as "stopped at its output limit", and the round says how many failed: a failed reviewer never counts as an approval, so two Code reviewers never quietly become one. A working reviewer has a button to stop it: the reviewer ends as blocked, the page marks it as stopped and the button goes away.
 
   While the latest round is in review, a **Stop** button at the top of the page stops the whole round the same way: every reviewer working at that moment is asked to stop (one that has not started yet is not, and the judge is not stopped). It asks you to click again first.
 
-  It stays while the judge works (pressed then, it stops nothing and says so) and goes away once the judge decides. On a page left open after the round ended, Intakt refuses the press, unless a newer push ended it and a reviewer still works.
+  It stays while the judge works (pressed then, it stops nothing and says so) and goes once the judge decides or a newer push ends the round. After any other end, Intakt refuses the press.
 
   The whole page works with the keyboard alone: Tab moves through the "Now" box, its links to the problems, the round headings, the Timeline and Live log switch on a phone and the Stop button, and whatever has the keyboard shows a ring around it.
 

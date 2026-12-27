@@ -88,7 +88,7 @@
 - <a id="the-approach-note-is-intent"></a>**The approach note is intent, never evidence (planned).** Each Code reviewer gets the Developer's [approach note](01-overview.md#how-a-build-verifies), fenced as the Developer's text, as the builder's stated intent. A reviewer may judge the change against it, but nothing the note claims counts as evidence that the change does it.
 - **The head must boot where main boots.** For a project with a boot command (the app starts offline, answers and stops), every head is booted once before any reviewer runs. A head that fails while main boots goes back to the Developer, counted like red CI. Main's result is cached per main commit and per fingerprint of the boot and probe tools, so a broken tool is told apart from a broken head: when main fails too, the gate is off for that head and the tool is an infrastructure alert, never a send-back.
 
-  A green head whose server gave no answer in time and printed nothing is booted once more before it goes back; then only a boot that passes admits it (#5464). The same holds for a green head whose install failed because a package registry refused a download or was not reached: it is booted up to three more times, with a growing wait (#5968). The install log may only buy such a retry, because the head's code can write it.
+  A green head whose server gave no answer in time and printed nothing is booted once more before it goes back; then only a boot that passes admits it (#5464). The same holds when its install failed because a package registry refused a download, cut it off or was not reached: it is booted up to three more times, with a growing wait (#5968). The install log may only buy such a retry, because the head's code can write it.
 
   A head handed to the Maintainer for its boot is booted again when someone asks, under the same rule (#5970).
 
@@ -140,9 +140,11 @@
 
   When an open P1 carries a tag and evidence (a probe's failing test or reproducing input, the finding's `evidence` with the output it printed), the task goes to the Maintainer: the rework is refused and the task handed over, and no build starts while that head is the latest.
 
-  Otherwise the change merges and everything still open goes into one follow-up task, filed once the head landed. The follow-up is built. The head goes to landing without a person, also where verdicts are not published.
+  Otherwise the change merges and everything still open goes into one follow-up task, filed once the head landed. The follow-up is built. The head goes to landing without a person, also where verdicts are not published. Once it has landed, the dashboard lists the merge for the owner ([Dashboard](13-dashboard.md#budget-merges)).
 
   It does not go for a project Intakt only reviews, when a newer head replaced it, while an owner finding is open (the owner's approval of the head settles it), after the owner sent it back, or when the Maintainer holds the change. A hand-over that comes too late is dropped.
+
+  The head is ready as of the last time Intakt read its pull request, so a comment or an edit that read did not see stops the landing. Reason: the owner's word just before the hand-over must count.
 
   While the hand-over is pending, and while landing has the head, its review sends nothing back. Landing makes the same checks as for an approved head. A head that is left out or refused is sent back as before.
 

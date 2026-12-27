@@ -1,0 +1,3 @@
+## Symfony components
+
+| Lock (gates cache) | one check of a commit at a time fills the folder its analysers keep their results in, tried without waiting, so a second check of the commit runs without one; the next check takes the same lock to remove the folder a killed check left, and a busy lock keeps the folder of a running one; one save or lease of the gates cache store at a time, waited for; a shared read pin for each entry a check mounts (`acquireRead()`), which a removal must take exclusively (`LockFactory`, `FlockStore`) | in progress | #5879, #5880, #6134 (parts of #5220 and #6126), `src/Core/HandBack/UseCase/RunCheckJob/CheckGatesCache.php`, `src/Core/HandBack/Infrastructure/GatesCaches.php` |

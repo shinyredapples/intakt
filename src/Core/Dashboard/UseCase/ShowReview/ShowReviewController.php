@@ -52,10 +52,9 @@ final readonly class ShowReviewController
     /**
      * @return list<string>
      */
-    // Also an ended round while a reviewer of it can be stopped, because its Stop must go away once that reviewer ends.
     private function unfinishedTopicsOf(Review $review): array
     {
-        $unfinished = array_filter($review->rounds, static fn (ReviewedRound $reviewed): bool => (!$reviewed->isChecked() && !$reviewed->hasEnded()) || [] !== $reviewed->stoppableReviewers());
+        $unfinished = array_filter($review->rounds, static fn (ReviewedRound $reviewed): bool => $reviewed->awaitsUpdates());
 
         return array_values(array_map(static fn (ReviewedRound $reviewed): string => MercureRoundUpdates::topicOf($reviewed->round), $unfinished));
     }

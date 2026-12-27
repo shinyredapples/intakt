@@ -49,6 +49,12 @@ final readonly class LookAtQueuedHead
     {
         // Taken before the read, because a look that starts later sees CI at least as new, so its number orders two looks that write in the other order than they read; times the forge reports cannot, since a re-run on GitHub keeps its creation time.
         $number = $this->heads->startLook($queued);
+
+        return $this->found($queued, $number)->numbered($number);
+    }
+
+    private function found(ReviewLaneHead $queued, ?int $number): LookedHead
+    {
         if (($this->conflictPath)($queued, $number)) {
             return new LookedHead($queued, HeadLook::Conflicting, null, $queued->blocker);
         }

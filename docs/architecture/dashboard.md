@@ -737,7 +737,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The `GET` routes include `dashboard_list_waiting` at `/waiting` (`UseCase/ListWaiting/ListWaitingController`, see Waiting on you page above), `dashboard_list_projects` at `/projects` (`UseCase/ListProjects/ListProjectsController`) and `dashboard_show_health` at `/projects/health` (`UseCase/ShowHealth/ShowHealthController`, see Health page above), and the routes of the review list, the review page, the board and the status below.
 
-  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round and failing head stays on the page, so the filter can switch to any project it offers.
+  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round, budget merge and failing head stays on the page, so the filter can switch to any project it offers.
+
+  `#budget-merges` ("Merged at the review budget") shows `Review\Contract\LandedBudgetMerges::newestFirst()`: project, change, the first 12 characters of the reviewed commit and the landing time, one table row each. The section is left out while the list is empty. What qualifies is on the [review flow page](review-flow.md#the-round-budget). Tests: `BudgetMergesPageTest`.
 
   The controller reads `LedgerFailingHeads::snapshot()` once, so `failing` and `cancelled` (`Domain/CancelledCiHead`) come from one ledger read and a pull request is never in both. The newest watcher line per project and pull request decides: a `head_red` line with cause `ci_cancelled` shows its recorded `reason` as a "CI cancelled" card in `#failing-heads`, and any later watcher line for that pull request clears it. `in()` and the board banners are unchanged. Tests: `LedgerFailingHeadsTest`, `ListReviewsControllerTest`.
 
@@ -935,7 +937,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It also adds the configured projects of `Infrastructure/ConfiguredProjects` (the watcher's and `TierResolver::projects()`), so a card's link finds its project before the first review. `PublishProjectFilter` pushes the same options to listening pages when a project's first round opens, see Project filter in [Live updates](live-updates.md).
 
-  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews` and the `article` around each failing-head card on `/reviews`.
+  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews`, the table row of each budget merge and the `article` around each failing-head card on `/reviews`.
 
   Beside the rounds and beside the failing-head cards, `reviews.html.twig` renders `_project_empty.html.twig`: a `div[data-project-empty]` with `hidden` around the `column_empty` line ("No review for this project yet", "No failed pull request for this project"). The filter shows it when it hides every row of its section (#1214; `ListReviewsControllerTest`, `shell.test.mjs`).
 
@@ -1067,7 +1069,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `review.html.twig` heads each `section.round` still running or ended with its number and that chip (a judged round's summary names its state as muted text instead, see below), then a `meta` line of the round id (mono) and its start.
 
-  The reviewers and tokens are `table.ledger` (counts right-aligned through `.num`) and the findings are cards (see A judged round's findings as cards below), each table in a `.table-scroll` that scrolls sideways on a narrow screen. The wrapper is a keyboard stop (`tabindex="0"`, `role="region"`, named "Reviewers of round <id>" or "Tokens and cost of round <id>"; on `/reviews` "Forge budget this hour"), so a table wider than the screen can be scrolled with the arrow keys.
+  The reviewers and tokens are `table.ledger` (counts right-aligned through `.num`) and the findings are cards (see A judged round's findings as cards below), each table in a `.table-scroll` that scrolls sideways on a narrow screen. The wrapper is a keyboard stop (`tabindex="0"`, `role="region"`, named "Reviewers of round <id>" or "Tokens and cost of round <id>"; on `/reviews` by its section's title), so a table wider than the screen can be scrolled with the arrow keys.
 
   The start button is a primary `button`, Stop this reviewer a small danger `button` with the confirm words "Click again to stop" (`assets/arm.js` above, loaded on every page, so a page rendered without live updates holds back the first click too; `ReviewPageWithoutHubTest` checks that page's button and module script, and that the install serves the scripts it imports).
 
@@ -1431,7 +1433,9 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It stays hidden before the first reviewer starts, and after every reviewer finished while the Code reviewers' verdict step has not finished. The form is rendered anyway, because a stream cannot carry this session's token. For that whole time the round's Stop is the one action shown (Stop of the running round, below).
 
-  `round_changed.stream.html.twig` (included by `round_judged`) removes the marker and empties the Stop once the round is judged, so "Start round N" shows alone without a reload. **Limit:** a round that ends without the verdict step's call keeps Stop and hides the start until the page is reloaded, because no stream marks that end.
+  `round_changed.stream.html.twig` (included by `round_judged`) removes the marker and empties the Stop once the round is judged or a replaced head ended it (#6137), so "Start round N" shows alone without a reload.
+
+  **Limit:** a round that ends otherwise (no outcome in time, or the judging failed) keeps Stop and hides the start until the page is reloaded, because no stream marks that end.
 
   The route `dashboard_start_review` (`POST /reviews/{round}/start`, `UseCase/StartReview/StartReviewController`) sits under `DashboardRoutes::PREFIX`, so `RefuseForeignHost` covers it. It checks the token first: `400` when missing or wrong, and nothing dispatched. Then `UseCase/StartReview/ReviewStarts` takes project, change, task, repository and base from the ledger, never from the form.
 
@@ -1497,9 +1501,11 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   A round with an ending (`hasEnded()`) is not `Review::activeRound()`, so it has no state block, live log, Stop button or live topic (`ShowReviewController::unfinishedTopicsOf()`). `_round_body.html.twig` shows its reviewer table only when a reviewer started, and gives a reviewer still marked `running` in it no stop form.
 
-  A round ended by a replaced head is the exception while a reviewer of it still runs (#5958): the Full record keeps that reviewer's stop form, and both views keep the round's live topic, until the reviewer ends.
+  A round ended by a replaced head is the exception. While a reviewer of it still runs (#5958), the Full record keeps that reviewer's stop form until the reviewer ends.
 
-  `review.html.twig` renders its heading with `_round_state.html.twig` given the round's `ReviewOutcome` (the outcome chip: Blocked, or Failed when the judging failed) and `<p id="round-<id>-ending"><outcome>: <reason></p>` (`Failed: the judging failed`, or `Blocked:` with the reason).
+  Both views keep that round's live topic until every reviewer finished, also one still queued, which has no stop form (`ReviewedRound::awaitsUpdates()`, #6137). A page opened before that end shows the round as ended without a reload ([Live updates](live-updates.md)).
+
+  `review.html.twig` renders its heading with `_round_state.html.twig` given the round's `ReviewOutcome` (the outcome chip: Blocked, or Failed when the judging failed) and `_round_ending.html.twig`: `<p id="round-<id>-ending"><outcome>: <reason></p>` (`Failed: the judging failed`, or `Blocked:` with the reason). An unjudged round that has not ended has the same `p`, empty and `hidden`.
 
   `ReviewState` stays two-state; the board column and the list label of an ended round are unchanged. Tests: `ShowReviewControllerTest`, `ReviewTest`, `ReplacedHeadRoundPageTest`, `StoredRoundEndingsTest` (the page tests set a `MockClock` in `DashboardPageTestCase`).
 - **Review page main view and Full record (#3360, part 2 of #3328, owner decision of 2026-11-22):** one template, `review.html.twig`, renders two views. `ShowReviewController::__invoke()` (`dashboard_show_review`, `GET /reviews/{round}`) and `UseCase/ShowReviewRecord/ShowReviewRecordController::__invoke()` (`DashboardRoutes::SHOW_REVIEW_RECORD`, `dashboard_show_review_record`, `GET /reviews/{round}/record`) both call the public `ShowReviewController::show(Request, string $round, ReviewView $view)` (`UseCase/ShowReview/ReviewView`: `Main` or `FullRecord`), which builds the template context with the boolean `record`.
@@ -1574,6 +1580,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The board card's "Round N" keeps `GlossaryTerm::Round`. A judged round's `<summary>` heading gets no "?", because a focusable term would nest a control in the summary. `TourStage::RoundEnds` reads "Checked: To fix lists what still needs changing." The board and Trends keep their words; the reviews list's state chip says "Checked" too (#4377). Tests: `GlossaryTermTest`, `ReviewOutcomeTest`, `ReviewVerdictCardTest`, `ShowReviewControllerTest`, `ReviewPageLiveUpdatesTest`, `MercureRoundUpdatesTest`, `DemoTourTest`.
 - **Review path (#3359, part 1 of #3328):** `Domain/ReviewPath::of()` (through `Review::path()`) gives the latest round's place as a list of `Domain/PathStep`s (a label, a `PathStepState` of `done`, `now` or `next`, and on the current step a `Domain/StepRole`). Every earlier round comes first as a done pass, read from its recorded outcome (`ReviewedRound::reviewOutcome()`): a pass that ended with changes requested is followed by a done "Fix"; one that failed, was blocked or has no recorded outcome has no Fix after it. A round in review adds "Pass N" (now, code reviewer) and "Merge" (next); Approved adds "Pass N" (done) and "Merge" (now, maintainer); Changes requested adds "Pass N" (done), "Fix" (now, developer), "Pass N+1" and "Merge" (next); Blocked, Failed or no outcome give no steps. So pass 2 in review reads `Pass 1, Fix, Pass 2 (now), Merge`, step 3 of 4. `review.html.twig` includes `_review_path.html.twig` under the task sentence: `ol#review-path.review-path` with an `aria-label` such as "Progress: Fix, step 2 of 4", the current step carrying `aria-current="step"`, bold with an amber ring and the role standing on it (`_role_image.html.twig`, both theme images of `images/characters/<role>-<theme>.webp`, alt such as "Developer (beaver), now on Fix"), each other step with its state in `.sr-only`; with no steps an empty, hidden `div#review-path`. `stream/round_judged.stream.html.twig` replaces `review-path` from the stream's `review`, so a page open while the pass is judged moves on to the fix or the merge without a reload (test `ReviewPageLiveUpdatesTest`); `stream/round_changed.stream.html.twig` replaces it with the empty, hidden holder when the round ended without a call (blocked or judging failed), so an open page stops showing the pass as current (test `ReviewPageLiveUpdatesTest`). The rules are in `assets/styles/review.css`, which the review page and the finding page link.
+
+  After a replaced head (#6137), `round_changed` replaces the path only on the page that shows that round in review. An older read so never overwrites the judged path on the next round's page.
 - **Review page header, current state and folded timeline (#1462, part 1 of #913):** `templates/dashboard/review.html.twig` shows the task sentence (`p.task-sentence`, on the main view) and a meta line under the title. The meta line is on the Full record since #3360. It names the project, the change in mono, the rounds, tokens, cost and the start of the latest round, each fact after the first two with an icon from `components/icon.html.twig`.
 
   The header's tokens and cost come from the `tokens` and `cost` macros of `templates/dashboard/_review_summary.html.twig` through a fact's `markup` key. Each is a `span` with the id `review-summary-tokens` or `review-summary-cost`, which `round_judged` replaces with the same macro. For a review whose rounds are all replays, the `p.replay-mark` line sits between the title and the meta line (see Replay mark below).
@@ -1668,13 +1676,13 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The route `dashboard_stop_round` (`POST /reviews/{round}/stop`, `UseCase/StopRound/StopRoundController`, under `DashboardRoutes::PREFIX` so `RefuseForeignHost` covers it) checks its own token. It answers `400` when the token is missing or wrong, also for the token of a reviewer's form.
 
-  Then `ReviewerStops::requestStopOfRound()` appends one `reviewer_stop_requested` row, exactly as the reviewer's Stop does, for each reviewer `ReviewedRound::stoppableReviewers()` names. A judged, an ended (also one whose open page still shows Stop, because no stream marks that end) or an unknown round gives `404` and nothing recorded.
+  Then `ReviewerStops::requestStopOfRound()` appends one `reviewer_stop_requested` row, exactly as the reviewer's Stop does, for each reviewer `ReviewedRound::stoppableReviewers()` names. A judged, an ended (also one whose open page still shows Stop, as in the limit above) or an unknown round gives `404` and nothing recorded.
 
-  A round ended by a replaced head shows no round-wide Stop, but a press from a page opened before that end still reaches its running reviewers (#5958).
+  A round ended by a replaced head shows no round-wide Stop, and its live update takes it off an open page (#6137). A press from a page that missed that update still reaches its running reviewers (#5958).
 
   Every append is tried. The flash is `success` (`Asked <n> running reviewer(s) to stop.`) or `error` (`<k> of <n> stop requests could not be recorded in the ledger.`). A round in review, or ended by a replaced head, with no running reviewer records nothing and answers `303` with the `error` flash `No reviewer runs in this round right now, so nothing was stopped.`
 
-  The worker stops each reviewer as for the reviewer's Stop (above), so the page's state comes from the existing streams. `round_changed.stream.html.twig` (included by `round_judged`) empties `round-<id>-now-stop` once the round is judged.
+  The worker stops each reviewer as for the reviewer's Stop (above), so the page's state comes from the existing streams. `round_changed.stream.html.twig` (included by `round_judged`) empties `round-<id>-now-stop` once the round is judged or a replaced head ended it.
 
   **Limit:** a reviewer that had not started at the press is not asked, and the Code reviewers' verdict step is not stopped, because the ledger has no stop for a whole round. As for the other buttons, the Host check and the CSRF token guard it; there is no login.
 

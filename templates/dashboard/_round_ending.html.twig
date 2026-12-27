@@ -1,0 +1,6 @@
+{#- Why a round ended without the judge's call; empty and hidden until then, because the live update of a round whose head was replaced puts the reason in by its id. -#}
+{%- if reviewed.ending is null -%}
+<p id="round-{{ reviewed.round }}-ending" hidden></p>
+{%- else -%}
+<p class="muted round-ending" id="round-{{ reviewed.round }}-ending">{{ reviewed.reviewOutcome.value }}: {{ reviewed.ending.reason }}</p>
+{%- endif -%}

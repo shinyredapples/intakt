@@ -17,6 +17,8 @@ final readonly class AdmittedHead implements AdmittedReviewHead
         public ReviewLaneHead $head,
         public HeadLook $look,
         public DateTimeImmutable $dueAt,
+        // The number of the look the head was admitted on, because its boot ends minutes later and a later look may have decided meanwhile whether it waits for main.
+        public ?int $number,
     ) {
     }
 
