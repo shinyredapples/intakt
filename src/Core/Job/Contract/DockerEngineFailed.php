@@ -9,6 +9,8 @@ use RuntimeException;
 
 final class DockerEngineFailed extends RuntimeException implements ReportableFailure
 {
+    private const int BUILD_OUTPUT_LINES = 20;
+
     private function __construct(string $message, private readonly string $refusedCall = '')
     {
         parent::__construct($message);
@@ -38,6 +40,19 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
     public static function proxyNotReady(string $proxy, string $reason): self
     {
         return new self(sprintf('The egress proxy %s did not get ready, because %s; the job was not started.', $proxy, $reason));
+    }
+
+    public static function proxySourcesUnreadable(string $directory, string $reason): self
+    {
+        return new self(sprintf('The sources of the egress proxy image in %s cannot be read: %s', $directory, $reason));
+    }
+
+    // With the command to build it by hand, because an engine without a way to the registries keeps failing here, and with the build's last lines, because the failed step says there what broke.
+    public static function proxyImageNotBuilt(string $image, string $reason, string $output = ''): self
+    {
+        $lines = array_slice(explode("\n", rtrim($output)), -self::BUILD_OUTPUT_LINES);
+
+        return new self(rtrim(sprintf("The egress proxy image %s could not be built. The next job tries again; to build it by hand on the engine's host, run \"docker build -t %1\$s docker/egress-proxy\" in a checkout of this release. The reason: %s\n%s", $image, $reason, implode("\n", $lines))));
     }
 
     public static function installUnknown(string $file, string $reason): self

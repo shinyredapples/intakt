@@ -93,7 +93,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
      */
     private function proxyEnvironment(JobSpec $spec): array
     {
-        $variables = new EgressProxyDefinition('intakt-egress-proxy')->of($spec, 'intakt-job')['Env'];
+        $variables = new EgressProxyDefinition()->of($spec, 'intakt-job', 'intakt-egress-proxy')['Env'];
         $environment = [];
 
         foreach (is_array($variables) ? $variables : [] as $variable) {
