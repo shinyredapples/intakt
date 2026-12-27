@@ -30,7 +30,7 @@ final readonly class CatchUpEnded
         // Set for a run without a verdict and for a blocked one, because the decision alone does not say what stopped the review.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?string $reason = null,
-        // The key of the account the run went to last, because a retry must run on another one; left out when no account was asked and in rows written before a retry existed.
+        // The key of the account the run went to last, because a retry must run on another one; left out when no call was sent and no review job gave a result, and in rows written before a retry existed.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?string $account = null,
     ) {

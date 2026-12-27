@@ -142,7 +142,7 @@ Both exceptions are caught.
 
 `AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `TierInvoker::answering()` and `secondsUntilFree()` take the `except` key as well, so a model free only on that account is judged out and a pinned fallback another account can serve is chosen. Only a [catch-up review](review-rounds.md) sets it.
 
-For a review job, `AccountLogins::claudeCode()` and `codex()` take the same key, and `ReviewerInJob` writes `$used` only when it returns a `JobVerdict`: once the job's CLI may have run. A failed clone, a job that never started or one that ended before its CLI leaves `$used` as it was, so an earlier job's account stays named.
+For a review job, `AccountLogins::claudeCode()` and `codex()` take the same key, and `ReviewerInJob` writes `$used` only when it returns a `JobVerdict`. A review that throws leaves `$used` as it was, so an earlier job's account stays named. That is a failed clone, a job that never started, one that ended before its CLI, and a job runner that failed, even after the job started (for example when the engine could not stop the container).
 
 **Cooldowns and failover.** `AccountFailoverPlatform::invoke()` reads once per account when its cooldown ends: `Contract\AccountCooldowns::freeAt()`, and for a model id that pins a router provider the later of that and the pin's own end (see "Pinned provider cooldowns" below). It ranks every account once through `Budget\Contract\AccountRanking::rank()`, drops the ones with a cooldown and sends only to the rest, in the ranking's order.
 

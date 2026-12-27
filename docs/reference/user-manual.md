@@ -1901,7 +1901,7 @@ The reviewer gets the task and the change as it merged, not the substitute's rev
 
 An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
 
-A run that failed before it asked any account, for example because its review job never started, names no `account`. Its retry may use any account, also your only one.
+A run that failed before it asked any account, for example because its review job never started, names no `account`. Neither does one whose container engine failed while the job ran. Its retry may use any account, also your only one.
 
 The retry also waits while the reviewer's tier is mapped to another provider than the one that failed, until you map it back. After a second failure Intakt starts no further try. Handing it to the Maintainer is planned.
 

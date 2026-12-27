@@ -13,7 +13,7 @@ final class AccountChoice
     // A call option, because the platform passes options through to the provider's accounts; AccountPlatform drops it before the call is sent.
     public const string OPTION = 'intakt_account_choice';
 
-    // An account key; null while no call was sent and no review job's CLI may have run, because a run that asked no account has none a retry must avoid.
+    // An account key; null while no call was sent and no review job gave a JobVerdict, because only those show that an account was asked, and a retry must not avoid one that may never have been.
     public private(set) ?string $used = null;
 
     public function __construct(

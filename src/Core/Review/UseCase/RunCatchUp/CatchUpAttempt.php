@@ -17,7 +17,7 @@ final readonly class CatchUpAttempt
 
     public function __construct(
         public CatchUpDue $due,
-        // The failed run's account key; null for a first run and after a run that asked no account, because neither leaves one to avoid.
+        // The failed run's account key; null for a first run and after a run that named no account, because neither leaves one to avoid.
         public ?string $except = null,
     ) {
     }

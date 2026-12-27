@@ -60,7 +60,7 @@ final readonly class ReviewerInJob implements JobReviewer
     public function review(ReviewRequest $request, JobReview $job, ResolvedModel $model): JobVerdict
     {
         $answer = $this->answeredInAJob($request, $job, $model);
-        // Only once a job's CLI may have run, because a clone that failed or a job that ended before its CLI asked no account, and a retry kept off that account could wait for good.
+        // Only for a job that gave a result, because a review that throws may have asked no account, and a retry kept off that account could wait for good; so a runner that fails after the job started names none either.
         $request->accounts?->sentTo($answer->account);
 
         return $answer;
