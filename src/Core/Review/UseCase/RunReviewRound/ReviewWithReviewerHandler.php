@@ -57,6 +57,7 @@ final readonly class ReviewWithReviewerHandler
         private Connectivity $connectivity,
         private StartGuard $guard,
         private StartGateWait $wait,
+        private ReviewProxyWait $proxyWait,
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
         private ScopedReReviews $reReviews,
@@ -95,6 +96,11 @@ final readonly class ReviewWithReviewerHandler
         if (!$decision->admits()) {
             $this->wait->waitFor($command, $decision);
 
+            return;
+        }
+
+        // Before the lease too, because a reviewer that waits for the image has started no attempt.
+        if ($this->proxyWait->holdsBack($command)) {
             return;
         }
 

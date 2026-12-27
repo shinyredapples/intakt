@@ -88,9 +88,11 @@ final readonly class DockerEngine
         return $this->holdsAnExitCode($body);
     }
 
-    public function hasImage(string $image): bool
+    public function hasImage(string $image, ?float $withinSeconds = null): bool
     {
-        return $this->send('GET', sprintf('images/%s/json', rawurlencode($image)))->acceptedAs(200, 404);
+        $limit = null === $withinSeconds ? [] : ['timeout' => $withinSeconds, 'max_duration' => $withinSeconds];
+
+        return $this->send('GET', sprintf('images/%s/json', rawurlencode($image)), $limit)->acceptedAs(200, 404);
     }
 
     // Checked against the engine's id format, because the id is used as an image reference and as a cache key.

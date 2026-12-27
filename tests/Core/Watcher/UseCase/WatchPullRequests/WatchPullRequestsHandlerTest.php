@@ -211,6 +211,7 @@ use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainToHold;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoTransientRetries;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\UncountedFailedJobs;
 use Intakt\Tests\Core\Lanes\UseCase\QueuePushedHead\QueuedSizeHandOvers;
+use Intakt\Tests\Core\Job\ReadyReviewProxy;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Merge\LedgerLandingOrder;
 use Intakt\Tests\Core\Merge\NothingLands;
@@ -4891,7 +4892,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $admission = $this->admission ?? $this->reviewLaneAdmission();
-        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), $logger), $slots);
+        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), $logger), $slots, new ReadyReviewProxy());
         // Main's boot and canary lines go to ledgers of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);

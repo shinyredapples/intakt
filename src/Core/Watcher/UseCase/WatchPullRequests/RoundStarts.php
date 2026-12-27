@@ -8,6 +8,8 @@ use Closure;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Budget\Contract\StartRefused;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
@@ -43,6 +45,7 @@ final readonly class RoundStarts
         private ReviewLaneQueue $reviewLane,
         private ClosedPullRequestStop $closed,
         private ReviewSlots $slots,
+        private ReviewProxy $proxy,
         private ?Closure $take = null,
         private ?Closure $withCyclesLeft = null,
     ) {
@@ -54,7 +57,7 @@ final readonly class RoundStarts
         $take = $admitted instanceof AdmittedReviewHead ? fn (): bool => $this->lane->takeAdmitted($admitted) : null;
         $withCyclesLeft = $admitted instanceof AdmittedReviewHead ? fn (Closure $start) => $this->lane->startWithCyclesLeft($admitted, $start) : null;
 
-        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $this->slots, $take, $withCyclesLeft);
+        return new self($this->commands, $this->rounds, $this->ledger, $this->labels, $this->guard, $this->lane, $this->reviewLane, $this->closed, $this->slots, $this->proxy, $take, $withCyclesLeft);
     }
 
     // Queues the round before the ledger line, so a ledger that is down cannot cost a round; the stored round owes its line until the ledger takes it. A refused start returns with nothing stored, so the head stays due and the next tick asks again.
@@ -66,17 +69,17 @@ final readonly class RoundStarts
 
         try {
             $start = $this->startAfterTheRead($project, $decision, $task);
-        } catch (PullRequestClosed) {
+        } catch (PullRequestClosed|ReviewProxyUnavailable) {
             return;
         }
 
-        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn, or the proxy image go, between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
         try {
             $this->inAFreeSlot(fn () => $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
                 ->readingAgainAt($decision->readAgainAt)
                 ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $start))));
-        } catch (StartRefused|StaleReviewAdmission|PullRequestClosed|NoFreeReviewSlot) {
+        } catch (StartRefused|ReviewProxyUnavailable|StaleReviewAdmission|PullRequestClosed|NoFreeReviewSlot) {
             return;
         }
 
@@ -135,6 +138,9 @@ final readonly class RoundStarts
         if (!$this->take instanceof Closure || $this->rounds->hasStartedAt($project->name, $decision->change)) {
             return false;
         }
+
+        // Before the reads, because a head that waits for the image needs none, and before the transaction, because one rolled back would take the queued build of the image with it.
+        $this->proxy->requireReadyFor($project->name);
 
         new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
 

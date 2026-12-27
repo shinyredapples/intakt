@@ -19,6 +19,7 @@ use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Infrastructure\StoredParkedQuestions;
 use Intakt\Core\HandBack\Infrastructure\StoredCheckResults;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Job\Contract\ReviewProxy;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -101,6 +102,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerLeases;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerMoves;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerVerdicts;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewProxyWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewer;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
@@ -127,6 +129,7 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Budget\HoldsInMemory;
+use Intakt\Tests\Core\Job\ReadyReviewProxy;
 use Intakt\Tests\Core\Merge\LedgerLandingOrder;
 use Intakt\Tests\Core\Review\RecordedRoundUpdates;
 use Intakt\Tests\Core\Review\SampleIdentity;
@@ -200,6 +203,8 @@ final readonly class RoundFixture
         private AuthorTrust $authors = new TrustedAuthors(),
         // The watcher's own record unless a test hands in a proof it scripts.
         private ?ReplacedHeads $replacedHeads = null,
+        // Ready unless a test hands in one over an engine it scripts.
+        private ReviewProxy $proxy = new ReadyReviewProxy(),
     ) {
         $entities = $container->get('doctrine.orm.entity_manager');
         $this->entities = $entities;
@@ -317,7 +322,7 @@ final readonly class RoundFixture
 
     public function startHandlerOn(MessageBusInterface $queue): RunReviewRoundHandler
     {
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($this->entities), $this->roundLedger($this->ledger), $queue), $this->guard());
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($this->entities), $this->roundLedger($this->ledger), $queue), $this->guard(), $this->proxy);
     }
 
     public function startFromSource(ChangeSource $source): string
@@ -379,7 +384,7 @@ final readonly class RoundFixture
 
     public function worker(EntityManagerInterface $entities, Vendor $vendor, Ledger $ledger): ReviewWithReviewerHandler
     {
-        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer)), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), new ReviewerPanels($entities), $this->leases($entities, $ledger), $this->liveProgress($entities), $this->checkoutsOn($entities), $this->log), $this->checkoutsOn($entities), $this->substituteTurns($entities, $ledger));
+        return new ReviewWithReviewerHandler($this->leases($entities, $ledger), $vendor, $this->rounds($entities, $ledger), new GoalpostRule(), $this->liveProgress($entities), $this->escalationsOfChangeOn($entities, $ledger), $this->connectivity, $this->guard(), new StartGateWait($this->leases($entities, $ledger), $this->bus), new ReviewProxyWait($this->proxy, new ReviewerPanels($entities), $this->bus), new JobReviews($this->engine, $this->jobReviewer ?? $this->container->get(JobReviewer::class), $ledger, $this->ledgerPayloads(), $this->authors), new HeadCheckOfRound($this->checkResults()), new ScopedReReviews($this->rounds($entities, $ledger), new StoredVerdicts($this->serializer)), new ReviewerVerdicts($this->leases($entities, $ledger), $this->rounds($entities, $ledger), $this->liveProgress($entities), $entities), new ReplacedHeadReviews($this->replacedHeads ?? $this->container->get(ReplacedHeads::class), new ReviewerPanels($entities), $this->leases($entities, $ledger), $this->liveProgress($entities), $this->checkoutsOn($entities), $this->log), $this->checkoutsOn($entities), $this->substituteTurns($entities, $ledger));
     }
 
     // The application's store, so a test records a head's check result where the check job records it.
@@ -551,7 +556,7 @@ final readonly class RoundFixture
 
         $ledger = $this->roundLedger(new InMemoryLedger());
 
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities), $ledger, $this->bus), $this->guard())($command);
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities), $ledger, $this->bus), $this->guard(), $this->proxy)($command);
     }
 
     // One reviewer, opened by another worker on the entity manager the test hands in; its ledger is in memory because the Doctrine ledger writes through the fixture's own connection.
@@ -559,7 +564,7 @@ final readonly class RoundFixture
     {
         $ledger = new InMemoryLedger();
 
-        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities, $ledger), $this->roundLedger($ledger), new RecordingBus()), $this->guard())($this->commandFor($change, 1));
+        return new RunReviewRoundHandler(new RoundOpening($this->rounds($entities, $ledger), $this->roundLedger($ledger), new RecordingBus()), $this->guard(), $this->proxy)($this->commandFor($change, 1));
     }
 
     public function findingStore(): StoredFindings
@@ -711,7 +716,7 @@ final readonly class RoundFixture
         $rounds = $this->rounds($this->entities);
         $recorded = $this->escalationsOfChangeOn($this->entities, $this->ledger, $handOverReads);
 
-        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings(), $this->deployAdmission);
+        return new EscalateRecurringP1Handler($rounds, new EscalationRequests($this->storedFindingsOn($this->entities)), $this->keptVerdicts(), $agent, $this->roundLedger($this->ledger), $recorded, new HolderReReviews($rounds, $this->ledger, $this->ledgerPayloads(), $this->reviewStarts), $locks, $this->rejectedFindings(), $this->deployAdmission, $this->proxy);
     }
 
     private function escalationsOfChangeOn(EntityManagerInterface $entities, Ledger $ledger, ?Ledger $handOverReads = null): EscalationsOfChange

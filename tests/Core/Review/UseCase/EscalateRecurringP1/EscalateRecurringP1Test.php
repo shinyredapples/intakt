@@ -8,6 +8,8 @@ use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
@@ -791,6 +793,33 @@ final class EscalateRecurringP1Test extends KernelTestCase
         } catch (ReReviewHeldBack $held) {
             self::assertSame([ReviewAdmissionClosed::BY_A_DEPLOY, true, []], [$held->getMessage(), $held->forceRetry(), $this->fixture->reviewStarts->starts]);
         }
+    }
+
+    public function testARejectionWithoutTheProxyImageStartsNoReReviewAndComesBackLater(): void
+    {
+        $missing = true;
+        $proxy = self::createStub(ReviewProxy::class);
+        $proxy->method('requireReadyFor')->willReturnCallback(static function () use (&$missing): void {
+            if ($missing) {
+                throw ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
+            }
+        });
+        $missing = false;
+        $this->fixture = new RoundFixture(self::getContainer(), proxy: $proxy);
+        $this->recurredFromARepository();
+        $missing = true;
+
+        try {
+            $this->escalateQueued($this->rejecting());
+            self::fail('The re-review started without the proxy image.');
+        } catch (ReReviewHeldBack $held) {
+            self::assertSame([true, []], [$held->forceRetry(), $this->fixture->reviewStarts->starts]);
+        }
+
+        $missing = false;
+        $this->escalateQueued($this->rejecting());
+
+        self::assertCount(1, $this->fixture->reviewStarts->starts);
     }
 
     public function testTheReReviewCommitsBeforeTheRoundStartLockIsReleased(): void

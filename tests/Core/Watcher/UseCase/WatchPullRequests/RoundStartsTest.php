@@ -8,6 +8,8 @@ use Closure;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Lanes\Contract\AdmittedReviewHead;
 use Intakt\Core\Lanes\Contract\ReviewLaneAdmission;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
@@ -32,6 +34,7 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\PullRequestClosed;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Job\ReadyReviewProxy;
 use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Core\Watcher\Infrastructure\StalledRounds;
 use Intakt\Tests\Core\Watcher\TrustedAuthors;
@@ -46,6 +49,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(RoundStarts::class)]
 #[UsesClass(StartedRounds::class)]
+#[UsesClass(ReviewProxyUnavailable::class)]
 #[UsesClass(ClosedPullRequestStop::class)]
 #[UsesClass(WatchedProject::class)]
 #[UsesClass(WatchedTask::class)]
@@ -56,6 +60,11 @@ final class RoundStartsTest extends KernelTestCase
 
     /** @var list<bool> */
     private array $readInTransaction = [];
+
+    private ?ReviewProxy $proxy = null;
+
+    /** @var list<bool> */
+    private array $proxyAskedInTransaction = [];
 
     public function testAHeadThatAlreadyHasItsRoundSettlesWithoutReadingTheTitleAgain(): void
     {
@@ -162,6 +171,47 @@ final class RoundStartsTest extends KernelTestCase
         self::assertFalse($bus->started[0]->readOpen);
     }
 
+    public function testAHeadWaitsUnreadWhileTheProxyImageIsMissingAndStartsOnceItIsThere(): void
+    {
+        $missing = true;
+        $this->proxy = $this->proxyMissingWhile($missing);
+        $bus = new RecordingCommandBus();
+        $starts = $this->roundStarts($bus)->admittedAs(self::createStub(AdmittedReviewHead::class));
+        $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $project = $this->project();
+        $decision = new HeadDecision($open, HeadAdmission::Green);
+        $rounds = self::getContainer()->get(StartedRounds::class);
+        self::assertInstanceOf(StartedRounds::class, $rounds);
+
+        $starts->startFor($project, $decision, $project->taskAt($open));
+
+        self::assertSame([[], [], false], [$bus->started, $this->readInTransaction, $rounds->hasStartedAt('alpha', $open)]);
+
+        $missing = false;
+        $starts->startFor($project, $decision, $project->taskAt($open));
+        $starts->startFor($project, $decision, $project->taskAt($open));
+
+        self::assertCount(1, $bus->started);
+        self::assertSame([false, false], $this->proxyAskedInTransaction);
+    }
+
+    // The image can go between the watcher's question and the round's own, so the round's refusal is a wait too and no failure of the head.
+    public function testARoundThatFindsTheProxyImageGoneStoresNothingAndFailsNoHead(): void
+    {
+        $bus = new RecordingCommandBus();
+        $bus->whileStarting = static fn (): never => throw ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
+        $starts = $this->roundStarts($bus);
+        $open = RecordedForge::change('7', 'a', '2026-11-02T09:00:00Z');
+        $project = $this->project();
+        $rounds = self::getContainer()->get(StartedRounds::class);
+        self::assertInstanceOf(StartedRounds::class, $rounds);
+
+        $starts->admittedAs(self::createStub(AdmittedReviewHead::class))->startFor($project, new HeadDecision($open, HeadAdmission::Green), $project->taskAt($open));
+
+        self::assertCount(1, $bus->started);
+        self::assertFalse($rounds->hasStartedAt('alpha', $open));
+    }
+
     protected function setUp(): void
     {
         $this->log = new BufferingLogger();
@@ -199,6 +249,21 @@ final class RoundStartsTest extends KernelTestCase
             return $this->state;
         });
 
-        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()));
+        return new RoundStarts($bus, $rounds, new WatcherLedger(new InMemoryLedger()), $labels, $guard, $lane, self::createStub(ReviewLaneQueue::class), new ClosedPullRequestStop($pullRequests, $this->log), new ReviewSlots($entities, new LockFactory(new InMemoryStore()), 10, new StalledRounds(), new DeployAdmission()), $this->proxy ?? new ReadyReviewProxy());
+    }
+
+    // Missing until the test says otherwise, and it notes whether it was asked inside the start's transaction, where a rollback would take the queued build of the image with it.
+    private function proxyMissingWhile(bool &$missing): ReviewProxy
+    {
+        $proxy = self::createStub(ReviewProxy::class);
+        $proxy->method('requireReadyFor')->willReturnCallback(function () use (&$missing): void {
+            $this->proxyAskedInTransaction[] = self::getContainer()->get(EntityManagerInterface::class)->getConnection()->isTransactionActive();
+
+            if ($missing) {
+                throw ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
+            }
+        });
+
+        return $proxy;
     }
 }
