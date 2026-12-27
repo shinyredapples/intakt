@@ -439,13 +439,9 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     private function accountThatAnswered(DeferredResult $answer): Account
     {
         $key = $answer->getMetadata()->get(Account::METADATA);
-        foreach (array_keys($this->platforms) as $name) {
-            $account = new Account($this->provider, $name);
-            if ($account->key() === $key) {
-                return $account;
-            }
-        }
+        $accounts = array_map(fn (string $name): Account => new Account($this->provider, $name), array_keys($this->platforms));
 
-        throw new LogicException(sprintf('The answer names no account of provider "%s".', $this->provider->value));
+        return array_find($accounts, static fn (Account $account): bool => $account->key() === $key)
+            ?? throw new LogicException(sprintf('The answer names no account of provider "%s".', $this->provider->value));
     }
 }
