@@ -88,9 +88,7 @@ Since #4609, the open P2 section of a split approval (`PublishedVerdict::$openFi
 
 `GitHubForge::publishVerdict()` posts the review comment (marker `<!-- intakt-verdict: <round id> -->`), then each part of the ask as a comment of its own ending with `<!-- intakt-owner-ask: <head> part <n> -->`, each posted only when no comment of this App ends with its marker, and then the status.
 
-The marker names the head and the part, never the text, because the owner is asked once per head. When the ledger line of a posted request failed and the retry reads other protected paths, the posted comments stay, only missing further parts are added, and the line records the paths of the try that wrote it. The owner approves the whole head, so neither list limits what the approval covers.
-
-The marker names the head, not the round or the text. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again.
+The marker names the head, not the round or the text. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again. The posted comments then stay, only missing further parts are added, and the ledger line records the paths of the try that wrote it. The owner approves the whole head, so neither list limits what the approval covers.
 
 The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules; a hit is `ReviewTextHoldsSecret`, so nothing is posted and the handler publishes only the `error` status.
 
