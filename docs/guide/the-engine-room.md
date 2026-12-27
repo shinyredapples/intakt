@@ -161,9 +161,9 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
   A reviewer that asks for changes, or says it is blocked, without naming a single problem gets one more chance, and fails if it names none again.
 - A **stand-in** is a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so a stand-in never has the last word.
-- A **catch-up review** is the missing reviewer's review, done once Intakt has merged the change and the reviewer's company is available again. Intakt starts it by itself, one at a time: sensitive changes first, then the oldest, and never while an open change waits for the same reviewer. It checks the change as it was merged, without seeing the substitute's review, and never undoes the merge. Today Intakt only writes the answer down.
+- A **catch-up review** is the missing reviewer's review, done once Intakt has merged the change and its company has room again. Intakt runs one at a time, after open changes waiting for that reviewer: sensitive first, then oldest. It judges the merged change without the substitute's review and undoes nothing. Its answer is only recorded.
 
-  Planned: a real problem becomes a new task, which waits for your label; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
+  Planned: a real problem becomes a task that waits for your label; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
 
 ## Router providers and their pause
 
