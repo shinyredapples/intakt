@@ -64,7 +64,7 @@ A comment `changes <sha>` by the owner's account that nobody edited, or its revi
 - **One rule for both:** the pick (`SentBackHead::reworkOwedOn()`) and the decision ask the same method. `DecideRework::runOwedOn()` reads the note once, under the decision lock, so an approval recorded after the pick refuses the rework, and one recorded after the decision changes nothing.
 - **With whichever run starts:** `ReworkDecision::answering()` carries the note also into a rework for red CI and into the [merge of main after a blocker](#after-a-blocker). Each of these pushes a new head, and the send-back counts for the old one only.
 - **What still comes first:** the split tier, the review budget and a standing hold refuse an owner's send-back like any other, and an accepted one counts toward the run limit.
-- **Task heads only:** a pull request this install did not open is refused before this check. The Maintainer's own pull requests are issue #6025.
+- **Task heads only:** a pull request this install did not open is refused before this check. The Maintainer's own go [another way](maintainer.md#the-owners-send-back) (issue #6025).
 
 ## The builder input
 

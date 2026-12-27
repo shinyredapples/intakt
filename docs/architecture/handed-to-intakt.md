@@ -20,6 +20,8 @@ The watcher never decides from what a listing reports: title, body, labels and b
 
 `GitHubForge`'s `Infrastructure/GitHubChangeAuthorship` implements `ChangeAuthorship` (the container's only implementation, so its alias): it parses the `ChangeId` with `PullRequestAddress`, reads `GET /repos/{owner}/{repo}/pulls/{n}` through `TrustAnswers::ofInstallation()` with the token of `CheckedInstallationTokens::current()` and answers `true` only when `user.login` is a bot account and `SteeringIdentities::isOwn()` matches it (the slug from `GET /app` with the App's JWT; a person's login asks no `GET /app`). An address that is no GitHub pull request, a refused or unreachable read (a `404` too), an answer without the author's login or with an empty one, a failed token mint, a refused installation check and a failed `GET /app` are `ForgeReadFailed`; a read the installation's rate-limit pause refuses stays `ForgeRateLimited`.
 
+That is `isCreatedByIntakt()`. [`isCreatedByMaintainer()`](forge-contract.md) compares the same author with the configured Maintainer App instead.
+
 The addresses are compared without letter case, because the push builds the address from the configured `github` value (`owner/name`) and the listing takes GitHub's `html_url`, which spells the owner and repository as GitHub does, and GitHub does not tell them apart by case. A repository renamed after the pull request was opened is not followed: its listed address no longer matches.
 
 Not handed over:
