@@ -12,7 +12,7 @@ use PharException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
-use Symfony\Component\Lock\Exception\ExceptionInterface as LockFailure;
+use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
 use UnexpectedValueException;
 
@@ -41,7 +41,7 @@ final readonly class EgressProxyImage
             if (!$this->engine->hasImage($image)) {
                 $this->buildOnce($image, $sources);
             }
-        } catch (LockFailure $failure) {
+        } catch (ExceptionInterface $failure) {
             throw DockerEngineFailed::proxyImageNotBuilt($image, $failure->getMessage());
         }
 
