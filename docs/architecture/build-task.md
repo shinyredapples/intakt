@@ -195,13 +195,13 @@ The build that met the rejection usually fails, because the job made no commit. 
 
 Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a session ends unfinished at its account's limit (`BuildJobOutcome::stoppedAtALimit()`, [Build job](build-job.md)), another account goes on with the same step at once, in the same clone:
 
-1. **Cooldown:** `NextBuildAccount::coolDown()` cools the account down until the reset the vendor named (`coolDownLimited()`), or as its plan's readings say when it named none or one that has passed (`coolDownUntilPlanResets()`). A job that finished at a limit cools its account down too.
+1. **Cooldown:** `NextBuildAccount::coolDown()` cools the account down until the reset the vendor named (`coolDownLimited()`), or as its plan's readings say when it named none or one that has passed (`coolDownUntilPlanResets()`). A job that finished at a limit cools its account down too. A cooldown that cannot be stored is logged as an error, and the steps below go on.
 2. **Commits:** `StoppedWork` takes the session's bundle through the same `HandBackCheck` and signed `PushStep` as a finished build's, without the pre-push check and without a pull request. A conflict with main, or a merge of main the rework still owes, does not stop this push (`BuildTaskRequest::ofUnfinishedWork()`); both still hold for the finished head. Then it refreshes the mirror and moves the clone to the pushed head. A session without a commit pushes nothing; uncommitted work is lost.
 3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A failure of either store there is logged and never ends the build: the next session gets both from memory, and only a later run misses them.
 4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again, which records its `account_picked` row, and then records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)).
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
-The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick gives the limited account again, or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task starts there with the note.
+The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick fails (logged as an error) or gives the limited account again, or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task starts there with the note.
 
 A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries. Only commits that pass the hand-back check reach the branch.
 
@@ -211,9 +211,9 @@ It is a push like any other, so a rework's pull request shows it while the next 
 
 A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account: both sessions' commits on the branch, the recorded hand-off, the fences, no free account and a later run, refused work, no commit, and a limit in a finished build.
+Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account.
 
-`BuildTaskTest` covers a rework, one that stopped before it merged a conflicting main, the most hand-offs and no weekly share for a build that moved; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
+`BuildTaskTest` covers a rework, one that stopped before it merged a conflicting main, the most hand-offs, a cooldown store that is down and no weekly share for a build that moved; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
 
 ## The push step
 

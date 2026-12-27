@@ -20,7 +20,11 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use RuntimeException;
 use Symfony\Component\Clock\MockClock;
+use UnexpectedValueException;
 
 #[CoversClass(NextBuildAccount::class)]
 #[UsesClass(BuildJobOutcome::class)]
@@ -30,6 +34,8 @@ final class NextBuildAccountTest extends TestCase
     private PicksInMemory $picks;
 
     private MockClock $clock;
+
+    private LoggerInterface $logger;
 
     public function testTheNextPickedAccountIsTakenAndTheHandOffRecorded(): void
     {
@@ -81,10 +87,51 @@ final class NextBuildAccountTest extends TestCase
         $this->accounts($this->loginsGiving('team'), $cooldowns)->coolDown(new BuildJobOutcome(BuildVerdict::Built, login: $this->login('default')));
     }
 
+    public function testAStoreThatFailsAtTheCooldownAndAtTheNextPickIsLoggedAndNotThrown(): void
+    {
+        $down = new RuntimeException('The lock store is down.');
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::exactly(2))->method('error')->with(self::stringStartsWith('The cooldown of {account}'), ['account' => 'claude_code.default', 'exception' => $down]);
+
+        self::assertNull($this->nextWhileTheStoreFailsWith($down));
+    }
+
+    public function testALoggerThatFailsTooLeavesOnlyTheAccountAndItsClassInPhpsErrorLog(): void
+    {
+        $this->logger = self::createStub(LoggerInterface::class);
+        $this->logger->method('error')->willThrowException(new UnexpectedValueException('PLANT-text'));
+        $file = (string) tempnam(sys_get_temp_dir(), 'build-error-log');
+        $before = ini_set('error_log', $file);
+
+        try {
+            self::assertNull($this->nextWhileTheStoreFailsWith(new RuntimeException('PLANT-text')));
+            $logged = (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', (string) $before);
+            unlink($file);
+        }
+
+        self::assertSame(2, substr_count($logged, "Build's logger failed (UnexpectedValueException) while reporting: The cooldown of claude_code.default"));
+        self::assertStringNotContainsString('PLANT', $logged);
+    }
+
     protected function setUp(): void
     {
         $this->picks = new PicksInMemory();
         $this->clock = new MockClock('2026-12-26 10:00:00 UTC');
+        $this->logger = new NullLogger();
+    }
+
+    private function nextWhileTheStoreFailsWith(RuntimeException $down): ?AccountLogin
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('coolDownUntilPlanResets')->willThrowException($down);
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willThrowException($down);
+        $accounts = $this->accounts($logins, $cooldowns);
+        $accounts->coolDown(new BuildJobOutcome(BuildVerdict::NoCommits, login: $this->login('default'), limit: new AccountLimit(null, '')));
+
+        return $accounts->after($this->login('default'));
     }
 
     private function loginsGiving(string $name): AccountLogins
@@ -97,7 +144,7 @@ final class NextBuildAccountTest extends TestCase
 
     private function accounts(AccountLogins $logins, ?AccountCooldowns $cooldowns = null): NextBuildAccount
     {
-        return new NextBuildAccount($logins, $cooldowns ?? self::createStub(AccountCooldowns::class), $this->picks, $this->clock);
+        return new NextBuildAccount($logins, $cooldowns ?? self::createStub(AccountCooldowns::class), $this->picks, $this->clock, $this->logger);
     }
 
     private function login(string $name): AccountLogin

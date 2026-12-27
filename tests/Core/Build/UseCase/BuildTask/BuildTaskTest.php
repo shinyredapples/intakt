@@ -11,6 +11,7 @@ use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
@@ -2297,6 +2298,36 @@ final class BuildTaskTest extends TestCase
         self::assertStringContainsString('stopped at a usage limit', $this->jobPrompt);
     }
 
+    public function testAStoppedSessionIsPushedAndItsUsageRecordedAlsoWhenTheCooldownStoreIsDown(): void
+    {
+        $down = $this->cooldownStoreIsDown();
+        $picks = [new AccountLogin(new Account(Provider::ClaudeCode, 'default'), 'PLANT-login')];
+        $this->logins = self::createStub(AccountLogins::class);
+        $this->logins->method('claudeCode')->willReturnCallback(static function () use (&$picks, $down): AccountLogin {
+            return array_shift($picks) ?? throw $down;
+        });
+        $this->runner = $this->limitedBefore($this->reworkingRunner());
+        $ledger = new InMemoryLedger();
+
+        $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::BuildJob, BuildJobOutcome::AT_A_LIMIT], [$outcome->last, $outcome->failure]);
+        self::assertSame('unfinished', $this->git(['show', 'feat/task:e.txt'], $this->remote->path));
+        self::assertNotNull(array_last($this->stepsIn($ledger))['usage'] ?? null);
+    }
+
+    public function testAFinishedBuildSucceedsAlsoWhenTheCooldownOfItsLimitedAccountCannotBeStored(): void
+    {
+        $this->cooldownStoreIsDown();
+        $built = $this->committingRunner();
+        $this->runner = self::createStub(JobRunner::class);
+        $this->runner->method('run')->willReturnCallback(static fn (JobSpec $spec): JobResult => new JobResult(new JobEnd(JobCause::Exited, 0), $built->run($spec)->output, vendorLimit: new VendorLimit(null)));
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::PullRequest, null], [$outcome->last, $outcome->failure]);
+    }
+
     public function testABuildLimitedOnEveryAccountItGetsEndsAfterTheMostHandOffs(): void
     {
         $started = 0;
@@ -2696,6 +2727,15 @@ final class BuildTaskTest extends TestCase
         });
 
         return $this->runnerOfSessions($limited, $next);
+    }
+
+    private function cooldownStoreIsDown(): RuntimeException
+    {
+        $down = new RuntimeException('The lock store is down.');
+        $this->cooldowns = self::createStub(AccountCooldowns::class);
+        $this->cooldowns->method('coolDownUntilPlanResets')->willThrowException($down);
+
+        return $down;
     }
 
     private function limitedWithoutWork(): JobResult
