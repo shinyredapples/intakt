@@ -18,10 +18,19 @@ final class BriefLocked extends RuntimeException
         parent::__construct('Another writer held the database before the reviewer\'s model was asked; the reviewer starts again later.', previous: $lock);
     }
 
-    // Without an attempt to name or hand back, because the lock rolled the take back.
-    public static function whileTaking(ReviewEventNotRecorded|RetryableException $lock): self
+    // Without an attempt to name or hand back, because the lock rolled the take back; counted here, because Messenger's own count also holds every wait for the other reviewers. A refusal that is no lock passes unchanged.
+    /**
+     * @param Closure(): RoundReviewer $take
+     *
+     * @throws self
+     */
+    public static function raisedByTaking(Closure $take): RoundReviewer
     {
-        return new self(null, $lock);
+        try {
+            return $take();
+        } catch (ReviewEventNotRecorded|RetryableException $refused) {
+            throw $refused instanceof ReviewEventNotRecorded && !$refused->wasLockedOut() ? $refused : new self(null, $refused);
+        }
     }
 
     /**

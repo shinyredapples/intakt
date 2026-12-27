@@ -100,7 +100,7 @@ final readonly class ReviewWithReviewerHandler
 
         $this->substitutes->waitForTheOthers($command->reviewerId);
 
-        $reviewer = $this->takenReviewer($command->reviewerId, $delivery?->getId());
+        $reviewer = BriefLocked::raisedByTaking(fn (): RoundReviewer => $this->leases->take($command->reviewerId, $delivery?->getId()));
         $roundId = $reviewer->round()->id();
 
         // Running means this worker holds it now; a finished one still tries to complete the round, because the worker that finished it may have stopped before it did.
@@ -123,21 +123,6 @@ final readonly class ReviewWithReviewerHandler
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
         $this->progress->publishLatest($roundId);
         $this->checkouts->discardOnceDone($command->reviewerId);
-    }
-
-    // A lock here is counted as a locked brief is, because Messenger's own count also holds every wait for the other reviewers.
-    /**
-     * @throws BriefLocked
-     */
-    private function takenReviewer(string $reviewerId, ?string $deliveryId): RoundReviewer
-    {
-        try {
-            return $this->leases->take($reviewerId, $deliveryId);
-        } catch (RetryableException $lock) {
-            throw BriefLocked::whileTaking($lock);
-        } catch (ReviewEventNotRecorded $refused) {
-            throw $refused->wasLockedOut() ? BriefLocked::whileTaking($refused) : $refused;
-        }
     }
 
     /**

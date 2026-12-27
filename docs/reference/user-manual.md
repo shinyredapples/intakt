@@ -2516,7 +2516,9 @@ Intakt uses SQLite unless you set `DATABASE_URL` (in `.env.local` or the real en
 
 An SQLite database keeps the journal mode it has: Intakt does not convert it.
 
-Opening a review round, starting a reviewer (also starting one over after its agent session was lost), recording a round's verdicts, or the watcher's look at the open pull requests, waits for another worker's write to finish instead of failing with `database is locked` at once. The wait is bounded by the connection's busy timeout (60 seconds by default), so a write that lasts longer than that still fails with `database is locked`. A reviewer's start that fails so is tried again twice ([Background work](#background-work)).
+Opening a review round, starting a reviewer (also starting one over after its agent session was lost), recording a round's verdicts, or the watcher's look at the open pull requests, waits for another worker's write to finish instead of failing with `database is locked` at once. The wait is bounded by the connection's busy timeout (60 seconds by default), so a write that lasts longer than that still fails with `database is locked`.
+
+A reviewer's start that fails so is tried again twice ([Background work](#background-work)).
 
 The test environment appends `_test` to the database name, so tests against `intakt` use the database `intakt_test`. In CI, a pull request runs the tests on MySQL, MariaDB and PostgreSQL only when it touches persistence (the ledger, migrations, Doctrine's configuration, the Composer files or the CI definition under `.github/workflows/` and `.github/ci/`, or adds a line naming Doctrine in `src/`).
 

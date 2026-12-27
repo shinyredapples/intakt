@@ -13,7 +13,7 @@ use Intakt\Core\Review\Domain\RoundReviewer;
 use Override;
 use PDOException;
 
-// Refuses the first locked reads of a reviewer's row, which a take makes before anything else locks it, as a database does while another writer holds that row.
+// Refuses the first locked reads of a reviewer's row, because a take makes such a read before anything else locks the row, as it would while another writer holds it.
 final class LockedFirstTakes extends EntityManagerDecorator
 {
     public private(set) int $refused = 0;
