@@ -1069,7 +1069,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   `review.html.twig` heads each `section.round` still running or ended with its number and that chip (a judged round's summary names its state as muted text instead, see below), then a `meta` line of the round id (mono) and its start.
 
-  The reviewers and tokens are `table.ledger` (counts right-aligned through `.num`) and the findings are cards (see A judged round's findings as cards below), each table in a `.table-scroll` that scrolls sideways on a narrow screen. The wrapper is a keyboard stop (`tabindex="0"`, `role="region"`, named "Reviewers of round <id>" or "Tokens and cost of round <id>"; on `/reviews` "Forge budget this hour" or "Merged at the review budget"), so a table wider than the screen can be scrolled with the arrow keys.
+  The reviewers and tokens are `table.ledger` (counts right-aligned through `.num`) and the findings are cards (see A judged round's findings as cards below), each table in a `.table-scroll` that scrolls sideways on a narrow screen. The wrapper is a keyboard stop (`tabindex="0"`, `role="region"`, named "Reviewers of round <id>" or "Tokens and cost of round <id>"; on `/reviews` by its section's title), so a table wider than the screen can be scrolled with the arrow keys.
 
   The start button is a primary `button`, Stop this reviewer a small danger `button` with the confirm words "Click again to stop" (`assets/arm.js` above, loaded on every page, so a page rendered without live updates holds back the first click too; `ReviewPageWithoutHubTest` checks that page's button and module script, and that the install serves the scripts it imports).
 

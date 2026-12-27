@@ -163,34 +163,6 @@ final readonly class ReviewRounds
             ?? $this->judgedUnderAnOldSpelling($project, $change, $head);
     }
 
-    // Read as columns, because a caller that only needs to know which changes the rounds belong to must not load each round's diff.
-    /**
-     * @param array<string, true> $roundIds
-     *
-     * @return list<array{string, string}>
-     */
-    public function changesOf(array $roundIds): array
-    {
-        if ([] === $roundIds) {
-            return [];
-        }
-
-        /** @var list<array{id: Uuid, project: string, change: string}> $rows */
-        $rows = $this->entities->createQuery(sprintf('SELECT r.id AS id, r.subject.project AS project, r.change.change AS change FROM %s r WHERE r.state = :judged', ReviewRound::class))
-            ->setParameter('judged', RoundState::Judged->value)
-            ->getArrayResult();
-
-        $changes = [];
-        foreach ($rows as $row) {
-            if (isset($roundIds[$row['id']->toRfc4122()])) {
-                $change = ChangeAddress::canonical($row['change']);
-                $changes[$row['project']][$change] = [$row['project'], $change];
-            }
-        }
-
-        return array_merge(...array_map(array_values(...), array_values($changes)));
-    }
-
     // Newest first: the canonical sequence by number, then the rounds migration Version20261122100000 left under another spelling, which predate it and among which the highest number decides, as judgedUnderAnOldSpelling() orders them. Matched by the canonical form, because the caller may name the change as the forge lists it.
     /**
      * @return list<ReviewRound>

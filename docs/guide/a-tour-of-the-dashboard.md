@@ -53,13 +53,13 @@ With the live connection down, a list still shows everything written down. A run
   - Beside the accounts (under them on a smaller screen), **Roles** lists each role with its accounts. A Developer account the build cannot run on says "(the build runtime cannot run it)".
   - Each measured window shows as a bar of the share used and its age, or "No window measured yet.". No reset times or ceilings.
   - An API key shows its spend today and this week, estimated, or "unknown" when a call's usage was not read in full. Not built: reserved and forecast bars; adding, renaming, testing an account.
-- **Reviews** (`/reviews`): one row per review round, newest first, named by the change and the round ("sample-change, round 2"). A round that has ended starts its row with how it ended, in larger type before the name (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon).
+- **Reviews** (`/reviews`): one row per review round, newest first, named by the change and the round ("sample-change, round 2"). An ended round's row starts with how it ended, in larger type (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon).
 
-  Under the name you see the project, while the round is still running **In progress** with a green dot (an older round judged without a recorded outcome says **Checked**), how many findings the judge looked at once it is judged, how many reviewers took part, and how long ago it started ("2 h ago"; rest the pointer on it to see the exact time).
+  Under the name: the project, **In progress** with a green dot while it runs (**Checked** for an older round judged without a recorded outcome), the judged finding count, the reviewer count and its age ("2 h ago"; hover for the exact time).
 
-  Add `?project=name` to the address to pick that project in the project filter at the top (see below). Click anywhere on a row to open its review. The round's long id is in small type under the row; click it once to select it for copying.
+  `?project=name` picks that project in the filter at the top. Click a row to open its review. The long round id sits below; click once to select it.
 
-  **Merged at the review budget** is a table above the rounds. A change gets only so many reviewed versions. When they are used up and nothing proven and risky is left, it merges with the other findings still open. The table lists each such merge once it has happened, newest first. It is for your information: you have nothing to approve.
+  A table above the rounds, **Merged at the review budget**, lists each change that used up its reviewed versions and merged with findings still open. It shows the project, the change, the reviewed commit and the time it merged, newest first. You have nothing to approve.
 
   Above the rounds, under "Pull requests that failed", a card for each pull request that failed when Intakt last tried it names it, says whether Intakt waits to retry or handed it to the Maintainer, then why it failed (in red), how often in a row, and the next try; a card saying "CI cancelled" gives the recorded reason instead. It goes once its pull request moves on or closes.
 

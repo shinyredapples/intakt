@@ -17,7 +17,6 @@ use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Infrastructure\StoredBudgetMerges;
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\UseCase\ReviewChange\DeferringVerdictStep;
@@ -33,7 +32,6 @@ use Symfony\Component\DomCrawler\Crawler;
 #[Group('persistence')]
 #[CoversClass(StoredBudgetMerges::class)]
 #[CoversClass(StoredLandedChanges::class)]
-#[CoversClass(ReviewRounds::class)]
 final class BudgetMergesPageTest extends WebTestCase
 {
     // Spelled as a forge may list it, because a round stores the address in lower case and the listing must still match it.
@@ -207,17 +205,17 @@ final class BudgetMergesPageTest extends WebTestCase
         }
     }
 
+    private function land(string $change, string $head): void
+    {
+        $this->rig->hand('alpha', $change, $head);
+        $this->rig->runQueuedJobs();
+    }
+
     private function deliverTheHandOffs(): void
     {
         foreach ($this->review->queuedHandOffs() as $handOff) {
             $this->review->handOff($handOff, $this->rig->queue());
         }
-    }
-
-    private function land(string $change, string $head): void
-    {
-        $this->rig->hand('alpha', $change, $head);
-        $this->rig->runQueuedJobs();
     }
 
     /**
