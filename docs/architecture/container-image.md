@@ -73,6 +73,8 @@ SQLite, the hub's Bolt file and the queue's delivery locks ([Queue recovery](que
 
   `--quiet` drops Symfony's start banner (the `[OK] Consuming messages` line on stdout and its comments on stderr), which nothing lets the script wait for and which followed the dashboard address line (`EntrypointSampleSeedTest`); an error the command throws is still printed. The consumers run with plain `php`, not `frankenphp php-cli`, until T28's SIGTERM probe (#35) passes on 1.13.4.
 
+  Its schedules keep their intervals when the process ends ([Schedules across restarts](schedules.md)).
+
   A loop that sleeps one second and then checks every child with `kill -0` starts an ended consumer or scheduler again within a second, whatever its exit status, taking the status with `wait <pid>`.
 
   It does not block on `wait -n`, because bash reaps a child killed by a signal while a command runs and `wait -n` then no longer knows it ("no such job") and blocks on the live children, so a consumer ending while another is started again, or several ending together, are all started again (`EntrypointProcessesTest` forces both orders).
