@@ -58,10 +58,8 @@ final readonly class ContinuedBuildJob
             // The stopped sessions' outcome when the next one cannot run, because their commits are pushed and what they spent must still reach the ledger.
             try {
                 $session = $this->session($request, $run, $job);
-            } catch (BuildJobEndFailed $failure) {
-                return $outcome->stoppedFor($failure->stopCause)->notHandedOn($failure->getMessage());
-            } catch (BuildCloneIsNoFolder|JobRefused|IOException $failure) {
-                return $outcome->notHandedOn($failure->getMessage());
+            } catch (BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure) {
+                return $this->endedBy($failure, $outcome);
             }
 
             $outcome = $session->includingUsage($outcome->usage);
@@ -88,5 +86,10 @@ final readonly class ContinuedBuildJob
     private function nextAfter(BuildJobOutcome $ended): ?AccountLogin
     {
         return $ended->login instanceof AccountLogin && $ended->canBeHandedOn() ? $this->accounts->after($ended->login) : null;
+    }
+
+    private function endedBy(BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure, BuildJobOutcome $stopped): BuildJobOutcome
+    {
+        return $stopped->stoppedFor($failure instanceof BuildJobEndFailed ? $failure->stopCause : null)->notHandedOn($failure->getMessage());
     }
 }

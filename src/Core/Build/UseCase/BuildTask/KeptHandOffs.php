@@ -68,6 +68,17 @@ final readonly class KeptHandOffs
         });
     }
 
+    private function saidIn(UuidV7 $conversation): string
+    {
+        $texts = [];
+
+        foreach ($this->conversations->load($conversation) as $message) {
+            $texts[] = $message instanceof AssistantMessage ? (string) $message->asText() : '';
+        }
+
+        return implode("\n\n", $texts);
+    }
+
     // Logged and not thrown, also for a conversation that no longer reads, because the note only helps the next session while a build that already ran must not be lost for it.
     /**
      * @template T
@@ -85,17 +96,6 @@ final readonly class KeptHandOffs
 
             return null;
         }
-    }
-
-    private function saidIn(UuidV7 $conversation): string
-    {
-        $texts = [];
-
-        foreach ($this->conversations->load($conversation) as $message) {
-            $texts[] = $message instanceof AssistantMessage ? (string) $message->asText() : '';
-        }
-
-        return implode("\n\n", $texts);
     }
 
     // Only what Intakt itself knows, so nothing the stopped session wrote can pass for Intakt's word.
