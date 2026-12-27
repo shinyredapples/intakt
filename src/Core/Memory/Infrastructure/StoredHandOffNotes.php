@@ -15,27 +15,35 @@ use Symfony\Component\Uid\UuidV7;
 
 final readonly class StoredHandOffNotes implements HandOffNotes
 {
+    private const int TRIES = 3;
+
     public function __construct(
         private Connection $connection,
     ) {
     }
 
-    // Again when the insert meets the key, because another run may write its note between the two statements and the later run's must stay; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
+    // Tried again when the insert meets the key, because another run may write its note before the insert and drop it before the next update; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
     #[Override]
     public function keep(HandOffNote $note): void
     {
-        if ($this->replaced($note)) {
-            return;
-        }
+        for ($try = 1; !$this->replaced($note); ++$try) {
+            try {
+                $this->connection->insert(
+                    HandOffNoteRecord::TABLE,
+                    ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
+                    ['note' => Types::JSON],
+                );
 
-        try {
-            $this->connection->insert(
-                HandOffNoteRecord::TABLE,
-                ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
-                ['note' => Types::JSON],
-            );
-        } catch (UniqueConstraintViolationException) {
-            $this->replaced($note);
+                return;
+            } catch (UniqueConstraintViolationException $conflict) {
+                if ($this->isHeldByALaterRun($note)) {
+                    return;
+                }
+
+                if (self::TRIES === $try) {
+                    throw $conflict;
+                }
+            }
         }
     }
 
@@ -63,6 +71,11 @@ final readonly class StoredHandOffNotes implements HandOffNotes
             [$note->text, $note->conversation->toRfc4122(), $note->runNumber, $note->project, $note->task, $note->runNumber],
             [Types::JSON],
         );
+    }
+
+    private function isHeldByALaterRun(HandOffNote $note): bool
+    {
+        return ($this->of($note->project, $note->task)->runNumber ?? -1) > $note->runNumber;
     }
 
     // None for a row of another shape, because a build can start without a note but not from one nobody can read.
