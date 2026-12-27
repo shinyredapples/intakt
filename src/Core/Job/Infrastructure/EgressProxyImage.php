@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\Infrastructure;
 
+use BadMethodCallException;
 use Closure;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobServices;
@@ -11,7 +12,9 @@ use PharException;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Exception\IOExceptionInterface;
+use Symfony\Component\Lock\Exception\ExceptionInterface as LockFailure;
 use Symfony\Component\Lock\LockFactory;
+use UnexpectedValueException;
 
 // Tagged with the digest of the release's own sources and built from them when the engine lacks it, because an image built by hand under a fixed name stayed in use after an update and stopped every review (#6051).
 final readonly class EgressProxyImage
@@ -34,8 +37,12 @@ final readonly class EgressProxyImage
         $sources = EgressProxySources::in($this->directory);
         $image = $this->name.':'.$sources->digest();
 
-        if (!$this->engine->hasImage($image)) {
-            $this->buildOnce($image, $sources);
+        try {
+            if (!$this->engine->hasImage($image)) {
+                $this->buildOnce($image, $sources);
+            }
+        } catch (LockFailure $failure) {
+            throw DockerEngineFailed::proxyImageNotBuilt($image, $failure->getMessage());
         }
 
         return $image;
@@ -59,11 +66,12 @@ final readonly class EgressProxyImage
         }
     }
 
+    // All three of PharData, because its constructor and its writes throw exceptions of different kinds.
     private function build(string $image, EgressProxySources $sources): void
     {
         try {
             $build = $this->engine->build($this->upload($sources->tar()), $image, 'Dockerfile');
-        } catch (DockerEngineFailed|IOExceptionInterface|PharException $failure) {
+        } catch (DockerEngineFailed|IOExceptionInterface|PharException|UnexpectedValueException|BadMethodCallException $failure) {
             throw DockerEngineFailed::proxyImageNotBuilt($image, $failure->getMessage());
         }
 

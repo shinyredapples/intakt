@@ -336,7 +336,7 @@ The inputs folder sits under `var/` beside the runner's own output directories (
 
 The boot reuses the project's review job image when the project names one, and every review image has Composer: a generated one copies it, and one from the project's own Dockerfile gets Intakt's pinned Composer last on its `PATH` ([Job images](job-images.md)).
 
-Any other project boots in `intakt-boot`, which the owner builds once beside the egress proxy (`docker build -t intakt-boot docker/boot`). A project whose install needs an extension that image lacks fails on main as on its heads, so its gate stays off rather than sending a head back.
+Any other project boots in `intakt-boot`, which the owner builds by hand (`docker build -t intakt-boot docker/boot`). It belongs to the release: after an update that changes `docker/boot/` the owner builds it again, because its fixed name says nothing about the release it came from (the [egress proxy image](job-containers.md#the-proxy-image) does, and Intakt builds that one). A project whose install needs an extension that image lacks fails on main as on its heads, so its gate stays off rather than sending a head back.
 
 Tests: `tests/Plugin/LocalGitForge/InstanceBootTest.php` covers each outcome through a recording job runner: the image id of `BootAt`, the inputs staged under the inputs folder, the snapshot and main's harness mounted, the registry hosts, every exit code, verdict files the commit planted that do not overrule the exit code, the time-limit, memory and crash cases, the status lines inside and outside the contract, a ready line, no line or a cut failure line with 87 being `failed`, the removed harness file and snapshot.
 

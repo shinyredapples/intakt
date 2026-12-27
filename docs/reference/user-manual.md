@@ -918,13 +918,13 @@ The board shows the same reading in a row under its columns, read once each time
 unhealthy: the hub reports unhealthy
 ```
 
-`php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds three the board cannot report: the `web server`, the background `workers` and the job mounts. It calls no model, and changes nothing except the short-lived marker files and probe containers of the job mounts check, which it removes again.
+`php bin/console intakt:doctor` runs the same checks for a person at the terminal (in the compose stack: `docker compose exec intakt php bin/console intakt:doctor`), and adds three the board cannot report: the `web server`, the background `workers` and the job mounts. It calls no model, and changes nothing except the short-lived marker files and probe containers of the job mounts check, which it removes again. When the engine lacks this release's [proxy image](#job-containers), the check builds it, and the image stays.
 
 It prints one line per check, `web server`, `worker threads`, `server metrics`, `Mercure hub`, `workers`, `forge`, then one `job mount <folder>` per job folder: `pass: <check>`, or `fail: <check>: <problem>; fix: <what to do>`, with any line break or other control character in the text turned into a space. It exits with 0 only when every check passes. A refused `FRANKENPHP_ADMIN_URL` fails the three server checks as `cannot run`, without a request; the other checks still run.
 
 The job mounts check shows a [job folder](#running-intakt-in-docker-with-job-containers) the container engine cannot see at the same path, before a job fails on it. For each of the folders it writes a marker file, then starts one short container from the egress proxy image with only that folder mounted at its own path, a read-only root, no network and all capabilities dropped, which looks for the marker.
 
-A folder it sees prints `pass: job mount <folder>`. Any other fails with the engine's error (such as `bind source path does not exist`), `marker not found` or `the folder does not exist`, and its fix says the engine must see the folder at the same path. Each folder is checked even when one before it failed.
+A folder it sees prints `pass: job mount <folder>`. Any other fails with the engine's error (such as `bind source path does not exist`), `marker not found` or `the folder does not exist`, and its fix says the engine must see the folder at the same path. Each folder is checked even when one before it failed. When the proxy image cannot be built or the engine does not answer, no folder is checked: one line, `fail: job mounts:`, gives the reason.
 
 Without a container engine (`INTAKT_CONTAINER_ENGINE` empty) jobs need no mounts, so the check is skipped with one line, `skip: job mounts: no container engine is configured (INTAKT_CONTAINER_ENGINE is empty), so jobs run in the app's own process and need no mounts`, which does not change the exit code. Any nonempty value other than `docker` fails as `job mounts: cannot run`.
 
@@ -1023,11 +1023,13 @@ Descriptor 3 can be a pipe, a file or a memfd (an anonymous in-memory file, as a
 
 Intakt can boot a commit of a project's local repository the same way: in a job container with a scratch copy of the commit it runs `composer install` (without the commit's Composer scripts) and then `bin/instance`, taken from main for a pull request's head, so a head that changes `bin/instance` cannot pass its own check. The job gets none of the install's environment, home, keys or database, and reaches only the package registries.
 
-It runs in the project's review job image (the `review_job` image below, which `intakt:job:build-image --kind=review` builds with the project's PHP). A project without one boots in Intakt's boot image, which you build once on the machine that runs Docker, beside the egress proxy:
+It runs in the project's review job image (the `review_job` image below, which `intakt:job:build-image --kind=review` builds with the project's PHP). A project without one boots in Intakt's boot image, which you build on the machine that runs Docker:
 
 ```
 docker build -t intakt-boot docker/boot
 ```
+
+This image belongs to the release, and Intakt does not build it. Run the command again, in a checkout of the new release, after every update that changes `docker/boot/`; until then projects boot in the image of the earlier release.
 
 It holds PHP 8.5, Composer and the extensions `intl`, `zip`, `bcmath` and `pcntl`.
 
@@ -2556,13 +2558,13 @@ When what a build or review job asked for holds the login it signed in with, the
 
 Before its own command, every job checks that what it was told it can do works: it writes a small file into its output folder and its scratch area and reads it back, checks that each input it was given can be read, and, for a job with a host list, that each host on the list answers through its proxy (this needs `curl` in the job's image). Each check is written to the job's log with a mark that is new for every run, for example `intakt-start-check 3f9c…: input: /input/memory is not readable`. When a check fails, the job still runs, but in a reduced mode: its log says `reduced mode:` with the failed checks, the job itself finds them in `INTAKT_REDUCED_MODE`, and the ledger gets one `job_start_check_failed` event per failure with the check (`output`, `work`, `input`, `egress`, or `log` when the check's lines in the job's log are missing or damaged) and the reason, at most 20 per job. Intakt reads the result from the job's log before the job's container is removed, and only the lines with that run's mark up to the `full mode` or `reduced mode` line count. The job's command never sees the mark, so nothing the job writes or prints can turn a failed check into a passed one; if the check's own lines are lost (say Docker's log settings rotate them away while the job floods its log), the check counts as failed. A job whose output folder cannot be written is recorded as an `output` failure. The job image needs `/bin/sh`; its own entrypoint is not used.
 
-The proxy comes from its own image, which you build once on the machine that runs Docker:
+The proxy comes from its own image, which belongs to the release. Intakt builds it on the machine that runs Docker when the first job needs it, and again after an update that changes it ([how](../architecture/job-containers.md#the-proxy-image)). That job starts a few minutes later. You build nothing.
 
-```
-docker build -t intakt-egress-proxy docker/egress-proxy
-```
+The build downloads from Docker Hub and Debian's mirrors. When it fails, the job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
 
-Build it again after an update that changes `docker/egress-proxy/`. An automated build and a Claude Code review job sign in through this proxy. With an image built before the proxy could do that, the proxy never gets ready, and the build or the reviewer fails. No real login has been tried there yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) before the first build or Claude Code review job. Intakt does not wait for it.
+Every image is named `intakt-egress-proxy:<digest>`. Images of earlier releases, and one you built by hand before as `intakt-egress-proxy`, stay on the engine unused; remove them with `docker rmi`.
+
+An automated build and a Claude Code review job sign in through this proxy. No real login has been tried there yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) before the first build or Claude Code review job. Intakt does not wait for it.
 
 Use Docker Engine 25.0.5 or later: older engines answer DNS lookups for outside names even on a network without a way out.
 

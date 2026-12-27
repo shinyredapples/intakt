@@ -34,14 +34,10 @@ final readonly class DockerJobMountProbe implements JobMountProbe
     ) {
     }
 
-    // The image is asked for once, because a build that fails would otherwise be tried again for every folder.
+    // The image is asked for once and its failure is the caller's, because it says nothing about any folder.
     public function probeEveryFolder(): array
     {
-        try {
-            $image = $this->image->ready();
-        } catch (DockerEngineFailed|ExceptionInterface $failure) {
-            return array_map(fn (string $folder): JobMountProbeResult => new JobMountProbeResult($this->projectDirectory.'/'.$folder, $failure->getMessage()), self::FOLDERS);
-        }
+        $image = $this->image->ready();
 
         return array_map(fn (string $folder): JobMountProbeResult => $this->probe($folder, $image), self::FOLDERS);
     }

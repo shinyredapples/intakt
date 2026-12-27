@@ -349,6 +349,19 @@ final class DoctorCommandTest extends TestCase
         self::assertStringContainsString('fail: job mount '.$hidden.': marker not found; fix: '.sprintf(self::MOUNT_FIX, $hidden)."\n", $tester->getDisplay());
     }
 
+    public function testAProxyImageThatCannotBeBuiltFailsTheMountCheckInOneLineWithoutTheMountFix(): void
+    {
+        $this->fake->images->holdOnly();
+        $this->fake->images->failBuildsWith('no route to host');
+
+        $tester = $this->runDoctor($this->doctorWith($this->dockerMounts()));
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('fail: job mounts: The egress proxy image ', $tester->getDisplay());
+        self::assertStringContainsString('no route to host; fix: no folder was checked; make sure the container engine runs', $tester->getDisplay());
+        self::assertStringNotContainsString('job mount '.$this->project, $tester->getDisplay());
+    }
+
     public function testAnInstallWithoutAnEngineSkipsTheMountCheckWithoutProbingAndExitsZero(): void
     {
         $probe = $this->createMock(JobMountProbe::class);

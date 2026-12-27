@@ -34,10 +34,9 @@ These steps are for an install from a clone with PHP, Docker and `gitleaks` on t
    ```
 
 3. Check `heads_in_flight`. It counts every open pull request of the project, your loop's too, except drafts. At that number Intakt starts no new task. Left out, it equals your build slots (1 at first).
-4. Build the images a build runs in:
+4. Build the image a build runs in:
 
    ```
-   docker build -t intakt-egress-proxy docker/egress-proxy
    php bin/console intakt:job:build-image /path/to/alpha intakt-job/alpha:review --kind=review
    ```
 

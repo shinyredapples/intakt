@@ -18,8 +18,10 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(EgressProxyImage::class)]
@@ -122,6 +124,28 @@ final class EgressProxyImageTest extends TestCase
         $this->engine->images->refuseBuildsWith('no space left on device');
 
         self::assertStringContainsString('The Docker Engine refused build with status 500: no space left on device', $this->failureFrom($this->release('one')));
+    }
+
+    // A file in a .phar folder, because PharData refuses to add one and so stands for every archive that cannot be written.
+    public function testSourcesThatCannotBePackedSayWhy(): void
+    {
+        $this->engine->images->holdOnly();
+        $release = $this->release('one');
+        new Filesystem()->dumpFile($release.'/.phar/stub', 'x');
+
+        self::assertMatchesRegularExpression('/could not be built.*The reason: .*\.phar/s', $this->failureFrom($release));
+        self::assertSame([], $this->engine->images->asked());
+    }
+
+    public function testALockStoreThatFailsSaysWhy(): void
+    {
+        $this->engine->images->holdOnly();
+        $store = self::createStub(PersistingStoreInterface::class);
+        $store->method('save')->willThrowException(new LockAcquiringException('the lock store is down'));
+        $this->locks = new LockFactory($store);
+
+        self::assertMatchesRegularExpression('/could not be built.*The reason: Failed to acquire the/s', $this->failureFrom($this->release('one')));
+        self::assertSame([], $this->engine->images->asked());
     }
 
     public function testTheNextJobTriesAFailedBuildAgain(): void
