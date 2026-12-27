@@ -291,6 +291,9 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'a full name before a line break in a string with a variable' => [<<<'PHP'
             $text = "$first Intakt\\Core\\Git\\Contract\\First\nnext";
             PHP];
+        yield 'a full name with its backslashes as character codes in a string' => [<<<'PHP'
+            $class = "Intakt\x5cCore\x5cGit\x5cContract\x5cFirst";
+            PHP];
     }
 
     #[DataProvider('importsOfAGitClass')]
@@ -305,13 +308,22 @@ final class WorkspaceTest extends SandboxTestCase
         self::assertSame(['src/Core/Git/Contract/First.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
     }
 
-    public function testTheScanFindsAGitClassNamedInAJsonFile(): void
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function jsonNamingAGitClass(): iterable
+    {
+        yield 'a full name' => ['{"class": "Intakt\\\\Core\\\\Git\\\\Contract\\\\First"}'];
+        yield 'a full name before a line break' => ['{"text": "Intakt\\\\Core\\\\Git\\\\Contract\\\\First\nnext"}'];
+        yield 'a full name before a character code' => ['{"text": "Intakt\\\\Core\\\\Git\\\\Contract\\\\First\u0020next"}'];
+    }
+
+    #[DataProvider('jsonNamingAGitClass')]
+    public function testTheScanFindsAGitClassNamedInAJsonFile(string $json): void
     {
         $sandbox = $this->emptySandbox();
         $sandbox->write('config/gates/read.php', "<?php\n");
-        $sandbox->write('tests/Gates/read.json', <<<'JSON'
-            {"class": "Intakt\\Core\\Git\\Contract\\First"}
-            JSON);
+        $sandbox->write('tests/Gates/read.json', $json);
         $sandbox->write('src/Core/Git/Contract/First.php', "<?php\n");
 
         self::assertSame(['src/Core/Git/Contract/First.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
@@ -520,7 +532,7 @@ final class WorkspaceTest extends SandboxTestCase
         return array_values(array_filter($paths, static fn (string $path): bool => is_file($home.'/'.$path)));
     }
 
-    // Because a string literal or a JSON file escapes each backslash of a name, a run of them counts as one.
+    // Because a string literal or a JSON file escapes each backslash of a name, a run of them counts as one, and because an escape such as `\n` right after a name reads as one more part of it, each name counts without its last parts too.
     /**
      * @return list<string>
      */
@@ -528,7 +540,15 @@ final class WorkspaceTest extends SandboxTestCase
     {
         preg_match_all('~Intakt(?:\\\\+\w+)+~', $text, $written);
 
-        return array_map(static fn (string $name): string => (string) preg_replace('~\\\\+~', '\\', $name), $written[0]);
+        $names = [];
+        foreach ($written[0] as $name) {
+            $parts = (array) preg_split('~\\\\+~', $name);
+            for ($length = count($parts); $length > 1; --$length) {
+                $names[] = implode('\\', array_slice($parts, 0, $length));
+            }
+        }
+
+        return $names;
     }
 
     /**
@@ -548,7 +568,7 @@ final class WorkspaceTest extends SandboxTestCase
         foreach ($finder->findInstanceOf($nodes, GroupUse::class) as $group) {
             $names = [...$names, ...array_map(static fn (UseItem $item): string => $group->prefix->toString().'\\'.$item->name->toString(), $group->uses)];
         }
-        // Because the text of a literal runs an escape such as `\n` into the name before it, its decoded value is read too.
+        // Because a literal can spell a backslash or a letter of a name as an escape such as `\x5c`, its decoded value is read too.
         foreach ([...$finder->findInstanceOf($nodes, String_::class), ...$finder->findInstanceOf($nodes, InterpolatedStringPart::class)] as $literal) {
             $names = [...$names, ...self::namesWrittenIn($literal->value)];
         }
