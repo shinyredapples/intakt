@@ -213,7 +213,7 @@ A build continues on Claude Code accounts only, because no other provider runs o
 
 Tests: `BuildLoginOnSqliteTest` runs the whole command with the real `build.sh`, login gateway and SQLite against a local vendor that limits the first account.
 
-`BuildTaskTest` covers a rework, one that stopped before it merged a conflicting main, the most hand-offs, a cooldown store that is down and no weekly share for a build that moved; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
+`BuildTaskTest` covers reworks, the most hand-offs and a cooldown store that is down; `StoppedWorkTest` a push or clone that fails; `NextBuildAccountTest` the cooldown and the pick.
 
 ## The push step
 

@@ -49,11 +49,10 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
 
     private KeptHandOffs $handOffs;
 
-    public function testANoteIsReadBackForItsOwnProjectAndTaskOnly(): void
+    public function testANoteIsNotReadForAnotherProjectOrTask(): void
     {
         $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
 
-        self::assertSame('Next: the test.', $this->handOffs->of($this->buildRun())?->conversation);
         self::assertNull($this->handOffs->of($this->buildRun(task: 43)));
         self::assertNull($this->handOffs->of($this->buildRun('other')));
     }

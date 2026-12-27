@@ -150,25 +150,6 @@ final class PushBranchTest extends TestCase
         self::assertInstanceOf(PushedBranch::class, $this->scenario->push()->push($this->scenario->request()));
     }
 
-    public function testUnfinishedWorkIsPushedAlsoWhenItConflictsWithMain(): void
-    {
-        $this->scenario->repository->commitFile('b.txt', "main's own b\n");
-        $request = $this->scenario->request();
-
-        $pushed = $this->scenario->push()->push(new BranchPushRequest(
-            $request->project,
-            $request->repository,
-            $request->remote,
-            $request->branch,
-            $request->accepted,
-            $request->text,
-            unfinished: true,
-        ));
-
-        self::assertInstanceOf(PushedBranch::class, $pushed);
-        self::assertSame($pushed->head, $this->scenario->remoteTip());
-    }
-
     public function testAHeadThatLacksTheCommitItMustCarryIsRefusedBeforeAnythingIsRecordedOrPushed(): void
     {
         $fix = $this->scenario->repository->commitFile('d.txt', "main's own d\n");

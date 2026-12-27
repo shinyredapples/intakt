@@ -87,24 +87,22 @@ final class NextBuildAccountTest extends TestCase
         $this->accounts($this->loginsGiving('team'), $cooldowns)->coolDown(new BuildJobOutcome(BuildVerdict::Built, login: $this->login('default')));
     }
 
-    public function testAStoreThatFailsAtTheCooldownAndAtTheNextPickIsLoggedAndNotThrown(): void
+    public function testAStoreThatFailsAtTheCooldownAndTheNextPickIsReportedAndNotThrownAlsoWhenTheLoggerFailsToo(): void
     {
-        $down = new RuntimeException('The lock store is down.');
+        $down = new RuntimeException('PLANT-text');
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('coolDownUntilPlanResets')->willThrowException($down);
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willThrowException($down);
         $this->logger = $this->createMock(LoggerInterface::class);
-        $this->logger->expects(self::exactly(2))->method('error')->with(self::stringStartsWith('Cooling {account} down'), ['account' => 'claude_code.default', 'exception' => $down]);
-
-        self::assertNull($this->nextWhileTheStoreFailsWith($down));
-    }
-
-    public function testALoggerThatFailsTooLeavesOnlyTheAccountAndItsClassInPhpsErrorLog(): void
-    {
-        $this->logger = self::createStub(LoggerInterface::class);
-        $this->logger->method('error')->willThrowException(new UnexpectedValueException('PLANT-text'));
+        $this->logger->expects(self::exactly(2))->method('error')->with(self::stringStartsWith('Cooling {account} down'), ['account' => 'claude_code.default', 'exception' => $down])->willThrowException(new UnexpectedValueException('PLANT-text'));
+        $accounts = $this->accounts($logins, $cooldowns);
         $file = (string) tempnam(sys_get_temp_dir(), 'build-error-log');
         $before = ini_set('error_log', $file);
 
         try {
-            $this->nextWhileTheStoreFailsWith(new RuntimeException('PLANT-text'));
+            $accounts->coolDown(new BuildJobOutcome(BuildVerdict::NoCommits, login: $this->login('default'), limit: new AccountLimit(null, '')));
+            self::assertNull($accounts->after($this->login('default')));
             $logged = (string) file_get_contents($file);
         } finally {
             ini_set('error_log', (string) $before);
@@ -120,18 +118,6 @@ final class NextBuildAccountTest extends TestCase
         $this->picks = new PicksInMemory();
         $this->clock = new MockClock('2026-12-26 10:00:00 UTC');
         $this->logger = new NullLogger();
-    }
-
-    private function nextWhileTheStoreFailsWith(RuntimeException $down): ?AccountLogin
-    {
-        $cooldowns = self::createStub(AccountCooldowns::class);
-        $cooldowns->method('coolDownUntilPlanResets')->willThrowException($down);
-        $logins = self::createStub(AccountLogins::class);
-        $logins->method('claudeCode')->willThrowException($down);
-        $accounts = $this->accounts($logins, $cooldowns);
-        $accounts->coolDown(new BuildJobOutcome(BuildVerdict::NoCommits, login: $this->login('default'), limit: new AccountLimit(null, '')));
-
-        return $accounts->after($this->login('default'));
     }
 
     private function loginsGiving(string $name): AccountLogins

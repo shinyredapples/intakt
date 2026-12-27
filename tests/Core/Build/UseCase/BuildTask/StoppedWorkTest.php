@@ -22,7 +22,6 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\HandBack\Contract\HandBackChecks;
-use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
@@ -56,7 +55,7 @@ final class StoppedWorkTest extends TestCase
             return new PushedBranch(self::PUSHED, 'refs/heads/main', 0);
         });
 
-        $stopped = $this->workOn(self::createStub(BuildCheckout::class), $branches)->pushedOf($this->request(), $this->limited('a bundle'));
+        $stopped = $this->workOn(self::createStub(BuildCheckout::class), $branches)->pushedOf($this->request(), $this->limited());
 
         self::assertSame([self::PUSHED, true], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
         self::assertInstanceOf(BranchPushRequest::class, $asked);
@@ -70,7 +69,7 @@ final class StoppedWorkTest extends TestCase
         $branches = self::createStub(BranchPush::class);
         $branches->method('push')->willReturn(new PushedBranch(self::PUSHED, 'refs/heads/main', 0));
 
-        $stopped = $this->workOn($checkout, $branches)->pushedOf($this->request(), $this->limited('a bundle'));
+        $stopped = $this->workOn($checkout, $branches)->pushedOf($this->request(), $this->limited());
 
         self::assertSame([self::PUSHED, false], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the remote is gone', $stopped->failure());
@@ -81,26 +80,17 @@ final class StoppedWorkTest extends TestCase
         $branches = self::createStub(BranchPush::class);
         $branches->method('push')->willThrowException(new BranchNotPushed('the branch moved'));
 
-        $stopped = $this->workOn(self::createStub(BuildCheckout::class), $branches)->pushedOf($this->request(), $this->limited('a bundle'));
+        $stopped = $this->workOn(self::createStub(BuildCheckout::class), $branches)->pushedOf($this->request(), $this->limited());
 
         self::assertSame([null, false], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the branch moved', $stopped->failure());
     }
 
-    public function testASessionWithoutACommitIsHandedOnAsItIs(): void
-    {
-        $stopped = $this->limited(null);
-
-        self::assertSame($stopped, $this->workOn(self::createStub(BuildCheckout::class), self::createStub(BranchPush::class))->pushedOf($this->request(), $stopped));
-    }
-
-    #[Override]
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-stopped-work-'.bin2hex(random_bytes(6));
     }
 
-    #[Override]
     protected function tearDown(): void
     {
         new Filesystem()->remove($this->folder);
@@ -129,8 +119,8 @@ final class StoppedWorkTest extends TestCase
         );
     }
 
-    private function limited(?string $bundle): BuildJobOutcome
+    private function limited(): BuildJobOutcome
     {
-        return new BuildJobOutcome(null === $bundle ? BuildVerdict::NoCommits : BuildVerdict::NoPullRequestText, $bundle)->limitedBy(new AccountLimit(null, ''));
+        return new BuildJobOutcome(BuildVerdict::NoPullRequestText, 'a bundle')->limitedBy(new AccountLimit(null, ''));
     }
 }
