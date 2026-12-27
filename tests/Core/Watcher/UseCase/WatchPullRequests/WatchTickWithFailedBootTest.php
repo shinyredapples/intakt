@@ -1098,7 +1098,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
-    // The other side of the two tests above: the same status on the same head, but from a review and not from the failed boot.
+    // The same status on the same head as in the two tests above, but no fresh round, because this failure comes from a review and not from the failed boot.
     public function testAnAskedReviewRetryStopsAtAFailureAnotherReviewPublishedDuringTheWait(): void
     {
         $this->askForAReviewWhoseDownloadIsRefused();
@@ -1119,7 +1119,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
     }
 
-    // Forced order: the other review publishes while the repeated command's own tick boots the head, after the command read the verdict and before the start reads it.
+    // Forced order, because the verdict must land after the repeated command read the head and before the start of its own tick does: the other review publishes while the head boots.
     public function testAnAskedReviewRetrySaysThatAVerdictPublishedDuringItsPromisedBootStoppedIt(): void
     {
         $this->askForAReviewWhoseDownloadIsRefused();
@@ -1588,7 +1588,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $this->installLog = ComposerLog::answered('HTTP/2 429 ');
     }
 
-    // The boot of the command's own tick meets the refused download, and the withdrawal it causes is then published as a failure.
+    // The old round is published last, because the failed boot of the command's own tick withdraws it, and that withdrawal reaches the forge as a failure.
     private function askForAReviewWhoseDownloadIsRefused(): CommandTester
     {
         $this->endTheFirstRoundWithoutAVerdict();
