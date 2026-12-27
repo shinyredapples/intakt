@@ -24,6 +24,7 @@ use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Tests\Core\Budget\PicksInMemory;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -56,6 +57,8 @@ final class TierPlatformCodexLoginTest extends TestCase
 
     /** @var list<string> */
     private array $withALogin = [];
+
+    private int $readsUntilEveryLoginIsGone = 0;
 
     public function testAFreeSubstituteAnswersWhenTheOnlyAccountWithALoginCoolsDown(): void
     {
@@ -143,6 +146,58 @@ final class TierPlatformCodexLoginTest extends TestCase
         self::assertSame('team answered', $answer->asText());
     }
 
+    // Each count is a read a selection could make of its own: whether an account is usable, rejected, free or limited.
+    /**
+     * @return iterable<string, array{int}>
+     */
+    public static function readsBeforeTheLoginIsGone(): iterable
+    {
+        yield 'after the first read' => [1];
+        yield 'after the second read' => [2];
+        yield 'after the third read' => [3];
+    }
+
+    #[DataProvider('readsBeforeTheLoginIsGone')]
+    public function testAFreeSubstituteAnswersWhenTheOnlyLoginDisappearsDuringTheSelection(int $reads): void
+    {
+        $this->withALogin = ['default'];
+        $this->readsUntilEveryLoginIsGone = $reads;
+        $this->cooldowns->coolDown($this->codex('default'), 60);
+
+        self::assertSame(Provider::OpenAi, $this->tierPlatform()->answering('substituted', Tier::Strong)->provider);
+    }
+
+    #[DataProvider('readsBeforeTheLoginIsGone')]
+    public function testATierWhoseSubstituteIsOutTooKeepsTheLimitOfALoginThatDisappearsDuringTheSelection(int $reads): void
+    {
+        $this->withALogin = ['default'];
+        $this->readsUntilEveryLoginIsGone = $reads;
+        $this->cooldowns->coolDownLimited($this->codex('default'), 60);
+        $this->cooldowns->coolDown(new Account(Provider::OpenAi, Account::DEFAULT), 30);
+
+        try {
+            $this->tierPlatform()->answering('substituted', Tier::Strong);
+            self::fail('A model was chosen though every provider of its tier is out.');
+        } catch (EveryProviderOut $out) {
+            self::assertSame([[60, true], [30, false]], array_map(static fn (ProviderOutage $outage): array => [$outage->secondsUntilFree, $outage->isRateLimited], $out->outages));
+        }
+    }
+
+    #[DataProvider('readsBeforeTheLoginIsGone')]
+    public function testATierWithoutSubstitutesWaitsOutTheLimitOfALoginThatDisappearsDuringTheSelection(int $reads): void
+    {
+        $this->withALogin = ['default'];
+        $this->readsUntilEveryLoginIsGone = $reads;
+        $this->cooldowns->coolDownLimited($this->codex('default'), 60);
+
+        try {
+            $this->tierPlatform()->answering('alone', Tier::Strong);
+            self::fail('A model was chosen though its only account with a login cools down.');
+        } catch (EveryAccountCoolingDown $out) {
+            self::assertSame([60, true], [$out->secondsUntilAnAccountIsFree, $out->isRateLimited]);
+        }
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-02 12:00:00', 'UTC');
@@ -173,13 +228,24 @@ final class TierPlatformCodexLoginTest extends TestCase
             'substituted' => ['tiers' => ['strong' => [...$own, 'substitutes' => [['provider' => 'openai', 'model' => 'other']]]]],
         ], []);
         $logins = self::createStub(CodexLoginState::class);
-        $logins->method('hasLogin')->willReturnCallback(fn (string $account): bool => in_array($account, $this->withALogin, true));
+        $logins->method('hasLogin')->willReturnCallback($this->hasLogin(...));
         $platforms = new ServiceLocator([
             Provider::Codex->value => fn (): AccountFailoverPlatform => $this->accountsOf(Provider::Codex, ['default', 'team'], $logins),
             Provider::OpenAi->value => fn (): AccountFailoverPlatform => $this->accountsOf(Provider::OpenAi, [Account::DEFAULT], null),
         ]);
 
         return new TierPlatform($resolver, $platforms, $this->cooldowns, new NullLogger(), $this->clock);
+    }
+
+    // A read of the logins ends at `team`, the last account listed.
+    private function hasLogin(string $account): bool
+    {
+        $hasLogin = in_array($account, $this->withALogin, true);
+        if ('team' === $account && 0 === --$this->readsUntilEveryLoginIsGone) {
+            $this->withALogin = [];
+        }
+
+        return $hasLogin;
     }
 
     /**

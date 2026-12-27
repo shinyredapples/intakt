@@ -81,9 +81,7 @@ final readonly class TierPlatform implements TierInvoker
     #[Override]
     public function secondsUntilFree(ResolvedModel $model): int
     {
-        $platform = $this->platformOf($model->provider);
-
-        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilFree($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+        return $this->secondsUntilFreeOver($this->platformOf($model->provider), $model);
     }
 
     // Invoked on the provider's own bundle platform because its catalog-based model router and model_catalog already know the configured model.
@@ -94,9 +92,22 @@ final readonly class TierPlatform implements TierInvoker
         return $this->withOutputLimit($model, $request)->invokeOn($this->overUsableAccounts($this->platforms->get($model->provider->value)), $model->model);
     }
 
+    private function secondsUntilFreeOver(?PlatformInterface $platform, ResolvedModel $model): int
+    {
+        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilFree($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+    }
+
+    // Reads the kept logins, so a decision asks once and judges everything over the platform it got: a login that goes away in between would otherwise bring in an account without one, which never cools down.
     private function platformOf(Provider $provider): ?PlatformInterface
     {
-        return $this->platforms->has($provider->value) ? $this->overUsableAccounts($this->platforms->get($provider->value)) : null;
+        $platform = $this->listedPlatformOf($provider);
+
+        return $platform instanceof PlatformInterface ? $this->overUsableAccounts($platform) : null;
+    }
+
+    private function listedPlatformOf(Provider $provider): ?PlatformInterface
+    {
+        return $this->platforms->has($provider->value) ? $this->platforms->get($provider->value) : null;
     }
 
     private function withOutputLimit(ResolvedModel $model, TierRequest $request): TierRequest
@@ -118,24 +129,23 @@ final readonly class TierPlatform implements TierInvoker
     private function ownWithoutSubstitutes(string $project, Tier $tier): ResolvedModel
     {
         $own = $this->resolver->resolve($project, $tier);
-        if ($this->isEveryAccountRejected($own->provider)) {
+        $platform = $this->platformOf($own->provider);
+        if ($this->isEveryAccountRejected($platform, $own->provider)) {
             throw new EveryKeyRejected($own->provider);
         }
 
         $readAt = $this->clock->now();
-        $wait = $this->secondsUntilStart($own);
+        $wait = $this->secondsUntilStart($platform, $own);
         if (0 < $wait) {
-            throw $this->isRateLimited($own, $readAt) ? EveryAccountCoolingDown::rateLimited($own->provider, $wait) : new EveryAccountCoolingDown($own->provider, $wait);
+            throw $this->isRateLimited($platform, $own, $readAt) ? EveryAccountCoolingDown::rateLimited($own->provider, $wait) : new EveryAccountCoolingDown($own->provider, $wait);
         }
 
         return $own;
     }
 
     // Over the usable accounts only, because one without a login is never rejected and would turn a rejection no wait ends into a wait.
-    private function isEveryAccountRejected(Provider $provider): bool
+    private function isEveryAccountRejected(?PlatformInterface $platform, Provider $provider): bool
     {
-        $platform = $this->platformOf($provider);
-
         return $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountRejected() : $this->cooldowns->isEveryAccountRejected($provider);
     }
 
@@ -163,58 +173,51 @@ final readonly class TierPlatform implements TierInvoker
     /**
      * @param array<string, ProviderOutage> $outages
      *
-     * @return Closure(ResolvedModel): int
+     * @return Closure(?PlatformInterface, ResolvedModel): int
      */
     private function waitRead(array $outages, string $key): Closure
     {
-        return array_key_exists($key, $outages) ? $this->secondsUntilFree(...) : $this->secondsUntilStart(...);
+        return array_key_exists($key, $outages) ? $this->secondsUntilFreeOver(...) : $this->secondsUntilStart(...);
     }
 
     // One read of the cooldowns decides both whether the provider answers and the reason it does not, so a cooldown that ends in between never gives a wait of 0 s. Ends blocked even when every substitute is disabled, because the owner named a way around the outage.
     /**
-     * @param Closure(ResolvedModel): int $wait
+     * @param Closure(?PlatformInterface, ResolvedModel): int $wait
      */
     private function outageOf(ResolvedModel $model, Closure $wait): ?ProviderOutage
     {
         $provider = $model->provider;
+        $platform = $this->listedPlatformOf($provider);
+        // Read once for the whole decision, as platformOf() says.
+        $usable = $platform instanceof AccountFailoverPlatform ? $platform->withUsableAccounts() : $platform;
         // A provider whose listed accounts all lack a login counts as disabled, because no wait gives it one, as with missing variables.
-        if ($this->resolver->isDisabled($provider) || $this->hasNoUsableAccount($provider)) {
+        $hasNoUsableAccount = $platform instanceof PlatformInterface && !$usable instanceof PlatformInterface;
+        if ($this->resolver->isDisabled($provider) || $hasNoUsableAccount) {
             return ProviderOutage::disabled($provider);
         }
 
-        if ($this->isEveryAccountRejected($provider)) {
+        if ($this->isEveryAccountRejected($usable, $provider)) {
             return ProviderOutage::keysRejected($provider);
         }
 
         $readAt = $this->clock->now();
-        $seconds = $wait($model);
+        $seconds = $wait($usable, $model);
         if (0 >= $seconds) {
             return null;
         }
 
-        return $this->isRateLimited($model, $readAt) ? ProviderOutage::rateLimited($provider, $seconds) : ProviderOutage::coolingDown($provider, $seconds);
-    }
-
-    private function hasNoUsableAccount(Provider $provider): bool
-    {
-        $platform = $this->platforms->has($provider->value) ? $this->platforms->get($provider->value) : null;
-
-        return $platform instanceof AccountFailoverPlatform && !$platform->withUsableAccounts() instanceof AccountFailoverPlatform;
+        return $this->isRateLimited($usable, $model, $readAt) ? ProviderOutage::rateLimited($provider, $seconds) : ProviderOutage::coolingDown($provider, $seconds);
     }
 
     // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
-    private function secondsUntilStart(ResolvedModel $model): int
+    private function secondsUntilStart(?PlatformInterface $platform, ResolvedModel $model): int
     {
-        $platform = $this->platformOf($model->provider);
-
         return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
     }
 
     // Asked after the wait read and only through positive limit marks, so a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin. Only windows saved no later than the instant before the wait read count, because a window still running then was running throughout the read and so is what the read saw, while one that ended and was replaced since, even by a limit of the same length, is not.
-    private function isRateLimited(ResolvedModel $model, DateTimeImmutable $readAt): bool
+    private function isRateLimited(?PlatformInterface $platform, ResolvedModel $model, DateTimeImmutable $readAt): bool
     {
-        $platform = $this->platformOf($model->provider);
-
         return $platform instanceof AccountFailoverPlatform ? $platform->isEveryAccountLimited($model->model, $readAt) : $this->cooldowns->isEveryAccountLimited($model->provider, $readAt);
     }
 

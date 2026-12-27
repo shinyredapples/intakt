@@ -134,7 +134,7 @@ Both exceptions are caught.
 
 **Codex accounts without a login** (#6105). Every listed `codex` account gets a platform, with or without its login file, because the owner copies that file in after the container is built. `config/packages/ai.php` therefore hands `CodexLogins` to the `codex` failover platform.
 
-`TierPlatform` asks `withUsableAccounts()` at every selection, wait read and call. It returns the platform over the accounts with a kept login alone, so the others are never ranked, waited for, called or recorded in a pick. With no login at all it returns null: the provider counts as `disabled` beside substitutes, and otherwise the call goes over every listed account and fails ([Capability tiers](capability-tiers.md)).
+`TierPlatform` asks `withUsableAccounts()` once for each model a selection judges, and again for each call and each `secondsUntilFree()`. It returns the platform over the accounts with a kept login alone, so the others are never ranked, waited for, called or recorded in a pick. With no login at all it returns null: the provider counts as `disabled` beside substitutes, and otherwise the call goes over every listed account and fails ([Capability tiers](capability-tiers.md)).
 
 **Cooldowns and failover.** `AccountFailoverPlatform::invoke()` reads once per account when its cooldown ends: `Contract\AccountCooldowns::freeAt()`, and for a model id that pins a router provider the later of that and the pin's own end (see "Pinned provider cooldowns" below). It ranks every account once through `Budget\Contract\AccountRanking::rank()`, drops the ones with a cooldown and sends only to the rest, in the ranking's order.
 

@@ -15,7 +15,7 @@ A tier with substitutes configured (true even when every substitute is on a disa
 
 For an `AccountFailoverPlatform` that means neither the account's window nor its pinned router provider is cooling and the account ranking by measured room keeps it (`AccountFailoverPlatform::secondsUntilStart()` is zero, which lets the call start and records nothing there; a wait above zero records the refused pick, at most once per provider, see [AI providers](ai-providers.md)).
 
-**Only accounts a review job could use count** (#6105). For `codex` each of these reads goes over the listed accounts with a kept login (`AccountFailoverPlatform::withUsableAccounts()`, which asks `CodexLoginState::hasLogin()` each time), the same accounts `EnvironmentAccountLogins::codex()` picks among.
+**Only accounts a review job could use count** (#6105). For `codex` each of these reads goes over the listed accounts with a kept login (`AccountFailoverPlatform::withUsableAccounts()`, which asks `CodexLoginState::hasLogin()`), the same accounts `EnvironmentAccountLogins::codex()` picks among. A selection reads the logins once for each model it judges, so a login that goes away meanwhile never brings in an account without one.
 
 So a listed account without a login, which never cools down, neither keeps a substitute out while the others are spent nor turns a rejection of every login into a wait. A provider none of whose accounts has a login counts as `disabled` for a tier with substitutes. A tier without substitutes keeps its own model then, and its call or review job fails.
 
