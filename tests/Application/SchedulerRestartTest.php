@@ -57,7 +57,7 @@ use Symfony\Component\Yaml\Yaml;
 final class SchedulerRestartTest extends KernelTestCase
 {
     private const int PROCESS_SECONDS = 120;
-    // The entrypoint's poll starts an ended process again within about a second.
+    // One second, because that is how often the entrypoint's poll looks for an ended process.
     private const int RESTART_SECONDS = 1;
     private const int CEILING = 256 * 1024 * 1024;
     // With a fraction, because a real start never falls on a whole second and the checkpoint has to give the exact moment back.

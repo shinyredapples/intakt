@@ -23,7 +23,7 @@ Without a checkpoint, each start counted every interval from zero, so a process 
 
 - **Where:** the cache pool `intakt.schedule_checkpoints` (`PlatformServices::SCHEDULE_CHECKPOINTS`, on `cache.app`), under `scheduler_checkpoint_<schedule>`. The pool lies in the share directory (`APP_SHARE_DIR`), which the entrypoint's container rebuild leaves alone. A test uses a pool in memory.
 - **Kept rhythm:** the moments stay where the first start put them. A task due at minute 5 runs at minute 5, 10 and 15, whichever process is running then.
-- **Once per moment:** the checkpoint moves on when a message was handled. When the process ends between two messages due at the same moment, the next one sends only the message that is left.
+- **Once per moment:** the checkpoint moves on after each message, also one whose handler failed. When the process ends between two messages due at the same moment, the next one sends only the message that is left.
 - **After a longer stop:** `processOnlyLastMissedRun(true)` runs a task once for everything it missed, because each task looks at how things stand now.
 
 The rhythm starts afresh when the pool is lost: with a new container, or after the pool is cleared. When the checkpoint cannot be saved, Symfony ends the consumer with an error instead of repeating runs.
