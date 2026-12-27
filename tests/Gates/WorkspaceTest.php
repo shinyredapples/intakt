@@ -12,7 +12,9 @@ use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\Scope;
 use Intakt\Gates\Workspace;
 use PhpParser\Error;
+use PhpParser\Node\InterpolatedStringPart;
 use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\String_;
 use PhpParser\Node\Stmt\GroupUse;
 use PhpParser\Node\UseItem;
 use PhpParser\NodeFinder;
@@ -280,6 +282,15 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'an imported namespace' => ['use Intakt\Core\Git\Contract; Contract\First::run();'];
         yield 'an imported namespace with an alias' => ['use Intakt\Core\Git\Contract as Forge; new Forge\First();'];
         yield 'a full name in a string' => ["\$class = 'Intakt\Core\Git\Contract\First';"];
+        yield 'a full name with escaped backslashes in a string' => [<<<'PHP'
+            $class = 'Intakt\\Core\\Git\\Contract\\First';
+            PHP];
+        yield 'a full name before a line break in a string' => [<<<'PHP'
+            $text = "Intakt\\Core\\Git\\Contract\\First\nnext";
+            PHP];
+        yield 'a full name before a line break in a string with a variable' => [<<<'PHP'
+            $text = "$first Intakt\\Core\\Git\\Contract\\First\nnext";
+            PHP];
     }
 
     #[DataProvider('importsOfAGitClass')]
@@ -290,6 +301,18 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->write('tests/Gates/ReadTest.php', "<?php\n".$code."\n");
         $sandbox->write('src/Core/Git/Contract/First.php', "<?php\n");
         $sandbox->write('src/Core/Git/Contract/Unused.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
+    }
+
+    public function testTheScanFindsAGitClassNamedInAJsonFile(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/read.json', <<<'JSON'
+            {"class": "Intakt\\Core\\Git\\Contract\\First"}
+            JSON);
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\n");
 
         self::assertSame(['src/Core/Git/Contract/First.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
     }
@@ -484,18 +507,28 @@ final class WorkspaceTest extends SandboxTestCase
         return $loaded;
     }
 
-    // Because the parser reads no name in a string or in a file of another type, and the text scan stops at the brace of a grouped import, a class counts when either one finds it.
+    // Because the parser reads no file of another type, and the text scan stops at the brace of a grouped import, a class counts when either one finds it.
     /**
      * @return list<string>
      */
     private static function gitClassesNamedIn(string $home, string $file, string $code): array
     {
-        preg_match_all('~Intakt(?:\\\\\w+)+~', $code, $written);
-        $names = [...$written[0], ...(str_ends_with($file, '.php') ? self::namesParsedIn($file, $code) : [])];
+        $names = [...self::namesWrittenIn($code), ...(str_ends_with($file, '.php') ? self::namesParsedIn($file, $code) : [])];
         $classes = array_filter(array_unique($names), static fn (string $name): bool => str_starts_with($name, 'Intakt\Core\Git\\'));
         $paths = array_map(static fn (string $name): string => 'src/'.str_replace('\\', '/', substr($name, strlen('Intakt\\'))).'.php', $classes);
 
         return array_values(array_filter($paths, static fn (string $path): bool => is_file($home.'/'.$path)));
+    }
+
+    // Because a string literal or a JSON file escapes each backslash of a name, a run of them counts as one.
+    /**
+     * @return list<string>
+     */
+    private static function namesWrittenIn(string $text): array
+    {
+        preg_match_all('~Intakt(?:\\\\+\w+)+~', $text, $written);
+
+        return array_map(static fn (string $name): string => (string) preg_replace('~\\\\+~', '\\', $name), $written[0]);
     }
 
     /**
@@ -514,6 +547,10 @@ final class WorkspaceTest extends SandboxTestCase
         // Because the resolver leaves the names of a grouped import without their prefix.
         foreach ($finder->findInstanceOf($nodes, GroupUse::class) as $group) {
             $names = [...$names, ...array_map(static fn (UseItem $item): string => $group->prefix->toString().'\\'.$item->name->toString(), $group->uses)];
+        }
+        // Because the text of a literal runs an escape such as `\n` into the name before it, its decoded value is read too.
+        foreach ([...$finder->findInstanceOf($nodes, String_::class), ...$finder->findInstanceOf($nodes, InterpolatedStringPart::class)] as $literal) {
+            $names = [...$names, ...self::namesWrittenIn($literal->value)];
         }
 
         return array_values($names);
