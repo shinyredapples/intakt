@@ -199,13 +199,19 @@ It leaves a head out when:
 
 - the project is reviewer-for-loop, or the round's verdicts were withdrawn;
 - the listing holds another head or none, or a newer round exists;
-- an owner P1 or P2 is open, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
+- an owner P1 or P2 is open and no approval of the owner stands on the head, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
 - an escalation still has no outcome an hour after the judging;
 - the message is handled 55 minutes or more after the publication, because the send-back may be about to start.
+
+Owner findings come from two places: the head's `owner_findings_published` line and the round's own act list, because a verdict that is not published writes no line. A standing approval settles both, so `LandingExclusions` reads it first. An approval the forge voided settles neither, and no approval lifts another exclusion.
 
 Landing refuses a pull request edited after the hand-over, and a published verdict's comment and label are edits. So where verdicts are published, the handler waits until one minute after the publication, coming back every minute (`HandOffNotDue`). When nothing is published an hour after the judging, it stops waiting for a publication. A verdict published shortly before that hour, or later, still gets its full minute.
 
 One `budget_head_settled` ledger line per round records `handed_to_landing` or why the head was left out, so a repeated delivery does nothing, also after landing refused the head. A queue that refuses the hand-over writes no line, and Messenger retries the message.
+
+Each wait raises Messenger's own retry count, so failures have one of their own. `RetryFailedHandOff`, a `command.bus` middleware, counts them in a `FailedHandOffs` stamp and asks `CountedRetries` for the `async` transport's next delay ([Review rounds](review-rounds.md)). However long a hand-over waited, a failure (a refusal of the landing queue, a database lock) gets all of `max_retries`; then the message is parked in `failed` with its own cause.
+
+`HandOffRetried` carries that count too, and `KeepFailedHandOffsForRetry` puts it back on the message, because a parallel worker process (`--concurrency`) loses the stamp. Tests: `HandOffRetryInParallelWorkerTest` and `RetryFailedHandOffTest`.
 
 `StoredChangeRequests::areAskedOn()` answers no for a `merge` head in two cases: its hand-off has no line yet, for at most an hour after the publication, or landing has it, waiting or holding the slot. It reads the `budget` of the head's newest published round and the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
 

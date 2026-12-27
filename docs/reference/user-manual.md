@@ -3225,7 +3225,11 @@ Since #4610, a change has a round budget: 3 reviewed heads, or 5 while a finding
 - `hand_over` when a P1 to act on is tagged and carries `evidence` (the reviewer's probe file and a non-blank output). `intakt:build:rework` then refuses with `review_budget_reached` and hands the task over to the Maintainer, and `intakt:build:tier` and `intakt:build:model` choose no model for the change while that head is its latest (see [the architecture page](../architecture/review-flow.md#the-round-budget)).
 - `merge` otherwise. Intakt hands the head to the landing queue by itself. Where it publishes the verdict, it first waits a minute after the publication, and stops waiting for a publication an hour after the judging.
 
-Nothing is handed over for a project Intakt only reviews, a head a newer one replaced or one with withdrawn verdicts, a head with an open owner finding or one you sent back, or a change handed to the Maintainer. The same holds when an escalation has no outcome after an hour, or the hand-over is 55 minutes or more late after the publication.
+Nothing is handed over for a project Intakt only reviews, a head a newer one replaced or one with withdrawn verdicts, a head with an owner finding you have not settled or one you sent back, or a change handed to the Maintainer. The same holds when an escalation has no outcome after an hour, or the hand-over is 55 minutes or more late after the publication.
+
+Your approval of the head settles its owner findings for the hand-over too, also when Intakt publishes no verdict. Give it before the hand-over: a head already left out is not handed over again.
+
+When the hand-over itself fails, for example because the landing queue could not store it, Intakt tries it twice more within seconds. The minutes it waited for the publication or an escalation use up none of these tries. After the last one it ends in the failed messages; once the cause is fixed, run `php bin/console messenger:failed:retry`.
 
 The review does not send the head back while the hand-over is pending (at most an hour after the publication), while it waits for the landing slot and while it holds it. Landing makes all its usual checks. A head that is left out or refused, or leaves the queue without landing, is sent back as before.
 
