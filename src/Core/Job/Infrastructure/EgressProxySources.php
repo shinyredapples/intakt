@@ -18,7 +18,7 @@ use Symfony\Component\Finder\Finder;
 final readonly class EgressProxySources
 {
     /**
-     * @param non-empty-array<string, string> $files
+     * @param non-empty-array<array-key, string> $files
      */
     private function __construct(private array $files)
     {
@@ -52,7 +52,8 @@ final readonly class EgressProxySources
             $tar = new PharData($folder.'/context.tar');
 
             foreach ($this->files as $name => $contents) {
-                $tar->addFromString($name, $contents);
+                // Cast, because PHP makes a name such as "123" an integer key.
+                $tar->addFromString((string) $name, $contents);
             }
 
             return $filesystem->readFile($folder.'/context.tar');
@@ -62,15 +63,22 @@ final readonly class EgressProxySources
     }
 
     /**
-     * @return array<string, string>
+     * @return array<array-key, string>
      */
     // Every file of the folder instead of a list, because a list would miss a source a later release adds; sorted, because a file system returns them in any order.
     private static function filesIn(string $directory): array
     {
         $files = [];
 
-        foreach (Finder::create()->files()->ignoreDotFiles(false)->in($directory) as $file) {
-            $files[$file->getRelativePathname()] = new Filesystem()->readFile($file->getPathname());
+        foreach (Finder::create()->ignoreDotFiles(false)->in($directory) as $entry) {
+            // Refused, because following it would send the engine a file from outside the folder.
+            if ($entry->isLink()) {
+                throw DockerEngineFailed::proxySourcesUnreadable($directory, $entry->getRelativePathname().' is a symbolic link');
+            }
+
+            if (!$entry->isDir()) {
+                $files[$entry->getRelativePathname()] = new Filesystem()->readFile($entry->getPathname());
+            }
         }
 
         ksort($files, SORT_STRING);

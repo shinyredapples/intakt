@@ -201,6 +201,34 @@ final class EgressProxyImageTest extends TestCase
         self::assertSame([], $this->engine->images->asked());
     }
 
+    #[TestWith(['login-gateway.mjs', 'secret.txt'])]
+    #[TestWith(['conf', 'outside'])]
+    #[TestWith(['gone', 'nowhere'])]
+    public function testASymbolicLinkAmongTheSourcesIsAFailureAndNeverSentToTheEngine(string $link, string $target): void
+    {
+        $this->engine->images->holdOnly();
+        $release = $this->release('one');
+        new Filesystem()->dumpFile($this->folder.'/secret.txt', 'synthetic file outside the sources');
+        new Filesystem()->dumpFile($this->folder.'/outside/secret.txt', 'synthetic file outside the sources');
+        new Filesystem()->remove($release.'/'.$link);
+        new Filesystem()->symlink($this->folder.'/'.$target, $release.'/'.$link);
+
+        self::assertStringContainsString($link.' is a symbolic link', $this->failureFrom($release));
+        self::assertSame([], $this->engine->images->asked());
+    }
+
+    public function testASourceNamedByANumberIsSentToTheEngine(): void
+    {
+        $this->engine->images->holdOnly();
+        $release = $this->release('one');
+        new Filesystem()->dumpFile($release.'/123', 'numbered');
+
+        $this->readyFrom($release);
+        $this->filesInLastContext();
+
+        self::assertStringEqualsFile($this->folder.'/sent/123', 'numbered');
+    }
+
     protected function setUp(): void
     {
         $this->engine = new FakeDockerEngine();

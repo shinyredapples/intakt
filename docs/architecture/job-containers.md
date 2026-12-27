@@ -113,7 +113,7 @@ A request to the job's own container does not go to the proxy, which would refus
 
 ### The proxy image
 
-The proxy's image and the release stay together by the image's tag. `Infrastructure/EgressProxyImage::ready()` names it `intakt-egress-proxy:<digest>`: the name from the container parameter `JobServices::EGRESS_PROXY_IMAGE`, and the SHA-256 of the names and contents of all files in the release's own `docker/egress-proxy/` (`EgressProxySources`).
+The proxy's image and the release stay together by the image's tag. `Infrastructure/EgressProxyImage::ready()` names it `intakt-egress-proxy:<digest>`: the name from the container parameter `JobServices::EGRESS_PROXY_IMAGE`, and the SHA-256 of the names and contents of all files in the release's own `docker/egress-proxy/` (`EgressProxySources`). A symbolic link in that folder is refused, so the build context holds no file from outside it.
 
 A job's proxy and the [mount probe](#mount-probe) both ask `ready()`. When the engine has that image, it is used. When it does not, Intakt builds it from the same files (`POST /build`, the engine's classic builder, so the Dockerfile uses no `COPY --chmod`). The first job after an update that changes a source therefore builds the image and waits for it.
 
