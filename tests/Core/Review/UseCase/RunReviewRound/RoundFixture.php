@@ -215,7 +215,7 @@ final readonly class RoundFixture
         private AuthorTrust $authors = new TrustedAuthors(),
         // The watcher's own record unless a test hands in a proof it scripts.
         private ?ReplacedHeads $replacedHeads = null,
-        // Ready unless a test hands in one over an engine it scripts.
+        // Not the application's check, because the fixture's reviews run on an engine that no test here starts.
         private ReviewProxy $proxy = new ReadyReviewProxy(),
     ) {
         $entities = $container->get('doctrine.orm.entity_manager');

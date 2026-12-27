@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
-use Intakt\Core\Ai\Contract\ProjectNames;
-use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Dashboard\UseCase\ShowBoard\ShowBoardController;
 use Intakt\Core\Job\Contract\ReviewProxy;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
@@ -65,10 +63,8 @@ final class ReviewProxyOnTheBoardTest extends DashboardPageTestCase
         parent::setUp();
         // Kept over the second request, because a rebooted kernel would drop the scripted engine.
         $this->browser->disableReboot();
-        $tiers = self::createStub(TierResolver::class);
-        $tiers->method('projects')->willReturn(new ProjectNames(MismatchedReviewProxy::PROJECT_IN_JOBS));
         $this->proxy = new MismatchedReviewProxy();
-        self::getContainer()->set(ReviewProxy::class, $this->proxy->check($tiers));
+        self::getContainer()->set(ReviewProxy::class, $this->proxy->check());
     }
 
     private function banners(): Crawler

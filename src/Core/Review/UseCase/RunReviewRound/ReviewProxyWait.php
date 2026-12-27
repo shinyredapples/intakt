@@ -19,10 +19,10 @@ final readonly class ReviewProxyWait
     ) {
     }
 
-    // Queued again instead of thrown, as StartGateWait does, because Messenger's retry would block the reviewer after its last try.
+    // Queued again instead of thrown, as StartGateWait does, because Messenger's retry would block the reviewer after its last try. Never for a finished reviewer, because its delivery only completes a round whose worker stopped too early and needs no image.
     public function holdsBack(ReviewWithReviewer $command): bool
     {
-        $project = $this->panels->projectOf($command->reviewerId);
+        $project = $this->panels->projectOfUnfinished($command->reviewerId);
 
         if (null === $project) {
             return false;

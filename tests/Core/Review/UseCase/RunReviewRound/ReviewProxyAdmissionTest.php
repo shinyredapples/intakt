@@ -4,17 +4,22 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
-use Intakt\Core\Ai\Contract\TierResolver;
+use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Job\UseCase\PrepareReviewProxy\PrepareReviewProxy;
 use Intakt\Core\Job\UseCase\PrepareReviewProxy\ReviewProxyCheck;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewerState;
+use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\UseCase\RunReviewRound\PendingVerdict;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewerPanels;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewProxyWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRoundHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\StartGateWait;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Intakt\Tests\Core\Job\MismatchedReviewProxy;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -81,13 +86,33 @@ final class ReviewProxyAdmissionTest extends KernelTestCase
         self::assertSame([1, ReviewerState::Verdict], [$vendor->calls, $this->stateOf($round)]);
     }
 
+    // The worker stops between storing the last verdict and completing the round, so only the returned message can still complete it.
+    public function testAReviewerThatFinishedBeforeItsWorkerStoppedCompletesTheRoundWithoutTheImage(): void
+    {
+        $this->proxy->engine->images->holdOnly(MismatchedReviewProxy::releaseImage());
+        $round = $this->fixture->start(1)->id()->toRfc4122();
+        $message = $this->fixture->bus->messages[0];
+        $reviewer = $this->fixture->takeAndStop($message);
+        $verdict = PendingVerdict::of($reviewer, new VendorReview(new Verdict(Decision::Approve, [], [], [])));
+        $answeredAStop = $this->fixture->leases(self::getContainer()->get(EntityManagerInterface::class))->recordVerdict($reviewer, $verdict);
+        self::assertFalse($answeredAStop);
+        self::assertSame([ReviewerState::Verdict, RoundState::Collecting], [$this->stateOf($round), $this->fixture->round($round)->state()]);
+        $this->proxy->engine->images->holdOnly('intakt-egress-proxy');
+        $vendor = new VerdictPerRole();
+
+        $this->fixture->deliver($message, $vendor);
+
+        self::assertSame([0, RoundState::Complete], [$vendor->calls, $this->fixture->round($round)->state()]);
+        self::assertSame([[$message], []], [$this->fixture->bus->messages, $this->proxy->queued]);
+    }
+
     protected function setUp(): void
     {
         $this->proxy = new MismatchedReviewProxy();
         $this->fixture = new RoundFixture(
             self::getContainer(),
             engine: new ContainerEngine('docker'),
-            proxy: $this->proxy->check(self::createStub(TierResolver::class)),
+            proxy: $this->proxy->check(),
         );
     }
 

@@ -37,15 +37,16 @@ final readonly class ReviewerPanels
         );
     }
 
-    // As a column, because the caller has not taken the reviewer yet and a loaded round would bring its whole diff.
-    public function projectOf(string $reviewerId): ?string
+    // Null for a finished reviewer, whose delivery starts no attempt. As columns, because the caller has not taken the reviewer yet and a loaded round would bring its whole diff.
+    public function projectOfUnfinished(string $reviewerId): ?string
     {
-        /** @var list<string> $projects */
-        $projects = $this->entities->createQuery(sprintf('SELECT round.subject.project FROM %s reviewer JOIN reviewer.round round WHERE reviewer.id = :reviewer', RoundReviewer::class))
+        /** @var list<array{project: string, state: ReviewerState}> $rows */
+        $rows = $this->entities->createQuery(sprintf('SELECT round.subject.project AS project, reviewer.state AS state FROM %s reviewer JOIN reviewer.round round WHERE reviewer.id = :reviewer', RoundReviewer::class))
             ->setParameter('reviewer', $reviewerId, UuidType::NAME)
-            ->getSingleColumnResult();
+            ->getArrayResult();
+        $reviewer = array_first($rows);
 
-        return array_first($projects);
+        return null === $reviewer || $reviewer['state']->isFinished() ? null : $reviewer['project'];
     }
 
     // Loaded fresh, because another worker may have moved them since; the round itself stays an unloaded proxy, because it would bring its whole diff.

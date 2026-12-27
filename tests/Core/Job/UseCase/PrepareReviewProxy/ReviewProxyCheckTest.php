@@ -4,8 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Job\UseCase\PrepareReviewProxy;
 
-use Intakt\Core\Ai\Contract\ProjectNames;
-use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
@@ -92,8 +91,38 @@ final class ReviewProxyCheckTest extends TestCase
 
     public function testAnInstallWithoutReviewsInJobsAsksNoEngine(): void
     {
-        self::assertNull($this->check(MismatchedReviewProxy::PROJECT_IN_PROCESS)->problem());
+        self::assertNull($this->proxy->check(MismatchedReviewProxy::tiersOf(MismatchedReviewProxy::PROJECT_IN_PROCESS))->problem());
         self::assertSame([], $this->proxy->engine->sockets());
+    }
+
+    public function testAStartBetweenAnothersLookAtTheQueueAndItsBuildQueuesNoSecondBuild(): void
+    {
+        $other = null;
+        $this->proxy->afterTheNextLook = function () use (&$other): void {
+            $other = $this->refusal();
+        };
+
+        $this->refusal();
+
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $other);
+        self::assertEquals([new PrepareReviewProxy()], $this->proxy->queued);
+    }
+
+    public function testATierWhoseDisabledCliIsReplacedByAnApiProviderIsNotRefused(): void
+    {
+        $check = $this->proxy->check(MismatchedReviewProxy::tiersAnsweredBy(Provider::Anthropic));
+
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+
+        self::assertNull($check->problem());
+        self::assertSame([], $this->proxy->queued);
+    }
+
+    public function testATierWhoseDisabledCliIsReplacedByAnotherCliStillWaits(): void
+    {
+        $check = $this->proxy->check(MismatchedReviewProxy::tiersAnsweredBy(Provider::Codex));
+
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $check->problem());
     }
 
     public function testAnEngineThatDoesNotAnswerRefusesReviewsWithItsReasonAndNamesNoBuild(): void
@@ -115,12 +144,9 @@ final class ReviewProxyCheckTest extends TestCase
         $this->proxy = new MismatchedReviewProxy();
     }
 
-    private function check(string ...$projects): ReviewProxyCheck
+    private function check(): ReviewProxyCheck
     {
-        $tiers = self::createStub(TierResolver::class);
-        $tiers->method('projects')->willReturn(new ProjectNames(...([] === $projects ? [MismatchedReviewProxy::PROJECT_IN_PROCESS, MismatchedReviewProxy::PROJECT_IN_JOBS] : $projects)));
-
-        return $this->proxy->check($tiers);
+        return $this->proxy->check();
     }
 
     private function refusal(): ?ReviewProxyUnavailable

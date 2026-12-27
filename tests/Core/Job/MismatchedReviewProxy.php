@@ -8,8 +8,10 @@ use Closure;
 use Intakt\Core\Ai\Contract\CliCallLocation;
 use Intakt\Core\Ai\Contract\CliCallSite;
 use Intakt\Core\Ai\Contract\CliCallSites;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EgressProxyImage;
 use Intakt\Core\Job\Infrastructure\JobInstall;
@@ -35,19 +37,35 @@ final class MismatchedReviewProxy implements CliCallSites, QueuedMessages, Messa
     /** @var list<object> */
     public array $queued = [];
 
+    // Runs once after the queue was read and before the reader learns the answer, so a test forces another start in between.
+    public ?Closure $afterTheNextLook = null;
+
     private readonly EgressProxyImage $image;
+    private readonly LockFactory $locks;
 
     public function __construct(string $sources = ShippedEgressProxyImage::SOURCES)
     {
         $this->engine = new FakeDockerEngine();
         $this->engine->images->holdOnly('intakt-egress-proxy');
-        $this->image = new EgressProxyImage($this->dockerEngine(), new LockFactory(new InMemoryStore()), new MockClock(), 'intakt-egress-proxy', $sources);
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->image = new EgressProxyImage($this->dockerEngine(), $this->locks, new MockClock(), 'intakt-egress-proxy', $sources);
     }
 
-    // The projects are the caller's, because only a test case can stub them.
-    public function check(TierResolver $tiers): ReviewProxyCheck
+    public function check(?TierResolver $tiers = null): ReviewProxyCheck
     {
-        return new ReviewProxyCheck($tiers, $this, $this->image, $this, $this);
+        return new ReviewProxyCheck($tiers ?? self::tiersOf(self::PROJECT_IN_JOBS, self::PROJECT_IN_PROCESS), $this, $this->image, $this, $this, $this->locks);
+    }
+
+    // Every project on Claude Code, because the call sites above decide alone which of them reviews in a job.
+    public static function tiersOf(string ...$projects): TierResolver
+    {
+        return self::tiers($projects);
+    }
+
+    // The own provider is disabled as an install without its login disables it, so only the substitute can answer.
+    public static function tiersAnsweredBy(Provider $substitute): TierResolver
+    {
+        return self::tiers([self::PROJECT_IN_JOBS], [['provider' => $substitute->value, 'model' => 'substitute']], [Provider::ClaudeCode->value => 'It has no login.']);
     }
 
     // The name a release's own sources give its image, asked of an engine that has every image, so nothing is built.
@@ -79,7 +97,15 @@ final class MismatchedReviewProxy implements CliCallSites, QueuedMessages, Messa
 
     public function holdOneMentioning(string $text, Closure $names): bool
     {
-        return array_any($this->queued, static fn (object $message): bool => str_contains($message::class, $text) && $names($message));
+        $held = array_any($this->queued, static fn (object $message): bool => str_contains($message::class, $text) && $names($message));
+        $interlude = $this->afterTheNextLook;
+        $this->afterTheNextLook = null;
+
+        if ($interlude instanceof Closure) {
+            $interlude();
+        }
+
+        return $held;
     }
 
     public function dispatch(object $message, array $stamps = []): Envelope
@@ -87,5 +113,17 @@ final class MismatchedReviewProxy implements CliCallSites, QueuedMessages, Messa
         $this->queued[] = $message;
 
         return new Envelope($message, $stamps);
+    }
+
+    /**
+     * @param array<string>                                               $projects
+     * @param list<array{provider: string, model: non-empty-string}>      $substitutes
+     * @param array<string, string>                                       $disabled
+     */
+    private static function tiers(array $projects, array $substitutes = [], array $disabled = []): TierResolver
+    {
+        $standard = ['provider' => Provider::ClaudeCode->value, 'model' => 'own', 'substitutes' => $substitutes];
+
+        return new ConfiguredTierResolver(array_fill_keys($projects, ['tiers' => [Tier::Standard->value => $standard]]), $disabled);
     }
 }
