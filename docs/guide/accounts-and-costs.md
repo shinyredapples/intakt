@@ -6,7 +6,7 @@ Intakt's agents run on AI models you pay for. This page explains the kinds of ac
 
 You can give Intakt any mix of these, per AI company, and it treats them as one pool. To see each account once with its state and the roles it serves (Developer or reviewer), open **Team** in the dashboard's menu, or run `php bin/console intakt:team`.
 
-The command also shows, per company, which account the last model call or build started on, when, and why others were left out (at a ceiling, or paused, until when). When none had room, it says when the first gets room again. A last line shows the newest recorded call or build that left an account at its limit, and which took over; a build's old account is named only there.
+The command also shows, for each company, which account the last model call or build started on, when, and why each other account was left out (at a ceiling, or paused, and until when). When no account had room, it names the earliest time one gets room again. A last line shows the newest recorded call or build that moved off an account at its limit, and which account took over.
 
 | Kind | How you pay | What Intakt watches |
 |---|---|---|

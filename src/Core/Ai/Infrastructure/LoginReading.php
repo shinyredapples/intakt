@@ -20,21 +20,22 @@ final readonly class LoginReading
         private ?LeftOutAccount $left,
         public ?DateTimeImmutable $freeAt,
         private bool $isRejected,
+        private bool $isExcluded,
     ) {
     }
 
-    // Never a key seen rejected, and never an account at a ceiling, because only a ranking can say that one is free again; an ended cooldown or hold frees the account, because its end is all that held it.
+    // Never the account the call may not use, never a key seen rejected, and never an account at a ceiling, because only a ranking can say that one is free again; an ended cooldown or hold frees the account, because its end is all that held it.
     public function isOpen(DateTimeImmutable $now): bool
     {
-        return !$this->isRejected && LeftOutCause::CoolingDown === ($this->left->cause ?? LeftOutCause::CoolingDown) && 0 === $this->secondsHeld($now);
+        return !$this->isExcluded && !$this->isRejected && LeftOutCause::CoolingDown === ($this->left->cause ?? LeftOutCause::CoolingDown) && 0 === $this->secondsHeld($now);
     }
 
-    // Null for a key seen rejected that nothing holds into the future, because no wait brings that one back. However far a reset is, because a shorter wait would only be refused again.
+    // Null for the account the call may not use and for a key seen rejected that nothing holds into the future, because no wait brings either back to this call. However far a reset is, because a shorter wait would only be refused again.
     public function secondsToWait(DateTimeImmutable $now): ?int
     {
         $seconds = $this->secondsHeld($now);
 
-        return $this->isRejected && 0 === $seconds ? null : $seconds;
+        return $this->isExcluded || ($this->isRejected && 0 === $seconds) ? null : $seconds;
     }
 
     public function secondsCooling(DateTimeImmutable $now): int
@@ -42,10 +43,10 @@ final readonly class LoginReading
         return $this->secondsTo($this->freeAt, $now);
     }
 
-    // A running cooldown is added by CoolingAccounts. A key seen rejected that nothing holds into the future names no reset, because a time that has passed would stand in the ledger as the earliest reset and end no wait.
+    // A running cooldown is added by CoolingAccounts. A key seen rejected that nothing holds into the future names no reset, because a time that has passed would stand in the ledger as the earliest reset and end no wait. The account the call may not use has an entry only while something holds it, because the ledger must not name a cause that is not there.
     public function leftOutBesideACooldown(DateTimeImmutable $now): ?LeftOutAccount
     {
-        if ($this->isOpen($now)) {
+        if ($this->isOpen($now) || ($this->isExcluded && 0 === $this->secondsHeld($now))) {
             return null;
         }
         if ($this->isRejected && 0 === $this->secondsHeld($now)) {

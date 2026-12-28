@@ -38,6 +38,7 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\RunningReworks;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountState;
+use Intakt\Core\Dashboard\UseCase\ShowTeam\ShowTeamCommand;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamAccount;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamRoster;
 use Intakt\Core\Git\Domain\Mirrors;
@@ -123,6 +124,7 @@ use UnexpectedValueException;
 #[UsesClass(LocalEgressProxy::class)]
 #[UsesClass(ReadingDuringJobRunner::class)]
 #[UsesClass(PinnableClock::class)]
+#[UsesClass(ShowTeamCommand::class)]
 #[UsesClass(LogRecords::class)]
 #[UsesClass(RecordingLogger::class)]
 final class BuildLoginOnSqliteTest extends KernelTestCase
@@ -372,6 +374,34 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
         $this->assertTheBuildEndedAtTheLimitWithItsWorkKept($tester);
         self::assertSame([['picked' => Account::DEFAULT, 'left_out' => []]], $this->recordedPicks());
+    }
+
+    /**
+     * @param array<string, string> $variables
+     * @param list<string>          $leftOut
+     */
+    #[TestWith([[], ['team', Account::DEFAULT]], 'the other account at its ceiling')]
+    #[TestWith([['CLAUDE_CODE_OAUTH_TOKEN_TEAM' => ''], [Account::DEFAULT]], 'no other account with a login')]
+    public function testTheTeamCommandNamesTheLimitedAccountsResetAsTheEarliestAfterABuildEndedAtTheLimit(array $variables, array $leftOut): void
+    {
+        $this->setVariables($variables);
+        $this->limit(self::LOGIN);
+        $this->storeWeeklyUse('team', 95.0, $this->in('+3 days'));
+        $this->scriptAStoppedSessionAndThen('exit 1');
+
+        $tester = $this->build();
+
+        self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT, $this->oneLine($tester->getDisplay()));
+        $pick = $this->payloadsOf(LedgerEventKind::AccountPicked)[1];
+        self::assertIsArray($pick['left_out']);
+        self::assertSame([null, $leftOut], [$pick['picked'], array_column($pick['left_out'], 'account')]);
+        // Read from the row, because the scripted vendor counts its hour from the machine's clock while the session runs.
+        $reset = new DateTimeImmutable(array_last(array_column($pick['left_out'], 'resets_at')));
+        self::assertEqualsWithDelta($this->in('+1 hour')->getTimestamp(), $reset->getTimestamp(), 300);
+        $until = $reset->format('Y-m-d H:i \U\T\C');
+        $line = $this->lastPickOnTheTeamCommand();
+        self::assertStringContainsString(': no account could start, earliest reset '.$until.'; left out: ', $line);
+        self::assertStringEndsWith('claude_code.default (cooling-down until '.$until.')', $line);
     }
 
     public function testTheNextAccountIsToldOfTheStoppedSessionInsideFencesOnly(): void
@@ -850,6 +880,14 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         $tester->execute(['project' => 'acme', 'issue' => (string) $issue, '--remote' => $this->remote->path, '--branch' => 'feat/'.$issue, '--directory' => $this->folder.'/clone-'.$issue, '--image' => 'intakt-job-acme:1']);
 
         return $tester;
+    }
+
+    private function lastPickOnTheTeamCommand(): string
+    {
+        $tester = new CommandTester(new Application(self::$kernel ?? self::bootKernel())->find('intakt:team'));
+        $tester->execute([]);
+
+        return array_find(explode("\n", $tester->getDisplay()), static fn (string $line): bool => str_starts_with($line, 'Last pick for claude_code ')) ?? self::fail($tester->getDisplay());
     }
 
     // Green on main and red on the branch, so the command accepts a rework of it; its commit adds no file, because the scripted sessions are told apart by the file the first one commits.
