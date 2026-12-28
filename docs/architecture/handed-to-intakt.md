@@ -134,7 +134,7 @@ It also covers a head decided before the hand-over published once recognized, an
 
 `FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head, an ordinary head and a free build slot during the wait. `FinalAskReadsTest` covers the two GitHub reads behind it.
 
-Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
+Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, an ask an earlier release left half posted, another account's copy of one, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
 
 `ChangesHandedToIntaktTest`: one `PublishHandedOverChange` per recognized pull request, none for one not handed over, one for a pull request handed over before publications were queued, none when its queued line is in another letter case or the hand-over is of another project.
 
