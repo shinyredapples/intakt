@@ -15,7 +15,7 @@ final readonly class HandOffNoteRecord
     public const string TABLE = 'memory_hand_off_note';
 
     public function __construct(
-        // The key projectKey() makes, or the name as written in a row of the release before, which finds its rows by the name.
+        // The key projectKey() makes, or the name as written in a row of the release before, because that release finds its rows by the name.
         #[ORM\Id]
         #[ORM\Column(length: 255)]
         public string $project,

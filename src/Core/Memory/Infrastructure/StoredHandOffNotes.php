@@ -57,6 +57,15 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         );
     }
 
+    // Asked of the row and not of(), because a dropped note is not read but its run still counts.
+    private function isHeldByALaterRun(HandOffNote $note): bool
+    {
+        return false !== $this->connection->fetchOne(
+            sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND run_number > ?', HandOffNoteRecord::TABLE),
+            [HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
+        );
+    }
+
     // Replaced once more after a conflict, because another run may write the task's row before the insert, and enough, because no run deletes a row of this release; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
     private function added(HandOffNote $note): bool
     {
@@ -71,15 +80,6 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         } catch (UniqueConstraintViolationException) {
             return $this->replaced($note);
         }
-    }
-
-    // Asked of the row and not of(), because a dropped note is not read but its run still counts.
-    private function isHeldByALaterRun(HandOffNote $note): bool
-    {
-        return false !== $this->connection->fetchOne(
-            sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND run_number > ?', HandOffNoteRecord::TABLE),
-            [HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
-        );
     }
 
     // None for a dropped note or a row of another shape, because a build can start without a note but not from one nobody can read.
