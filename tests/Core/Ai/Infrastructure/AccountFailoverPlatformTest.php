@@ -581,6 +581,29 @@ final class AccountFailoverPlatformTest extends TestCase
         }
     }
 
+    // On the whole error, because the judging's failure listener logs what it gets with its message and its chain.
+    public function testACallWhoseEveryAccountFailsWhileSendingCarriesNoTextOfTheProvider(): void
+    {
+        $asked = [];
+        $failing = static function (string $account) use (&$asked): never {
+            $asked[] = $account;
+
+            throw new RuntimeException('bad request with key SENTINEL');
+        };
+
+        $failure = null;
+
+        try {
+            $_ = $this->accounts($this->answering(static fn (): never => $failing('default')), $this->answering(static fn (): never => $failing('team')))->invoke('big', 'Review.');
+        } catch (Throwable $thrown) {
+            $failure = $thrown;
+        }
+
+        self::assertInstanceOf(Throwable::class, $failure);
+        self::assertSame([PlatformRuntimeException::class, 'All platforms failed.', null], [$failure::class, $failure->getMessage(), $failure->getPrevious()]);
+        self::assertSame(['default', 'team'], $asked);
+    }
+
     public function testACallWhoseEveryAccountFailsToReachItsEndpointWhileSendingSaysSoWithoutTheTransportText(): void
     {
         $unreachable = static fn (): never => throw new TransportException('Could not resolve host for "https://localhost/?key=secret".');
