@@ -239,7 +239,7 @@ Once a `merge` head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler
 
 That is the round that sent the head to landing (#6157), so a round that judges the head again before the message is handled changes nothing, whether it approves or merges.
 
-The handler reads the latest decided round of the reviewed head when the landing names no round (a person handed the head over, or the release before queued it), or names a round of another head. The last happens only after a rollback: the release before replaces a queued head and leaves the old round in the row.
+The handler reads the latest decided round of the reviewed head when the landing names no round (a person handed the head over, or the release before queued it or [started its attempt again](merge.md#the-tables) after a rollback), or names a round of another head.
 
 The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
 

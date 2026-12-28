@@ -49,7 +49,7 @@ final readonly class FileBudgetFollowUpHandler
         $this->file($landed, $this->openFindingsOf($round, $judged));
     }
 
-    // The latest round only for a landing that names none (a person handed the head over, or the release before queued it) or names a round of another head, which a queued row the release before updated after a rollback can do. Read through ??, because a message of that release comes back without the property.
+    // The latest round only for a landing that names none (a person handed the head over, or the release before queued it or started its attempt again) or names a round of another head, because the queue tells a head that release replaced after a rollback only by its ready time in whole seconds. Read through ??, because a message of that release comes back without the property.
     private function roundThatSent(ChangeLanded $landed): ?ReviewRound
     {
         $named = $landed->sentByRound ?? null;

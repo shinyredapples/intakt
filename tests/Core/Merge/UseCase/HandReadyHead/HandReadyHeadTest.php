@@ -113,6 +113,20 @@ final class HandReadyHeadTest extends KernelTestCase
         self::assertSame([null], array_column($this->rig->slots()->waiting('alpha'), 'sentByRound'));
     }
 
+    // Replaced and put back by the release before, because after a rollback it writes the head and its time and leaves the round of the first hand-over.
+    public function testAHeadTheReleaseBeforePutBackNamesNoRound(): void
+    {
+        $this->rig->hand('alpha', '9', LandingRig::FIRST);
+        $this->handListed(LandingRig::FIRST, self::ROUND);
+        foreach ([[LandingRig::SECOND, '2026-12-19 10:05:00'], [LandingRig::FIRST, '2026-12-19 10:10:00']] as $replacement) {
+            $this->rig->connection()->executeStatement("UPDATE landing_head SET head = ?, ready_at = ? WHERE change_id = '7'", $replacement);
+        }
+
+        self::assertNull($this->rig->slots()->sentByRoundOf('alpha', '7', LandingRig::FIRST));
+        self::assertSame([null], array_column($this->rig->slots()->waiting('alpha'), 'sentByRound'));
+        self::assertSame([null, null], array_column($this->rig->slots()->boardOf('alpha')[1], 'sentByRound'));
+    }
+
     public function testTwoHeadsReadyAtOnceLandOneAfterTheOtherWithOneHandOffEach(): void
     {
         $this->rig->hand('alpha', '7', LandingRig::FIRST);

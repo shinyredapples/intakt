@@ -151,6 +151,37 @@ final class LandingAttemptsTest extends KernelTestCase
         self::assertNull($this->stored()->sentByRound);
     }
 
+    // Statements of the release before, because after a rollback it starts the attempt again and knows nothing of the round stored beside it.
+    public function testARoundLeftOnAnAttemptTheReleaseBeforeStartedAgainIsNotAnnounced(): void
+    {
+        $this->refusedForTheRound();
+        $this->startedAgainByTheReleaseBefore(2);
+
+        $this->settle(MainStanding::Landed);
+
+        self::assertEquals(new ChangeLanded('alpha', '7', LandingRig::FIRST, $this->rig->clock->now()), array_last($this->rig->dispatched));
+    }
+
+    public function testATurnWithoutARoundDoesNotBringBackTheOneTheReleaseBeforeLeft(): void
+    {
+        $this->refusedForTheRound();
+        $this->startedAgainByTheReleaseBefore(2);
+        $this->sendBy(null);
+
+        self::assertFalse($this->openInTurn(3, 'task'));
+
+        self::assertNull($this->stored()->sentByRound);
+    }
+
+    // The release before also opens the attempt of a job it delivers again, which is still the turn the round sent.
+    public function testTheRoundStaysWhenTheReleaseBeforeOpensTheAttemptOfTheSameTurn(): void
+    {
+        $this->refusedForTheRound();
+        $this->startedAgainByTheReleaseBefore(1);
+
+        self::assertSame(self::ROUND, $this->stored()->sentByRound);
+    }
+
     // Released first, because main can answer after the slot and the queued head are gone, and only the attempt still knows the round then.
     public function testALandingThatSettlesAfterItsHeadLeftTheQueueStillNamesItsRound(): void
     {
@@ -200,6 +231,18 @@ final class LandingAttemptsTest extends KernelTestCase
         }
 
         $this->rig->queue()->handListedHead('alpha', new OpenChange(new ChangeId('7'), new CommitId(LandingRig::FIRST), $this->rig->clock->now()), $round);
+    }
+
+    private function refusedForTheRound(): void
+    {
+        $this->sendBy(self::ROUND);
+        $this->openInTurn(1, 'task');
+        $this->settle(MainStanding::PushRefused);
+    }
+
+    private function startedAgainByTheReleaseBefore(int $turn): void
+    {
+        self::assertSame(1, $this->rig->connection()->executeStatement("UPDATE landing_attempt SET turn = ?, branch = 'task', main_branch = 'main', outcome = NULL, settled_at = NULL", [$turn]));
     }
 
     private function openInTurn(int $turn, string $branch): bool

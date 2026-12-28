@@ -12,8 +12,13 @@ use Doctrine\Migrations\AbstractMigration;
 
 final class Version20261227130000 extends AbstractMigration
 {
-    private const array TABLES = ['landing_head', 'landing_attempt'];
     private const string SENT_BY_ROUND = 'sent_by_round';
+
+    // The column that says which hand-over or turn the round belongs to, because the release before rewrites a row after a rollback and leaves the round behind.
+    private const array ROUND_BELONGS_TO = [
+        'landing_head' => ['sent_by_round_ready_at', 'utc_datetime_immutable'],
+        'landing_attempt' => ['sent_by_round_turn', Types::INTEGER],
+    ];
 
     public function getDescription(): string
     {
@@ -25,15 +30,17 @@ final class Version20261227130000 extends AbstractMigration
     {
         $sentByRound = Column::editor()->setUnquotedName(self::SENT_BY_ROUND)->setTypeName(Types::STRING)->setLength(36)->setNotNull(false)->create();
 
-        foreach (self::TABLES as $table) {
-            $this->alter(new TableDiff($schema->getTable($table), addedColumns: [$sentByRound]));
+        foreach (self::ROUND_BELONGS_TO as $table => [$name, $type]) {
+            $belongsTo = Column::editor()->setUnquotedName($name)->setTypeName($type)->setNotNull(false)->create();
+            $this->alter(new TableDiff($schema->getTable($table), addedColumns: [$sentByRound, $belongsTo]));
         }
     }
 
     public function down(Schema $schema): void
     {
-        foreach (self::TABLES as $table) {
-            $this->alter(new TableDiff($schema->getTable($table), droppedColumns: [$schema->getTable($table)->getColumn(self::SENT_BY_ROUND)]));
+        foreach (self::ROUND_BELONGS_TO as $name => [$belongsTo]) {
+            $table = $schema->getTable($name);
+            $this->alter(new TableDiff($table, droppedColumns: [$table->getColumn(self::SENT_BY_ROUND), $table->getColumn($belongsTo)]));
         }
     }
 

@@ -3255,7 +3255,11 @@ When the hand-over itself fails, for example because the landing queue could not
 
 The review does not send the head back while the hand-over is pending (at most an hour after the publication), while it waits for the landing slot and while it holds it. Landing makes all its usual checks, and refuses the head as `review_changed` when a newer review of the same commit ends with anything but `merge`, also an approval. A head that is left out or refused, or leaves the queue without landing, is sent back as before.
 
-Once such a head lands, Intakt files one follow-up task with every finding still open in the review that sent it to landing. A review of the same commit that ends after the landing changes nothing about the task, also when it approves. For a head you handed over yourself, Intakt reads the newest review of it instead. The task has no label, so nothing is built from it until you add one.
+Once such a head lands, Intakt files one follow-up task with every finding still open in the review that sent it to landing. A review of the same commit that ends after the landing changes nothing about the task, also when it approves.
+
+When the head is reviewed again while it waits to land and that review also ends with `merge`, the task still lists the findings of the first of the two. Read the newer review for anything only it found.
+
+For a head you handed over yourself, Intakt reads the newest review of it instead. The task has no label, so nothing is built from it until you add one.
 
 The dashboard's `/reviews` lists the merge under "Merged at the review budget", as long as the newest review of that commit still ends with `merge`.
 

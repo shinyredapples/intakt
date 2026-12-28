@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\UseCase\FileBudgetFollowUp;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Merge\Infrastructure\AttemptRecords;
@@ -158,7 +159,24 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         self::assertSame([self::OPEN_ON_THE_THIRD_HEAD], $this->filedFindings());
     }
 
-    // The release before replaces a queued head without knowing its round, so after a rollback and a new upgrade the row can still name the round of the head it held.
+    // Round A's push is refused, the install rolls back, round B sends the same head, and the next upgrade finds the attempt still open.
+    public function testAnAttemptTheReleaseBeforeStartedAgainFilesTheFindingsOfTheRoundThatSentItAgain(): void
+    {
+        $this->rig->world->movingMain = static fn (BranchMerge $landing): MainStanding => MainStanding::PushRefused;
+        $this->handedToLandingAtTheBudget();
+        $this->rig->runQueuedJobs();
+        self::assertSame(BudgetOutcome::Merge, $this->budgetOf($this->judgedRoundAt(3, $this->finding(4, Severity::P1, 'Part 4 loses the order.'))));
+        self::assertSame(1, $this->rig->connection()->executeStatement('UPDATE landing_attempt SET turn = 2, outcome = NULL, settled_at = NULL WHERE outcome = ?', [MainStanding::PushRefused->value]));
+
+        $restarted = $this->rig->attempts()->ofTurn('alpha', 2);
+        self::assertNotNull($restarted);
+        $this->rig->slots()->inTurnOf('alpha', fn () => $this->rig->records()->settle($restarted, MainStanding::Landed));
+        $this->handler()($this->announced()[0]);
+
+        self::assertSame([['- [P1] src/Part4.php:3: Part 4 loses the order.']], $this->filedFindings());
+    }
+
+    // The queue tells a replaced head by its ready time, which counts whole seconds, so a head the release before replaced within one could still name the round of the head it held.
     public function testARoundOfAnotherHeadNeverSuppliesTheFindings(): void
     {
         $other = $this->judgedRoundAt(1, $this->finding(1, Severity::P1, 'Part 1 loses the order.'));

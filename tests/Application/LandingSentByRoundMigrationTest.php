@@ -19,9 +19,9 @@ use Psr\Log\NullLogger;
 final class LandingSentByRoundMigrationTest extends KernelTestCase
 {
     // A rollback swaps the image and keeps the database, so the release before must still store its rows on the new schema.
-    #[TestWith(['landing_head'])]
-    #[TestWith(['landing_attempt'])]
-    public function testARowOfTheReleaseBeforeStaysAndNamesNoRound(string $table): void
+    #[TestWith(['landing_head', 'sent_by_round_ready_at'])]
+    #[TestWith(['landing_attempt', 'sent_by_round_turn'])]
+    public function testARowOfTheReleaseBeforeStaysAndNamesNoRound(string $table, string $belongsTo): void
     {
         $connection = $this->landingsOnSqlite();
         $connection->executeStatement(sprintf("INSERT INTO %s (project, head) VALUES ('alpha', 'abc123')", $table));
@@ -29,7 +29,7 @@ final class LandingSentByRoundMigrationTest extends KernelTestCase
         $this->migrate($connection, 'up');
         $connection->executeStatement(sprintf("INSERT INTO %s (project, head) VALUES ('beta', 'def456')", $table));
 
-        self::assertSame([['head' => 'abc123', 'sent_by_round' => null], ['head' => 'def456', 'sent_by_round' => null]], $connection->fetchAllAssociative(sprintf('SELECT head, sent_by_round FROM %s ORDER BY project', $table)));
+        self::assertSame([['head' => 'abc123', 'sent_by_round' => null, $belongsTo => null], ['head' => 'def456', 'sent_by_round' => null, $belongsTo => null]], $connection->fetchAllAssociative(sprintf('SELECT head, sent_by_round, %s FROM %s ORDER BY project', $belongsTo, $table)));
     }
 
     #[TestWith(['landing_head'])]

@@ -19,7 +19,7 @@ final readonly class LandingAttempts
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
 
-    private const string COLUMNS = 'project, change_id, head, main_commit, branch, main_branch, identity, turn, recorded_at, outcome, settled_at, finished_at, task_done_at, branch_decision, sent_by_round';
+    private const string COLUMNS = 'project, change_id, head, main_commit, branch, main_branch, identity, turn, recorded_at, outcome, settled_at, finished_at, task_done_at, branch_decision, sent_by_round, sent_by_round_turn';
 
     private const string KEY = 'project = ? AND change_id = ? AND head = ? AND main_commit = ?';
 
@@ -49,8 +49,8 @@ final readonly class LandingAttempts
         }
 
         $this->connection->executeStatement(
-            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, sent_by_round = ?, outcome = NULL, settled_at = NULL WHERE '.self::KEY,
-            [$attempt->turn, $attempt->recordedAt, $attempt->branch, $attempt->mainBranch, $attempt->sentByRound, ...$this->keyOf($attempt)],
+            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, sent_by_round = ?, sent_by_round_turn = ?, outcome = NULL, settled_at = NULL WHERE '.self::KEY,
+            [$attempt->turn, $attempt->recordedAt, $attempt->branch, $attempt->mainBranch, $attempt->sentByRound, $attempt->sentByRoundTurn, ...$this->keyOf($attempt)],
             [Types::INTEGER, self::UTC_INSTANT],
         );
 
@@ -124,6 +124,7 @@ final readonly class LandingAttempts
                 'turn' => $attempt->turn,
                 'recorded_at' => $attempt->recordedAt,
                 'sent_by_round' => $attempt->sentByRound,
+                'sent_by_round_turn' => $attempt->sentByRoundTurn,
             ],
             ['turn' => Types::INTEGER, 'recorded_at' => self::UTC_INSTANT],
         );
@@ -142,8 +143,8 @@ final readonly class LandingAttempts
     {
         $isNewTurn = $known->turn !== $attempt->turn;
         $this->connection->executeStatement(
-            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, sent_by_round = ? WHERE '.self::KEY,
-            [$attempt->turn, $isNewTurn ? $attempt->recordedAt : $known->recordedAt, $attempt->branch, $attempt->mainBranch, $attempt->sentByRound ?? $known->sentByRound, ...$this->keyOf($attempt)],
+            'UPDATE landing_attempt SET turn = ?, recorded_at = ?, branch = ?, main_branch = ?, sent_by_round = ?, sent_by_round_turn = ? WHERE '.self::KEY,
+            [$attempt->turn, $isNewTurn ? $attempt->recordedAt : $known->recordedAt, $attempt->branch, $attempt->mainBranch, $attempt->sentByRound ?? $known->sentByRound, $attempt->sentByRoundTurn, ...$this->keyOf($attempt)],
             [Types::INTEGER, self::UTC_INSTANT],
         );
 
@@ -180,8 +181,17 @@ final readonly class LandingAttempts
             $this->instant($row['finished_at']),
             $this->instant($row['task_done_at']),
             null === $row['branch_decision'] ? null : LandedBranchDecision::from($this->text($row['branch_decision'])),
-            null === $row['sent_by_round'] ? null : $this->text($row['sent_by_round']),
+            $this->roundOfTheTurn($row),
         );
+    }
+
+    // Null when the round was stored in another turn, because only the release before moves the turn of an open attempt without it, and that round did not send the push.
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function roundOfTheTurn(array $row): ?string
+    {
+        return null === $row['sent_by_round'] || $row['sent_by_round_turn'] !== $row['turn'] ? null : $this->text($row['sent_by_round']);
     }
 
     private function text(mixed $value): string

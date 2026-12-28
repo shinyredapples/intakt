@@ -37,6 +37,8 @@ A new turn on an open attempt also renews `recorded_at` and queues one more fini
 
 Migration `Version20261227130000` adds `sent_by_round` to `landing_head` and `landing_attempt` (#6157): the id of the review round that sent the head. It is null when a person handed the head over, and in rows of the release before.
 
+After a rollback, the release before replaces a queued head or starts an attempt again and leaves the old round in the row. So the round counts only beside the value it was stored with: `sent_by_round_ready_at` must equal the queued head's `ready_at`, and `sent_by_round_turn` the attempt's `turn`. Otherwise the row reads as one without a round.
+
 `AttemptRecords::open()` copies it from the queued head, because the queue forgets the head before a late answer of the push. An attempt that starts again takes the round of its new turn, or none. One still open takes it too, but keeps its own when the new turn has none, because the earlier push may still arrive.
 
 `Infrastructure\LandingSlots::take()` updates only a free row. Only the winner receives a turn. `free()` checks the change and any supplied head. `freeTurn()` matches a single turn, protecting later takes of the same head from stale jobs and checks.
@@ -313,7 +315,7 @@ It hands over the merge of a sent-back head in a later turn, before and after th
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
-For the round behind a landing (#6157), `HandReadyHeadTest` hands a head over again and replaces it, and `LandingAttemptsTest` follows the round through new turns and a landing that settles after the head left the queue. `FileBudgetFollowUpTest` judges the landed head again before its follow-up task is filed.
+For the round behind a landing (#6157), `HandReadyHeadTest` hands a head over again and replaces it, and `LandingAttemptsTest` follows the round through new turns and a landing that settles after the head left the queue. Both also write rows as the release before does after a rollback. `FileBudgetFollowUpTest` judges the landed head again before its follow-up task is filed, and lets the release before start a refused attempt again for a later round.
 
 `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it. It also protects the merge, makes it unreadable, and changes the task and the pull request during the last protected-path check.
 
