@@ -156,9 +156,10 @@ final class MismatchedReviewProxy implements CliCallSites, CodexLoginState, Queu
         return new Envelope($message, $stamps);
     }
 
+    // The first provider is the tier's own and the rest are its substitutes, because the configuration lists them in that order.
     /**
      * @param array<string>            $projects
-     * @param non-empty-list<Provider> $providers the own one, then its substitutes
+     * @param non-empty-list<Provider> $providers
      * @param array<string, string>    $disabled
      */
     private static function tiers(array $projects, array $providers, array $disabled = []): TierResolver

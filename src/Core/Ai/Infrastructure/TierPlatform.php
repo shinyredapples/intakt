@@ -188,7 +188,7 @@ final readonly class TierPlatform implements TierInvoker
     }
 
     /**
-     * @param non-empty-list<ResolvedModel>                  $models
+     * @param non-empty-list<ResolvedModel>                   $models
      * @param Closure(?PlatformInterface, ResolvedModel): int $firstWait
      *
      * @throws EveryProviderOut
