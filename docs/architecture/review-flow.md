@@ -1367,6 +1367,10 @@ Once the head's standing decision is an approval, given before or after the ask 
 
 A decision without an ask counts only once a review of that head is published as `pending`, so an answer on a replacement head never uses the review of the head before.
 
+A later review that ended without a judgment (it failed for good or passed its wait ceiling, `UnjudgedRounds::endedUnjudged()`) no longer keeps an asked or answered head in review. The newest decided round of the listed head then gives the status, open owner findings and red CI included, when it was published as `pending` (`ReviewRounds::judgedPublicationAt()`).
+
+The head stays `InReview` while any later round of the change can still be judged, when it was neither asked about nor answered, and when that round was published as `success` or `failure`. `ofRound()` still takes the newest round's id.
+
 For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
 
 In the next watcher pass, `OwnerApprovedHeads` records the owner's newest decision on the listed head under the publication lock and only then writes the label, so the label and the card move on in that pass without a new head. Red CI and open owner findings still come first.
@@ -1385,7 +1389,7 @@ The ledger keeps a line's time to the second, so only append order tells a red l
 
 So a newer pending line or queued round, even in the same second, replaces the red one, a failed boot replaces nothing, and a red line from before the round opened does not count, even in the same second.
 
-Without a parked question at the listed head, every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`. So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
+Without a parked question at the listed head, every other round, whether queued, running, complete, or decided but not yet published, is `ReviewStatus::InReview`, except one that ended without a judgment on [an asked head](#the-status-of-a-protected-head). So is a decided round with `published_at` set but no status that counts: one published before migration `Version20261212110000`, or one the release before published again after a rollback (in a later second or in the same one).
 
 Like an unpublished round, its card is then placed by the judge's call (Done), as before this change, until its next publication records the status. This is a one-time upgrade transition.
 
@@ -1418,6 +1422,8 @@ In the same test, a refused write, a skipped publication, a local branch, a fail
 The same test covers parked questions (#5178): one on the listed head waits before the first judged round and over red CI, one of a first build, another head, pull request 70, another project or an unlisted pull request does not, and clearing it, a replacement head or a replacement naming no head or another head ends the wait while a same-head replacement keeps it.
 
 The same test covers a protected ask at the listed head (waiting on you, with the builder once the owner sent the head back and approved once they approve it later, an earlier release's approval that settles only its own round and head, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
+
+It also covers a later round that stalled on the head: red CI and open owner findings of an asked head, and in review for a head not asked about, a replacement head, and a head published as `success` or `failure`. `FinalAskTest` covers the label and the status of an asked and an approved head behind a failed, a stalled and a still open later round.
 
 The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
 

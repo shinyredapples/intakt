@@ -2336,6 +2336,8 @@ A protected head waits on you until your decision on it is read: the watcher pas
 
 Until Intakt asks, because CI, a running review or a conflict with main still holds the protected head, the label stays `status:in-review` and the card is not in Waiting on you.
 
+A later review of a version you were asked about moves it back to `status:in-review` only while that review can still give a verdict. Once it failed for good or ran out of time, the version waits on you again, or shows the answer you gave.
+
 Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your approval of that version, given before or after the review, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
 While a pull request lands, the merge of main Intakt pushes to it is no newer version: the label and the card stay as they were.
@@ -2586,7 +2588,7 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
-A later review of the head that failed for good, or ran out of time, no longer counts as running.
+A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you, unless one of its reviewers asked for changes: then it is `error` with "Intakt could not review this head."
 
 Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
 

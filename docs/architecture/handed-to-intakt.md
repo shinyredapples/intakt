@@ -62,7 +62,11 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 
 `FinalAskReadiness::stepOf()` decides readiness. No later round of the head holds the request (read again after the forge answered, so a review that started meanwhile does), CI on exactly this head succeeded, and `HeadConflicts::mergesIntoMain()` says that the open pull request stands at this head, goes into the default branch and merges. An answer the forge does not give counts as not ready.
 
-`LaterRounds::holdOn()` reads the later rounds. One holds the request only while it can still be judged. One whose judging is recorded as failed (`FailedVerdictSteps::isRecorded()`), or that is past its wait ceiling (`RoundStalls::pastItsWaitCeiling()`), has ended. It holds nothing, unless one of its reviewers asked for changes: then the head is `outvoted`.
+`LaterRounds::holdOn()` reads the later rounds. One holds the request only while it can still be judged. One whose judging is recorded as failed (`FailedVerdictSteps::isRecorded()`), or that is past its wait ceiling (`RoundStalls::pastItsWaitCeiling()`), has ended (`DecideRound/UnjudgedRounds::endedUnjudged()`). It holds nothing, unless one of its reviewers asked for changes: then the head is `outvoted`.
+
+Such a round can also fail after the request. Its `error`, `Intakt could not review this head.`, is then not written, because it would replace the waiting status for good (`OwnerAsks::outlastFailureOf()`, read under the change's publication lock). Only the label is reconciled. With a reviewer that asked for changes the `error` is written, and so is the withdrawal of a round marked stale.
+
+The label and the card follow the same rule ([Review flow](review-flow.md#the-status-of-a-protected-head)).
 
 The owner's answer is read from the ledger again after the forge answered, so one given during those reads makes the head `answered` and nothing is posted. No lock covers the time from these last looks to the post. A review or an answer that starts in it counts like one that comes after the request, and leaves at most one request that was not needed.
 
@@ -140,7 +144,7 @@ It also covers a head decided before the hand-over published once recognized, an
 
 `FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head and an ordinary head.
 
-It also covers a later review that failed, stalled or ended with an objection, a head replaced right after the forge reads, a secret in a protected file name of a deferred head, and the build slot that the head's task held and the wait leaves free. `FinalAskReadsTest` covers the two GitHub reads behind it.
+It also covers a later review that failed (before or after the request), stalled or ended with an objection, with the status each leaves, a head replaced right after the forge reads, a secret in a protected file name of a deferred head, and the build slot that the head's task held and the wait leaves free. `FinalAskReadsTest` covers the two GitHub reads behind it.
 
 Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, an ask an earlier release left half posted, another account's copy of one, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
 
