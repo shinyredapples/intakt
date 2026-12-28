@@ -49,6 +49,7 @@ use Intakt\Core\Review\Domain\RoundState;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\LandedChange;
 use Intakt\Core\Review\Infrastructure\LandedChanges;
+use Intakt\Core\Review\Infrastructure\LandedRepository;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
@@ -56,6 +57,7 @@ use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpAttempt;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHandOvers;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHistory;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpReview;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpTasks;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\GivenUpCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
@@ -69,12 +71,14 @@ use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Plugin\Notifier\Contract\Notice;
 use Intakt\Plugin\Notifier\Contract\NoticeKind;
 use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Job\MismatchedReviewProxy;
@@ -917,6 +921,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
             new CatchUpReview($rounds, new LandedChanges($mirrors, $this->clones ?? $container->get(HeadClones::class), $this->fixture->log), $jobs, $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
             $rounds,
             $this->fixture->recordingLedger(),
+            new CatchUpTasks(new DueCatchUps($ledger, $payloads), new LandedRepository(new WatchedRepositories([])), self::createStub(WorkSource::class), $this->fixture->recordingLedger(), $this->fixture->clock, $this->fixture->log),
             new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($this->notices, $this->phone, $this->locks, $this->fixture->log)),
         );
     }

@@ -144,6 +144,17 @@ final class GitHubTaskPartsTest extends TestCase
         self::assertSame([true, false, false], [$parts->isFiledPart(ScriptedIssueTracker::PROJECT, $number), $parts->isFiledPart(ScriptedIssueTracker::PROJECT, $number + 1), $parts->isFiledPart('other', $number)]);
     }
 
+    public function testAFollowUpTaskFiledTheSameWayIsFiledOnceButIsNoFiledPart(): void
+    {
+        $tracker = new ScriptedIssueTracker();
+        $marker = PartIssue::FOLLOW_UP_OPENS.'abc -->';
+
+        $number = $this->fileOnce($tracker, $marker);
+
+        self::assertSame([$number, 1], [$this->fileOnce($tracker, $marker), count($tracker->filed())]);
+        self::assertFalse($tracker->parts()->isFiledPart(ScriptedIssueTracker::PROJECT, $number));
+    }
+
     public function testAPartNumberKeptForOneRepositoryIsNotAFiledPartAfterTheProjectIsRemappedToAnother(): void
     {
         $tracker = new ScriptedIssueTracker();

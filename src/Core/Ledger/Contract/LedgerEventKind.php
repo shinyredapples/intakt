@@ -15,6 +15,7 @@ enum LedgerEventKind: string
     case CatchUpDue = 'catch_up_due';
     case CatchUpEnded = 'catch_up_ended';
     case CatchUpRunRequested = 'catch_up_run_requested';
+    case CatchUpTaskSettled = 'catch_up_task_settled';
     case StreamingFellBack = 'streaming_fell_back';
     case JudgeDone = 'judge_done';
     case UsageRecorded = 'usage_recorded';
