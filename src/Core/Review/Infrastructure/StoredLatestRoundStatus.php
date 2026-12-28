@@ -12,6 +12,7 @@ use Intakt\Core\Review\Contract\LatestRoundStatus;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\RoundState;
+use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
@@ -33,6 +34,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         private ListedHeads $listed,
         private ParkedQuestions $questions,
         private LandingBoards $landing,
+        private UnjudgedRounds $unjudged,
     ) {
     }
 
@@ -65,10 +67,32 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return ReviewStatus::WaitingOnYou;
         }
 
-        if (RoundState::Judged !== $latest['state']) {
-            return ReviewStatus::InReview;
+        $deciding = RoundState::Judged === $latest['state'] ? $latest : $this->askedRoundBehindEndedOnes($project, $change);
+
+        return null === $deciding ? ReviewStatus::InReview : $this->statusOfJudged($project, $change, $deciding);
+    }
+
+    // The round whose approval waits for the owner or was answered, because a later round that ended unjudged will never say anything of the head, while one that can still be judged may. Null for a head neither asked about nor answered, which stays in review.
+    /**
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}|null
+     */
+    private function askedRoundBehindEndedOnes(string $project, string $change): ?array
+    {
+        $head = $this->listedHeadOf($project, $change);
+        $judged = null === $head ? null : $this->rounds->judgedPublicationAt($project, $change, new CommitId($head));
+
+        if (null === $head || null === $judged || HeadStatus::Pending !== $judged['published'] || !$this->ownerStateOn($project, $change, $head) instanceof ProtectedAskState) {
+            return null;
         }
 
+        return array_all($judged['unjudgedAfter'], fn (array $later): bool => $this->unjudged->endedUnjudged($later['id'], $later['state'])) ? $judged : null;
+    }
+
+    /**
+     * @param array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool} $latest
+     */
+    private function statusOfJudged(string $project, string $change, array $latest): ReviewStatus
+    {
         // Whatever status the forge took and whichever round is the latest, because a split approval publishes success beside an owner-only finding, a request for changes beside one still needs the owner's word before the head can merge (#4872), and a head listed again brings its open findings back over the round and the red CI of the head listed between. The listing and the ledger are read only for a change one of whose publications left owner findings open, so ownerWait() adds no listing read for a card without open owner findings.
         $waiting = $latest['ownerFindingsLeftOpen'] ? $this->ownerWait($project, $change) : null;
 

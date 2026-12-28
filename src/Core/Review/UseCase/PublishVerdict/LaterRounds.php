@@ -4,10 +4,8 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
-use Intakt\Core\Review\Contract\RoundStalls;
 use Intakt\Core\Review\Domain\ReviewRound;
-use Intakt\Core\Review\Domain\RoundState;
-use Intakt\Core\Review\UseCase\DecideRound\FailedVerdictSteps;
+use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 
 // What the later rounds of an approved head say about asking the owner, because an earlier approval does not speak for every review of the head: docs/architecture/handed-to-intakt.md
@@ -15,8 +13,7 @@ final readonly class LaterRounds
 {
     public function __construct(
         private ReviewRounds $rounds,
-        private FailedVerdictSteps $failedJudgings,
-        private RoundStalls $stalls,
+        private UnjudgedRounds $unjudged,
         private VerdictForTheLoop $verdicts,
     ) {
     }
@@ -47,11 +44,8 @@ final readonly class LaterRounds
         return array_slice($ofHead, 0, array_find_key($ofHead, static fn (ReviewRound $other): bool => $other->id()->equals($round->id())));
     }
 
-    // Given up on, as every other door gives up on such a round, because waiting for its judgment would keep the owner from ever being asked.
     private function endedUnjudged(ReviewRound $round): bool
     {
-        $id = $round->id()->toRfc4122();
-
-        return RoundState::Judged !== $round->state() && ($this->stalls->pastItsWaitCeiling($id) || $this->failedJudgings->isRecorded($id));
+        return $this->unjudged->endedUnjudged($round->id(), $round->state());
     }
 }

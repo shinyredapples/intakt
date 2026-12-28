@@ -27,6 +27,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
+use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
@@ -88,6 +89,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(OwnerAskText::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(LaterRounds::class)]
+#[CoversClass(UnjudgedRounds::class)]
 #[CoversClass(PublishVerdictHandler::class)]
 #[CoversClass(RecoverVerdictPublication::class)]
 #[CoversClass(ReviewRounds::class)]
@@ -272,6 +274,12 @@ final class FinalAskTest extends KernelTestCase
 
         self::assertSame([self::DEFERRED, self::UNREVIEWED, self::WAITS], $this->descriptions());
         self::assertSame([1, [[$first, 'protected_paths']]], [$this->askComments(), $this->ownerAsks()]);
+        // By the newest round's id too, because the board asks for that one.
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::WaitingOnYou], [$this->shownStatus(), $this->fixture->latestStatus()->ofRound('alpha', self::PULL, $second)]);
+
+        $this->ownerDecides(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-20T10:10:00+00:00'));
+
+        self::assertSame(ReviewStatus::Approved, $this->shownStatus());
     }
 
     // Two reviewers and the judge have an hour each, so the round started at the fixture's clock is given up on after three.
@@ -283,12 +291,30 @@ final class FinalAskTest extends KernelTestCase
 
         $this->fixture->clock->sleep(3 * 3600 - 1);
         $this->passAfterMinutes(5);
-        $before = $this->askComments();
+        $before = [$this->askComments(), $this->shownStatus()];
         $this->fixture->clock->sleep(1);
         $this->passAfterMinutes(10);
 
-        self::assertSame([0, 1, [self::DEFERRED, self::WAITS]], [$before, $this->askComments(), $this->descriptions()]);
+        self::assertSame([[0, ReviewStatus::InReview], 1, [self::DEFERRED, self::WAITS]], [$before, $this->askComments(), $this->descriptions()]);
         self::assertSame([[$first, 'protected_paths']], $this->ownerAsks());
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->shownStatus());
+
+        $this->ownerDecides(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-20T10:20:00+00:00'));
+
+        self::assertSame(ReviewStatus::Approved, $this->shownStatus());
+    }
+
+    public function testAnAskedHeadIsInReviewWhileALaterReviewCanStillBeJudged(): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $third = $this->reviewedRound(new VerdictPerRole());
+
+        $this->failJudgingOf($third);
+        $whileTheSecondWaits = $this->shownStatus();
+        $this->failJudgingOf($second);
+
+        self::assertSame([ReviewStatus::InReview, ReviewStatus::WaitingOnYou], [$whileTheSecondWaits, $this->shownStatus()]);
     }
 
     public function testALaterReviewThatEndedWithAReviewerAskingForChangesLeavesTheHeadOutvoted(): void
@@ -301,7 +327,7 @@ final class FinalAskTest extends KernelTestCase
         $this->passAfterMinutes(5);
         $this->passAfterMinutes(120);
 
-        self::assertSame([[self::DEFERRED, self::UNREVIEWED, self::OUTVOTED], 0, []], [$this->descriptions(), $this->askComments(), $this->ownerAsks()]);
+        self::assertSame([[self::DEFERRED, self::UNREVIEWED, self::OUTVOTED], 0, [], ReviewStatus::InReview], [$this->descriptions(), $this->askComments(), $this->ownerAsks(), $this->shownStatus()]);
 
         $this->publish($this->approvedRound());
 

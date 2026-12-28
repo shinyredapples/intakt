@@ -8,12 +8,10 @@ use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
-use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskText;
-use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
@@ -55,7 +53,7 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
     public function asks(RoundFixture $fixture, ProtectedHeads $protected, ?Ledger $askLedger = null): OwnerAsks
     {
         $ledger = $fixture->ledger();
-        $later = new LaterRounds($fixture->transactions(), $fixture->noFailedJudgings(), new StoredRoundStalls($fixture->entities, $fixture->clock, new UpperWait()), $fixture->verdictsForTheLoop());
+        $later = new LaterRounds($fixture->transactions(), $fixture->unjudgedRounds(), $fixture->verdictsForTheLoop());
 
         return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), new OwnerAskText(), $askLedger ?? $ledger);
     }
