@@ -2107,7 +2107,11 @@ On the same head, the next watcher pass withdraws the round's review (`Intakt wi
 
 The "Open P2 findings" section that Intakt itself writes into the description ([reviewer-for-loop mode](#reviewer-for-loop-mode)) does not cause a new review of the same head: the approval stays. This holds while the description is exactly as Intakt left it. If you edit the title, the text around the section or the text between its markers, the approval is withdrawn as above. Taking the whole section out again, so that the text is the one the reviewers read, withdraws nothing.
 
-When the watcher finds this section while Intakt is still publishing the review, it decides nothing yet and looks again about a minute later.
+The same holds for a section that an earlier review of the same head writes. This happens when a pull request goes back to a commit Intakt reviewed before, the new review of it fails, and the earlier approval then asks you: it puts its own section back, the new review is not withdrawn, and the status goes on saying that the head waits for you.
+
+Only a section Intakt writes after the watcher read the text for the newest review counts. If you paste back a section from before that, even unchanged, it is an edit and the approval is withdrawn.
+
+When the watcher finds such a section while Intakt is still publishing the review that wrote it, it decides nothing yet and looks again about a minute later.
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
@@ -2688,7 +2692,11 @@ Before its own command, every job checks that what it was told it can do works: 
 
 The proxy comes from its own image, which belongs to the release. Intakt builds it on the machine that runs Docker when the first job needs it, and again after an update that changes it ([how](../architecture/job-containers.md#the-proxy-image)). That job starts a few minutes later. You build nothing.
 
-The build downloads from Docker Hub and Debian's mirrors. When it fails, the job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
+The build downloads from Docker Hub and Debian's mirrors. When it fails, a build or check job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
+
+Reviews that run in a container wait instead. While the image is missing, no round with such a reviewer starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and such a queued reviewer is asked again after a minute. A round whose reviewers all run without a container starts as usual. A background worker builds the image meanwhile. Start a refused review again yourself.
+
+The board then shows **Reviews in containers wait** with the same command and a button that copies it. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed. The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command.
 
 Every image is named `intakt-egress-proxy:<digest>`. Images of earlier releases, and one you built by hand before as `intakt-egress-proxy`, stay on the engine unused; remove them with `docker rmi`.
 
@@ -4025,11 +4033,15 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 
 <a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
 
-The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost.
+The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
 
 With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
+
+After a rejected login Intakt tries no other account in that run, also when the account had just taken over from one at its limit.
+
+If the build then fails and the run had already pushed commits, the failure says so: `the build stopped at a usage limit of the account it ran on and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch`. The commits stay on the branch, and the next run goes on from them.
 
 A build can send Claude several requests at once, and the answers can arrive out of order. A reached limit or a rejected login counts until Claude answers a request that the build sent after it. A late answer to an earlier request does not clear it.
 

@@ -132,6 +132,24 @@ final class ConfiguredCliCallSitesTest extends TestCase
         self::assertSame([], $sites->of('alpha', Tier::Light));
     }
 
+    public function testAnApiTiersReviewersGoToAJobOnceACliAnswersThem(): void
+    {
+        self::assertTrue($this->sites('docker', ['light' => 'anthropic'])->sendsReviewersToAJob('alpha', Tier::Light));
+    }
+
+    public function testNoReviewerGoesToAJobWithoutASupportedEngine(): void
+    {
+        self::assertFalse($this->sites(null, [])->sendsReviewersToAJob('alpha', Tier::Light));
+        self::assertFalse($this->sites('podman', [])->sendsReviewersToAJob('alpha', Tier::Light));
+    }
+
+    public function testATierOnlyTheProcessUsesSendsNoReviewerToAJob(): void
+    {
+        $sites = new ConfiguredCliCallSites($this->resolver(self::tiers(['light' => 'claude_code'])), new ConfiguredPanels([], []), new ContainerEngine('docker'));
+
+        self::assertFalse($sites->sendsReviewersToAJob('alpha', Tier::Light));
+    }
+
     /**
      * @return list<string>
      */

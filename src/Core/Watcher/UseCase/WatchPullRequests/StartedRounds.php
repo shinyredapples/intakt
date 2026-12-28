@@ -159,6 +159,14 @@ final readonly class StartedRounds
         return $this->isStarted($this->roundAt($project, $change));
     }
 
+    // Whether an admitted start would queue a round now, without dropping a refused retry, because only the start itself decides that under the change's held publications.
+    public function startsAfresh(string $project, OpenChange $change): bool
+    {
+        $stored = $this->roundAt($project, $change);
+
+        return !$this->isStarted($stored) && !$this->isKeptByItsVerdict($stored);
+    }
+
     // None for a head whose round already started, because that round took its review lane entry; none for a head no longer pending, because a listing may have closed its pull request after this tick read it.
     /**
      * @param Closure(): void $offer
@@ -249,20 +257,23 @@ final readonly class StartedRounds
     // Decided again inside the start, which for an admitted head runs while the change's publications are held, because a verdict published since the retry was asked must keep its round, also when the head moved away and returned since; the ask is then dropped, so the head is not asked again. A verdict withdrawn since keeps the ask, because the failed boot that withdrew it promised another one, and dropping the ask would leave the head without a review.
     private function retryRefused(?StartedRound $stored): bool
     {
-        if (true !== $stored?->retryWasRequested()) {
-            return false;
-        }
-
-        if (true === $this->retries?->verdictAt($stored->project(), $stored->change(), new CommitId($stored->head()))->leavesAnAskedRetryOpen()) {
+        if (!$this->isKeptByItsVerdict($stored)) {
             return false;
         }
 
         // Kept on a withdrawn round, because its row is replaceable without the ask and its promised boot stays owed in the ledger, so only the ask makes the next start read the verdict again.
-        if (!$stored->withdrawalWasRequested()) {
-            $this->dropRetry($stored);
-        }
+        $this->update($stored, ['retryRequested' => false], ['withdrawalRequested' => false]);
 
         return true;
+    }
+
+    /**
+     * @phpstan-assert-if-true StartedRound $stored
+     */
+    private function isKeptByItsVerdict(?StartedRound $stored): bool
+    {
+        return true === $stored?->retryWasRequested()
+            && true !== $this->retries?->verdictAt($stored->project(), $stored->change(), new CommitId($stored->head()))->leavesAnAskedRetryOpen();
     }
 
     // A lost connection ends the transaction and DBAL reconnects in autocommit, so the record and the end of the wait would be written for real and the discarded round's head would never be due again.

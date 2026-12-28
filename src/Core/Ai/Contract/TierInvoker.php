@@ -18,6 +18,14 @@ interface TierInvoker
      */
     public function answering(string $project, Tier $tier, ?string $except = null): ResolvedModel;
 
+    // For a look that starts no call, so it records no refused start and logs no switch: the model answering() would give now, or, while none is free, every model whose provider only waits, because any of them may be the one that answers then. A tier without substitutes always gives its own.
+    /**
+     * @return list<ResolvedModel>
+     *
+     * @throws TierResolutionFailure
+     */
+    public function couldAnswer(string $project, Tier $tier): array;
+
     // Zero when a call of the model can go out at once; read with the router provider it pins, so a 429 that cooled only the pin is waited for like a cooled account. Never over $except, an account key, because a call with an AccountChoice may not go there; the longest cooldown when no other account is left.
     public function secondsUntilFree(ResolvedModel $model, ?string $except = null): int;
 

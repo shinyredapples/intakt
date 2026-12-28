@@ -28,4 +28,9 @@ final readonly class ReviewJobOnlyCallSites implements CliCallSites
 
         return array_values(array_filter($sites, static fn (CliCallSite $site): bool => CliCallLocation::InProcess !== $site->location));
     }
+
+    public function sendsReviewersToAJob(string $project, Tier $tier): bool
+    {
+        return $this->wired->sendsReviewersToAJob($project, $tier);
+    }
 }

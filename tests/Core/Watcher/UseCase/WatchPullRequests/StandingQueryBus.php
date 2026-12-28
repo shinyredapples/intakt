@@ -14,6 +14,8 @@ use Intakt\Core\Review\Contract\HeadIdentity;
 use Intakt\Core\Review\Contract\IdentityAtHead;
 use Intakt\Core\Review\Contract\MainCommit;
 use Intakt\Core\Review\Contract\ReviewTerms;
+use Intakt\Core\Review\Contract\ReviewTokensOnHead;
+use Intakt\Core\Review\Contract\RoundsOnHead;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictsOfRound;
@@ -66,6 +68,7 @@ final class StandingQueryBus implements MessageBusInterface
             $message instanceof MainCommit => $this->mainCommit(),
             $message instanceof BootHarness => $this->mainBoot,
             $message instanceof BootHarnessAtMain => $this->bootHead($message),
+            $message instanceof RoundsOnHead => new ReviewTokensOnHead([]),
             default => $this->verdictsOf($message),
         };
 

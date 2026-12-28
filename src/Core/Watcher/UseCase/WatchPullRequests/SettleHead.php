@@ -31,14 +31,19 @@ final readonly class SettleHead
         $decision = $this->bootedIfGreen($project, $decision, $admitted);
         // Before a round can start, because a start that is refused leaves the head waiting for a reviewer and no longer for main.
         $this->starts->noteWaitForMain($decision, $admitted);
-        // One task for the whole settling, so the stale check and the round start see the same title read.
+        // One task for the moved-head check and the round start, so both see the same title read.
         $task = $project->taskAt($decision->change);
 
         if ($decision->startsRound()) {
             // Before the start, because a round withdrawn for a rewritten text no longer keeps its head started.
             $this->stale->noteRewrittenText($project, $decision->change, $task);
+            // Not admitted while the head's round stays, because that round still needs the records of its writes, and a round that became replaceable only after this look would start on a text read before they were deleted; the next tick then starts it.
+            $fresh = $this->starts->startsAfresh($project, $decision->change) ? $admitted : null;
+            if ($fresh instanceof AdmittedReviewHead) {
+                $task = $this->stale->readForAFreshRound($project, $decision->change, $task);
+            }
             $this->stale->noteMovedHead($project, $decision->change, $task);
-            $this->starts->admittedAs($admitted)->startFor($project, $decision, $task);
+            $this->starts->admittedAs($fresh)->startFor($project, $decision, $task);
 
             return;
         }

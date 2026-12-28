@@ -58,6 +58,7 @@ final readonly class ReviewWithReviewerHandler
         private Connectivity $connectivity,
         private StartGuard $guard,
         private StartGateWait $wait,
+        private ReviewProxyWait $proxyWait,
         private JobReviews $jobs,
         private HeadCheckOfRound $checks,
         private ScopedReReviews $reReviews,
@@ -99,6 +100,11 @@ final readonly class ReviewWithReviewerHandler
             return;
         }
 
+        // Before the lease too, because a reviewer that waits for the image has started no attempt.
+        if ($this->proxyWait->holdsBack($command)) {
+            return;
+        }
+
         $this->substitutes->waitForTheOthers($command->reviewerId);
 
         $reviewer = BriefLocked::raisedByTaking(fn (): RoundReviewer => $this->leases->take($command->reviewerId, $delivery?->getId()));
@@ -107,18 +113,7 @@ final readonly class ReviewWithReviewerHandler
         // Running means this worker holds it now; a finished one still tries to complete the round, because the worker that finished it may have stopped before it did.
         if (ReviewerState::Running === $reviewer->state()) {
             $this->progress->publishStartOf($reviewer);
-
-            try {
-                $this->review($reviewer);
-            } catch (BriefLocked $locked) {
-                // Not republished here, because the read could meet the same lock, and its exception would hide the one that sends the message back with its count; the next start publishes the progress again.
-                throw $locked;
-                // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
-            } catch (Throwable $handedBack) {
-                $this->progress->publishLatest($roundId);
-
-                throw $handedBack;
-            }
+            $this->reviewRepublishingAFailure($reviewer);
         }
 
         $this->rounds->completeWhenEveryReviewerIsIn($roundId);
@@ -135,6 +130,24 @@ final readonly class ReviewWithReviewerHandler
             lane: ReviewLane::ofRole($reviewer->roleName()),
             catchUp: $run,
         );
+    }
+
+    /**
+     * @throws Throwable
+     */
+    private function reviewRepublishingAFailure(RoundReviewer $reviewer): void
+    {
+        try {
+            $this->review($reviewer);
+        } catch (BriefLocked $locked) {
+            // Not republished here, because the read could meet the same lock, and its exception would hide the one that sends the message back with its count; the next start publishes the progress again.
+            throw $locked;
+            // Boundary: republishes the stored round and rethrows, because a review that throws may have handed its reviewer back and lowered the started count, or failed while storing its verdict, failure or block and left the reviewer running.
+        } catch (Throwable $handedBack) {
+            $this->progress->publishLatest($reviewer->round()->id());
+
+            throw $handedBack;
+        }
     }
 
     /**

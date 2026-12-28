@@ -157,7 +157,8 @@ a.card.needs:hover, .card.needs.is-hover { filter: brightness(.98); }
 
 /* Banners; a compact one, and below 761 px every one, is the phone banner (one line that opens). A media query cannot add the class, so the phone rules repeat the compact ones. */
 .banner { display: flex; align-items: center; gap: var(--s12); margin-bottom: var(--s12); padding: var(--s12) var(--s16); border-radius: var(--r-card); background: var(--tint); }
-.banner p { flex: 1; margin: 0; }
+/* Broken anywhere, because an image's digest is longer than a phone is wide. */
+.banner p { flex: 1; min-width: 0; margin: 0; overflow-wrap: anywhere; }
 .banner.broken .i, .banner.broken strong { color: var(--red); }
 .banner-toggle {
   display: none; align-items: center; gap: var(--s8); width: 100%; min-height: 44px; padding: 0 var(--s12);

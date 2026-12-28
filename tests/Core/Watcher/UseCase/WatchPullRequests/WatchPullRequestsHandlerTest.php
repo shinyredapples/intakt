@@ -209,6 +209,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Job\ReadyReviewProxy;
 use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainToHold;
@@ -3499,6 +3500,27 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['round-2', false], [$this->roundOfTheGreenHead()->roundId(), $this->roundOfTheGreenHead()->retryWasRequested()]);
     }
 
+    // Asked between the look at the round and its start, because the start would otherwise replace a round whose writes were kept as Intakt's own.
+    public function testARetryAskedWhileItsHeadIsBeingSettledStartsARoundOnlyOnTheNextTick(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
+        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        new PendingHeads($this->entities, $this->clock)->enqueue('alpha', [RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z')]);
+        $this->network->whenAsked = function (): void {
+            $this->network->whenAsked = null;
+            $this->startedRounds()->requestRetry($this->roundOfTheGreenHead());
+        };
+
+        $this->tick();
+        self::assertNotInstanceOf(Closure::class, $this->network->whenAsked);
+        self::assertSame([1, true, 1], [count($this->commands->started), $this->roundOfTheGreenHead()->retryWasRequested(), $this->entities->getRepository(PendingHead::class)->count([])]);
+
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+        self::assertSame([2, 'round-2'], [count($this->commands->started), $this->roundOfTheGreenHead()->roundId()]);
+    }
+
     public function testAHeadThatOwesAWithdrawalBootsWithoutAnAdmission(): void
     {
         $this->failToWithdrawOnARefusedHead();
@@ -4923,7 +4945,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $admission = $this->admission ?? $this->reviewLaneAdmission();
-        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), $logger), $slots);
+        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), $logger), $slots, new ReadyReviewProxy());
         // Main's boot and canary lines go to ledgers of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
