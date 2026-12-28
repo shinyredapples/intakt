@@ -183,6 +183,7 @@ final class BuildConversationAtTheOutputLimitTest extends TestCase
             new BuildJobObserver($fake->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule($fake->clock),
             new RejectedBuildLogin(new NoCooldowns(), new NullLogger()),
+            \Intakt\Tests\Core\Build\CliHosts::ALL,
         );
     }
 

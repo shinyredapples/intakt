@@ -5,12 +5,10 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Closure;
-use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
-use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
@@ -22,6 +20,7 @@ use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\RegressionEvidence;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildCli;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -427,12 +426,7 @@ final readonly class BuildTask
         $provider = $this->builds->providerFor($request->project, $choice->tier);
         $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), $run->rework, TaskKind::fromLabels($labels));
 
-        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run), $this->loginFor($provider));
-    }
-
-    private function loginFor(Provider $provider): AccountLogin
-    {
-        return Provider::Codex === $provider ? $this->logins->codex() : $this->logins->claudeCode();
+        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run), BuildCli::loginFrom($this->logins, $provider));
     }
 
     // Cleared once a later build job built, because the question an earlier one asked no longer says where the task stands.

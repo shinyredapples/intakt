@@ -43,7 +43,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             return $this->scripted->run($spec, $watcher);
         }
 
-        // The script names the CLI it starts in its last argument, and Claude Code's by none.
+        // Read from the last argument, because the script is told which CLI to start there and nothing for Claude Code.
         $name = Provider::Codex->value === array_last([...$spec->command]) ? 'codex' : 'claude';
         $script = $this->cli.'/'.$name;
 

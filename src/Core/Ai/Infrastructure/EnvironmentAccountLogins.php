@@ -93,11 +93,6 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         return new LoginPick($provider, $allowed, $this->cooldowns, $this->ranking, $this->clock)->account();
     }
 
-    private function codexLoginOf(Account $account, #[SensitiveParameter] string $file): AccountLogin
-    {
-        return new AccountLogin($account, $file, CodexLogin::fromJson($file)->signIn());
-    }
-
     // Only the accounts a call in the app's own process could use, because an enabled account without its kept login has no credential (ConfiguredAccountCredentials).
     /**
      * @return array<string, Account>
@@ -107,6 +102,11 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         $usable = array_filter($this->enabled->of(Provider::Codex), fn (Account $account): bool => $this->codexLogins->hasLogin($account->name));
 
         return array_column(array_map(static fn (Account $account): array => [$account->name, $account], $usable), 1, 0);
+    }
+
+    private function codexLoginOf(Account $account, #[SensitiveParameter] string $file): AccountLogin
+    {
+        return new AccountLogin($account, $file, CodexLogin::fromJson($file)->signIn());
     }
 
     // A refused refresh takes the account out as AccountPlatform does for the same refusal in the app's own process, so the next pick skips it.

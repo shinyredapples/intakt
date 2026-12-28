@@ -2761,6 +2761,33 @@ final class BuildScriptTest extends TestCase
         self::assertStringEndsWith("the login gateway has no pass\n", $this->outputFile('build.log'));
     }
 
+    public function testCodexWithoutALoginGatewayEndsTheJobBeforeTheCliRuns(): void
+    {
+        $this->givenTheCodexCli('touch "$RECORD/ran"');
+        $this->gateway = ['', '', 'codex'];
+
+        $run = $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(RunBuildJob::NO_GATEWAY_PASS, $run->getExitCode());
+        self::assertFileDoesNotExist($this->history->folder.'/ran');
+        self::assertStringEndsWith("codex has no login gateway\n", $this->outputFile('build.log'));
+    }
+
+    public function testCodexGetsTheGatewayItsPassAndAHomeWithoutALoginWhateverTheImageSets(): void
+    {
+        $this->givenTheCodexCli('printf "%s\n" "$INTAKT_GATEWAY_PASS" "${CODEX_HOME##*/}" "$NO_PROXY" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$RECORD/environment"; ls -A "$CODEX_HOME" > "$RECORD/home"; printf "%s\n" "$@" > "$RECORD/arguments"');
+        $this->gateway = ['http://egress-proxy:3129', 'the-pass', 'codex'];
+        $this->image = ['CODEX_HOME' => '/home/of-the-image', 'NO_PROXY' => 'localhost'];
+
+        $run = $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame("the-pass\ncodex-home\nlocalhost,egress-proxy\nunset\n", (string) file_get_contents($this->history->folder.'/environment'));
+        self::assertSame('', (string) file_get_contents($this->history->folder.'/home'));
+        self::assertStringContainsString("model_providers.intakt.base_url=\"http://egress-proxy:3129/backend-api/codex\"\n", (string) file_get_contents($this->history->folder.'/arguments'));
+        self::assertStringContainsString('no usage is handed back', $this->outputFile('build.log'));
+    }
+
     public function testABuildWithoutALoginLeavesTheCliTheLoginOfTheImage(): void
     {
         $this->givenTheCli('printf "%s\n" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$RECORD/environment"');
@@ -2793,6 +2820,12 @@ final class BuildScriptTest extends TestCase
     {
         file_put_contents($this->bin.'/claude', "#!/bin/sh\n".$script."\n");
         chmod($this->bin.'/claude', 0o755);
+    }
+
+    private function givenTheCodexCli(string $script): void
+    {
+        file_put_contents($this->bin.'/codex', "#!/bin/sh\n".$script."\n");
+        chmod($this->bin.'/codex', 0o755);
     }
 
     /**

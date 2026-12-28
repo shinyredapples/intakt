@@ -139,7 +139,7 @@ final readonly class TeamRoster
         return $tiers;
     }
 
-    // Only a vendor whose CLI the build job runs, as ChooseBuildModel refuses any other provider.
+    // From the build's own list, because a second one here could show a Developer as running where ChooseBuildModel refuses it.
     private function buildRuntimeFor(Provider $provider): BuildRuntime
     {
         return in_array($provider, BuildProviders::ALL, true) ? BuildRuntime::Runs : BuildRuntime::CannotRun;

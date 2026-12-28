@@ -11,6 +11,8 @@ final readonly class BuildServices
 
     public const string SPLIT_LINES = 'intakt.build.split_lines';
 
+    public const string CLI_HOSTS = 'intakt.build.cli_hosts';
+
     public const string SLOTS = 'intakt.build.slots';
 
     public const string CLONES_DIRECTORY = 'intakt.build.clones_directory';

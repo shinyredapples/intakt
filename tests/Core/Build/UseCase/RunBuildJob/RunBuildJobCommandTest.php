@@ -402,6 +402,7 @@ final class RunBuildJobCommandTest extends TestCase
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
             new RejectedBuildLogin(new NoCooldowns(), new NullLogger()),
+            \Intakt\Tests\Core\Build\CliHosts::ALL,
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([

@@ -126,6 +126,9 @@ final readonly class RunBuildJob
         private BuildJobObserver $observer,
         private BuildStopRule $stopRule,
         private RejectedBuildLogin $rejectedLogin,
+        /** @var array<string, string> */
+        #[Autowire(param: BuildServices::CLI_HOSTS)]
+        private array $cliHosts,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -166,7 +169,7 @@ final readonly class RunBuildJob
 
     private function ran(BuildJob $job): BuildJobOutcome
     {
-        $cli = BuildCli::signedIn($this->modelFor($job->project, $job->tier), $job->login);
+        $cli = BuildCli::signedIn($this->modelFor($job->project, $job->tier), $job->login, $this->cliHosts);
         $login = $cli->login;
         $clone = new JobInput($this->folder($job->clone), self::CLONE);
         // The command and the builder's check are taken before the prompt file exists, so a script that cannot be read leaves no prompt behind.

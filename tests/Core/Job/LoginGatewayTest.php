@@ -76,8 +76,35 @@ final class LoginGatewayTest extends TestCase
     #[TestWith(['POST //other.example/v1/messages'], 'another host in the path')]
     #[TestWith(['POST http://other.example/v1/messages'], 'an address of another host')]
     #[TestWith(['OPTIONS *'], 'no path')]
+    #[TestWith(['POST /backend-api/codex/responses'], 'the request of the other vendor\'s CLI')]
     public function testAnyOtherOperationIsRefusedAlsoWithThePassAndNeverReachesTheVendor(string $request): void
     {
+        $answer = $this->answerTo($request, self::SIGNED_IN);
+
+        $this->assertRefused(403, 'the gateway does not forward this operation', $answer);
+    }
+
+    public function testACodexRequestIsSignedInAsTheAccountOfTheLoginWhateverTheJobNames(): void
+    {
+        $this->startTheGatewayForCodex();
+
+        $answer = $this->answerTo('POST /backend-api/codex/responses', self::SIGNED_IN, 'ChatGPT-Account-ID: another-account', 'Cookie: session=1', 'OpenAI-Organization: other', 'OpenAI-Project: other');
+
+        self::assertStringStartsWith("HTTP/1.1 200 OK\r\n", $answer);
+        [$request] = $this->vendorRequests();
+        self::assertSame(['Bearer '.self::LOGIN, 'dummy-account'], [$request['headers']['authorization'] ?? null, $request['headers']['chatgpt-account-id'] ?? null]);
+        self::assertSame([], array_intersect(['cookie', 'openai-organization', 'openai-project'], array_keys($request['headers'])));
+    }
+
+    #[TestWith(['GET /backend-api/codex/responses'], 'a read')]
+    #[TestWith(['GET /backend-api/codex/models'], 'the list of models')]
+    #[TestWith(['POST /backend-api/codex/responses/compact'], 'a compaction')]
+    #[TestWith(['GET /backend-api/wham/usage'], 'the usage of the account')]
+    #[TestWith(['POST /v1/messages'], 'the request of the other vendor\'s CLI')]
+    public function testACodexGatewayForwardsNoOtherOperation(string $request): void
+    {
+        $this->startTheGatewayForCodex();
+
         $answer = $this->answerTo($request, self::SIGNED_IN);
 
         $this->assertRefused(403, 'the gateway does not forward this operation', $answer);
@@ -410,19 +437,35 @@ final class LoginGatewayTest extends TestCase
         }
 
         $this->folder = sys_get_temp_dir().'/intakt-login-gateway-'.bin2hex(random_bytes(6));
-        $this->proxy = LocalEgressProxy::start($this->folder, [
-            'INTAKT_EGRESS_SQUID_CONF' => 'http_access deny all',
-            'INTAKT_EGRESS_LOGIN_PORT' => '3129',
-            'INTAKT_EGRESS_LOGIN_UPSTREAM' => 'https://api.vendor.example',
-            'INTAKT_EGRESS_LOGIN_PASS' => self::PASS,
-            'INTAKT_EGRESS_LOGIN_TOKEN' => self::LOGIN,
-        ]);
+        $this->proxy = $this->startProxy([]);
     }
 
     protected function tearDown(): void
     {
         $this->proxy->stop();
         new Filesystem()->remove([$this->folder, $this->folder.LocalEgressProxy::LIMITS]);
+    }
+
+    private function startTheGatewayForCodex(): void
+    {
+        $this->proxy->stop();
+        new Filesystem()->remove($this->folder);
+        $this->proxy = $this->startProxy(['INTAKT_EGRESS_LOGIN_ACCOUNT' => 'dummy-account']);
+    }
+
+    /**
+     * @param array<string, string> $more
+     */
+    private function startProxy(array $more): LocalEgressProxy
+    {
+        return LocalEgressProxy::start($this->folder, [
+            'INTAKT_EGRESS_SQUID_CONF' => 'http_access deny all',
+            'INTAKT_EGRESS_LOGIN_PORT' => '3129',
+            'INTAKT_EGRESS_LOGIN_UPSTREAM' => 'https://api.vendor.example',
+            'INTAKT_EGRESS_LOGIN_PASS' => self::PASS,
+            'INTAKT_EGRESS_LOGIN_TOKEN' => self::LOGIN,
+            ...$more,
+        ]);
     }
 
     /**

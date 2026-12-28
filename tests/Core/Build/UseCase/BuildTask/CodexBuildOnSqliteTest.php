@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
@@ -200,7 +201,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
 
     public function testALoginTheProxyCannotSignInWithAloneStartsNoJob(): void
     {
-        $this->keepTheLogin(Account::DEFAULT, gmdate('Y-m-d\TH:i:s\Z'), accountId: null);
+        $this->keepTheLogin(Account::DEFAULT, accountId: null);
         new Filesystem()->remove($this->folder.'/codex/logins/team');
         $this->scriptCodex('commit "feat: build task 42"');
 
@@ -268,60 +269,6 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $this->containers->restoreTheSharedCache();
     }
 
-    private static function compiledContainers(): CompiledContainers
-    {
-        return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'codex-build');
-    }
-
-    // In a folder of the test, because the install's own var/codex holds real logins.
-    private function useKeptLoginsOfTheTest(): void
-    {
-        $clock = self::getContainer()->get(ClockInterface::class);
-        self::assertInstanceOf(ClockInterface::class, $clock);
-        $this->tokenEndpoint = new MockHttpClient();
-        self::getContainer()->set(CodexLogins::class, new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($this->tokenEndpoint, $clock), new LockFactory(new InMemoryStore())));
-        $this->keepTheLogin(Account::DEFAULT, gmdate('Y-m-d\TH:i:s\Z'));
-        $this->keepTheLogin('team', gmdate('Y-m-d\TH:i:s\Z'));
-    }
-
-    private function keepTheLogin(string $account, string $lastRefresh, ?string $accountId = 'dummy-account'): void
-    {
-        $tokens = ['id_token' => $this->token('id'), 'access_token' => $this->token('access'), 'refresh_token' => $this->token('refresh'), ...(null === $accountId ? [] : ['account_id' => $accountId])];
-        new Filesystem()->dumpFile($this->folder.'/codex/logins/'.$account.'/auth.json', json_encode(['OPENAI_API_KEY' => null, 'tokens' => $tokens, 'last_refresh' => $lastRefresh], JSON_THROW_ON_ERROR));
-    }
-
-    // No known shape, so only the comparison can find one, never the secret scan.
-    private function token(string $name): string
-    {
-        return 'dummy codex '.$name.' value '.$this->nonce;
-    }
-
-    /**
-     * @param array<string, string> $variables
-     */
-    private function setVariables(array $variables): void
-    {
-        foreach ($variables as $name => $value) {
-            $this->saved[$name] ??= [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
-            $_SERVER[$name] = $_ENV[$name] = $value;
-        }
-    }
-
-    // Names only the kinds of places that hold the value, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
-    private function searchFor(string $name, string $value): string
-    {
-        $pattern = substr($value, 0, -1).'['.substr($value, -1).']';
-
-        return <<<SH
-            {
-                env | grep -q -e '{$pattern}' && echo 'own environment'
-                grep -a -l -e '{$pattern}' /proc/[0-9]*/environ 2> /dev/null | grep -q . && echo 'environment of a process'
-                grep -a -l -e '{$pattern}' /proc/[0-9]*/cmdline 2> /dev/null | grep -q . && echo 'command line of a process'
-                grep -r -q -e '{$pattern}' "\$CODEX_HOME" "\$HOME" . 2> /dev/null && echo 'a file the job can read'
-            } > '{$this->folder}/cli/holders-of-{$name}'
-            SH;
-    }
-
     // `ask` sends one request as the CLI does, to the address and with the pass it was configured with, and forges another account, which the gateway must replace.
     private function scriptCodex(string ...$session): void
     {
@@ -350,33 +297,9 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         return $tester;
     }
 
-    private function given(string $file): string
-    {
-        return new Filesystem()->readFile($this->folder.'/cli/'.$file);
-    }
-
-    /**
-     * @return array{method: mixed, path: mixed, headers: array<mixed>}
-     */
-    private function vendorRequest(): array
-    {
-        $lines = array_values(array_filter(explode("\n", $this->given('vendor-requests'))));
-        self::assertCount(1, $lines);
-        $request = json_decode($lines[0], true, flags: JSON_THROW_ON_ERROR);
-        self::assertIsArray($request);
-        self::assertIsArray($request['headers'] ?? null);
-
-        return ['method' => $request['method'] ?? null, 'path' => $request['path'] ?? null, 'headers' => $request['headers']];
-    }
-
     private function onTheRemote(string ...$arguments): string
     {
         return trim(new Process(['git', ...array_values($arguments)], $this->remote->path)->mustRun()->getOutput());
-    }
-
-    private function oneLine(string $display): string
-    {
-        return (string) preg_replace('/[\s\[\]!]+(?:ERROR)?\s*/', ' ', $display);
     }
 
     /**
@@ -388,5 +311,87 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(Ledger::class, $ledger);
 
         return array_map(static fn (RecordedEvent $row): ?string => PayloadFields::of($row)->text($field), [...$ledger->readOfKind($kind)]);
+    }
+
+    private function given(string $file): string
+    {
+        return new Filesystem()->readFile($this->folder.'/cli/'.$file);
+    }
+
+    // Names only the kinds of places that hold the value, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
+    private function searchFor(string $name, string $value): string
+    {
+        $pattern = substr($value, 0, -1).'['.substr($value, -1).']';
+
+        return <<<SH
+            {
+                env | grep -q -e '{$pattern}' && echo 'own environment'
+                grep -a -l -e '{$pattern}' /proc/[0-9]*/environ 2> /dev/null | grep -q . && echo 'environment of a process'
+                grep -a -l -e '{$pattern}' /proc/[0-9]*/cmdline 2> /dev/null | grep -q . && echo 'command line of a process'
+                grep -r -q -e '{$pattern}' "\$CODEX_HOME" "\$HOME" . 2> /dev/null && echo 'a file the job can read'
+            } > '{$this->folder}/cli/holders-of-{$name}'
+            SH;
+    }
+
+    // No known shape, so only the comparison can find one, never the secret scan.
+    private function token(string $name): string
+    {
+        return 'dummy codex '.$name.' value '.$this->nonce;
+    }
+
+    /**
+     * @return array{method: mixed, path: mixed, headers: array<mixed>}
+     */
+    private function vendorRequest(): array
+    {
+        $lines = array_values(array_filter(explode("\n", $this->given('vendor-requests')), static fn (string $line): bool => '' !== $line));
+        self::assertCount(1, $lines);
+        $request = json_decode($lines[0], true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($request);
+        self::assertIsArray($request['headers'] ?? null);
+
+        return ['method' => $request['method'] ?? null, 'path' => $request['path'] ?? null, 'headers' => $request['headers']];
+    }
+
+    private function oneLine(string $display): string
+    {
+        return (string) preg_replace('/[\s\[\]!]+(?:ERROR)?\s*/', ' ', $display);
+    }
+
+    // Refreshed just now unless a moment is given, because a login that is due would ask the token endpoint.
+    private function keepTheLogin(string $account, ?string $lastRefresh = null, ?string $accountId = 'dummy-account'): void
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $lastRefresh ??= $clock->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+        $tokens = ['id_token' => $this->token('id'), 'access_token' => $this->token('access'), 'refresh_token' => $this->token('refresh'), ...(null === $accountId ? [] : ['account_id' => $accountId])];
+        new Filesystem()->dumpFile($this->folder.'/codex/logins/'.$account.'/auth.json', json_encode(['OPENAI_API_KEY' => null, 'tokens' => $tokens, 'last_refresh' => $lastRefresh], JSON_THROW_ON_ERROR));
+    }
+
+    private static function compiledContainers(): CompiledContainers
+    {
+        return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'codex-build');
+    }
+
+    /**
+     * @param array<string, string> $variables
+     */
+    private function setVariables(array $variables): void
+    {
+        foreach ($variables as $name => $value) {
+            $this->saved[$name] ??= [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
+    }
+
+    // In a folder of the test, because the install's own var/codex holds real logins.
+    private function useKeptLoginsOfTheTest(): void
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $this->tokenEndpoint = new MockHttpClient();
+        self::getContainer()->set(CodexLogins::class, new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($this->tokenEndpoint, $clock), new LockFactory(new InMemoryStore())));
+        $this->keepTheLogin(Account::DEFAULT);
+        $this->keepTheLogin('team');
     }
 }
