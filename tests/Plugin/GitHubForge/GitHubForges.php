@@ -16,6 +16,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PublishedStatuses;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictsWhileOpen;
 use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
@@ -34,7 +35,13 @@ final readonly class GitHubForges
         private LockFactory $locks = new LockFactory(new InMemoryStore()),
         private GitHubAppSetting $app = new GitHubAppSetting(self::APP_ID, new NullLogger()),
         private WatchedRepositories $repositories = new WatchedRepositories([]),
+        private ?StoredOpenFindingsWrites $ownWrites = null,
     ) {
+    }
+
+    public function recordingOwnWritesIn(StoredOpenFindingsWrites $ownWrites): self
+    {
+        return clone($this, ['ownWrites' => $ownWrites]);
     }
 
     public function watching(WatchedRepositories $repositories): self
@@ -68,7 +75,7 @@ final readonly class GitHubForges
             new PublishedStatuses(new PartIssueCalls($calls, $checked, new NextLinks())),
             new VerdictLocks($this->locks),
             $this->app,
-            new PullRequestOpenFindings($calls, $checked),
+            new PullRequestOpenFindings($calls, $checked, $this->ownWrites ?? OpenFindingsWriteTable::inMemory($this->locks)),
             new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
             $this->repositories,
         );

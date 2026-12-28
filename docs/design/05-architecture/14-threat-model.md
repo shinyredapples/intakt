@@ -438,7 +438,9 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   **Accepted window:** GitHub cannot update a pull request body conditionally. Intakt takes its installation token before it reads the body, so no token refresh falls between the read and the write, reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This remaining window is accepted by decision (#4609).
 
-  After a push, the second read leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
+  After a push, the read after the `PATCH` leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
+
+  The section Intakt wrote does not withdraw the approval it belongs to (#6155). The markers prove nothing, since a person can write between them: the approval stays only when the whole description matches Intakt's own record of its write byte for byte. The watcher counts the record only once the publication has ended, so a copy a person inserts just before the write does not pass for Intakt's. Every other edit on the same head withdraws it.
 
 ## Writing project memory
 
