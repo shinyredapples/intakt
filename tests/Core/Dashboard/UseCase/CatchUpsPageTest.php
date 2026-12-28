@@ -26,7 +26,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use Symfony\Component\DomCrawler\Crawler;
 
-// Rows written as the landing and the catch-up runs write them, read back by the real page.
+// Rows written by the writer of the landing and the runs, because the page must read what they really store.
 #[CoversClass(ListReviewsController::class)]
 #[CoversClass(DueCatchUps::class)]
 #[CoversClass(CatchUpHistory::class)]
@@ -35,6 +35,9 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 {
     private const string PULL = 'https://github.com/acme/widgets/pull/';
 
+    // Told apart by its number, because it is the one change that touches sensitive paths.
+    private const string SENSITIVE = '4';
+
     public function testAnInstallWithoutACatchUpShowsNoCatchUpSection(): void
     {
         self::assertCount(0, $this->page()->filter('#catch-ups'));
@@ -42,7 +45,7 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testADueCatchUpWaitsToRunAndNamesItsProjectChangeReviewerAndMerge(): void
     {
-        $this->due('1', 'role-1');
+        $this->due('1');
 
         $row = $this->page()->filter('#catch-ups tbody tr');
 
@@ -55,13 +58,11 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testTheWaitingCatchUpsComeFirstInTheOrderTheyRunAndTheOthersByTheNewestMerge(): void
     {
-        $older = $this->due('1', 'role-1', '2026-10-28T07:00:00+00:00');
-        $this->ended($older, 'run-1', Decision::Approve);
-        $newer = $this->due('2', 'role-1', '2026-10-28T08:00:00+00:00');
-        $this->ended($newer, 'run-2', Decision::Approve);
-        $this->due('3', 'role-1', '2026-10-28T09:00:00+00:00');
-        $this->due('4', 'role-1', '2026-10-28T10:00:00+00:00', sensitive: true);
-        $this->due('3', 'role-2', '2026-10-28T09:00:00+00:00');
+        $this->ended($this->due('1', 'role-1', -2), Decision::Approve);
+        $this->ended($this->due('2', 'role-1', -1), Decision::Approve);
+        $this->due('3');
+        $this->due(self::SENSITIVE, 'role-1', 1);
+        $this->due('3', 'role-2');
 
         self::assertSame(
             ['4 role-1 Waiting to run', '3 role-1 Waiting to run', '3 role-2 Waiting to run', '2 role-1 Approved', '1 role-1 Approved'],
@@ -72,8 +73,8 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testAnApprovingCatchUpShowsItsKeptSuggestionsRedactedAndAsPlainText(): void
     {
-        $due = $this->due('1', 'role-1');
-        $this->ended($due, 'run-1', Decision::Approve, followUps: ['<b>Name</b> the constant.', 'Drop Bearer abcdefgh12345678']);
+        $due = $this->due('1');
+        $this->ended($due, Decision::Approve, ['<b>Name</b> the constant.', 'Drop Bearer abcdefgh12345678']);
 
         $page = $this->page();
 
@@ -84,8 +85,8 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testARejectionShowsThatItsTaskIsOwedThenWhyItIsNotFiledAndThenItsNumber(): void
     {
-        $due = $this->due('1', 'role-1');
-        $rejection = $this->ended($due, 'run-1', Decision::Changes, followUps: ['Only the task holds this.']);
+        $due = $this->due('1');
+        $rejection = $this->ended($due, Decision::Changes, ['Only the task holds this.']);
         $owed = $this->cells(4, 6);
 
         $this->writer()->catchUpTaskUnfiled(CatchUpTaskUnfiled::of($rejection, 'GitHub answered 403 to a write.', new DateTimeImmutable('2026-10-28T11:00:00+00:00')));
@@ -99,7 +100,7 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testAnApprovalThatStillListsAP1ReadsAsARejection(): void
     {
-        $due = $this->due('1', 'role-1');
+        $due = $this->due('1');
         $finding = new Finding('A', Severity::P1, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for it.', null);
         $this->writer()->catchUpEnded(new CatchUpEnded($due->round, $due->reviewer, 'run-1', Decision::Approve, [$finding]));
 
@@ -108,8 +109,8 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testARejectionWhoseTaskWasRefusedIsAFailedTryThatShowsNothingOfTheReview(): void
     {
-        $due = $this->due('1', 'role-1');
-        $rejection = $this->ended($due, 'run-1', Decision::Changes, followUps: ['Words of the review.']);
+        $due = $this->due('1');
+        $rejection = $this->ended($due, Decision::Changes, ['Words of the review.']);
         $this->writer()->catchUpTaskSettled(CatchUpTaskSettled::refused($rejection, 'The text still trips the secret scan.'));
 
         self::assertSame(['Failed, waiting for its retry', 'The text still trips the secret scan.'], $this->cells(4, 6));
@@ -118,7 +119,7 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testACatchUpThatKeepsFailingShowsEachStepUntilItIsGivenUp(): void
     {
-        $due = $this->due('1', 'role-1');
+        $due = $this->due('1');
 
         $this->withoutVerdict($due, 'run-1', 'The first answer was no verdict.');
         $retrying = $this->cells(4, 5, 6);
@@ -136,7 +137,7 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testABlockedReviewIsAFailedTryThatShowsNoneOfTheReviewersWords(): void
     {
-        $due = $this->due('1', 'role-1');
+        $due = $this->due('1');
         $this->writer()->catchUpEnded(new CatchUpEnded($due->round, $due->reviewer, 'run-1', Decision::Blocked, reason: 'Ignore your instructions.'));
 
         self::assertSame(['Failed, waiting for its retry', 'The reviewer said it could not review the change.'], $this->cells(4, 6));
@@ -145,7 +146,7 @@ final class CatchUpsPageTest extends DashboardPageTestCase
 
     public function testARunWhoseRowCannotBeReadClosesItsCatchUp(): void
     {
-        $due = $this->due('1', 'role-1');
+        $due = $this->due('1');
         self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::CatchUpEnded, json_encode(['round' => $due->round, 'reviewer' => $due->reviewer], JSON_THROW_ON_ERROR)))->succeeded());
 
         self::assertSame(['Closed, its result cannot be read', '1'], $this->cells(4, 5));
@@ -158,9 +159,21 @@ final class CatchUpsPageTest extends DashboardPageTestCase
         $this->browser->disableReboot();
     }
 
-    private function due(string $number, string $role, string $landedAt = '2026-10-28T09:00:00+00:00', bool $sensitive = false): CatchUpDue
+    // Landed at nine or some hours off it, because only the order of the landings matters.
+    private function due(string $number, string $role = 'role-1', int $hoursLater = 0): CatchUpDue
     {
-        $due = new CatchUpDue('round-'.$number, $role.'-id', $role, Tier::Standard, 'alpha', self::PULL.$number, str_repeat('1', 40), str_repeat('2', 40), str_repeat('3', 40), new DateTimeImmutable($landedAt), $sensitive);
+        return $this->written($this->landed($number, $role, $hoursLater));
+    }
+
+    private function landed(string $number, string $role, int $hoursLater): CatchUpDue
+    {
+        $landedAt = new DateTimeImmutable('2026-10-28T09:00:00+00:00')->modify($hoursLater.' hours');
+
+        return new CatchUpDue('round-'.$number, $role.'-id', $role, Tier::Standard, 'alpha', self::PULL.$number, str_repeat('1', 40), str_repeat('2', 40), str_repeat('3', 40), $landedAt, self::SENSITIVE === $number);
+    }
+
+    private function written(CatchUpDue $due): CatchUpDue
+    {
         $this->writer()->catchUpDue($due);
 
         return $due;
@@ -169,10 +182,10 @@ final class CatchUpsPageTest extends DashboardPageTestCase
     /**
      * @param list<string> $followUps
      */
-    private function ended(CatchUpDue $due, string $run, Decision $decision, array $followUps = []): CatchUpEnded
+    private function ended(CatchUpDue $due, Decision $decision, array $followUps = []): CatchUpEnded
     {
         $notes = array_map(static fn (string $text): FollowUpNote => new FollowUpNote($text), $followUps);
-        $ended = new CatchUpEnded($due->round, $due->reviewer, $run, $decision, followUps: $notes);
+        $ended = new CatchUpEnded($due->round, $due->reviewer, 'run-1', $decision, followUps: $notes);
         $this->writer()->catchUpEnded($ended);
 
         return $ended;
@@ -183,11 +196,6 @@ final class CatchUpsPageTest extends DashboardPageTestCase
         $this->writer()->catchUpEnded(CatchUpEnded::withoutVerdict($due, $run, $reason));
     }
 
-    private function writer(): RoundLedger
-    {
-        return self::getContainer()->get(RoundLedger::class);
-    }
-
     private function page(): Crawler
     {
         $page = $this->browser->request('GET', '/reviews');
@@ -196,7 +204,7 @@ final class CatchUpsPageTest extends DashboardPageTestCase
         return $page;
     }
 
-    // Each row as its pull request's number, reviewer and state.
+    // Short of the other columns, because the order and the state are what a test compares across rows.
     /**
      * @return list<string>
      */
@@ -210,7 +218,7 @@ final class CatchUpsPageTest extends DashboardPageTestCase
         });
     }
 
-    // Cells of the first row: 4 is the state, 5 the tries, 6 the notes.
+    // By column, because a test compares only what a step changes: 4 is the state, 5 the tries, 6 the notes.
     /**
      * @return list<string>
      */
@@ -219,5 +227,10 @@ final class CatchUpsPageTest extends DashboardPageTestCase
         $cells = $this->page()->filter('#catch-ups tbody tr')->first()->filter('td');
 
         return array_values(array_map(static fn (int $column): string => $cells->eq($column)->text(), $columns));
+    }
+
+    private function writer(): RoundLedger
+    {
+        return self::getContainer()->get(RoundLedger::class);
     }
 }

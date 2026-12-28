@@ -1400,7 +1400,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         }
     }
 
-    // Each row of the catch-up table as its state, tries and notes.
+    // Only state, tries and notes, because the other columns name what differs from run to run.
     /**
      * @return list<string>
      */
