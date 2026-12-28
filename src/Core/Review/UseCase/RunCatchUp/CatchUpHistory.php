@@ -54,9 +54,9 @@ final readonly class CatchUpHistory
         return null;
     }
 
-    // Also of a rejection settled since, because a worker may have died before the notice and the next try filed the task.
+    // The newest of each run, also of a rejection settled since, because a worker may have died before the notice and the next try filed the task.
     /**
-     * @return array<CatchUpTaskUnfiled> the newest of each run
+     * @return array<CatchUpTaskUnfiled>
      */
     public function recordedFailuresToFile(): array
     {
