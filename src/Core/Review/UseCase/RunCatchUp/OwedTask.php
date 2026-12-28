@@ -10,7 +10,6 @@ use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpTaskUnfiled;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The task of a rejection on record that is neither filed nor refused.
 #[Exclude]
 final readonly class OwedTask
 {

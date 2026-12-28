@@ -84,6 +84,11 @@ final readonly class CatchUpHistory
         return $run->decision instanceof Decision && Decision::Changes === new ChangeDecision()->published($run->decision, $run->findings);
     }
 
+    private function settledTaskOf(CatchUpEnded $run): ?CatchUpTaskSettled
+    {
+        return array_find($this->settledTasks, static fn (CatchUpTaskSettled $settled): bool => $settled->run === $run->run);
+    }
+
     private function lastFailureToFile(CatchUpEnded $run): ?CatchUpTaskUnfiled
     {
         return array_last(array_filter($this->unfiledTasks, static fn (CatchUpTaskUnfiled $unfiled): bool => $unfiled->run === $run->run));
@@ -109,10 +114,5 @@ final readonly class CatchUpHistory
     private function isAnswered(): bool
     {
         return in_array($this->lastRun()?->run, $this->answeredRuns, true);
-    }
-
-    private function settledTaskOf(CatchUpEnded $run): ?CatchUpTaskSettled
-    {
-        return array_find($this->settledTasks, static fn (CatchUpTaskSettled $settled): bool => $settled->run === $run->run);
     }
 }

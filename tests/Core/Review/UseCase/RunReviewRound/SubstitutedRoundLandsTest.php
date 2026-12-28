@@ -1444,20 +1444,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         );
     }
 
-    // The real claim of a notice over the ledger, so a test can kill the worker right before it.
-    private function notices(): Notices
-    {
-        $claimed = new LedgerNotices($this->fixture->ledger(), $this->phone, $this->catchUpLocks, $this->fixture->log);
-        $notices = self::createStub(Notices::class);
-        $notices->method('send')->willReturnCallback(function (Notice $notice) use ($claimed): ?Delivery {
-            ($this->beforeANotice ?? static fn (): null => null)();
-
-            return $claimed->send($notice);
-        });
-
-        return $notices;
-    }
-
     private function repositories(): WatchedRepositories
     {
         return new WatchedRepositories([MergeScenario::PROJECT => ['github' => $this->repository]]);
@@ -1481,6 +1467,20 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private function secretScan(): SecretScan
     {
         return new SecretScan(dirname(__DIR__, 5), 'gitleaks');
+    }
+
+    // The real claim of a notice over the ledger, so a test can kill the worker right before it.
+    private function notices(): Notices
+    {
+        $claimed = new LedgerNotices($this->fixture->ledger(), $this->phone, $this->catchUpLocks, $this->fixture->log);
+        $notices = self::createStub(Notices::class);
+        $notices->method('send')->willReturnCallback(function (Notice $notice) use ($claimed): ?Delivery {
+            ($this->beforeANotice ?? static fn (): null => null)();
+
+            return $claimed->send($notice);
+        });
+
+        return $notices;
     }
 
     /**

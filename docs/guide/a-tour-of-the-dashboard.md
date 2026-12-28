@@ -372,7 +372,7 @@ The review page keeps to one message. Its main view shows the task, the owl's ca
 
 ## Alerts and notifications
 
-Every event is sorted by who can act on it. Most of the diagram is planned; today only a hand-over, a stalled blocker, an issue filed for a security advisory and a stuck catch-up review also notify your phone.
+Every event is sorted by who can act on it. Most of the diagram is planned; today only task hand-overs, stalled blockers, issues filed for security advisories and stuck catch-up reviews also notify your phone.
 
 ```mermaid
 flowchart TD
