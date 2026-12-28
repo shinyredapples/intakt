@@ -318,7 +318,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     private function sentTo(array $free, AccountCall $call): DeferredResult
     {
         // Names and chains no provider's error, because its message can echo a key; AccountPlatform logs each one instead.
-        $answer = $this->firstAnswer($free, $call)
+        $answer = $call->firstAnswer($free)
             ?? throw $this->typed(new RuntimeException('All platforms failed.'), $call->failures, $call->routerProvider);
 
         return $this->typedWhenRead($answer, $free, $call);
@@ -333,32 +333,6 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         }
 
         $this->picks->recordHandOff(new AccountHandOff($picked, HandOffCause::Limit, $took, $this->clock->now()));
-    }
-
-    // Null when every account failed while sending. A loop of its own, because Symfony AI's main branch no longer has FailoverPlatform and its replacement, FailoverProvider, hands on the provider's own error (upstream/ai-failover-platform-deferred-rate-limit/REPORT.md).
-    /**
-     * @param non-empty-array<string, AccountPlatform> $free
-     */
-    private function firstAnswer(array $free, AccountCall $call): ?DeferredResult
-    {
-        foreach ($free as $account) {
-            $answer = $this->sentToOne($account, $call);
-            if ($answer instanceof DeferredResult) {
-                return $answer;
-            }
-        }
-
-        return null;
-    }
-
-    private function sentToOne(AccountPlatform $account, AccountCall $call): DeferredResult|false
-    {
-        try {
-            return $account->invoke($call->model, $call->input, $call->options);
-            // Boundary: any failure while sending leaves the call to the next account, because AccountPlatform has already logged and recorded what the provider threw.
-        } catch (Throwable) {
-            return false;
-        }
     }
 
     // The failover's own error names no cause, so a provider whose accounts all cooled down during the call says so like one that was out before it. The unreachable case is a guard for a platform that fails while sending (the HTTP client reports a failed name lookup only when the answer is read): judged over the accounts this call was sent to, because one whose cooldown ended during the call was never tried, and typed so the vendor retries the reviewer like an unreachable endpoint.

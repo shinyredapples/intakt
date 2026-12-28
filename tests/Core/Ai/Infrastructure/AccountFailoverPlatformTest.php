@@ -15,6 +15,7 @@ use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\AccountCall;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountErrorReported;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
@@ -65,6 +66,7 @@ use Throwable;
 
 // On the native clock, because the cooldowns are RateLimiter windows, which read the system time themselves.
 #[CoversClass(AccountFailoverPlatform::class)]
+#[CoversClass(AccountCall::class)]
 #[UsesClass(ModelWaits::class)]
 #[CoversClass(AccountPlatform::class)]
 #[CoversClass(AccountStreamFailures::class)]

@@ -154,7 +154,7 @@ The ranking is `Budget\Domain\MeasuredRoomRanking`, wired as the alias in `confi
 
 When no account is left, `invoke()` throws `Contract\EveryAccountCoolingDown` before any call (or the rejection, see "Rejected keys" below). Its `secondsUntilAnAccountIsFree` is the shortest wait by those same ends and the ends of the accounts the ranking left out, so at least one second. The ends are never read a second time for it.
 
-`invoke()` logs at info level when the first listed account is not the first ranked one. It then asks the free accounts in the ranked order, each wrapped in `AccountPlatform`, in a loop of its own (`firstAnswer()`): any failure while sending moves on to the next account, and the first answer is returned.
+`invoke()` logs at info level when the first listed account is not the first ranked one. It then asks the free accounts in the ranked order, each wrapped in `AccountPlatform`, in a loop of its own (`Infrastructure\AccountCall::firstAnswer()`): any failure while sending moves on to the next account, and the first answer is returned.
 
 Before each free account sends, the first one too, its `AccountPlatform` reads that account's wait again through the same `ModelWaits::ofAccount()`, because the scan that found it free went on to read the accounts after it, and another worker can cool it or its pin during that scan or while an earlier account is tried.
 
