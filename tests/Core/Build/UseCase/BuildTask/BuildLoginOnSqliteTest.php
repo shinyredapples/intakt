@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountPicks;
+use Intakt\Core\Budget\Contract\LeftOutAccount;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
@@ -392,11 +393,12 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         $tester = $this->build();
 
         self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT, $this->oneLine($tester->getDisplay()));
-        $pick = $this->payloadsOf(LedgerEventKind::AccountPicked)[1];
-        self::assertIsArray($pick['left_out']);
-        self::assertSame([null, $leftOut], [$pick['picked'], array_column($pick['left_out'], 'account')]);
+        $picks = self::getContainer()->get(AccountPicks::class);
+        self::assertInstanceOf(AccountPicks::class, $picks);
+        $pick = $picks->latestOf(Provider::ClaudeCode) ?? self::fail('No pick was recorded.');
+        self::assertSame([null, $leftOut], [$pick->picked, array_map(static fn (LeftOutAccount $left): string => $left->account->name, $pick->leftOut)]);
         // Read from the row, because the scripted vendor counts its hour from the machine's clock while the session runs.
-        $reset = new DateTimeImmutable(array_last(array_column($pick['left_out'], 'resets_at')));
+        $reset = array_last($pick->leftOut)->resetsAt ?? self::fail('The limited account names no reset.');
         self::assertEqualsWithDelta($this->in('+1 hour')->getTimestamp(), $reset->getTimestamp(), 300);
         $until = $reset->format('Y-m-d H:i \U\T\C');
         $line = $this->lastPickOnTheTeamCommand();

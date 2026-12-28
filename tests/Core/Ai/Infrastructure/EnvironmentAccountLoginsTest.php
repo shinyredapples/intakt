@@ -637,11 +637,6 @@ final class EnvironmentAccountLoginsTest extends TestCase
         return 0 < $seconds ? $this->clock->now()->modify(sprintf('+%d seconds', $seconds)) : null;
     }
 
-    private function left(string $name, LeftOutCause $cause, string $until): LeftOutAccount
-    {
-        return new LeftOutAccount(new Account(Provider::ClaudeCode, $name), $cause, $this->clock->now()->modify($until));
-    }
-
     private function waitOf(EnvironmentAccountLogins $logins, ?string $except = null): int
     {
         try {
@@ -808,5 +803,10 @@ final class EnvironmentAccountLoginsTest extends TestCase
     private function atItsCeilingFor(string $name, int $hours): void
     {
         $this->readings->record(new WindowReading(new Account(Provider::ClaudeCode, $name), UsageWindow::FiveHour, new Usage(95.0, $this->clock->now()->modify('+'.$hours.' hours'))));
+    }
+
+    private function left(string $name, LeftOutCause $cause, string $until): LeftOutAccount
+    {
+        return new LeftOutAccount(new Account(Provider::ClaudeCode, $name), $cause, $this->clock->now()->modify($until));
     }
 }
