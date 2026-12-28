@@ -22,8 +22,8 @@ final readonly class CatchUpHistory
     private const int MOST_RUNS = 3;
 
     /**
-     * @param list<CatchUpEnded|null> $runs
-     * @param list<string>            $answeredRuns
+     * @param list<CatchUpEnded|null>  $runs
+     * @param list<string>             $answeredRuns
      * @param list<CatchUpTaskSettled> $settledTasks
      */
     public function __construct(
@@ -36,7 +36,7 @@ final readonly class CatchUpHistory
     ) {
     }
 
-    // The rejection whose task is neither filed nor refused.
+    // Told from the rows alone, because a worker may have died between the rejection's row and its task's.
     public function unsettledRejection(): ?CatchUpEnded
     {
         return array_find($this->runs, fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && Decision::Changes === $run->decision && !$this->settledTaskOf($run) instanceof CatchUpTaskSettled);

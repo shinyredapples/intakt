@@ -17,7 +17,7 @@ final readonly class CatchUpTaskSettled
         public string $reviewer,
         // The run whose rejection it settles, because a run after a refused one can reject again.
         public string $run,
-        // The issue's number; left out when the task was refused.
+        // The issue's number; left out when the task was refused, because no issue exists then.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?int $task = null,
         // Set when no task may be filed for this rejection, because its run then counts as failed.

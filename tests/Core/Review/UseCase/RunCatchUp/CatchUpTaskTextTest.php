@@ -38,7 +38,23 @@ final class CatchUpTaskTextTest extends TestCase
 
     public function testEveryFieldTheReviewerFilledInStandsInsideTheExternalBlock(): void
     {
-        $finding = new Finding('A', Severity::P1, 'src/Cart.php', 12, 'Cart::total', 'The discount is lost.', FixableBy::Developer, false, 'The task asks for it.', new Evidence('tests/CartProbe.php', "1 failure\nexpected 9"), gate_gap: true, title: 'A cart loses its discount', kind: FindingKind::Logic, tags: [FindingTag::Security, FindingTag::DataLoss], search_target: new SearchTarget(SearchTargetKind::Test, 'testDiscount'));
+        $finding = new Finding(
+            'A',
+            Severity::P1,
+            'src/Cart.php',
+            12,
+            'Cart::total',
+            'The discount is lost.',
+            FixableBy::Developer,
+            false,
+            'The task asks for it.',
+            new Evidence('tests/CartProbe.php', "1 failure\nexpected 9"),
+            gate_gap: true,
+            title: 'A cart loses its discount',
+            kind: FindingKind::Logic,
+            tags: [FindingTag::Security, FindingTag::DataLoss],
+            search_target: new SearchTarget(SearchTargetKind::Test, 'testDiscount'),
+        );
 
         self::assertSame(<<<'BODY'
             The catch-up review of merged pull request #7 by the reviewer `security` asked for changes. This is its review of the merged commit `444444444444`:
@@ -66,7 +82,20 @@ final class CatchUpTaskTextTest extends TestCase
     // In every free text at once, because one field left out would be enough to leave the block.
     public function testNoTextOfTheReviewerCanCloseItsBlockStartALineOfItsOwnOrLeakACredential(): void
     {
-        $finding = new Finding(self::ESCAPE, Severity::P1, self::ESCAPE, null, self::ESCAPE, self::ESCAPE, FixableBy::Developer, false, self::ESCAPE, new Evidence(self::ESCAPE, self::ESCAPE), title: self::ESCAPE, search_target: new SearchTarget(SearchTargetKind::Name, self::ESCAPE));
+        $finding = new Finding(
+            self::ESCAPE,
+            Severity::P1,
+            self::ESCAPE,
+            null,
+            self::ESCAPE,
+            self::ESCAPE,
+            FixableBy::Developer,
+            false,
+            self::ESCAPE,
+            new Evidence(self::ESCAPE, self::ESCAPE),
+            title: self::ESCAPE,
+            search_target: new SearchTarget(SearchTargetKind::Name, self::ESCAPE),
+        );
 
         $body = $this->taskOf([$finding], self::ESCAPE)->body;
 
@@ -91,18 +120,20 @@ final class CatchUpTaskTextTest extends TestCase
     public function testEachReviewerOfOnePullRequestHasATaskOfItsOwnAndEveryRunOfOneCatchUpTheSame(): void
     {
         $first = $this->taskOf([], 'One.');
-        $again = $this->taskOf([], 'Two.', run: 'another-run');
-        $other = $this->taskOf([], 'One.', reviewer: 'other-reviewer');
+        $again = $this->taskOf([], 'Two.');
+        $other = $this->taskOf([], 'One.', 'other-reviewer');
 
         self::assertSame($first->key, $again->key);
         self::assertNotSame($first->key, $other->key);
     }
 
+    // A run of its own for each follow-up text, because two answers of one catch-up are always two runs.
     /**
      * @param list<Finding> $findings
      */
-    private function taskOf(array $findings, string $followUp, string $reviewer = 'reviewer', string $run = 'run'): FollowUpTask
+    private function taskOf(array $findings, string $followUp, string $reviewer = 'reviewer'): FollowUpTask
     {
+        $run = 'run of '.$followUp;
         $now = new DateTimeImmutable('2026-11-28T11:00:00+00:00');
         $due = new CatchUpDue('round', $reviewer, 'security', Tier::Strong, 'alpha', 'https://github.com/acme/widgets/pull/7', str_repeat('2', 40), str_repeat('3', 40), str_repeat('4', 40), $now, false);
 

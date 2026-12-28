@@ -36,6 +36,6 @@ final readonly class FollowUpFiling
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
-        return $this->parts->fileOnce($project, new PartIssue($task->title, $task->body, PartIssue::FOLLOW_UP_OPENS.hash('sha256', $task->key).' -->',new IssueLabels(), $task->since));
+        return $this->parts->fileOnce($project, new PartIssue($task->title, $task->body, PartIssue::FOLLOW_UP_OPENS.hash('sha256', $task->key).' -->', new IssueLabels(), $task->since));
     }
 }

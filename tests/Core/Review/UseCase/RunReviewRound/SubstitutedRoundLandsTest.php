@@ -946,6 +946,18 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return $tester;
     }
 
+    private function secretTheRedactionMisses(): string
+    {
+        return sprintf('-----%s PGP PRIVATE KEY BLOCK-----%s-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN', AppKey::generate()->body(), 'END');
+    }
+
+    private function rejectionQuoting(string $text): string
+    {
+        $document = VerdictDocument::fromTheDesign()->withFinding('text', $text)->withFinding('file', 'src/Thing.php')->withFinding('line', 3);
+
+        return $document->with('resolved', [])->with('follow_ups', [])->json();
+    }
+
     /**
      * @return list<array{mixed, mixed, mixed}>
      */
@@ -995,18 +1007,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->catchUpVerdict = new Verdict(Decision::Changes, [$finding], [], [new FollowUpNote('Drop Bearer abcdefgh12345678')]);
     }
 
-    private function rejectionQuoting(string $text): string
-    {
-        $document = VerdictDocument::fromTheDesign()->withFinding('text', $text)->withFinding('file', 'src/Thing.php')->withFinding('line', 3);
-
-        return $document->with('resolved', [])->with('follow_ups', [])->json();
-    }
-
-    private function secretTheRedactionMisses(): string
-    {
-        return sprintf('-----%s PGP PRIVATE KEY BLOCK-----%s-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN', AppKey::generate()->body(), 'END');
-    }
-
     /**
      * @param array<mixed> $task
      */
@@ -1017,7 +1017,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return $task['body'];
     }
 
-    // By the listing the work source plans from, with every label of the filed task applied by the account named.
+    // Through the listing the work source plans from, because it decides whose label makes a task ready.
     /**
      * @return list<int>
      */
@@ -1039,26 +1039,6 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame([], $plan->held);
 
         return array_map(static fn (QueuedIssue $task): int => $task->number(), $plan->ready);
-    }
-
-    // The real filing and the real scan over the scripted GitHub, so the test sees the task the owner would see.
-    private function taskSource(): WorkSource
-    {
-        $parts = new GitHubTaskParts($this->tracker->calls(), $this->repositories(), new CreatedParts($this->fixture->ledger(), $this->catchUpLocks), ScriptedIssueTracker::own());
-        $filing = new FollowUpFiling($parts, new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
-        $tasks = self::createStub(WorkSource::class);
-        $tasks->method('fileFollowUp')->willReturnCallback(function (string $project, FollowUpTask $task) use ($filing): int {
-            ($this->beforeAFiling ?? static fn (): null => null)();
-
-            return $filing->numberOf($project, $task);
-        });
-
-        return $tasks;
-    }
-
-    private function repositories(): WatchedRepositories
-    {
-        return new WatchedRepositories([MergeScenario::PROJECT => ['github' => 'acme/widgets']]);
     }
 
     // New for every message over the shared locks, because each worker of an install has its own handler.
@@ -1098,6 +1078,26 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
             new CatchUpTasks(new DueCatchUps($ledger, $payloads), new LandedRepository($this->repositories()), $this->taskSource(), $records, $this->fixture->clock, $this->fixture->log),
             new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($ledger, $this->phone, $this->catchUpLocks, $this->fixture->log)),
         );
+    }
+
+    private function repositories(): WatchedRepositories
+    {
+        return new WatchedRepositories([MergeScenario::PROJECT => ['github' => 'acme/widgets']]);
+    }
+
+    // The real filing and the real scan over the scripted GitHub, so the test sees the task the owner would see.
+    private function taskSource(): WorkSource
+    {
+        $parts = new GitHubTaskParts($this->tracker->calls(), $this->repositories(), new CreatedParts($this->fixture->ledger(), $this->catchUpLocks), ScriptedIssueTracker::own());
+        $filing = new FollowUpFiling($parts, new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $tasks = self::createStub(WorkSource::class);
+        $tasks->method('fileFollowUp')->willReturnCallback(function (string $project, FollowUpTask $task) use ($filing): int {
+            ($this->beforeAFiling ?? static fn (): null => null)();
+
+            return $filing->numberOf($project, $task);
+        });
+
+        return $tasks;
     }
 
     /**

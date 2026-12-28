@@ -106,7 +106,7 @@ final readonly class LoopReviewComment
             |> self::withoutCommentOpener(...);
     }
 
-    // Any other text of a model, protected as a finding line is; shared with the task of a rejecting catch-up review for the same reason.
+    // Shared with the task of a rejecting catch-up review, because each text of a model there needs the protection a finding line has.
     public static function protectedLine(string $text): string
     {
         return new Redaction()->redact(self::oneLine($text)) |> self::withoutCommentOpener(...);
