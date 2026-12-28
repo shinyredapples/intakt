@@ -798,7 +798,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertCount(1, $this->results());
     }
 
-    // The panel reaches only the API tier now, and the catch-up still owes its review on the tier of its reviewer.
+    // The panel reaches only the API tier now, which must not matter, because the catch-up still owes its review on the tier of its reviewer.
     public function testOnlyACatchUpWhoseOwnTierRunsInAJobWaitsForTheProxyImage(): void
     {
         $this->engine = 'docker';

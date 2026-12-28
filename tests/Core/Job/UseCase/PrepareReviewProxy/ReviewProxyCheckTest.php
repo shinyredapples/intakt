@@ -292,7 +292,7 @@ final class ReviewProxyCheckTest extends TestCase
         return $this->proxy->check();
     }
 
-    // Both tiers are reachable, as when a panel rule adds the reviewer on the CLI only to a larger change.
+    // Both tiers are reachable, because a panel rule can add the reviewer on the CLI only to a larger change.
     private function checkOfAnApiAndACliTier(): ReviewProxyCheck
     {
         $this->proxy->reviewerTiers = [Tier::Standard, Tier::Strong];

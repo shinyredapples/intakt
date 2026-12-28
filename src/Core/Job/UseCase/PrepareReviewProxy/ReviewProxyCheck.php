@@ -78,18 +78,6 @@ final readonly class ReviewProxyCheck implements ReviewProxy
         return array_values(array_filter(Tier::cases(), fn (Tier $tier): bool => $this->callSites->sendsReviewersToAJob($project, $tier)));
     }
 
-    // Asked of the model selection, because only it knows whether the tier's own provider or a substitute answers.
-    private function isAnsweredByACli(string $project, Tier $tier): bool
-    {
-        try {
-            $answering = $this->models->couldAnswer($project, $tier);
-        } catch (TierResolutionFailure) {
-            return false;
-        }
-
-        return array_any($answering, static fn (ResolvedModel $model): bool => null !== $model->provider->cliCommand());
-    }
-
     private function problemOfTheImage(): ?ReviewProxyUnavailable
     {
         try {
@@ -105,6 +93,18 @@ final readonly class ReviewProxyCheck implements ReviewProxy
     private function reviewsGoToJobs(): bool
     {
         return !$this->engine->isLeftEmpty() && !$this->engine->isRefused();
+    }
+
+    // Asked of the model selection, because only it knows whether the tier's own provider or a substitute answers.
+    private function isAnsweredByACli(string $project, Tier $tier): bool
+    {
+        try {
+            $answering = $this->models->couldAnswer($project, $tier);
+        } catch (TierResolutionFailure) {
+            return false;
+        }
+
+        return array_any($answering, static fn (ResolvedModel $model): bool => null !== $model->provider->cliCommand());
     }
 
     /**
