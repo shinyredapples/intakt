@@ -88,6 +88,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
@@ -430,7 +431,8 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertCount(2, $this->asked);
         self::assertCount(2, $this->results());
 
-        $this->fixture->entities->getConnection()->executeStatement("UPDATE round_reviewer SET state = 'verdict' WHERE id = :id", ['id' => $this->fixture->round($live)->reviewers()[0]->id()->toBinary()]);
+        // Bound by its type, because PostgreSQL keeps the id as a uuid and refuses the bytes the other engines store.
+        $this->fixture->entities->getConnection()->executeStatement("UPDATE round_reviewer SET state = 'verdict' WHERE id = :id", ['id' => $this->fixture->round($live)->reviewers()[0]->id()], ['id' => UuidType::NAME]);
         $this->worker()();
         self::assertSame([null, null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
     }
