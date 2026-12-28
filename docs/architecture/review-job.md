@@ -234,7 +234,7 @@ The rule is the build job's: nothing the model runs may read the login of the ac
 | The diff reader and the probe tool under Codex | the same, readable by their process | nothing; neither takes a path to read |
 | The code of a probe | in no place its sandbox shows | nothing |
 
-**What is not closed.** A Codex login is in the job, so only the CLI's switches keep it from the model. A command it started would find it. The gateway does not help here: it can sign in a Codex build, but `ReviewJob` gives it to a `claude_code` review alone.
+**What is not closed.** A Codex login is in the job, so only the CLI's switches keep it from the model. A command it started would find it. The gateway does not help: it signs in to Claude Code's vendor, for two of that API's operations.
 
 Beyond the switched-off features, Codex 0.179.0 still offers `apply_patch`, `tool_search` and three tools for MCP resources, which neither server has. `apply_patch` opens the file a patch names. It refuses every change here and never returns content, but its error tells whether a line the model guessed is in the file.
 
