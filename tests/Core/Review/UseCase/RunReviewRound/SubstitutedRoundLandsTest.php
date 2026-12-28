@@ -1100,7 +1100,9 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $round = $this->landedWithACatchUpOn($failure, $failure);
         $written = $this->github->writes;
         $this->aMinutePasses();
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, waiting for its retry | 1');
         $this->aMinutePasses();
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, waiting for the Maintainer | 2');
         $this->aMinutePasses();
         $failed = $this->payloads(LedgerEventKind::CatchUpEnded)[1]['run'];
         self::assertIsString($failed);
@@ -1110,7 +1112,9 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertStringContainsString(self::PULL, $listed->getDisplay());
         self::assertSame(Command::SUCCESS, $this->maintainersCatchUps($failed)->getStatusCode());
         self::assertSame(Command::FAILURE, $this->maintainersCatchUps($failed)->getStatusCode());
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, one more run asked for | 2');
         $this->aMinutePasses();
+        $this->assertTheDashboardShowsTheLastRunAs('Failed, given up | 3');
         $this->aMinutePasses();
         $this->aMinutePasses();
 
@@ -1413,6 +1417,15 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $rows = new Crawler((string) $response->getContent())->filter('#catch-ups tbody tr');
 
         return $rows->each(static fn (Crawler $row): string => trim(implode(' | ', array_slice($row->filter('td')->each(static fn (Crawler $cell): string => $cell->text()), 4))));
+    }
+
+    private function assertTheDashboardShowsTheLastRunAs(string $stateAndTries): void
+    {
+        $reason = array_last($this->payloads(LedgerEventKind::CatchUpEnded))['reason'] ?? null;
+        self::assertIsString($reason);
+        self::assertNotSame('', $reason);
+
+        self::assertSame([$stateAndTries.' | '.$reason], $this->catchUpsOnTheDashboard());
     }
 
     private function aMessageComesAfter(string $wait): void
