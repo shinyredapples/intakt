@@ -85,6 +85,20 @@ final class ShowReviewControllerTest extends DashboardPageTestCase
         self::assertSame(['Review pass 1', 'Review pass 2'], $crawler->filter('section.round h2')->each(static fn (Crawler $title): string => $title->text()));
     }
 
+    public function testOnlyTheAffectedPassShowsTheTrustNoticeBesideAPassRecordedWithoutOne(): void
+    {
+        $this->ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+        $this->ledger->startRoundWithPublishedTextLeftOutOf('feat/thing', 'round-2', 2);
+
+        $crawler = $this->browser->request('GET', '/reviews/round-2/record');
+
+        self::assertSame(
+            [[], ['The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.']],
+            array_map(static fn (string $round): array => $crawler->filter('#round-'.$round.' .round-text-left-out')->each(static fn (Crawler $notice): string => $notice->text()), ['round-1', 'round-2']),
+        );
+    }
+
     public function testTheReviewPageOfAProjectFlaggedAsReplayShowsTheReplayMark(): void
     {
         $this->flagAsReplay('alpha');
