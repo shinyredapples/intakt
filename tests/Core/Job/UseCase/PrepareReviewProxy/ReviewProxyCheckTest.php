@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Job\UseCase\PrepareReviewProxy;
 
+use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
@@ -25,6 +27,7 @@ use Symfony\Component\ErrorHandler\BufferingLogger;
 #[CoversClass(EgressProxyImage::class)]
 #[UsesClass(DockerEngine::class)]
 #[UsesClass(DockerEngineFailed::class)]
+#[UsesClass(TierPlatform::class)]
 final class ReviewProxyCheckTest extends TestCase
 {
     private MismatchedReviewProxy $proxy;
@@ -123,6 +126,37 @@ final class ReviewProxyCheckTest extends TestCase
         $check = $this->proxy->check(MismatchedReviewProxy::tiersAnsweredBy(Provider::Codex));
 
         self::assertInstanceOf(ReviewProxyUnavailable::class, $check->problem());
+    }
+
+    public function testACodexTierWithoutALoginIsNotRefusedWhileAnApiSubstituteAnswersIt(): void
+    {
+        $this->proxy->hasACodexLogin = false;
+        $check = $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::Codex, Provider::Anthropic));
+
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+
+        self::assertNull($check->problem());
+        self::assertSame([[], []], [$this->proxy->queued, $this->proxy->log->cleanLogs()]);
+    }
+
+    public function testACodexTierWithALoginStillWaitsBesideAnApiSubstitute(): void
+    {
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::Codex, Provider::Anthropic))->problem());
+    }
+
+    public function testACodexTierWithoutALoginAndWithoutSubstitutesStillWaits(): void
+    {
+        $this->proxy->hasACodexLogin = false;
+
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::Codex))->problem());
+    }
+
+    public function testATierWhoseEveryProviderCoolsDownWaitsForTheImageItsCliNeedsThen(): void
+    {
+        $this->proxy->cooldowns->coolDown(new Account(Provider::ClaudeCode, Account::DEFAULT), 60);
+        $this->proxy->cooldowns->coolDown(new Account(Provider::Anthropic, Account::DEFAULT), 30);
+
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::ClaudeCode, Provider::Anthropic))->problem());
     }
 
     public function testAnEngineThatDoesNotAnswerRefusesReviewsWithItsReasonAndNamesNoBuild(): void

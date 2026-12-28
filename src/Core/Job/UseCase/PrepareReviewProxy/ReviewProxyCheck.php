@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\CliCallSite;
 use Intakt\Core\Ai\Contract\CliCallSites;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -26,6 +27,7 @@ final readonly class ReviewProxyCheck implements ReviewProxy
 
     public function __construct(
         private TierResolver $tiers,
+        private TierInvoker $models,
         private CliCallSites $callSites,
         private EgressProxyImage $image,
         private QueuedMessages $messages,
@@ -60,15 +62,14 @@ final readonly class ReviewProxyCheck implements ReviewProxy
         return array_any(Tier::cases(), fn (Tier $tier): bool => array_any(
             $this->callSites->of($project, $tier),
             static fn (CliCallSite $site): bool => CliCallLocation::ReviewJob === $site->location,
-        ) && $this->canAnswerFromAJob($project, $tier));
+        ) && $this->couldAnswerFromAJob($project, $tier));
     }
 
-    // Asked beside the call sites, because they name the tier's own provider also when it is disabled, and then only a substitute answers, which needs the image only when it is a subscription CLI too.
-    private function canAnswerFromAJob(string $project, Tier $tier): bool
+    // Asked of the model selection beside the call sites, because they name only the tier's own provider, while a substitute may be the one that answers.
+    private function couldAnswerFromAJob(string $project, Tier $tier): bool
     {
         try {
-            $own = $this->tiers->configured($project, $tier);
-            $answering = $this->tiers->isDisabled($own->provider) ? $this->tiers->substitutes($project, $tier) : [$own];
+            $answering = $this->models->couldAnswer($project, $tier);
         } catch (TierResolutionFailure) {
             return false;
         }
