@@ -80,7 +80,7 @@ final readonly class FileBudgetFollowUpHandler
     {
         try {
             $this->confirmRepository($landed);
-            $number =$this->tasks->fileFollowUp($landed->project, BudgetFollowUpText::of($landed, $open));
+            $number = $this->tasks->fileFollowUp($landed->project, BudgetFollowUpText::of($landed, $open));
         } catch (ForgeRateLimited $limit) {
             throw FollowUpNotFiled::untilReset($limit, $landed->change, $this->clock->now());
         } catch (ForgeReadFailed|ForgeWriteFailed $failed) {

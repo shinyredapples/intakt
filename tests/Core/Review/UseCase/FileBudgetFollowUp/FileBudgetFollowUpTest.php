@@ -491,7 +491,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private function filing(): WorkSource
     {
-        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'),new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'), new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
         $tasks = self::createStub(WorkSource::class);
         $tasks->method('fileFollowUp')->willReturnCallback($filing->numberOf(...));
 
