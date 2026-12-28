@@ -16,6 +16,7 @@ use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Job\Contract\ReviewProxy;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -63,6 +64,8 @@ use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
+use Intakt\Tests\Core\Job\MismatchedReviewProxy;
+use Intakt\Tests\Core\Job\ReadyReviewProxy;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\KernelTestCase;
 use Mcp\Exception\ToolCallException;
@@ -127,6 +130,8 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     private ?string $left = null;
 
     private ?string $engine = null;
+
+    private ReviewProxy $proxy;
 
     /** @var Closure(ReviewRequest): Verdict */
     private Closure $answer;
@@ -403,6 +408,24 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertSame($this->landed, $this->asked[0]->job?->head->hash);
     }
 
+    public function testACatchUpStaysDueWhileTheEngineLacksTheReleasesProxyImageAndRunsOnceItIsBuilt(): void
+    {
+        $this->engine = 'docker';
+        $mismatched = new MismatchedReviewProxy();
+        $this->proxy = $mismatched->check();
+        $this->due('older');
+
+        $this->worker()();
+        self::assertSame([[], []], [$this->asked, $this->results()]);
+        self::assertCount(1, $mismatched->queued);
+
+        $mismatched->runTheQueuedBuild();
+        $this->worker()();
+
+        self::assertSame(['Look at older.'], $this->order());
+        self::assertCount(1, $this->results());
+    }
+
     protected function setUp(): void
     {
         $this->git = new MergeScenario();
@@ -412,6 +435,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::bootKernel();
         $this->fixture = new RoundFixture(self::getContainer());
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->proxy = new ReadyReviewProxy();
         $this->answer = $this->approving();
     }
 
@@ -494,6 +518,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
             new DueCatchUps($ledger, $payloads),
             new ReviewerRoom($resolver, $tiers),
             new LiveReviewDemand($this->fixture->entities, new StoredRoundStalls($this->fixture->entities, $this->fixture->clock, new UpperWait()), new ReviewLaneHeads($this->fixture->entities), $panels, $resolver),
+            $this->proxy,
             new CatchUpReview($rounds, new LandedChanges($mirrors, $this->clones ?? $container->get(HeadClones::class), $this->fixture->log), $jobs, $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
             $rounds,
             $this->fixture->recordingLedger(),
