@@ -434,7 +434,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        $this->now =new DateTimeImmutable('2026-10-30 12:00:00');
+        $this->now = new DateTimeImmutable('2026-10-30 12:00:00');
         self::mockTime($this->now);
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('composer.json', '{"name": "intakt-test/widgets"}');
