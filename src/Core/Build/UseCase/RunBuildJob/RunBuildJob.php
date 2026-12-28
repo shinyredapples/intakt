@@ -302,7 +302,7 @@ final readonly class RunBuildJob
         // Read whatever the verdict, because a session cut, killed or ended without a bundle still spent its tokens; the script writes the file as the session runs, so a job the runner killed at its deadline has one too.
         $usage = $this->sessionLog->usageIn($result->output->contents(self::USAGE) ?? '');
 
-        return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->limitedBy($this->limitIn($result))->observedAs($this->observer->observe($result->output, $usage, $clone));
+        return $this->outcomeOf($result)->withUsage($usage)->withContext($this->contextIn($result->output))->limitedBy($this->limitIn($result))->withTheLoginAnswerOf($result)->observedAs($this->observer->observe($result->output, $usage, $clone));
     }
 
     // A failed removal is dropped only here, because the job-end failure carries the stop cause the row must keep, and the prompt is a scratch file.
