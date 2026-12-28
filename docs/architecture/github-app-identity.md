@@ -62,19 +62,36 @@ A `User` author is asked through `SteeringTrustCheck::check()`, and the answer i
 
 A `Bot` author (a GitHub App, issues #4967 and #5102) is not asked through the collaborator permission, because GitHub answers `GET /repos/{owner}/{repo}/collaborators/{login}/permission` for an App's bot account with `"permission": "none"` even when its installation can write. Instead `GitHubAuthorTrust` reads [List repository activities](https://docs.github.com/rest/repos/repos#list-repository-activities), `GET /repos/{owner}/{repo}/activity?ref=refs/heads/<head.ref>&direction=desc&per_page=100`, with the installation token.
 
-When the answer's `head.sha` is not the admitted head (the branch moved after the caller read it), the App is untrusted without an activity read, so its push of a newer head never vouches for an older one another account pushed (#5102).
+When the answer's `head.sha` is not the admitted head (the branch moved after the caller read it), the App is untrusted without an activity read, so the push of a newer head never vouches for an older one another account pushed (#5102).
 
-Otherwise it takes the newest entry whose `after` is that head. The App is trusted only when that entry's `activity_type` is `push`, `force_push` or `branch_creation` and its `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over).
+Otherwise the activity must show two things. A push here is an entry whose `activity_type` is `push`, `force_push` or `branch_creation`.
 
-GitHub accepts a push to a branch of the base repository only from an account that can write its contents, so the author's own push shows the author's write access, not only another writer's.
+1. **The author pushed to the branch, with the head or before it.** The newest entry whose `after` is the head, or an older entry of the page, is a push whose `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over). A newer entry never counts: the branch can move between the two reads, and an App's first push after the head says nothing about that head.
 
-Untrusted without a warning: no such entry in the newest 100 (a push older than that, or one GitHub has not listed yet), an entry by another account or a deleted one (`actor` null), and a head that arrived by `pr_merge` or `merge_queue_merge`.
+   The search goes from the head's entry back to the first `branch_deletion` entry and no further, because an older push belongs to an earlier branch of the same name.
 
-The proof shows the access at the moment of the push; a revoked installation can no longer push a new head. A `Bot` author whose pull request answer has no integer `user.id` (a numeric string such as `"123"` is rejected too), or no `head.ref` or `head.sha`, is an invalid answer and untrusted, without an activity read. `check()` still classifies a foreign App as `foreign-bot`, so its labels and comments never steer.
+   GitHub accepts a push to a branch of the base repository only from an account that can write its contents, so this shows the author's own write access, not another writer's.
+2. **A trusted account pushed the head** (#6210). The newest entry whose `after` is the head is a push by the author itself, by a `User` for whom `SteeringTrustCheck::check()` steers, or by any other `Bot`.
+
+`actor.type` tells a person from an App, never the login. Another App is trusted without a permission read, because GitHub reports `none` for it and its push into the base repository already shows its write access.
+
+Only the newest entry for the head decides, so when a person without write access pushes the same head again, the author's earlier push of it no longer counts. Without a push by the author, no permission is asked.
+
+Untrusted without a warning:
+
+- no push by the author to the current branch up to the head, or no entry for the head, in the newest 100 (one older than that, or one GitHub has not listed yet);
+- a head pushed by a person without write access, a deleted account (`actor` null) or an account of any other type;
+- a head that arrived by `pr_merge` or `merge_queue_merge`, whoever merged.
+
+An App's push shows its access at the moment of the push. An installation whose write access was revoked can push no new head, but its earlier push still counts when a trusted account pushes a later head to that branch. A person's access is read on each check.
+
+A `Bot` author whose pull request answer has no integer `user.id` (a numeric string such as `"123"` is rejected too), or no `head.ref` or `head.sha`, is an invalid answer and untrusted, without an activity read. `check()` still classifies a foreign App as `foreign-bot`, so its labels and comments never steer.
 
 Any failure is untrusted: an address that is no GitHub pull request (`ChangeNotFound`, before any request), a refused or unreachable read of the pull request, the permission or the activity (a `404` too), an answer without the author's login or type or without a `head.repo` key, a permission answer about another login, a malformed activity answer, a failed token mint, a refused installation check, a read the rate-limit pause refuses (`ForgeRateLimited`) and anything else thrown. Each logs one warning.
 
 A malformed activity answer is one that is not a list, or that holds an entry without a string `after` or `activity_type`, without an `actor` key, or with an `actor` that is neither null nor an object with an integer `id` (a bare number such as `207` too).
+
+The answer is malformed too when its push of the head names another account than the author without a string `actor.type` or a non-empty string `actor.login`; on any other entry a missing type or login changes nothing.
 
 The author trust's activity read goes through `TrustAnswers::ofInstallation()` and `GitHubCalls::asInstallation()` like its pull request read, so the rate-limit pause holds it, and it is an essential call the reserve never holds (see **Rate limits** and **Reserve for essential calls** below).
 
