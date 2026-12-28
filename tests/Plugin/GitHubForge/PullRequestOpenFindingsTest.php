@@ -31,9 +31,13 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Lock\Key;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(PullRequestOpenFindings::class)]
 #[CoversClass(StoredOpenFindingsWrites::class)]
@@ -191,6 +195,33 @@ final class PullRequestOpenFindingsTest extends TestCase
 
         self::assertInstanceOf(OpenFindingsStillBeingWritten::class, $wait);
         self::assertSame('Adds the thing.', $this->recordedBefore($written));
+    }
+
+    // The publication ends and takes its record back after the first look found it and before the lock is free, so the lock is taken on a record that is gone.
+    public function testARecordTakenBackRightBeforeItsLockIsFreeIsAskedForAgain(): void
+    {
+        $store = new class extends InMemoryStore {
+            /** @var ?Closure(): void */
+            public ?Closure $beforeTheLock = null;
+
+            #[Override]
+            public function save(Key $key): void
+            {
+                ($this->beforeTheLock ?? static fn (): null => null)();
+                parent::save($key);
+            }
+        };
+        $token = $this->verdict(self::SECTION)->token;
+        $writes = OpenFindingsWriteTable::inMemory(new LockFactory($store));
+        $writes->record($token, 'Adds the thing.', 'Adds the thing, with the section.');
+        $store->beforeTheLock = static fn () => $writes->putBack($token, null);
+
+        try {
+            $writes->descriptionBefore($token->value, 'Adds the thing, with the section.');
+            self::fail('The look was expected to wait.');
+        } catch (OpenFindingsStillBeingWritten) {
+            self::assertNull($writes->descriptionBefore($token->value, 'Adds the thing, with the section.'));
+        }
     }
 
     public function testAnotherTextThanTheRecordedOneIsAnEditAlsoWhileThePublicationRuns(): void

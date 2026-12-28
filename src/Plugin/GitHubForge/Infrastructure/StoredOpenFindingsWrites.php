@@ -6,6 +6,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Intakt\Plugin\Forge\Contract\OpenFindingsStillBeingWritten;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\GitHubForge\Domain\OpenFindingsWrite;
@@ -47,11 +48,11 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
     #[Override]
     public function descriptionBefore(string $token, string $written): ?string
     {
-        if (null === $this->recordedBefore($token, $written)) {
+        if (!$this->isRecorded($token, $written)) {
             return null;
         }
 
-        return $this->locks->betweenPublications(new ReviewToken($token), fn (): ?string => $this->recordedBefore($token, $written));
+        return $this->locks->betweenPublications(new ReviewToken($token), fn (): string => $this->recordedBefore($token, $written));
     }
 
     // Update, then insert, because a retry of the publication meets its own row; the key can still be taken when the update changed nothing, as MySQL and MariaDB count no row whose values stay the same, and the caller's verdict lock keeps every other writer of the token out.
@@ -68,10 +69,16 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
         }
     }
 
-    private function recordedBefore(string $token, string $written): ?string
+    private function isRecorded(string $token, string $written): bool
+    {
+        return false !== $this->connection->fetchOne('SELECT 1 FROM '.OpenFindingsWrite::TABLE.' WHERE token = ? AND written_digest = ?', [$token, OpenFindingsWrite::digestOf($written)]);
+    }
+
+    // A record gone since the first look is a wait too, because its publication ended in between and the next look finds what it left.
+    private function recordedBefore(string $token, string $written): string
     {
         $before = $this->connection->fetchOne('SELECT description_before FROM '.OpenFindingsWrite::TABLE.' WHERE token = ? AND written_digest = ?', [$token, OpenFindingsWrite::digestOf($written)]);
 
-        return is_string($before) ? $before : null;
+        return is_string($before) ? $before : throw new OpenFindingsStillBeingWritten();
     }
 }

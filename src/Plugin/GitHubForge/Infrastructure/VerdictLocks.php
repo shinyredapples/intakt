@@ -40,9 +40,9 @@ final readonly class VerdictLocks
 
     // For a read of what a publication recorded, because a record can still be taken back until its publication ends; not waited for, because a watcher tick has a time budget and asks again.
     /**
-     * @param Closure(): ?string $read
+     * @param Closure(): string $read
      */
-    public function betweenPublications(ReviewToken $round, Closure $read): ?string
+    public function betweenPublications(ReviewToken $round, Closure $read): string
     {
         $lock = $this->lockOf($round);
         if (!$lock->acquire()) {

@@ -11,6 +11,6 @@ final class OpenFindingsStillBeingWritten extends RuntimeException
 {
     public function __construct()
     {
-        parent::__construct('Intakt is still publishing this round, so whether it wrote the open findings in the description is not known yet.');
+        parent::__construct('Whether Intakt wrote the open findings in the description is not known until its publication of this round has ended.');
     }
 }
