@@ -4,8 +4,14 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Dashboard\UseCase;
 
+use DateTimeImmutable;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
 use Intakt\Core\Dashboard\UseCase\ListReviews\ListReviewsController;
+use Intakt\Core\Review\Contract\CatchUpDue;
+use Intakt\Core\Review\Contract\CatchUpEnded;
+use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\WebTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -34,6 +40,20 @@ final class ReviewsPageQueriesTest extends WebTestCase
         self::assertSame(15, $this->queriesOfTheReviewsPage());
     }
 
+    public function testSeveralCatchUpsWithTheirRunsTakeNoMoreQueriesThanOne(): void
+    {
+        $this->givenRounds(1);
+        $this->givenACatchUp(1);
+        $withOne = $this->queriesOfTheReviewsPage();
+
+        $this->givenACatchUp(2, Decision::Approve);
+        $this->givenACatchUp(3, Decision::Changes);
+        $this->givenACatchUp(4, Decision::Blocked);
+
+        self::assertSame([15, 15], [$withOne, $this->queriesOfTheReviewsPage()]);
+        self::assertCount(4, $this->browser->getCrawler()->filter('#catch-ups tbody tr'));
+    }
+
     protected function setUp(): void
     {
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
@@ -46,6 +66,17 @@ final class ReviewsPageQueriesTest extends WebTestCase
     {
         foreach (range(1, $count) as $change) {
             $this->fixture->startFor('feat/change-'.$change, $this->fixture->bus, 1);
+        }
+    }
+
+    private function givenACatchUp(int $change, ?Decision $decision = null): void
+    {
+        $ledger = self::getContainer()->get(RoundLedger::class);
+        $due = new CatchUpDue('round-'.$change, 'role-1-id', 'role-1', Tier::Standard, 'alpha', 'https://github.com/acme/widgets/pull/'.$change, str_repeat('1', 40), str_repeat('2', 40), str_repeat('3', 40), new DateTimeImmutable('2026-10-28T09:00:00+00:00'), false);
+        $ledger->catchUpDue($due);
+
+        if ($decision instanceof Decision) {
+            $ledger->catchUpEnded(new CatchUpEnded($due->round, $due->reviewer, 'run-1', $decision));
         }
     }
 
