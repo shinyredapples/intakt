@@ -199,6 +199,20 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
     }
 
+    // Published for a head that did not boot, because the pull request then shows that failure and the owner's answer would not end it.
+    public function testAnAskedHeadBehindAStalledRoundWhoseWithdrawalWasPublishedIsInReview(): void
+    {
+        $this->askedRound();
+        $stalled = $this->stalledRound();
+        $before = $this->latestStatus()->of('alpha', self::PULL);
+        $rounds = $this->fixture->transactions();
+        $rounds->withLockedRound(Uuid::fromString($stalled), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        $rounds->recordPublication($rounds->stored($stalled), HeadStatus::Failure, OwnerFindings::None);
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::InReview], [$before, $this->latestStatus()->of('alpha', self::PULL)]);
+    }
+
     #[DataProvider('verdictsThatAskNobody')]
     public function testAHeadPublishedWithoutAWaitStaysInReviewBehindAStalledRound(HeadStatus $published): void
     {
@@ -917,10 +931,12 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
     }
 
     // Three hours, because two reviewers and the judge have an hour each before the round is given up on.
-    private function stalledRound(): void
+    private function stalledRound(): string
     {
-        $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $roundId = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
         $this->fixture->clock->sleep(3 * 3600);
+
+        return $roundId;
     }
 
     // Naming the round, because an earlier release wrote it so and its lines stay in the ledger.

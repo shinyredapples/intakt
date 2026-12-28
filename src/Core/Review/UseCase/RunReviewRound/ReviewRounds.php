@@ -201,7 +201,7 @@ final readonly class ReviewRounds
 
     // The newest judged round of the head, shaped as latestPublicationOf() shapes the latest one, with every unjudged round of the change after it, because such a round speaks for the head only once none of those can still be judged.
     /**
-     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool, unjudgedAfter: list<array{id: Uuid, state: RoundState}>}|null
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool, unjudgedAfter: list<array{id: Uuid, state: RoundState, publishedAt: ?DateTimeImmutable}>}|null
      */
     public function judgedPublicationAt(string $project, string $change, CommitId $head): ?array
     {
@@ -216,7 +216,7 @@ final readonly class ReviewRounds
 
         $unjudged = array_filter(array_slice($ofChange, 0, $position), static fn (array $row): bool => RoundState::Judged !== $row['state']);
 
-        return [...$this->publicationIn($ofChange, $ofChange[$position]), 'unjudgedAfter' => array_values(array_map(static fn (array $row): array => ['id' => $row['id'], 'state' => $row['state']], $unjudged))];
+        return [...$this->publicationIn($ofChange, $ofChange[$position]), 'unjudgedAfter' => array_values(array_map(static fn (array $row): array => ['id' => $row['id'], 'state' => $row['state'], 'publishedAt' => $row['publishedAt']], $unjudged))];
     }
 
     // The newest published round of the head in ofEverySpelling()'s order, as columns, because the status asks for every overdue green head and must not load each round's diff; read from the database, so it sees what other workers committed.

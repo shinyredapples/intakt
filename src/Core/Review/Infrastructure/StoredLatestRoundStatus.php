@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\Infrastructure;
 
+use DateTimeImmutable;
 use Intakt\Core\Build\Contract\ParkedQuestions;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Merge\Contract\LandingBoards;
@@ -107,7 +108,8 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             return null;
         }
 
-        return array_all($judged['unjudgedAfter'], fn (array $later): bool => $this->unjudged->endedUnjudged($later['id'], $later['state'])) ? $judged : null;
+        // Not behind a published one, because only a withdrawal publishes an unjudged round, and the pull request then shows that failure instead of the wait.
+        return array_all($judged['unjudgedAfter'], fn (array $later): bool => !$later['publishedAt'] instanceof DateTimeImmutable && $this->unjudged->endedUnjudged($later['id'], $later['state'])) ? $judged : null;
     }
 
     /**
