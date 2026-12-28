@@ -208,6 +208,7 @@ use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\GitHubForge\Contract\TaskComments;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
+use Intakt\Tests\Core\Job\ReadyReviewProxy;
 use Intakt\Tests\Core\Lanes\UseCase\AdmitToReviewLane\QueuedCycleHandOvers;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoBlockerDetection;
 use Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead\NoMainToHold;
@@ -4922,7 +4923,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturnCallback(fn (): Labels => $this->steering);
         $admission = $this->admission ?? $this->reviewLaneAdmission();
-        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), $logger), $slots);
+        $starts = new RoundStarts($this->commands, $rounds, $ledger, $steering, GuardOverTheNetwork::of($this->network, $this->clock), $admission, $this->requeue ?? $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands()), new ClosedPullRequestStop(self::createStub(PullRequestStates::class), $logger), $slots, new ReadyReviewProxy());
         // Main's boot and canary lines go to ledgers of their own, because each test reads only the lines of the heads it settles.
         $authors = self::createStub(AuthorTrust::class);
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);

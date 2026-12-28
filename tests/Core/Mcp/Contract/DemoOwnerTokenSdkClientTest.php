@@ -129,8 +129,9 @@ final class DemoOwnerTokenSdkClientTest extends KernelTestCase
         $entities = $container->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
         EmptyDatabase::rowsIn($container);
-        $container->set(ChangeReviews::class, $container->get('intakt.test.mcp.review_change'));
+        // The panel first, because the review's start asks the proxy check, which builds the configured panels, and a built service cannot be replaced.
         $container->set(Panels::class, $container->get(OnePanel::class));
+        $container->set(ChangeReviews::class, $container->get('intakt.test.mcp.review_change'));
 
         $client = new Builder()->setProtocolVersion(ProtocolVersion::V2025_11_25)->build();
         $client->connect(new HttpTransport('http://localhost/mcp/owner', ['Authorization' => 'Bearer '.$bearer], new KernelHttpClient($kernel)));
