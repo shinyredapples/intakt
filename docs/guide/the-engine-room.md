@@ -165,7 +165,9 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
   An approval closes it. A blocked or unusable answer is tried once more on another free account of the company; then the Maintainer can ask for another run. After three failures you get one notice.
 
-  Planned: a real problem becomes a task awaiting your label; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
+  A real problem becomes one task that names the merged change. Nothing is built from it until you label it. If the text still holds a password or key, Intakt files nothing and counts the review as failed.
+
+  Smaller suggestions stay with the catch-up. Planned: they go to the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) once it is built.
 
 ## Router providers and their pause
 

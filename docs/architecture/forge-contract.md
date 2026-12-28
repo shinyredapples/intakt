@@ -145,7 +145,7 @@ A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an
 | a verdict comment and each part of an owner ask | `PostedComments::bodiesNotYetPosted()` |
 | the open findings section of a pull request's text | `PullRequestOpenFindings` |
 | a comment on an issue or a pull request | `GitHubIssueComments::post()` |
-| the body of a split part or a review budget's follow-up, a slow-check alert or an advisory blocker | `GitHubTaskParts`, `GitHubMainCheckAlerts`, `GitHubAdvisoryBlockers` |
+| the body of a split part, a review budget's follow-up or a rejecting catch-up review's task, a slow-check alert or an advisory blocker | `GitHubTaskParts`, `GitHubMainCheckAlerts`, `GitHubAdvisoryBlockers` |
 
 - **Order:** where the forge scans a text for secrets, it scans it before the repair. The forge's own markers are appended to the repaired text; the key marker of `GitHubTaskComments` is an HTML comment, which the repair leaves alone.
 - **Compared with GitHub's copy:** `GitHubIssueComments`, `GitHubMainCheckAlerts` and `PullRequestOpenFindings` check the stored text against the repaired one, so a repair never looks like a failed write.
@@ -190,6 +190,8 @@ It files each part once, holding a lock per part (`CreatedParts::whileHeld()`, n
    Any other failed create (another status, such as 502, GitHub not reached after sending, or an answer that is not an issue or names no number) has an unknown outcome and appends nothing, so the next call finds the part by step 2 when GitHub stored it with the marker, and otherwise stops at step 3.
 
 `TaskParts::isFiledPart(project, issue)` answers whether a `part_issue_created` line of exactly that project, the project's current repository (resolved as `fileOnce()` does) and that issue number exists (`CreatedParts::holds()`), without a call to GitHub; a project without a GitHub repository has no filed part. `SplitTask::isPart()` asks it, so a filed part whose marker an edit removed is not split again while its split is unfinished. A part whose number was not recorded (its create answer was lost, or the ledger refused the number) has no such line until a later `fileOnce()` finds it by step 2.
+
+A follow-up task (`WorkSource::fileFollowUp()`) is filed through the same steps, but it is no filed part (#6147): `CreatedParts::holds()` passes over a line whose marker opens with `PartIssue::FOLLOW_UP_OPENS` (`<!-- intakt:follow-up `). Test: `GitHubTaskPartsTest::testAFollowUpTaskFiledTheSameWayIsFiledOnceButIsNoFiledPart`.
 
 ### Closing an umbrella
 
