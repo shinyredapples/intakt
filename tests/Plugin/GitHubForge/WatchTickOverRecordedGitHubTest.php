@@ -249,6 +249,8 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
 
     private bool $appAuthored = false;
 
+    private string $branchActivity = 'activity_app_pushed_titled.json';
+
     private ?OwnerHeadDecision $ownerDecides = null;
 
     private string $repository = 'repo';
@@ -687,10 +689,12 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame(["fix: keep the watched title in the task\n\nReview it."], array_map(static fn (StartReviewAtHead $start): string => $start->start->task, $commands->started));
     }
 
-    // Evidence of #4967 and #5102 over the real author check: GitHub names an App as #8's author and its branch activity names the same App as the account that pushed the head (while its collaborator permission reads `none`), so the boot gate lets its head boot and the stored round's task holds its title and description.
-    public function testATickStoresTheRoundOfATrustedAppsPullRequestWithItsTitleAndDescriptionAfterBootingItsHead(): void
+    // Evidence of #4967, #5102 and #6210 over the real author check: GitHub names an App as #8's author and its branch activity shows the App's own push and who pushed the head (while the App's collaborator permission reads `none`), so the boot gate lets its head boot and the stored round's task holds its title and description.
+    #[DataProvider('trustedPushersOfAnAppsHead')]
+    public function testATickStoresTheRoundOfATrustedAppsPullRequestWithItsTitleAndDescriptionAfterBootingItsHead(string $activity): void
     {
         $this->appAuthored = true;
+        $this->branchActivity = $activity;
         $checkout = new TemporaryRepository();
         $checkout->commitFile('README.md', "base\n");
         $checkout->checkoutNewBranch('feature');
@@ -714,6 +718,16 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         self::assertSame([self::GREEN], $queuedHeads);
         self::assertSame(["fix: part 1 of the split\n\nPart 1 of 2 of the split change.\n\nReview it."], $tasks);
         self::assertSame(0, preg_match_all('/ head_boot_skipped /', $this->recordedEvents()));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function trustedPushersOfAnAppsHead(): iterable
+    {
+        yield 'the App itself' => ['activity_app_pushed_titled.json'];
+        yield 'a person with write access after the App' => ['activity_app_then_writer_titled.json'];
+        yield 'another App after the App' => ['activity_app_then_other_app_titled.json'];
     }
 
     // Evidence E1 of #5088 on the production path: the recorded listing still names #8 open and green, and it is merged before the tick's own state read, so the tick dispatches no start, which is the only step that reads a diff.
@@ -1120,7 +1134,9 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
             return $authors;
         }
 
-        $identity = new RecordedTrust(TrustChecks::clock())->client();
+        $recorded = new RecordedTrust(TrustChecks::clock());
+        $recorded->recordActivity($this->branchActivity);
+        $identity = $recorded->client();
         $http = new MockHttpClient(fn (string $method, string $url, array $options): ResponseInterface => 1 === preg_match('~/pulls/[78]$~', $url)
             ? $this->answer($url)
             : $identity->request($method, str_replace('/repos/acme/widgets/', '/repos/acme/widget/', $url), $options), 'https://api.github.com');
