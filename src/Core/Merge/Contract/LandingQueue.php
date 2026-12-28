@@ -17,6 +17,12 @@ interface LandingQueue
      */
     public function handReadyHead(string $project, ChangeId $change, CommitId $head): void;
 
+    // For a head Intakt hands over itself, ready as of the update time the watcher read and not as of the hand-over, so landing refuses every change that read did not see. The id of the review round that sent it stays with the head until ChangeLanded names it, because a later round can judge the head again meanwhile.
+    /**
+     * @throws LandingNotChanged
+     */
+    public function handListedHead(string $project, OpenChange $listed, string $sentByRound): void;
+
     // False when nothing waited or landed, because a caller must tell a repeat release from a change of state.
     /**
      * @throws LandingNotChanged

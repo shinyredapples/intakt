@@ -16,7 +16,7 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 
   Migration `Version20261029120000` creates the table, and the Doctrine `schema_filter` in `config/packages/doctrine.yaml` hides it from the ORM's schema tools, since the store owns its columns. Tests use `InMemoryMessageStore`, and a stub store that throws the `ConflictException` for the race.
 
-  **Retention:** `RetentionSchedule` (`#[AsSchedule('retention')]`, every ten minutes (`RetentionSchedule::INTERVAL`), run by the `scheduler_retention` receiver that the image's scheduler process consumes beside `scheduler_watcher`; that process ends after `--time-limit=3600` and each start begins the schedule afresh, so the first run must be due well inside the hour, which the test checks against `docker/entrypoint.sh`) sends `ExpireConversations`.
+  **Retention:** `RetentionSchedule` (`#[AsSchedule('retention')]`, every ten minutes (`RetentionSchedule::INTERVAL`), run by the `scheduler_retention` receiver that the image's scheduler process consumes beside `scheduler_watcher`; the ten minutes keep counting when that process ends, see [Schedules across restarts](schedules.md)) sends `ExpireConversations`.
 
   `ExpireConversationsHandler` reads the setting `retention.conversation_days` (`RetentionConfiguration`: a whole number from 1 to `RetentionConfiguration::MAX_DAYS` (36500, since a larger count overflows the date arithmetic into a future cutoff), default 30, or `forever`, which the parameter `ReviewServices::CONVERSATION_DAYS` holds as null and which deletes nothing) and has `StoredConversations` delete the `reviewer_conversation` rows whose `updated_at` (stamped at every save, so the last message) is older than that many days.
 
@@ -38,6 +38,8 @@ Plan task T7, part 2 (design: [Reviews](../design/05-architecture/07-reviews.md)
 - **Prompt:** `ReviewerPrompt::messagesFor(conversation, brief, checkout)` returns a system message, a user message with the task, a user message with the diff, up to two user messages with the project memory briefing, from round two on a user message with the open findings (see Request above), then the escalation verdicts and the check result when the brief holds them (see above).
 
   The briefing messages each hold their own `project memory` fence: the settled findings whose file is unchanged in the `checkout` of the head first, then the notes memory holds on the files under review (see Briefing under [Project memory](project-memory.md)). The open findings, the escalation verdicts or the check result, whichever comes last, end the messages except on the retry after a `changes` or `blocked` verdict without findings, which ends with the fixed `NAME_FINDINGS_OR_APPROVE` message.
+
+  A catch-up review gets no briefing, because the notes can hold what the substitute found on the same change ([Review rounds](review-rounds.md)).
 
   The retry after an unread `claude_code` approval ends with the fixed `READ_BEFORE_APPROVING` message instead, and the one after an uncited `codex` job approval with `CITE_BEFORE_APPROVING`.
 

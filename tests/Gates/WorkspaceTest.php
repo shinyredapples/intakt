@@ -11,6 +11,17 @@ use Intakt\Gates\ProcessResult;
 use Intakt\Gates\ProcessRunner;
 use Intakt\Gates\Scope;
 use Intakt\Gates\Workspace;
+use PhpParser\Error;
+use PhpParser\Node\InterpolatedStringPart;
+use PhpParser\Node\Name;
+use PhpParser\Node\Scalar\String_;
+use PhpParser\Node\Stmt\GroupUse;
+use PhpParser\Node\UseItem;
+use PhpParser\NodeFinder;
+use PhpParser\NodeTraverser;
+use PhpParser\NodeVisitor\NameResolver;
+use PhpParser\ParserFactory;
+use PHPUnit\Framework\AssertionFailedError;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
@@ -73,6 +84,11 @@ final class WorkspaceTest extends SandboxTestCase
         yield 'the instance script' => ['bin/instance'];
         yield 'an executable the gates analyze' => ['bin/probe'];
         yield 'the forge copy of the hardened git call' => ['src/Core/Git/Contract/HardenedGit.php'];
+        yield 'the call it returns' => ['src/Core/Git/Contract/GitCall.php'];
+        yield 'the command of that call' => ['src/Core/Git/Contract/GitCommand.php'];
+        yield 'the environment of that call' => ['src/Core/Git/Contract/GitEnvironment.php'];
+        yield 'its refusal of attributes' => ['src/Core/Git/Contract/RepositoryAttributesRefused.php'];
+        yield 'its refusal of a work tree' => ['src/Core/Git/Contract/WorkTreeInBareRepository.php'];
     }
 
     /**
@@ -92,6 +108,17 @@ final class WorkspaceTest extends SandboxTestCase
 
         self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
         self::assertFalse($this->workspace($sandbox, Mode::ChangedFilesOnly, 'main')->changesGateTests());
+    }
+
+    // Because the gate tests load only the hardened git call from this folder, and the second pass would take the check job of any other change to its time limit.
+    public function testAChangeToAnotherGitClassLeavesTheGateTestsOut(): void
+    {
+        $sandbox = $this->branchOffABase();
+        $sandbox->write('src/Core/Git/Contract/BranchPushRequest.php', "<?php\n");
+        $sandbox->write('src/Core/Git/UseCase/PushBranch/PushBranch.php', "<?php\n");
+        $sandbox->commitAll('feat: push unfinished work');
+
+        self::assertFalse($this->workspace($sandbox, Mode::Full, 'main')->changesGateTests());
     }
 
     public function testAChangeOnlyToAScriptNoGateTestUsesLeavesTheGateTestsOut(): void
@@ -221,6 +248,108 @@ final class WorkspaceTest extends SandboxTestCase
     public function testEveryScriptTheGateCodeNamesIsAGateInput(): void
     {
         self::assertSame([], self::unlistedScriptReads(dirname(__DIR__, 2)), 'Add these scripts to Workspace::GATE_TEST_INPUTS');
+    }
+
+    // Because a gate test that loads a class missing from the gate inputs would be skipped on a change that breaks it.
+    public function testEveryGitClassTheGateCodeLoadsIsAGateInput(): void
+    {
+        $loaded = self::gitClassesTheGateCodeLoads(dirname(__DIR__, 2));
+
+        self::assertContains('src/Core/Git/Contract/HardenedGit.php', $loaded);
+        self::assertSame([], array_values(array_diff($loaded, Workspace::GATE_TEST_INPUTS)), 'Add these classes to Workspace::HARDENED_GIT');
+    }
+
+    public function testTheScanFollowsTheGitClassesALoadedOneNames(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\nuse Intakt\\Core\\Git\\Contract\\First;\n");
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\nfinal class First { public Second \$next; }\n");
+        $sandbox->write('src/Core/Git/Contract/Second.php', "<?php\nuse Intakt\\Core\\Git\\Domain\\Third;\n");
+        $sandbox->write('src/Core/Git/Domain/Third.php', "<?php\n");
+        $sandbox->write('src/Core/Git/Contract/Unused.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php', 'src/Core/Git/Contract/Second.php', 'src/Core/Git/Domain/Third.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function importsOfAGitClass(): iterable
+    {
+        yield 'a grouped import' => ['use Intakt\Core\Git\Contract\{First, Missing};'];
+        yield 'a grouped import from a namespace above' => ['use Intakt\Core\{Git\Contract\First, Missing};'];
+        yield 'an imported namespace' => ['use Intakt\Core\Git\Contract; Contract\First::run();'];
+        yield 'an imported namespace with an alias' => ['use Intakt\Core\Git\Contract as Forge; new Forge\First();'];
+        yield 'a full name in a string' => ["\$class = 'Intakt\Core\Git\Contract\First';"];
+        yield 'a full name with escaped backslashes in a string' => [<<<'PHP'
+            $class = 'Intakt\\Core\\Git\\Contract\\First';
+            PHP];
+        yield 'a full name before a line break in a string' => [<<<'PHP'
+            $text = "Intakt\\Core\\Git\\Contract\\First\nnext";
+            PHP];
+        yield 'a full name before a line break in a string with a variable' => [<<<'PHP'
+            $text = "$first Intakt\\Core\\Git\\Contract\\First\nnext";
+            PHP];
+        yield 'a full name with its backslashes as character codes in a string' => [<<<'PHP'
+            $class = "Intakt\x5cCore\x5cGit\x5cContract\x5cFirst";
+            PHP];
+    }
+
+    #[DataProvider('importsOfAGitClass')]
+    public function testTheScanFindsAGitClassHoweverGateCodeNamesIt(string $code): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\n".$code."\n");
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\n");
+        $sandbox->write('src/Core/Git/Contract/Unused.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
+    }
+
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function jsonNamingAGitClass(): iterable
+    {
+        yield 'a full name' => ['{"class": "Intakt\\\\Core\\\\Git\\\\Contract\\\\First"}'];
+        yield 'a full name before a line break' => ['{"text": "Intakt\\\\Core\\\\Git\\\\Contract\\\\First\nnext"}'];
+        yield 'a full name before a character code' => ['{"text": "Intakt\\\\Core\\\\Git\\\\Contract\\\\First\u0020next"}'];
+    }
+
+    #[DataProvider('jsonNamingAGitClass')]
+    public function testTheScanFindsAGitClassNamedInAJsonFile(string $json): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/read.json', $json);
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
+    }
+
+    public function testTheScanFollowsAGroupedImportOfALoadedGitClass(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\nuse Intakt\\Core\\Git\\Contract\\First;\n");
+        $sandbox->write('src/Core/Git/Contract/First.php', "<?php\nuse Intakt\\Core\\Git\\Domain\\{Third};\n");
+        $sandbox->write('src/Core/Git/Domain/Third.php', "<?php\n");
+
+        self::assertSame(['src/Core/Git/Contract/First.php', 'src/Core/Git/Domain/Third.php'], self::gitClassesTheGateCodeLoads($sandbox->root));
+    }
+
+    public function testAGateFileThatCannotBeParsedFailsTheScan(): void
+    {
+        $sandbox = $this->emptySandbox();
+        $sandbox->write('config/gates/read.php', "<?php\n");
+        $sandbox->write('tests/Gates/ReadTest.php', "<?php\nuse Intakt\\Core\\Git\\{;\n");
+
+        $this->expectException(AssertionFailedError::class);
+        $this->expectExceptionMessageIsOrContains('tests/Gates/ReadTest.php cannot be parsed');
+
+        self::gitClassesTheGateCodeLoads($sandbox->root);
     }
 
     public function testEveryScriptNamedButNotUsedIsStillNamed(): void
@@ -365,6 +494,98 @@ final class WorkspaceTest extends SandboxTestCase
         $sandbox->write('src/Core/Report/Domain/Report.php', "<?php\n");
 
         self::assertTrue($this->workspace($sandbox, Mode::Full, null)->changesGateTests());
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function gitClassesTheGateCodeLoads(string $home): array
+    {
+        $named = [];
+        foreach (new Finder()->files()->in([$home.'/tests/Gates', $home.'/config/gates']) as $file) {
+            $named = [...$named, ...self::gitClassesNamedIn($home, substr($file->getPathname(), strlen($home) + 1), $file->getContents())];
+        }
+
+        $loaded = [];
+        while (null !== $class = array_shift($named)) {
+            if (!in_array($class, $loaded, true)) {
+                $loaded[] = $class;
+                $code = (string) file_get_contents($home.'/'.$class);
+                $named = [...$named, ...self::gitClassesNamedIn($home, $class, $code), ...self::neighborsNamedIn($home, $class, $code)];
+            }
+        }
+        sort($loaded);
+
+        return $loaded;
+    }
+
+    // Because the parser reads no file of another type, and the text scan stops at the brace of a grouped import, a class counts when either one finds it.
+    /**
+     * @return list<string>
+     */
+    private static function gitClassesNamedIn(string $home, string $file, string $code): array
+    {
+        $names = [...self::namesWrittenIn($code), ...(str_ends_with($file, '.php') ? self::namesParsedIn($file, $code) : [])];
+        $classes = array_filter(array_unique($names), static fn (string $name): bool => str_starts_with($name, 'Intakt\Core\Git\\'));
+        $paths = array_map(static fn (string $name): string => 'src/'.str_replace('\\', '/', substr($name, strlen('Intakt\\'))).'.php', $classes);
+
+        return array_values(array_filter($paths, static fn (string $path): bool => is_file($home.'/'.$path)));
+    }
+
+    // Because a string literal or a JSON file escapes each backslash of a name, a run of them counts as one, and because an escape such as `\n` right after a name reads as one more part of it, each name counts without its last parts too.
+    /**
+     * @return list<string>
+     */
+    private static function namesWrittenIn(string $text): array
+    {
+        preg_match_all('~Intakt(?:\\\\+\w+)+~', $text, $written);
+
+        $names = [];
+        foreach ($written[0] as $name) {
+            $parts = (array) preg_split('~\\\\+~', $name);
+            for ($length = count($parts); $length > 1; --$length) {
+                $names[] = implode('\\', array_slice($parts, 0, $length));
+            }
+        }
+
+        return $names;
+    }
+
+    /**
+     * @return list<string>
+     */
+    private static function namesParsedIn(string $file, string $code): array
+    {
+        try {
+            $nodes = new NodeTraverser(new NameResolver())->traverse(new ParserFactory()->createForNewestSupportedVersion()->parse($code) ?? []);
+        } catch (Error $error) {
+            self::fail($file.' cannot be parsed: '.$error->getMessage());
+        }
+
+        $finder = new NodeFinder();
+        $names = array_map(static fn (Name $name): string => $name->toString(), $finder->findInstanceOf($nodes, Name::class));
+        // Because the resolver leaves the names of a grouped import without their prefix.
+        foreach ($finder->findInstanceOf($nodes, GroupUse::class) as $group) {
+            $names = [...$names, ...array_map(static fn (UseItem $item): string => $group->prefix->toString().'\\'.$item->name->toString(), $group->uses)];
+        }
+        // Because a literal can spell a backslash or a letter of a name as an escape such as `\x5c`, its decoded value is read too.
+        foreach ([...$finder->findInstanceOf($nodes, String_::class), ...$finder->findInstanceOf($nodes, InterpolatedStringPart::class)] as $literal) {
+            $names = [...$names, ...self::namesWrittenIn($literal->value)];
+        }
+
+        return array_values($names);
+    }
+
+    // Because a class of the same namespace needs no import, every word that is the name of a file beside the class counts.
+    /**
+     * @return list<string>
+     */
+    private static function neighborsNamedIn(string $home, string $class, string $code): array
+    {
+        preg_match_all('~\w+~', $code, $words);
+        $paths = array_map(static fn (string $word): string => dirname($class).'/'.$word.'.php', array_values(array_unique($words[0])));
+
+        return array_values(array_filter($paths, static fn (string $path): bool => is_file($home.'/'.$path)));
     }
 
     /**

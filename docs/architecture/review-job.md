@@ -41,7 +41,7 @@ A context line does not count, also when its number in the changed file is the n
 
 `SymfonyAiVendor::jobReadOrRefused()`, through `JobVerdict::counted()`, counts a `codex` job's approval only then, and otherwise turns it into `Verdict::uncitedApproval()`: an unread approval with the reason that it cited no added or removed line. A `claude_code` job keeps the plain form and its proof, the confirmed read.
 
-A job signs in with one credential: the login its request carries (`ReviewJobRequest::$login`), never another account's. `AccountLogins::claudeCode()` or `AccountLogins::codex()` gives `ReviewerInJob` the account the call runs on, which `LoginPick` chooses by the same ranking by measured room and cooldowns for both providers.
+A job signs in with one credential: the login its request carries (`ReviewJobRequest::$login`), never another account's. `AccountLogins::claudeCode()` or `AccountLogins::codex()` gives `ReviewerInJob` the account the call runs on, which `LoginPick` chooses by the same ranking by measured room and cooldowns for both providers. The retry of a failed catch-up review leaves out the account that failed (`ReviewRequest::$accounts`, [Review rounds](review-rounds.md)).
 
 For `codex` the pick is among the enabled accounts with a kept login. `CodexLogins::handedOver()` refreshes the login and writes the read-only copy in the app, under the account's lock, as `handOver()` does, and the job gets the contents written under that lock, never the call home read again; the job never refreshes. A refresh refused with HTTP 401 takes the account out (`coolDownRejected()`), as in the app's own process.
 
@@ -296,6 +296,8 @@ So the tool uses the one way the app already sees the running job: its output fo
    Its `ProbeTarget` pins the round's head as `BootAt` and the round's base commit as the harness, as the canary after a boot runs with main's; the repository comes from the round's `review_started` (`ReviewStarted::$repository` and `$base`).
 
    A round without one gets no target, and neither does a round whose head's author is not trusted (a trust check that throws counts as untrusted), because a probe runs the head's code as a boot does: a review job never probes an untrusted author's head. Every probe is then refused as unavailable.
+
+   A catch-up review gets its `JobReview` from `JobReviews::ofLanded()`: at the landed commit, with main before the landing as the harness and a `JobProbes` of the run's own. Trust is still asked for the head the round reviewed.
 
    An install without an engine has no `JobReview`, so its reviewers in the app's own process have no probe tool.
 

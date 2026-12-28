@@ -113,6 +113,8 @@ use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\HeadPendingCause;
+use Intakt\Core\Watcher\Contract\LastRead;
+use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\AdmissionDecision;
@@ -198,6 +200,7 @@ use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDuration;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\MainCiRun;
+use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use Intakt\Plugin\Forge\Contract\ProjectForgeBranches;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Forge\Contract\RoundStatusLabel;
@@ -1342,6 +1345,29 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
 
         $logged = array_find($this->logger->logged, static fn (array $line): bool => 'The owner decision on {change} of {project} was not read: {reason}' === $line[0]);
         self::assertSame([['8'], ['status:in-review'], ['status:in-review'], '7', 'alpha'], [$this->approvedChanges(), $this->statusLabels->on('7'), $this->statusLabels->on('8'), $logged[1]['change'] ?? null, $logged[1]['project'] ?? null]);
+    }
+
+    public function testATickMarksAnOpenHeadReadOnlyWhenItsOwnersDecisionCouldBeRead(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'), RecordedForge::change('8', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->ownerApprovals->unreadable = ['7'];
+
+        $this->tickFailingWith('The comments of 7 could not be read.');
+
+        self::assertSame([false, true], [$this->lastReadOf('7')->coversTheOwnersDecision(), $this->lastReadOf('8')->coversTheOwnersDecision()]);
+    }
+
+    // Otherwise a hand-over to landing would wait for a listing that shows a change, although nothing changes any more.
+    public function testAnUnchangedListingRenewsTheTimeOfTheLastRead(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+        $this->tick();
+        $this->clock->modify('+1 minute');
+        $before = $this->lastReadOf('7')->beganAtOrAfter($this->clock->now());
+
+        $this->tick();
+
+        self::assertSame([1, false, true], [$this->listing->conditionalAnswers, $before, $this->lastReadOf('7')->beganAtOrAfter($this->clock->now())]);
     }
 
     public function testEveryOpenPullRequestIsAskedForItsReviewCycleHandOverWhetherOrNotItHasARound(): void
@@ -4584,6 +4610,11 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $this->clock->modify('+61 seconds');
     }
 
+    private function lastReadOf(string $change): LastRead
+    {
+        return new ListedHeads($this->entities)->lastReadOf('alpha', $change) ?? self::fail('The pull request is listed.');
+    }
+
     private function tick(): void
     {
         ($this->handler)(new WatchPullRequests('alpha'));
@@ -4897,7 +4928,7 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         $authors->method('isAuthorTrusted')->willReturnCallback(fn (): bool => $this->trustCheckDown ? throw new RuntimeException('The permission API is down.') : $this->authorTrusted);
         $gate = new BootGate($this->queries, $authors, new BootResults($this->queries, $this->entities, $this->clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $this->clock)), new BootRetries($this->ledger), $this->clock);
         $cancelled = new CancelledHeadStatus(new PublishedReviews(new ConfiguredProjectModes(['alpha' => $this->mode]), new HandedOverChanges(new InMemoryLedger())), $ledger, $this->forgeWrites, $rounds, $this->entities, $logger);
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands())), $starts, $cancelled, new BootRetries($this->ledger)), $starts, $backOff, $decisions);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($this->queries, $this->commands, $rounds, $ledger, self::createStub(OpenFindingsWrites::class)), new HeadsWithoutRound($ledger, $pending, $this->reviewLane ?? new QueuePushedHead($this->reviewLaneHeads(), $this->clock, $logger, new NothingLands())), $starts, $cancelled, new BootRetries($this->ledger)), $starts, $backOff, $decisions);
         $texts = self::createStub(ChangeTexts::class);
         $texts->method('publishedOf')->willReturnCallback($this->publishedText(...));
         $projects = new WatchedProjects(['alpha' => ['repository' => 'repo', 'base' => 'main', 'task' => 'Review it.']], $this->titleReader ?? $texts, $authors, $logger);

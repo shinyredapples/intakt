@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\ReworkPullRequest;
 
+use ArrayObject;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\Persistence\ManagerRegistry;
@@ -69,6 +70,7 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRequest;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\RunningReworks;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\SentBackHead;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\TaskOfChange;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
@@ -188,7 +190,10 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\Exception\LockStorageException;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
+use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Exception\HandlerFailedException;
@@ -206,6 +211,7 @@ use Symfony\Component\Serializer\Encoder\JsonEncoder;
 #[CoversClass(ReworkDecision::class)]
 #[CoversClass(ReworkRefusal::class)]
 #[CoversClass(ReworkNotDecided::class)]
+#[CoversClass(RunningReworks::class)]
 #[CoversClass(AssembleReworkInput::class)]
 #[CoversClass(TaskOfChange::class)]
 #[CoversClass(UnfinishedHandOvers::class)]
@@ -280,6 +286,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     private Ledger $ledger;
     private Ledger $runsLedger;
     private LockFactory $locks;
+    private PersistingStoreInterface $runStore;
 
     /** @var list<OpenChange> */
     private array $open = [];
@@ -1529,6 +1536,77 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertSame([], $this->recorded());
     }
 
+    public function testASecondRequestDuringTheLastRunIsRefusedAndHandsNothingOver(): void
+    {
+        $this->openedHere();
+        $this->rework();
+        $this->rework();
+        $during = $this->requestedDuringThePush();
+
+        $last = $this->rework();
+
+        self::assertSame("rework accepted: run 3 of 3\n", $this->decisionOf($last));
+        self::assertSame([[Command::FAILURE, "rework refused (already_running): a rework run of the head of pull request 7 is still going, so no second one starts\n"]], $during->getArrayCopy());
+        self::assertSame([
+            [LedgerEventKind::ReworkAccepted, '1'],
+            [LedgerEventKind::ReworkAccepted, '2'],
+            [LedgerEventKind::ReworkAccepted, '3'],
+            [LedgerEventKind::ReworkRefused, 'already_running'],
+        ], $this->recorded());
+        self::assertSame([], $this->labels->added);
+    }
+
+    public function testASecondRequestDuringAMergeOfMainAfterABlockerIsRefused(): void
+    {
+        $this->openedHere();
+        $this->handedOnAfterTheBlockerMerged();
+        $this->changesAsked = true;
+        $during = $this->requestedDuringThePush();
+
+        $merge = $this->rework();
+
+        self::assertStringStartsWith('rework accepted: a merge of main', $merge->getDisplay());
+        self::assertSame([[Command::FAILURE, "rework refused (already_running): a rework run of the head of pull request 7 is still going, so no second one starts\n"]], $during->getArrayCopy());
+        self::assertSame(['feat/7'], $this->pushedBranches);
+    }
+
+    public function testARunOfAnotherHeadOfThePullRequestBlocksNothing(): void
+    {
+        $this->openedHere();
+        $older = new RunningReworks($this->runStore)->start(new ReworkRequest('acme', 7), $this->change(self::PULL, self::OTHER_HEAD));
+        self::assertInstanceOf(LockInterface::class, $older);
+
+        self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
+    }
+
+    public function testAFailedRunARefusalAndAnUndecidedRequestLeaveTheirHeadFree(): void
+    {
+        $this->openedHere();
+        $this->pushRefusal = 'the remote refused the push';
+        self::assertStringEndsWith("push failed: the remote refused the push\n", $this->rework()->getDisplay());
+        $red = $this->runs;
+        $this->runs = [];
+        self::assertStringStartsWith('rework refused (nothing_to_rework)', $this->rework()->getDisplay());
+        $this->runs = $red;
+        $this->budgetUnreadable = true;
+        self::assertStringStartsWith('rework not decided: ', $this->rework()->getDisplay());
+        $this->budgetUnreadable = false;
+
+        self::assertSame("rework accepted: run 2 of 3\n", $this->decisionOf($this->rework()));
+    }
+
+    public function testAHeadWhoseRunLockCannotBeTakenIsNotDecidedAndRecordsNothing(): void
+    {
+        $this->openedHere();
+        $this->runStore = self::createStub(PersistingStoreInterface::class);
+        $this->runStore->method('save')->willThrowException(new LockStorageException('the disk is full'));
+
+        $tester = $this->rework();
+
+        self::assertSame([Command::FAILURE, []], [$tester->getStatusCode(), $this->recorded()]);
+        self::assertSame("rework not decided: Whether another rework run of pull request 7 of project \"acme\" is going cannot be read: the disk is full\n", $tester->getDisplay());
+    }
+
     public function testAnAcceptedReworkSaysWhatItsInputHoldsAndRecordsOneRowOfCounts(): void
     {
         $this->openedHere();
@@ -1697,6 +1775,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         EmptyDatabase::rowsIn(self::getContainer());
         $this->ledger = $this->runsLedger = self::getContainer()->get(Ledger::class);
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->runStore = new InMemoryStore();
         $this->labels = new PostedTaskLabels();
         $this->comments = new PostedTaskComments();
         $this->folder = sys_get_temp_dir().'/intakt-rework-command-'.bin2hex(random_bytes(6));
@@ -1775,6 +1854,23 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         self::assertStringContainsString('not handed over: ', $this->rework()->getDisplay());
         self::assertCount(1, [...$this->ledger->readOfKind(LedgerEventKind::TaskHandedOver)]);
         $this->labels->failing = false;
+    }
+
+    // Asked once, inside the push of the next run, because that forces the second request into a run that is still going; the exit code and the text it printed.
+    /**
+     * @return ArrayObject<int, array{int, string}>
+     */
+    private function requestedDuringThePush(): ArrayObject
+    {
+        /** @var ArrayObject<int, array{int, string}> $answers */
+        $answers = new ArrayObject();
+        $this->duringPush = function () use ($answers): void {
+            $this->duringPush = null;
+            $second = $this->rework();
+            $answers->append([$second->getStatusCode(), $second->getDisplay()]);
+        };
+
+        return $answers;
     }
 
     private function openedHere(): void
@@ -1946,7 +2042,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $escalations = $this->realEscalations ?? $this->stubbedEscalations();
         $holds = new HeldHeads($this->ledger, new MainHead([]), $this->locks, new NullLogger());
-        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), $this->sentBack(), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, $this->sizing, new BlockerMergeRequests($this->runsLedger), $this->redHeads());
+        $decide = new DecideRework($this->openChanges(), new OpenedByThisInstall($this->ledger), $this->sentBack(), new ReworkRuns($this->runsLedger), $this->locks, $escalations, $holds, $this->sizing, new BlockerMergeRequests($this->runsLedger), $this->redHeads(), new RunningReworks($this->runStore));
         $application = new Application();
         $tasks = new TaskOfChange($this->ledger, $this->issues());
         $input = new AssembleReworkInput($tasks, new BranchOfChange($this->ledger), $this->headActList(), $this->headReviews(), $this->changeTexts(), $this->ledger, new LedgerPayloads(StoredSerializerFactory::create()));

@@ -80,7 +80,7 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 An `urgent` task still starts while it is full, one at a time. Closed work stops counting toward the cap.
 
-Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work waiting for its checks, with failed checks, waiting to be merged, waiting for *you* or on hold doesn't count, because no reviewer can move it.
+Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work with failed checks, on hold, or waiting for its checks, main to start, a merge or *you* doesn't count, because no reviewer can move it.
 
 **The in-flight limit** is a second bound, set per project. It counts the project's open pull requests, whatever they wait for, a person's too, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 
@@ -148,22 +148,24 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
 ## Reviewers, substitutes and catch-ups
 
-- The **Code reviewers** are the set of reviewers for a change: a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
-- When a reviewer's account is over its limit, the same company's next account takes over, if you added one. That is only a move: the same reviewer, no catch-up owed.
+- The **Code reviewers** are a fixed core of reviewers plus specialists the change calls for ([which reviewers](how-intakt-works.md#which-reviewers-look-at-a-change)).
+- When a reviewer's account is over its limit, the same company's next account takes over, if you added one: the same reviewer, no catch-up owed.
 - A **fallback** is the same model at another router provider you listed. It answers while the first one is paused, and owes nothing.
-- A **substitute** steps in only when no account of that company can serve the reviewer's model right now: each is over its own limit or lacks its Codex login, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
+- A **substitute** steps in only when no account of that company can serve the reviewer's model: each is over its own limit or lacks its Codex login, or the router provider the model names is paused on it. A model you named, from any company, then reviews in its place. The first that can answer takes over; when none can, the review ends blocked.
 
   With none named, the reviewer waits. A substitute reviews last, and not beside a rejection it cannot change.
 
-  A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again from the beginning, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
+  A review never changes company halfway: if a limit or a temporary error cuts it off before the reviewer starts answering, it starts again, on its own company if that has room again, else on the substitute. If it is cut off while the answer is being written, the review ends blocked, because a half-written answer cannot be picked up again.
 
-  If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming the answer; if that is cut too, the review ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
+  If the answer breaks off on its own, the same reviewer is asked once more from the beginning, without streaming; if that is cut too, it ends blocked. A reviewer whose AI company cannot be reached is also asked once more, then fails.
 
-  A reviewer that asks for changes, or says it is blocked, without naming a single problem gets one more chance, and fails if it names none again.
-- A **stand-in** is a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so a stand-in never has the last word.
-- A **catch-up review** is the missing reviewer's review, done later once its company is available again. Today Intakt only notes it: as owed when a substitute reviews, and as due once it lands that change.
+  A reviewer that asks for changes, or says it is blocked, without naming a problem gets one more chance, then fails.
+- A **stand-in** is a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so it never has the last word.
+- A **catch-up review** is the missing reviewer's review, done once Intakt merged the change and its company has room. Intakt runs one at a time, after open changes waiting for that reviewer: sensitive first, then oldest. It judges the merged change without the substitute's review and undoes nothing.
 
-  Planned: Intakt runs it by itself and checks the change as it was merged. It will never block a merge. A real problem becomes a new task, which waits for your label; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
+  An approval closes it. A blocked or unusable answer is tried once more on another free account of the company; then the Maintainer can ask for another run. After three failures you get one notice.
+
+  Planned: a real problem becomes a task awaiting your label; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
 
 ## Router providers and their pause
 

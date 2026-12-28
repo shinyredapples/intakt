@@ -7,6 +7,7 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Exception\RetryableException;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -84,7 +85,7 @@ final readonly class SymfonyAiVendor implements Vendor
     {
         $started = $this->clock->now();
 
-        $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier));
+        $answering = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->answering($project, $tier, $request->accounts?->except));
         $configured = $this->locks()->beforeAnyCall(fn (): ResolvedModel => $this->resolver->configured($project, $tier));
         SubstituteRequired::unlessAllowed($request, $this->substituteOf($configured, $answering));
         $reserved = fn (ResolvedModel $model, ReviewRequest $asked): UsageReservation => $this->locks()->reserve($project, new AnsweringTier($tier, $model), $asked->conversation);
@@ -143,10 +144,10 @@ final readonly class SymfonyAiVendor implements Vendor
         return new LockAwareUsage($this->usage);
     }
 
-    private function answering(string $project, Tier $tier): ResolvedModel
+    private function answering(string $project, Tier $tier, ?string $except = null): ResolvedModel
     {
         try {
-            return $this->tiers->answering($project, $tier);
+            return $this->tiers->answering($project, $tier, $except);
         } catch (EveryAccountCoolingDown|EveryProviderOut|EveryKeyRejected $out) {
             throw $this->typed($out);
         }
@@ -173,7 +174,7 @@ final readonly class SymfonyAiVendor implements Vendor
         }
 
         try {
-            $options = [...$this->serverOptions($answering, $request), ...$this->sessionOptions($answering, $request)];
+            $options = [...$this->serverOptions($answering, $request), ...$this->sessionOptions($answering, $request), ...$this->accountOptions($request)];
         } catch (NoReviewServerAccess) {
             // Settled with no usage, because the CLI never started; blocked like an API-key reviewer whose toolbox cannot reach the server.
             $this->locks()->settleUnasked($reservation);
@@ -189,7 +190,7 @@ final readonly class SymfonyAiVendor implements Vendor
     // Without server options, because only a subscription CLI is given them and its calls never stream, so they are never retried unstreamed.
     private function unstreamedVerdictOn(ResolvedModel $answering, UsageReservation $reservation, ReviewRequest $request): Verdict
     {
-        return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, catalog: new UnstreamedModelCatalog()), $reservation, $request);
+        return $this->verdictThrough(new TierRoutedPlatform($this->tiers, $answering, $this->accountOptions($request), new UnstreamedModelCatalog()), $reservation, $request);
     }
 
     // What is left of the reviewer's hold less the setup margin; no new job starts at 0 or less, because it would have no time of its own.
@@ -206,7 +207,7 @@ final readonly class SymfonyAiVendor implements Vendor
             return $request;
         }
 
-        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds), $request->substitution);
+        return new ReviewRequest($request->checkout, $request->brief, $request->conversation, $request->agentSession, $job->within($seconds), $request->substitution, $request->accounts);
     }
 
     // Null when a job would have no time of its own; a review outside a job is never short of time here.
@@ -244,7 +245,7 @@ final readonly class SymfonyAiVendor implements Vendor
 
     private function inConversation(ReviewRequest $request, ReviewerConversation $conversation): ReviewRequest
     {
-        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job, $request->substitution);
+        return new ReviewRequest($request->checkout, $request->brief, $conversation, $request->agentSession?->anew(), $request->job, $request->substitution, $request->accounts);
     }
 
     // A second cut keeps the first cut's reason, so the reviewer ends as it did before the retry; a provider failure of the retry follows its own rule, so an outage is handled as one, and no other failure of it is retried, because retriedOnce() catches only the first try's.
@@ -335,13 +336,13 @@ final readonly class SymfonyAiVendor implements Vendor
      */
     private function serverOptions(ResolvedModel $answering, ReviewRequest $request): array
     {
-        $round = $request->conversation->round;
+        $reads = $request->conversation->reads();
 
-        if ($answering->provider->readsTheCheckout() || !$round instanceof Uuid) {
+        if ($answering->provider->readsTheCheckout() || !$reads instanceof Uuid) {
             return [];
         }
 
-        return [ReviewServerAccess::OPTION => $this->servers->forRound($round)];
+        return [ReviewServerAccess::OPTION => $this->servers->forRound($reads)];
     }
 
     // Only a subscription CLI keeps a session it can resume; any other provider starts afresh, so a review is never continued on another vendor's session.
@@ -353,6 +354,15 @@ final readonly class SymfonyAiVendor implements Vendor
         $session = $request->agentSession;
 
         return $answering->provider->readsTheCheckout() || !$session instanceof AgentSession ? [] : [AgentSession::OPTION => $session];
+    }
+
+    // For every provider, also unstreamed, because each has accounts and a retry inside the review must keep off the refused one too.
+    /**
+     * @return array<string, AccountChoice>
+     */
+    private function accountOptions(ReviewRequest $request): array
+    {
+        return $request->accounts?->asOption() ?? [];
     }
 
     private function verdictThrough(TierRoutedPlatform $platform, UsageReservation $reservation, ReviewRequest $request): Verdict

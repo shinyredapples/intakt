@@ -24,6 +24,11 @@ final readonly class ComposerLog
         return self::failedWith(sprintf('The "%s" file could not be downloaded (%s)', $url, $status));
     }
 
+    public static function cutOff(string $url = self::PACKAGE): string
+    {
+        return self::failedWith(sprintf('curl error 18 while downloading %s: end of response with 990 bytes missing', $url));
+    }
+
     public static function failedWith(string $message): string
     {
         return self::lineOnly($message)."\n\n".self::box($message);

@@ -138,6 +138,16 @@ Both exceptions are caught.
 
 `TierPlatform` asks `withUsableAccounts()` once for each model a selection judges, and again for each call and each `secondsUntilFree()`. It returns the platform over the accounts with a kept login alone, so the others are never ranked, waited for, called or recorded in a pick. With no login at all it returns null: the provider counts as `disabled` beside substitutes, and otherwise the call goes over every listed account and fails ([Capability tiers](capability-tiers.md)).
 
+**An account a call may not go to** (#6145). A call whose options hold a `Contract\AccountChoice` never goes to its `except`, an account key. `AccountFailoverPlatform::invoke()` runs such a call over `usableBeside(except)`, so the ranking, the waits and the failover leave that account out. With no other account it throws `EveryAccountCoolingDown` with the longest wait before anything is sent, and records no pick, because nothing was ranked.
+
+With no Codex login left at all, such a call is refused the same way instead of going over every listed account: by `TierPlatform`, by `invoke()` when the last login goes away after the selection, and by `EnvironmentAccountLogins` for a review job, which throws `NoAccountEnabled` only without an `except`.
+
+`AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `TierInvoker::answering()` and `secondsUntilFree()` take the `except` key as well, so a model free only on that account is judged out and a pinned fallback another account can serve is chosen. Only a [catch-up review](review-rounds.md) sets it.
+
+`AccountLimitedVendor` passes the same key when it reads the wait after a started call failed. So a retry whose own account is limited or fails names that account's wait, also while the account it leaves out is free.
+
+For a review job, `AccountLogins::claudeCode()` and `codex()` take the same key, and `ReviewerInJob` writes `$used` only when it returns a `JobVerdict`. A review that throws leaves `$used` as it was, so an earlier job's account stays named. That is a failed clone, a job that never started, one that ended before its CLI, and a job runner that failed, even after the job started (for example when the engine could not stop the container).
+
 **Cooldowns and failover.** `AccountFailoverPlatform::invoke()` reads once per account when its cooldown ends: `Contract\AccountCooldowns::freeAt()`, and for a model id that pins a router provider the later of that and the pin's own end (see "Pinned provider cooldowns" below). It ranks every account once through `Budget\Contract\AccountRanking::rank()`, drops the ones with a cooldown and sends only to the rest, in the ranking's order.
 
 The ranking is `Budget\Domain\MeasuredRoomRanking`, wired as the alias in `config/services.yaml`, passed by `config/packages/ai.php` and required by the constructor. Tests that need only the owner's order pass `tests/Core/Ai/Infrastructure/OwnersOrderRanking.php`.
@@ -260,7 +270,7 @@ The refusal-driven failover and cooldowns above stay as the fallback for a call 
 
 Tests: `tests/Core/Budget/Domain/MeasuredRoomRankingTest.php`, `tests/Core/Ai/Infrastructure/AccountFailoverPlatformRankingTest.php` (including both overlaps on one account in a forced order), `tests/Core/Ai/Infrastructure/TierPlatformRankingTest.php`, `tests/Core/Review/UseCase/RunReviewRound/RankedReviewOnStoredReadingsTest.php` (a review through the vendor stack on two `MockPlatformFactory` accounts whose ranking reads `DoctrineMeasuredUse` and `DoctrineHolds` on SQLite); `intakt:budget:replay` prints the ranking at a `rank` step (see [Measured use](measured-use.md)).
 
-**Recorded account pick (issues #4029 and #4125, T81).** `AccountFailoverPlatform` records the ranking a start runs on through `Budget\Contract\AccountRanking::record(RankedAccounts)`; `rank()` alone records nothing, because the waits above rank too. `invoke()` records once per call, before any send and before it throws `EveryAccountCoolingDown`. `secondsUntilStart()` records only when it returns a wait above zero, because `TierPlatform::answering()` reads it right before a start and a start it refuses never reaches `invoke()`, while a free one is recorded there.
+**Recorded account pick (issues #4029 and #4125, T81).** `AccountFailoverPlatform` records the ranking a start runs on through `Budget\Contract\AccountRanking::record(RankedAccounts)`; `rank()` alone records nothing, because the waits above rank too. `invoke()` records once per ranked call, before any send and before it throws `EveryAccountCoolingDown`. `secondsUntilStart()` records only when it returns a wait above zero, because `TierPlatform::answering()` reads it right before a start and a start it refuses never reaches `invoke()`, while a free one is recorded there.
 
 `answering()` reads it once per provider and judges a further model of the own provider (each pin has its own window) with `secondsUntilFree()`, the same read without a record, which `AccountLimitedVendor` also makes after a started call failed, when no start is refused.
 
@@ -364,7 +374,7 @@ A router provider policy (`:fastest`, `:cheapest`) is not used for the fallback,
 
 A 429 before a stream's first chunk continues on another account or ends with the typed wait, like any limit read from the answer; one after answer content has arrived ends the review as an incomplete stream (blocked, see [Vendor](vendor.md)).
 
-`AccountLimitedVendor` uses the wait an `EveryAccountCoolingDown` in the cause chain of a `ProviderRateLimited` carries, and reads `TierInvoker::secondsUntilFree()` for the tier's own model (the per-model read `TierPlatform` selects by) only when there is none. A wait while a running pinned limit outlasts its own account's stored hold, even if a hold or a ceiling still prevents a start, is marked (`EveryAccountCoolingDown::inNoStore()`, `isInAStore` false), so the vendor waits it out with substitutes too.
+`AccountLimitedVendor` uses the wait an `EveryAccountCoolingDown` in the cause chain of a `ProviderRateLimited` carries, and reads `TierInvoker::secondsUntilFree()` for the tier's own model (the per-model read `TierPlatform` selects by), without the account the call may not go to, only when there is none. A wait while a running pinned limit outlasts its own account's stored hold, even if a hold or a ceiling still prevents a start, is marked (`EveryAccountCoolingDown::inNoStore()`, `isInAStore` false), so the vendor waits it out with substitutes too.
 
 Such a wait also ends a pinned call whose accounts were each limited or rejected (`SendFailures::endedByLimits()`), and one whose key is rejected as the answer is read, when a limited account is startable again, because the next selection could rank that account first. A limit and a stored window are compared by their ends, because the reads take time; a later limit is such a wait.
 
@@ -376,7 +386,9 @@ Call tests: `PinnedProviderRetryAfterHeaderTest.php` (a real 429 through the gen
 
 Its forced orders within a call are a pin that ends between the reads of two accounts through `ClockMovingAfterARead`, the first free account's pin cooling during the scan through `PinCoolingAfterARead`, a fallback pin that cools while the first account is tried, and one that ends again while the last account is tried.
 
-Its forced failures are an account window or a zero reset's pin the cache refuses, a one-second pin that ends between its save and the read after sending, an untried account's pin that sets the wait while the limited account's is not saved, `RefusingPool` beside a rejected key or a freed account, and an account window the cache refuses for an unpinned model. `AccountLimitedVendorTest.php` also tests the model's own wait and a wait no store holds.
+Its forced failures are an account window or a zero reset's pin the cache refuses, a one-second pin that ends between its save and the read after sending, an untried account's pin that sets the wait while the limited account's is not saved, `RefusingPool` beside a rejected key or a freed account, and an account window the cache refuses for an unpinned model.
+
+`AccountLimitedVendorTest.php` also tests the model's own wait, a wait no store holds and, on two accounts, the wait of a retry that leaves one out.
 
 **Rejected keys.** `AccountPlatform` also cools its account down on a Platform `AuthenticationException` (a revoked or wrong key) through `AccountCooldowns::coolDownRejected()`: the same 60-second cooldown, plus a marker `account-cooldown-rejected-<account key>` in the same pool that expires with the running window, so `isRejected()` holds exactly while the account cools down after a rejection.
 

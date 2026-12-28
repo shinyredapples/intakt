@@ -67,7 +67,7 @@ final readonly class ScriptedCliJobRunner implements JobRunner
 
         return new JobResult(
             $ended,
-            new JobOutputDirectories($this->cli)->read($this->cli.'/output'),
+            new JobOutputDirectories($this->cli)->read($this->cli.'/output', $spec->optionalOutput),
             vendorLimit: new EgressLog()->limitIn($log),
             loginRejected: new EgressLog()->rejectsTheLoginIn($log),
         );

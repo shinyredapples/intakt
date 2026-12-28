@@ -17,8 +17,11 @@ use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Watcher\Domain\HeadAdmission;
 use Intakt\Core\Watcher\Domain\HeadDecision;
 use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenFindingsStillBeingWritten;
+use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use LogicException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Messenger\MessageBusInterface;
@@ -34,6 +37,7 @@ final readonly class StaleVerdicts
         private MessageBusInterface $commands,
         private StartedRounds $rounds,
         private WatcherLedger $ledger,
+        private OpenFindingsWrites $ownWrites,
     ) {
     }
 
@@ -44,7 +48,7 @@ final readonly class StaleVerdicts
         }
     }
 
-    // The round on the unchanged head itself, because an approval counts only for the exact head and pull request text it was given on, and the task Review records holds that text; withdrawn like a refused head's, so the forge loses the approval and the head is reviewed again. Any other term that changed at the same head is left as before.
+    // The round on the unchanged head itself, because an approval counts only for the exact head and pull request text it was given on, and the task Review records holds that text; withdrawn like a refused head's, so the forge loses the approval and the head is reviewed again. The open findings section that approval wrote itself is no edit (issue #6155), or every split approval would withdraw itself. Any other term that changed at the same head is left as before.
     public function noteRewrittenText(WatchedProject $project, OpenChange $open, WatchedTask $task): void
     {
         $round = $this->rounds->roundAt($project->name, $open);
@@ -52,8 +56,12 @@ final readonly class StaleVerdicts
             return;
         }
 
-        $standing = $this->standingOf($round, $project->startAt($open, $task, $round->labels()));
-        if (!in_array(IdentityField::TaskRevision, $standing->changed, true)) {
+        if (!$this->hasAnotherTask($round, $project->startAt($open, $task, $round->labels()))) {
+            return;
+        }
+
+        $reviewed = $this->taskBeforeOwnSection($round, $project, $task);
+        if ($reviewed instanceof WatchedTask && !$this->hasAnotherTask($round, $project->startAt($open, $reviewed, $round->labels()))) {
             return;
         }
 
@@ -78,6 +86,23 @@ final readonly class StaleVerdicts
             $this->withdraw($round);
             $this->rounds->withdrawn($round);
         }
+    }
+
+    private function hasAnotherTask(StartedRound $round, StartReviewAtHead $start): bool
+    {
+        return in_array(IdentityField::TaskRevision, $this->standingOf($round, $start)->changed, true);
+    }
+
+    // The task as it was before the round's own approval wrote its open findings section, null when the description is not byte for byte the one that write left. The markers prove nothing, because a person can write between them, so only the forge's record of its write counts; the title is the present one, so an edited title still withdraws. While the round is still being published the forge answers with a wait, which is left to the head's back-off, because an answer now could keep the approval on a person's text or withdraw it for Intakt's own.
+    /**
+     * @throws OpenFindingsStillBeingWritten
+     */
+    private function taskBeforeOwnSection(StartedRound $round, WatchedProject $project, WatchedTask $task): ?WatchedTask
+    {
+        $published = $task->published;
+        $before = $published instanceof ChangeText ? $this->ownWrites->descriptionBefore($round->roundId(), $published->body) : null;
+
+        return $published instanceof ChangeText && null !== $before ? $project->taskOf(new ChangeText($published->title, $before)) : null;
     }
 
     private function causeOf(HeadDecision $decision): WithdrawalCause

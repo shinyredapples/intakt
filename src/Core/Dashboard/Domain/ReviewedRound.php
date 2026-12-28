@@ -118,7 +118,23 @@ final readonly class ReviewedRound
     // Also a round ended by a replaced head, because one reviewer ends it at once while a paid call of another may still run; every other end comes once the reviewers finished or ran past their limits.
     public function mayHaveRunningReviewers(): bool
     {
-        return !$this->isChecked() && (!$this->hasEnded() || RoundEnds::HeadReplaced === $this->ending?->end);
+        return !$this->isChecked() && (!$this->hasEnded() || $this->endedByReplacedHead());
+    }
+
+    // Apart from every other end, because it alone comes while reviewers of the round still run or wait, so an open page must be told of it.
+    public function endedByReplacedHead(): bool
+    {
+        return RoundEnds::HeadReplaced === $this->ending?->end;
+    }
+
+    // Counted against the panel, because a reviewer still queued has no outcome yet and none of it can be stopped, although its end is still to come.
+    public function awaitsUpdates(): bool
+    {
+        if ($this->endedByReplacedHead()) {
+            return $this->finishedIn($this) < max($this->reviewers, count($this->outcomesIn($this)));
+        }
+
+        return !$this->isChecked() && !$this->hasEnded();
     }
 
     /**
@@ -323,6 +339,21 @@ final readonly class ReviewedRound
         return clone ($this, ['mark' => $mark]);
     }
 
+    // An interrupted reviewer waits for the network and runs again, so it has not finished.
+    private function finishedIn(self $round): int
+    {
+        return count(array_filter($this->outcomesIn($round), static fn (ReviewerOutcome $outcome): bool => !in_array($outcome->progress, [ReviewerProgress::Running, ReviewerProgress::Interrupted], true)));
+    }
+
+    // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->outcomes`.
+    /**
+     * @return list<ReviewerOutcome>
+     */
+    private function outcomesIn(self $round): array
+    {
+        return $round->outcomes;
+    }
+
     // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->outcomes`.
     /**
      * @return list<string>
@@ -356,15 +387,6 @@ final readonly class ReviewedRound
         }
 
         return $verdicts;
-    }
-
-    // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->outcomes`.
-    /**
-     * @return list<ReviewerOutcome>
-     */
-    private function outcomesIn(self $round): array
-    {
-        return $round->outcomes;
     }
 
     // Read through a round for the same reason as `isReplayMarked()`: PHPStan keeps the constructor's empty list for `$this->findings`.

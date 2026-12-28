@@ -64,7 +64,7 @@ While such a fix is open, a pull request whose only failure is that audit is not
 
 Once the fix merges, `intakt:build:rework` merges main into the pull request, so its checks include it. If the fix closes unmerged or anything else fails, it goes back as usual.
 
-When only you can settle a finding, approve that version with a review or the comment `approve <sha>`. It counts for later reviews too. To send it back, request changes in a review or comment `changes <sha>` with a note: its next rework gets it. For the Maintainer's own, `intakt:maintainer:sent-back` prints it. Edited comments never count.
+When only you can settle a finding, approve that version with a review or comment `approve <sha>`, also for later reviews. To send it back, request changes or comment `changes <sha>` with a note: it cannot land until you approve; the rework gets the note. For the Maintainer's own, `intakt:maintainer:sent-back` prints it. Edited comments never count.
 
 Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-labelled-share.md)). You can check one first: Intakt parks it with one comment when it is not ready ([Running one task](../guide/running-one-task.md#before-you-build-is-the-task-ready)).
 
@@ -80,6 +80,6 @@ A failure that is not the code's fault, such as a package registry out of reach 
 
 A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other pull request gets one comment naming the files both it and main changed, and is reviewed again once a new head is pushed.
 
-When a task is handed over to you, a fix for main stalls or Intakt files a security issue, it pushes one notice to your phone through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once set up. `php bin/console intakt:notifier:test` sends a test, or prints why it failed. A failed one is not resent; check **You** or GitHub.
+When a task is handed to you, a fix for main stalls, Intakt files a security issue or a catch-up review fails three times, it notifies your phone once through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once set up. `php bin/console intakt:notifier:test` sends a test, or prints why it failed. None is resent; check **You** or GitHub.
 
 Next: [The first five minutes](02-the-first-five-minutes.md)

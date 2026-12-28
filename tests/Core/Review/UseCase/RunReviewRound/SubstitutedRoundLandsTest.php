@@ -4,10 +4,15 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use Closure;
+use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ai\Contract\TierInvoker;
+use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Domain\ModelRouting;
 use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
 use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\LandingPaths;
 use Intakt\Core\Git\Contract\MainConflicts;
@@ -19,10 +24,13 @@ use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\LandingPathsOfMirrors;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
+use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Maintainer\UseCase\RestartCatchUp\RestartCatchUpCommand;
 use Intakt\Core\Merge\Domain\ChangeHead;
 use Intakt\Core\Merge\Infrastructure\AttemptRecords;
 use Intakt\Core\Merge\UseCase\Land\Land;
@@ -32,39 +40,76 @@ use Intakt\Core\Review\Contract\CatchUpNotRecorded;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\FollowUpNote;
+use Intakt\Core\Review\Contract\JobReviewer;
+use Intakt\Core\Review\Contract\Panels;
+use Intakt\Core\Review\Contract\ReviewRequest;
+use Intakt\Core\Review\Contract\ReviewServerAccesses;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Substitution;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
+use Intakt\Core\Review\Infrastructure\HeadClones;
+use Intakt\Core\Review\Infrastructure\LandedChanges;
+use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\RecordLandingCatchUps\RecordLandingCatchUps;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundDecision;
+use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpAttempt;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHandOvers;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHistory;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpReview;
+use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
+use Intakt\Core\Review\UseCase\RunCatchUp\GivenUpCatchUps;
+use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
+use Intakt\Core\Review\UseCase\RunCatchUp\QueueCatchUp;
+use Intakt\Core\Review\UseCase\RunCatchUp\QueueCatchUpHandler;
+use Intakt\Core\Review\UseCase\RunCatchUp\ReviewerRoom;
+use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUp;
+use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUpHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\AwaitingReviewerAnswers;
+use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
+use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
+use Intakt\Plugin\Vendor\Contract\Vendor;
+use Intakt\Plugin\Vendor\Contract\VendorReview;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Merge\LandedForge;
 use Intakt\Tests\Core\Merge\LandingRig;
+use Intakt\Tests\Core\Review\Contract\VerdictDocument;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
+use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\AI\Platform\Exception\IncompleteStreamException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\MessageBusInterface;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+use Throwable;
 
 // With a head on a bare remote and scripted reviewers, because only the whole path shows that a round a substitute completed leaves nothing that holds a handed head back; the landing's checks are scripted green, whatever status the round published (test_gpt_substitute.py).
 #[Group('persistence')]
@@ -75,6 +120,18 @@ use Symfony\Component\Console\Tester\ApplicationTester;
 #[CoversClass(CatchUpNotRecorded::class)]
 #[CoversClass(RoundLedger::class)]
 #[CoversClass(AttemptRecords::class)]
+#[CoversClass(QueueCatchUpHandler::class)]
+#[CoversClass(RunCatchUpHandler::class)]
+#[CoversClass(CatchUpReview::class)]
+#[CoversClass(DueCatchUps::class)]
+#[CoversClass(CatchUpAttempt::class)]
+#[CoversClass(CatchUpHistory::class)]
+#[CoversClass(CatchUpHandOvers::class)]
+#[CoversClass(GivenUpCatchUps::class)]
+#[CoversClass(RestartCatchUpCommand::class)]
+#[UsesClass(LedgerNotices::class)]
+#[CoversClass(LiveReviewDemand::class)]
+#[CoversClass(ReviewerRoom::class)]
 #[UsesClass(LandingPathsOfMirrors::class)]
 #[UsesClass(DecideRoundHandler::class)]
 #[UsesClass(PublishVerdictHandler::class)]
@@ -92,6 +149,17 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private ScriptedGitHub $github;
     private string $main;
     private string $head;
+    private string $pull = self::PULL;
+    private string $branch = self::BRANCH;
+    private int $secondsUntilRoom = 0;
+    private Verdict $catchUpVerdict;
+    private ?Closure $duringTheCatchUp = null;
+    private ?ReviewerOnTwoAccounts $twoAccounts = null;
+    private LockFactory $catchUpLocks;
+    private ScriptedNotifier $phone;
+
+    /** @var list<ReviewRequest> */
+    private array $caughtUp = [];
 
     public function testASubstitutesApprovalCompletesTheUnanimousPanelAndTheHandedHeadLandsWithOneCatchUpOwed(): void
     {
@@ -338,12 +406,216 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'head_landed'], $this->catchUpHistory());
     }
 
+    // Its answer is a rejection, because that also shows the merge standing whatever the late review says.
+    public function testALandedSubstitutionWaitsForRoomAndIsThenReviewedOnceByTheOriginalReviewerWithoutTheSubstitutesReview(): void
+    {
+        $this->migrateTheInstall();
+        $note = 'The substitute would rename the guard.';
+        $round = $this->publishedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole([self::OUT => new Verdict(Decision::Approve, [], [], [new FollowUpNote($note)])]), [self::OUT]));
+        $this->landTheApprovedHead();
+        $this->git->followMainOnTheRemote();
+        $this->git->commitOn('main', 'later.txt', "main moved on\n");
+        $this->git->fetchIntoTheMirror('main');
+        $merged = $this->git->tipOf('main');
+        $this->catchUpVerdict = $this->rejection();
+
+        $this->secondsUntilRoom = 300;
+        $this->aMinutePasses();
+        self::assertSame([], $this->caughtUp);
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due'], $this->catchUpHistory());
+
+        $this->secondsUntilRoom = 0;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+        self::assertSame([[$round, $this->reviewerIds()[0], 'changes']], array_map(static fn (array $ended): array => [$ended['round'] ?? null, $ended['reviewer'] ?? null, $ended['decision'] ?? null], $this->payloads(LedgerEventKind::CatchUpEnded)));
+        self::assertSame($merged, $this->git->tipOf('main'));
+        $request = $this->caughtUp[0];
+        self::assertSame([self::OUT, RoundFixture::TASK, [], Substitution::NotYet], [$request->conversation->rolePrompt, $request->brief->change->task, $request->brief->open, $request->substitution]);
+        self::assertStringContainsString("+++ b/src/Thing.php\n", $request->brief->change->diff);
+        self::assertStringNotContainsString('later.txt', $request->brief->change->diff);
+        self::assertStringNotContainsString($note, serialize($request->brief).$request->conversation->rolePrompt);
+    }
+
+    public function testAnApprovingCatchUpIsClosedWithItsRedactedFollowUpsInTheLedgerAndFilesNoIssue(): void
+    {
+        $round = $this->landedWithACatchUpOn($this->approvalWith(['Name the constant.', 'Drop Bearer abcdefgh12345678']), 'never asked');
+        $written = $this->github->writes;
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        [$ended] = $this->payloads(LedgerEventKind::CatchUpEnded);
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+        self::assertSame([$round, 'approve', [['text' => 'Name the constant.'], ['text' => 'Drop [redacted]']], 'anthropic.default'], [$ended['round'], $ended['decision'] ?? null, $ended['follow_ups'], $ended['account']]);
+        self::assertSame($written, $this->github->writes);
+        self::assertSame($this->head, $this->git->tipOf('main'));
+    }
+
+    /**
+     * @return iterable<string, array{string|Throwable, ?string}>
+     */
+    public static function reviewsWithoutAVerdict(): iterable
+    {
+        yield 'a review Intakt blocked' => [new IncompleteStreamException('The provider closed the stream.'), 'blocked'];
+        yield 'an answer that is no verdict' => ['I looked at it.', null];
+    }
+
+    #[DataProvider('reviewsWithoutAVerdict')]
+    public function testACatchUpWithoutAReviewIsClosedByTheApprovalOfOneRetryOnTheVendorsOtherAccount(string|Throwable $failure, ?string $decision): void
+    {
+        $round = $this->landedWithACatchUpOn($failure, $this->approvalWith([]));
+
+        $this->aMinutePasses();
+        self::assertSame([[$round, $decision, 'anthropic.default']], $this->catchUpRuns());
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertSame([[$round, $decision, 'anthropic.default'], [$round, 'approve', 'anthropic.team']], $this->catchUpRuns());
+    }
+
+    #[DataProvider('reviewsWithoutAVerdict')]
+    public function testACatchUpThatFailsOnBothAccountsKeepsTwoRunsStartsNoThirdAndLeavesTheMergeStanding(string|Throwable $failure, ?string $decision): void
+    {
+        $round = $this->landedWithACatchUpOn($failure, $failure);
+        $written = $this->github->writes;
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertSame([[$round, $decision, 'anthropic.default'], [$round, $decision, 'anthropic.team']], $this->catchUpRuns());
+        $ended = $this->payloads(LedgerEventKind::CatchUpEnded);
+        self::assertNotSame($ended[0]['run'], $ended[1]['run']);
+        self::assertNotSame('', $ended[1]['reason'] ?? '');
+        self::assertSame($written, $this->github->writes);
+        self::assertSame($this->head, $this->git->tipOf('main'));
+    }
+
+    // The container's own command over the migrated tables, because the Maintainer finds and answers the hand-over there and nowhere else.
+    #[DataProvider('reviewsWithoutAVerdict')]
+    public function testACatchUpHandedToTheMaintainerThatFailsItsRunTooIsGivenUpWithOneNoticeNamingTheMergedPullRequest(string|Throwable $failure, ?string $decision): void
+    {
+        $round = $this->landedWithACatchUpOn($failure, $failure);
+        $written = $this->github->writes;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $failed = $this->payloads(LedgerEventKind::CatchUpEnded)[1]['run'];
+        self::assertIsString($failed);
+
+        $listed = $this->maintainersCatchUps();
+        self::assertStringContainsString($failed, $listed->getDisplay());
+        self::assertStringContainsString(self::PULL, $listed->getDisplay());
+        self::assertSame(Command::SUCCESS, $this->maintainersCatchUps($failed)->getStatusCode());
+        self::assertSame(Command::FAILURE, $this->maintainersCatchUps($failed)->getStatusCode());
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        $runs = $this->catchUpRuns();
+        self::assertSame([[$round, $decision], [$round, $decision], [$round, $decision]], array_map(static fn (array $run): array => [$run[0], $run[1]], $runs));
+        self::assertCount(3, array_unique(array_column($this->payloads(LedgerEventKind::CatchUpEnded), 'run'), SORT_REGULAR));
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended', 'catch_up_ended', 'catch_up_run_requested', 'catch_up_ended'], $this->catchUpHistory());
+        self::assertSame(['The catch-up review of merged pull request #7 of '.MergeScenario::PROJECT.' by role-1 failed three times and is given up; the merge stands: '.self::PULL], array_column($this->phone->pushed, 'message'));
+        self::assertSame([['project' => MergeScenario::PROJECT, 'item' => '#7', 'kind' => 'owner', 'notifier' => 'scripted']], $this->payloads(LedgerEventKind::NoticeDelivered));
+        self::assertStringContainsString('No catch-up review is handed over.', $this->maintainersCatchUps()->getDisplay());
+        self::assertSame($written, $this->github->writes);
+        self::assertSame($this->head, $this->git->tipOf('main'));
+    }
+
+    public function testACatchUpHandedToTheMaintainerIsClosedByTheApprovalOfItsRunWithoutANotice(): void
+    {
+        $this->landedWithACatchUpOn('I looked at it.', 'I looked at it.');
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $failed = $this->payloads(LedgerEventKind::CatchUpEnded)[1]['run'];
+        self::assertIsString($failed);
+        $this->maintainersCatchUps($failed)->assertCommandIsSuccessful();
+
+        $this->answerOnBothAccounts($this->approvalWith([]), $this->approvalWith([]));
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertSame([null, null, 'approve'], array_column($this->catchUpRuns(), 1));
+        self::assertSame([], $this->phone->pushed);
+        self::assertStringContainsString('No catch-up review is handed over.', $this->maintainersCatchUps()->getDisplay());
+        self::assertSame($this->head, $this->git->tipOf('main'));
+    }
+
+    // The second worker enters during the first review, because only then are both past the point where each could have read the queue.
+    public function testLandedSubstitutionsAreCaughtUpOneAtATimeTheSensitiveOneFirstAndThenTheOldest(): void
+    {
+        $this->migrateTheInstall();
+        $out = new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]);
+        $older = $this->judgedRoundReviewedBy($out);
+        $this->landTheApprovedHead();
+        $newer = $this->landedPullRequest('8', 'src/Newer.php');
+        $sensitive = $this->landedPullRequest('9', 'src/Security/Login.php');
+        $startedMeanwhile = 0;
+        $this->duringTheCatchUp = function () use (&$startedMeanwhile): void {
+            $this->duringTheCatchUp = null;
+            $this->catchUpWorker()();
+            $startedMeanwhile = count($this->caughtUp) - 1;
+        };
+
+        $this->aMinutePasses();
+        self::assertSame([0, [$sensitive]], [$startedMeanwhile, $this->caughtUpRounds()]);
+        $this->aMinutePasses();
+        self::assertSame([$sensitive, $older], $this->caughtUpRounds());
+        $this->aMinutePasses();
+
+        self::assertSame([$sensitive, $older, $newer], $this->caughtUpRounds());
+    }
+
+    public function testALandedSubstitutionWaitsWhileALiveHeadWaitsForTheSameReviewer(): void
+    {
+        $this->migrateTheInstall();
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->landTheApprovedHead();
+        $this->openPullRequest('8', 'src/Live.php');
+        $this->startedRound();
+
+        $this->aMinutePasses();
+        self::assertSame([], $this->caughtUpRounds());
+
+        foreach (array_slice($this->fixture->bus->messages, 2) as $message) {
+            $this->fixture->deliver($message, new VerdictPerRole());
+        }
+        $this->aMinutePasses();
+
+        self::assertSame([$round], $this->caughtUpRounds());
+    }
+
+    public function testASubstitutedPullRequestThatIsStillOpenGetsNoCatchUpButItsOwnReviewerOnItsCurrentHead(): void
+    {
+        $this->migrateTheInstall();
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->rig->world->ci = [CiRunState::Failed];
+        $this->landTheApprovedHead();
+
+        $this->aMinutePasses();
+        $this->pushANewHead();
+        $back = new VerdictPerRole();
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole($back, []));
+        $this->aMinutePasses();
+
+        self::assertSame([], $this->caughtUp);
+        self::assertSame(['catch_up_owed'], $this->catchUpHistory());
+        self::assertStringContainsString("+++ b/src/Other.php\n", $back->briefs[self::OUT]->change->diff);
+    }
+
     protected function setUp(): void
     {
         $this->git = new MergeScenario();
         $this->main = $this->git->tipOf('main');
         $this->head = $this->git->branch(self::BRANCH, 'src/Thing.php', "<?php\n\nreturn 1;\n");
         $this->github = new ScriptedGitHub();
+        $this->catchUpVerdict = new Verdict(Decision::Approve, [], [], []);
+        $this->catchUpLocks = new LockFactory(new InMemoryStore());
+        $this->phone = new ScriptedNotifier();
         self::bootKernel();
         self::getContainer()->set(GitHubForge::class, $this->github->forge());
         $protected = $this->protectedHeads();
@@ -433,8 +705,129 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     private function pushANewHead(): void
     {
-        $this->head = $this->git->commitOn(self::BRANCH, 'src/Other.php', "<?php\n\nreturn 3;\n");
-        $this->git->fetchIntoTheMirror(self::BRANCH);
+        $this->head = $this->git->commitOn($this->branch, 'src/Other.php', "<?php\n\nreturn 3;\n");
+        $this->git->fetchIntoTheMirror($this->branch);
+    }
+
+    // On the main the last landing left, because a head behind it would land only as a merge.
+    private function openPullRequest(string $number, string $path): void
+    {
+        $this->git->followMainOnTheRemote();
+        $this->main = $this->git->tipOf('main');
+        $this->pull = 'https://github.com/acme/widgets/pull/'.$number;
+        $this->branch = 'feat/'.$number;
+        $this->head = $this->git->branch($this->branch, $path, "<?php\n\nreturn 1;\n");
+        $this->git->fetchIntoTheMirror($this->branch);
+        $this->rig->world->pullBranch = $this->branch;
+    }
+
+    private function landedPullRequest(string $number, string $path): string
+    {
+        $this->rig->clock->modify('+1 hour');
+        $this->openPullRequest($number, $path);
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->landTheApprovedHead();
+
+        return $round;
+    }
+
+    /**
+     * @param list<string> $followUps
+     */
+    private function approvalWith(array $followUps): string
+    {
+        return VerdictDocument::fromTheDesign()->with('verdict', 'approve')->with('findings', [])->with('resolved', [])->with('follow_ups', $followUps)->json();
+    }
+
+    private function landedWithACatchUpOn(string|Throwable $default, string|Throwable $team): string
+    {
+        $this->migrateTheInstall();
+        $round = $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->landTheApprovedHead();
+        $this->answerOnBothAccounts($default, $team);
+
+        return $round;
+    }
+
+    private function answerOnBothAccounts(string|Throwable $default, string|Throwable $team): void
+    {
+        $this->twoAccounts = new ReviewerOnTwoAccounts($this->fixture, self::getContainer(), self::createStub(ReviewServerAccesses::class), $default, $team);
+    }
+
+    private function maintainersCatchUps(?string $failedRun = null): CommandTester
+    {
+        $tester = new CommandTester(new Application(self::$kernel ?? self::fail('The kernel is booted in setUp().'))->find('intakt:maintainer:catch-ups'));
+        $tester->execute(null === $failedRun ? [] : ['run' => $failedRun]);
+
+        return $tester;
+    }
+
+    /**
+     * @return list<array{mixed, mixed, mixed}>
+     */
+    private function catchUpRuns(): array
+    {
+        return array_map(static fn (array $ended): array => [$ended['round'] ?? null, $ended['decision'] ?? null, $ended['account'] ?? null], $this->payloads(LedgerEventKind::CatchUpEnded));
+    }
+
+    // The scheduler's message on the application's bus and then a worker on what it queued, because the catch-up must need no other start.
+    private function aMinutePasses(): void
+    {
+        self::getContainer()->get(MessageBusInterface::class)->dispatch(new QueueCatchUp());
+        $queue = self::getContainer()->get('messenger.transport.async');
+        self::assertInstanceOf(InMemoryTransport::class, $queue);
+
+        foreach ($queue->all() as $queued) {
+            if ($queued->getMessage() instanceof RunCatchUp) {
+                $this->catchUpWorker()();
+                $queue->ack($queued);
+            }
+        }
+    }
+
+    // New for every message over the shared locks, because each worker of an install has its own handler.
+    private function catchUpWorker(): RunCatchUpHandler
+    {
+        $ledger = $this->fixture->ledger();
+        $payloads = $this->fixture->ledgerPayloads();
+        $rounds = $this->fixture->transactions();
+        $entities = $this->fixture->entities;
+        $resolver = new ConfiguredTierResolver([MergeScenario::PROJECT => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => RoundFixture::MODEL]]]], []);
+        $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('hasUsableAccount')->willReturn(true);
+        $tiers->method('secondsUntilFree')->willReturn($this->secondsUntilRoom);
+        $mirrors = self::createStub(BuildCheckout::class);
+        $mirrors->method('mirrorOf')->willReturn($this->git->mirrors()->pathOf(MergeScenario::PROJECT));
+        $vendor = self::createStub(Vendor::class);
+        $vendor->method('review')->willReturnCallback(function (string $project, Tier $tier, ReviewRequest $request): VendorReview {
+            $this->caughtUp[] = $request;
+            ($this->duringTheCatchUp ?? static fn (): null => null)();
+
+            return new VendorReview($this->catchUpVerdict);
+        });
+
+        $tiers = $this->twoAccounts->tiers ?? $tiers;
+        $vendor = $this->twoAccounts->vendor ?? $vendor;
+
+        return new RunCatchUpHandler(
+            $this->catchUpLocks,
+            $this->fixture->guard(),
+            new DueCatchUps($ledger, $payloads),
+            new ReviewerRoom($resolver, $tiers),
+            new LiveReviewDemand($entities, new StoredRoundStalls($entities, $this->fixture->clock, new UpperWait()), new ReviewLaneHeads($entities), self::createStub(Panels::class), $resolver),
+            new CatchUpReview($rounds, new LandedChanges($mirrors, self::getContainer()->get(HeadClones::class), $this->fixture->log), new JobReviews(new ContainerEngine(null), self::createStub(JobReviewer::class), $ledger, $payloads, self::createStub(AuthorTrust::class)), $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
+            $rounds,
+            $this->fixture->recordingLedger(),
+            new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($ledger, $this->phone, $this->catchUpLocks, $this->fixture->log)),
+        );
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function caughtUpRounds(): array
+    {
+        return array_column($this->payloads(LedgerEventKind::CatchUpEnded), 'round');
     }
 
     private function dieAfterThePush(Land $job): void
@@ -473,8 +866,8 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     private function startedRound(): string
     {
-        $sample = $this->fixture->commandFor(self::PULL, 2);
-        $this->git->work->checkout(self::BRANCH);
+        $sample = $this->fixture->commandFor($this->pull, 2);
+        $this->git->work->checkout($this->branch);
         $subject = new ReviewSubject(MergeScenario::PROJECT, $this->git->work->path, RoundFixture::TASK, $this->git->work->diff($this->main, $this->head));
         $identity = new VerdictIdentity(new CommitRange(new CommitId($this->main), new CommitId($this->head)), $sample->target->identity->terms);
 
@@ -532,10 +925,11 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     // Handed over as `intakt:lanes:land` hands a head a person checked, because nothing hands an approved head to landing by itself yet.
     private function landTheApprovedHead(): void
     {
-        $this->rig->hand(MergeScenario::PROJECT, self::PULL, $this->head);
-        self::assertCount(1, $this->rig->queued);
+        $queued = count($this->rig->queued);
+        $this->rig->hand(MergeScenario::PROJECT, $this->pull, $this->head);
+        self::assertCount($queued + 1, $this->rig->queued);
 
-        self::assertNull($this->rig->deliver($this->rig->queued[0]));
+        self::assertNull($this->rig->deliver($this->rig->queued[$queued]));
     }
 
     /**
@@ -589,7 +983,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
      */
     private function catchUpHistory(): array
     {
-        $kinds = $this->fixture->ledger()->readOfKinds(LedgerEventKind::CatchUpOwed, LedgerEventKind::HeadLanded, LedgerEventKind::CatchUpDue);
+        $kinds = $this->fixture->ledger()->readOfKinds(LedgerEventKind::CatchUpOwed, LedgerEventKind::HeadLanded, LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested);
 
         return array_values(array_map(static fn (RecordedEvent $recorded): string => $recorded->event->kind->value, iterator_to_array($kinds)));
     }

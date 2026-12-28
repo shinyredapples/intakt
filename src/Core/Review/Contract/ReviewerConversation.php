@@ -29,7 +29,15 @@ final readonly class ReviewerConversation
         public bool $askedToReadFirst = false,
         // Set on the retry after a Codex job's approval Intakt refused as uncited, because that job has no tool that reads a file and a cited changed line is its only proof.
         public bool $askedToCite = false,
+        // Set instead of the round on a catch-up review, because its round is judged: no live view, stop request or cost of that round may count this run.
+        public ?Uuid $catchUp = null,
     ) {
+    }
+
+    // What the review server's credential names, so its tools read the head of the round or the landed change of the catch-up, and never the other.
+    public function reads(): ?Uuid
+    {
+        return $this->round ?? $this->catchUp;
     }
 
     // The retry's conversation under a new id, because the store refuses a second start under the first one; what the first try was told is not carried over.

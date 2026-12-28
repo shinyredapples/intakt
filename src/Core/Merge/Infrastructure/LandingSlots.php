@@ -20,6 +20,9 @@ final readonly class LandingSlots
 {
     private const string UTC_INSTANT = 'utc_datetime_immutable';
 
+    // Null when the round was stored with another ready time, because only the release before replaces a head without its round, and that round did not send it.
+    private const string ROUND_OF_THE_HAND_OVER = 'CASE WHEN h.sent_by_round_ready_at = h.ready_at THEN h.sent_by_round END AS sent_by_round';
+
     public function __construct(
         private Connection $connection,
     ) {
@@ -44,7 +47,7 @@ final readonly class LandingSlots
         });
     }
 
-    // Redelivery must keep the original position. A replacement gets its own ready time.
+    // Redelivery must keep the original position and the round that sent the head first. A replacement gets its own ready time and round.
     public function queue(ReadyHead $ready): void
     {
         $queued = $this->connection->fetchOne('SELECT head FROM landing_head WHERE project = ? AND change_id = ?', [$ready->project, $ready->change]);
@@ -54,9 +57,9 @@ final readonly class LandingSlots
 
         if (false !== $queued) {
             $this->connection->executeStatement(
-                'UPDATE landing_head SET head = ?, ready_at = ? WHERE project = ? AND change_id = ?',
-                [$ready->head, $ready->readyAt, $ready->project, $ready->change],
-                [Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING],
+                'UPDATE landing_head SET head = ?, ready_at = ?, sent_by_round = ?, sent_by_round_ready_at = ? WHERE project = ? AND change_id = ?',
+                [$ready->head, $ready->readyAt, $ready->sentByRound, $ready->sentByRoundReadyAt, $ready->project, $ready->change],
+                [Types::STRING, self::UTC_INSTANT, Types::STRING, self::UTC_INSTANT, Types::STRING, Types::STRING],
             );
 
             return;
@@ -64,8 +67,8 @@ final readonly class LandingSlots
 
         $this->connection->insert(
             'landing_head',
-            ['project' => $ready->project, 'change_id' => $ready->change, 'head' => $ready->head, 'ready_at' => $ready->readyAt],
-            ['project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'ready_at' => self::UTC_INSTANT],
+            ['project' => $ready->project, 'change_id' => $ready->change, 'head' => $ready->head, 'ready_at' => $ready->readyAt, 'sent_by_round' => $ready->sentByRound, 'sent_by_round_ready_at' => $ready->sentByRoundReadyAt],
+            ['project' => Types::STRING, 'change_id' => Types::STRING, 'head' => Types::STRING, 'ready_at' => self::UTC_INSTANT, 'sent_by_round' => Types::STRING, 'sent_by_round_ready_at' => self::UTC_INSTANT],
         );
     }
 
@@ -126,7 +129,14 @@ final readonly class LandingSlots
     // Null once the head was replaced or released, because only the head that was handed has this ready time.
     public function readyAtOf(string $project, string $change, string $head): ?DateTimeImmutable
     {
-        return $this->instant($this->connection->fetchOne('SELECT ready_at FROM landing_head WHERE project = ? AND change_id = ? AND head = ?', [$project, $change, $head]));
+        $readyAt = $this->connection->fetchOne('SELECT ready_at FROM landing_head WHERE project = ? AND change_id = ? AND head = ?', [$project, $change, $head]);
+
+        return false === $readyAt ? null : $this->instant($readyAt);
+    }
+
+    public function sentByRoundOf(string $project, string $change, string $head): ?string
+    {
+        return $this->optionalText($this->connection->fetchOne('SELECT '.self::ROUND_OF_THE_HAND_OVER.' FROM landing_head h WHERE h.project = ? AND h.change_id = ? AND h.head = ?', [$project, $change, $head]));
     }
 
     public function forget(string $project, string $change, ?string $head = null): bool
@@ -223,7 +233,7 @@ final readonly class LandingSlots
     public function boardOf(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, s.merged, s.merged_turn, s.merge_shown_at, s.content_before_push, s.merged_main, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
+            'SELECT s.project, s.change_id, s.head, s.taken_at, s.job_started_at, s.turn, s.merged, s.merged_turn, s.merge_shown_at, s.content_before_push, s.merged_main, h.change_id AS ready_change_id, h.head AS ready_head, h.ready_at, '.self::ROUND_OF_THE_HAND_OVER.' FROM landing_slot s LEFT JOIN landing_head h ON h.project = s.project WHERE s.project = ? ORDER BY h.ready_at, h.change_id',
             [$project],
         );
         $first = array_first($rows);
@@ -246,7 +256,7 @@ final readonly class LandingSlots
     public function waiting(string $project): array
     {
         $rows = $this->connection->fetchAllAssociative(
-            'SELECT h.project, h.change_id, h.head, h.ready_at FROM landing_head h LEFT JOIN landing_slot s ON s.project = h.project AND s.change_id = h.change_id WHERE h.project = ? AND s.project IS NULL ORDER BY h.ready_at, h.change_id'.$this->currentRead(),
+            'SELECT h.project, h.change_id, h.head, h.ready_at, '.self::ROUND_OF_THE_HAND_OVER.' FROM landing_head h LEFT JOIN landing_slot s ON s.project = h.project AND s.change_id = h.change_id WHERE h.project = ? AND s.project IS NULL ORDER BY h.ready_at, h.change_id'.$this->currentRead(),
             [$project],
         );
 
@@ -259,7 +269,7 @@ final readonly class LandingSlots
      */
     private function readyHeadOf(array $row, string $prefix = ''): ReadyHead
     {
-        return new ReadyHead($this->text($row['project']), $this->text($row[$prefix.'change_id']), $this->text($row[$prefix.'head']), $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'));
+        return new ReadyHead($this->text($row['project']), $this->text($row[$prefix.'change_id']), $this->text($row[$prefix.'head']), $this->instant($row['ready_at']) ?? new DateTimeImmutable('@0'), $this->optionalText($row['sent_by_round']));
     }
 
     // Lock reads because InnoDB's listing snapshot can predate our slot lock.

@@ -86,6 +86,19 @@ final class EnvironmentAccountLoginsTest extends TestCase
         self::assertSame(['claude_code.team', 'PLANT-second'], [$login->account->key(), $login->token()]);
     }
 
+    public function testAnAccountACallMayNotUseIsPassedOver(): void
+    {
+        self::assertSame('claude_code.team', $this->logins()->claudeCode('claude_code.default')->account->key());
+        self::assertSame('claude_code.default', $this->logins()->claudeCode('claude_code.team')->account->key());
+    }
+
+    public function testTheOnlyLoginACallMayNotUseIsAWaitAndNoMissingLogin(): void
+    {
+        $this->expectException(EveryAccountCoolingDown::class);
+
+        $this->logins(tokens: ['default' => 'PLANT-first'])->claudeCode('claude_code.default');
+    }
+
     public function testEveryAccountCoolingDownGivesNoLogin(): void
     {
         $this->cooldowns->coolDown(new Account(Provider::ClaudeCode, 'default'), 60);

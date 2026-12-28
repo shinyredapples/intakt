@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Closure;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobOutput;
@@ -44,10 +45,10 @@ final class WatchedBuildScriptRunner implements JobRunner
     {
         $watcher ?? throw new LogicException('The build job must be watched.');
         $output = $this->history->folder.'/output';
-        $outputs = new JobOutputDirectories($this->history->folder);
+        $read = fn (): JobOutput => new JobOutputDirectories($this->history->folder)->read($output, $spec->optionalOutput);
         $script = $this->started($output);
 
-        while ($script->isRunning() && !$this->lookedAt($watcher, $outputs, $output)) {
+        while ($script->isRunning() && !$this->lookedAt($watcher, $read, $output)) {
             usleep(100_000);
         }
 
@@ -57,7 +58,7 @@ final class WatchedBuildScriptRunner implements JobRunner
 
         $script->wait();
 
-        return new JobResult(new JobEnd(JobCause::Exited, (int) $script->getExitCode()), $outputs->read($output));
+        return new JobResult(new JobEnd(JobCause::Exited, (int) $script->getExitCode()), $read());
     }
 
     private function started(string $output): Process
@@ -97,10 +98,13 @@ final class WatchedBuildScriptRunner implements JobRunner
     }
 
     // True once the watcher asked to wind down, because the script was then signalled and only its end is left to wait for; a refused output is still a look, as the runner takes it.
-    private function lookedAt(JobWatcher $watcher, JobOutputDirectories $outputs, string $output): bool
+    /**
+     * @param Closure(): JobOutput $read
+     */
+    private function lookedAt(JobWatcher $watcher, Closure $read, string $output): bool
     {
         try {
-            $soFar = $outputs->read($output);
+            $soFar = $read();
         } catch (JobOutputRefused) {
             $soFar = null;
         }

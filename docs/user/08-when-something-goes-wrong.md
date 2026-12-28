@@ -120,9 +120,9 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 
 ## A pull request's head does not boot
 
-- **What you see:** a missing or withdrawn review; `intakt:lanes:handed-over` lists head and reason. Where Intakt publishes reviews (`reviewer-for-loop` projects, or pull requests handed to it), the pull request shows `intakt/review` `error` and one comment with the reason unless it may hold a secret.
-- **Why:** only main started. Empty-log timeouts retry once, refused downloads three times.
-- **What to do:** push a fix; after a refused download, `intakt:review:retry <change>`.
+- **What you see:** a missing or withdrawn review; `intakt:lanes:handed-over` lists head and reason. `reviewer-for-loop` projects and pull requests handed to Intakt show `intakt/review` `error` and one comment with any non-secret reason.
+- **Why:** only main started. Empty-log timeouts retry once, refused or cut-off downloads three times. While main itself retries, heads wait; builds continue.
+- **What to do:** push a fix; after refused downloads, `intakt:review:retry <change>` (earlier requests stay).
 
 ## Main does not boot: "Operation not permitted"
 
@@ -133,8 +133,8 @@ A watched head stays at `error` after a fix: run `php bin/console intakt:review:
 ## A step stops because the disk is low
 
 - **What you see:** a mirror update or a build clone stops with "holds new work", naming the folder, the free space and the floor. While the disk of the mirrors folder or of a project's mirror is low, the Status page (`/lanes`) says "New work is paused" too.
-- **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request held this way waits, not counted as failing.
-- **What to do:** free space on that disk, then run the step again. Of Intakt's own folders, remove only build folders no build still uses.
+- **Why:** that disk is below `disk.min_free_bytes` or `disk.min_free_inodes`. Intakt starts no new work there, so nothing fails half-way. A watched pull request waits, not failing.
+- **What to do:** free space there, then run the step again. Of Intakt's own folders, remove only build folders no build still uses; the next check clears killed checks' folders.
 
 ## Docker says the container is unhealthy
 

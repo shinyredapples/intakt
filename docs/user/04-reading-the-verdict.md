@@ -22,7 +22,7 @@ The owl's call is one of three outcomes:
 - **Changes:** a reviewer asked for changes, and at least one of its findings is on the list To fix.
 - **Blocked:** a reviewer failed, the round is a replay, or counted approvals fell short of quorum. A comment says why only when no reviewer gave a verdict.
 
-Plain code decides the outcome from the votes and the list, never from how a reviewer worded its answer.
+Plain code decides the outcome from the votes and the list, never from a reviewer's wording.
 
 When the reviewers agree, the Code reviewers' verdict step needs no model call: all approve, or all raise the same urgent and should-fix findings. A nice-to-have (P3) still needs the model, even when every reviewer approves.
 
@@ -49,10 +49,10 @@ On the main view, each row is one thing to change. It sits in its urgency's grou
 The **Full record** lists the same findings as cards. Read a card from left to right:
 
 1. **The urgency.** P1 must be fixed, P2 should be, P3 is a small remark.
-2. **The id,** such as F1. It names this problem for the rest of the review.
-3. **The text.** What is wrong, and often how to fix it.
+2. **The id,** such as F1. It names the problem for the whole review.
+3. **The text.** What is wrong, often with a fix.
 4. **The place,** a file and a line, such as `src/discount.js:3`.
-5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once. Each other id is listed once.
+5. **Also reported as,** when another reviewer found the same problem at the same place. You fix it once.
 6. **The owl's call,** in plain words: **Fix now**.
 
 Start with the P1 cards.
@@ -61,13 +61,13 @@ Start with the P1 cards.
 
 Reviewers sometimes report a problem in code that does not exist. Before the owl sees any finding, plain code looks for the names it quotes between backticks in the change. A finding whose quotes are all missing is dropped.
 
-A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the changed lines that come closest. File names, numbers and suggested-fix blocks are not checked.
+A dropped finding still shows apart, marked **Quote not found in the code**. Open its **Quoted code** to see what it quoted and the closest changed lines. File names, numbers and suggested-fix blocks are not checked.
 
 A finding that only says a PHP name, a file or a test is missing skips that check: if the head surely holds it, the card reads **Refuted by the head's code** and it no longer counts.
 
 ## What the owl may drop, and what it may not
 
-The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
+The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 stays listed whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
@@ -91,11 +91,13 @@ From round two, a new P1 or P2 drops to P3, unless marked a regression or naming
 
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
-A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged P1 a test proved goes to the Maintainer. Otherwise Intakt lines it up to merge by itself, or sends it back if it can't. Once landed, its open findings become one follow-up.
+A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged, proven P1 goes to the Maintainer. Otherwise Intakt merges it automatically, or sends it back if it can't. Approving it settles findings only you can. Once landed, **Reviews** lists it; that review's open findings become one follow-up, unless your project then names another repository ([details](../reference/user-manual.md#reviewing-a-branch)).
+
+To stop it, comment `changes <sha>`; any unread comment or edit also does.
 
 ## The rest of the page
 
-The **Full record** link at the bottom of the main view opens the rest of the page:
+The **Full record** link at the bottom opens the rest of the page:
 
 - **Timeline** lists every round. The newest checked round starts open; older ones fold to one line.
 - **Reviewers** in each round shows each reviewer's model, outcome and number of findings, and how an approval was proved.

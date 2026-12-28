@@ -26,6 +26,7 @@ final readonly class AttemptRecords
 
     public function __construct(
         private LandingAttempts $attempts,
+        private LandingSlots $slots,
         private LandingTurns $turns,
         private LandingCatchUps $catchUps,
         private MessageBusInterface $commands,
@@ -36,7 +37,8 @@ final readonly class AttemptRecords
     // True only when no earlier push may still arrive. The finishing job is queued before the push and not after it, because a worker killed in between must leave somebody who reads main back; a new turn on an open attempt queues another, because the first one may have given up already, and two of them finish a landing once.
     public function open(Land $land, BranchMerge $landing): bool
     {
-        $opening = $this->attempts->open(new LandingAttempt($land->project, $land->change, $landing->head, $landing->main, $landing->branch, $landing->mainBranch, LandingIdentity::App, $land->turn, $this->clock->now()));
+        $sentByRound = $this->slots->sentByRoundOf($land->project, $land->change, $land->head);
+        $opening = $this->attempts->open(new LandingAttempt($land->project, $land->change, $landing->head, $landing->main, $landing->branch, $landing->mainBranch, LandingIdentity::App, $land->turn, $this->clock->now(), sentByRound: $sentByRound));
         if (AttemptOpening::Started === $opening) {
             $this->turns->record(LedgerEventKind::LandingAttempted, $land->project, ['change' => $land->change, 'head' => $landing->head, 'main' => $landing->main, 'identity' => LandingIdentity::App->value]);
         }
@@ -57,7 +59,7 @@ final readonly class AttemptRecords
         }
 
         $this->turns->record(LedgerEventKind::HeadLanded, $attempt->project, ['change' => $attempt->change, 'head' => $attempt->head, 'main' => $attempt->main, 'identity' => $attempt->identity->value]);
-        $landed = new ChangeLanded($attempt->project, $attempt->change, $this->turns->reviewedHeadOf($attempt), $at);
+        $landed = new ChangeLanded($attempt->project, $attempt->change, $this->turns->reviewedHeadOf($attempt), $at, $attempt->sentByRound);
         // Here and not from the queued message, because a due catch-up must commit or roll back with the landing it belongs to.
         $this->catchUps->recordDue($landed, $attempt->landing());
         $this->commands->dispatch($landed);

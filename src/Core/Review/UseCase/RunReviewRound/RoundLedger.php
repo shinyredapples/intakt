@@ -19,7 +19,9 @@ use Intakt\Core\Outage\Contract\OutageBegan;
 use Intakt\Core\Outage\Contract\StepInterrupted;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\CatchUpDue;
+use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpOwed;
+use Intakt\Core\Review\Contract\CatchUpRunRequested;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
 use Intakt\Core\Review\Contract\EscalationVerdictKept;
@@ -27,6 +29,7 @@ use Intakt\Core\Review\Contract\EscalationVerdictReused;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingIds;
 use Intakt\Core\Review\Contract\FollowUp;
+use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\P1Keys;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\RecurringP1Found;
@@ -167,6 +170,28 @@ final readonly class RoundLedger
     public function catchUpDue(CatchUpDue $due): void
     {
         $this->append(LedgerEventKind::CatchUpDue, $due, $due->round);
+    }
+
+    // Redacted, because the answer is model text that may quote a held credential, and no publication redacts this row later; a reason of Intakt's own is key-safe already.
+    public function catchUpEnded(CatchUpEnded $ended): void
+    {
+        $redact = $this->redactor->redact(...);
+
+        $this->append(LedgerEventKind::CatchUpEnded, new CatchUpEnded(
+            $ended->round,
+            $ended->reviewer,
+            $ended->run,
+            $ended->decision,
+            array_map(static fn (Finding $finding): Finding => $finding->redactedWith($redact), $ended->findings),
+            array_map(static fn (FollowUpNote $note): FollowUpNote => new FollowUpNote($redact($note->text)), $ended->followUps),
+            $ended->reason,
+            $ended->account,
+        ), $ended->round);
+    }
+
+    public function catchUpRunRequested(CatchUpRunRequested $requested): void
+    {
+        $this->append(LedgerEventKind::CatchUpRunRequested, $requested, $requested->round);
     }
 
     public function reviewerFailed(RoundReviewer $reviewer, string $failure): void
@@ -380,7 +405,7 @@ final readonly class RoundLedger
         return $reviewer->round()->id()->toRfc4122();
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|CatchUpDue|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished|BudgetHeadSettled $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|CatchUpDue|CatchUpEnded|CatchUpRunRequested|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished|BudgetHeadSettled $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

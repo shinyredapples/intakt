@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Configuration;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
@@ -126,8 +127,8 @@ use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Contract\ReplacedHeads;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
-use Intakt\Core\Watcher\Domain\SeenChange;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -644,21 +645,23 @@ final readonly class RoundFixture
         $verdicts = new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), $judged, new ChangeDecision());
         $exclusions = new LandingExclusions($this->modes, $this->transactions(), $verdicts, new WatchedHeads($this->ledger), $this->escalationsOfChange());
 
-        new HandBudgetHeadToLandingHandler($this->transactions(), new ChangePublications($this->locks), new PublishedReviews($this->modes, new HandedOverChanges($this->ledger)), new ListedHeads($this->entities), $exclusions, $this->budgetHandOffs(), $landing, $this->clock)($message);
+        new HandBudgetHeadToLandingHandler($this->transactions(), new ChangePublications($this->locks), new PublishedReviews($this->modes, new HandedOverChanges($this->ledger)), new ListedHeads($this->entities), $exclusions, $this->budgetHandOffs(), $landing)($message);
+    }
+
+    // One whole pass of the watcher, the listing and then the read of the owner's decision, because the hand-off waits for both.
+    public function list(string $change, string $head, ?DateTimeImmutable $updatedAt = null): void
+    {
+        $listed = new OpenChange(new ChangeId($change), new CommitId($head), $updatedAt ?? $this->clock->now());
+        $this->listOnly($listed);
+        $this->seenListings()->markOwnerRead('alpha', $listed);
     }
 
     // Stored as the watcher's listing does, because the hand-off takes the address as the forge spells it.
-    public function list(string $change, string $head): void
+    public function listOnly(OpenChange $listed): void
     {
         $this->entities->clear();
-        $seen = $this->entities->find(SeenChange::class, ['project' => 'alpha', 'change' => $change]);
-        if ($seen instanceof SeenChange) {
-            $this->entities->remove($seen);
-            $this->entities->flush();
-        }
-
-        $this->entities->persist(new SeenChange('alpha', $change, new OpenChange(new ChangeId($change), new CommitId($head), $this->clock->now())));
-        $this->entities->flush();
+        $this->seenListings()->record('alpha', [$listed], null);
+        $this->seenListings()->markListed('alpha', $this->clock->now());
     }
 
     // On its own connection and entity manager, because a round another messenger:consume process writes is not in this fixture's identity map.
@@ -782,6 +785,11 @@ final readonly class RoundFixture
     private function landingBoards(): StoredLandingBoards
     {
         return new StoredLandingBoards(new LandingSlots($this->entities->getConnection()), LedgerLandingOrder::over($this->ledger));
+    }
+
+    private function seenListings(): SeenListings
+    {
+        return new SeenListings($this->entities, $this->locks);
     }
 
     private function subject(): ReviewSubject

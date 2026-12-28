@@ -8,7 +8,7 @@ A queue worker asks those projects for their next task and gives a free slot to 
 
 Once a claim commits, the worker queues one build of that task ([The build of a taken claim](#the-build-of-a-taken-claim)). When that build ends, its task moves on and its slot takes the next task ([The slot after the build](#the-slot-after-the-build)). `intakt:lanes:release` parks a task that cannot start and lets its slot take the next task.
 
-Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads with finished, green CI in the review lane fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
+Every slot write, its task's move and its charge to the `build_start` ledger share one transaction, so a killed consumer leaves nothing half done. A fill leaves its slot free while the heads waiting for a reviewer (CI finished and green, not held up by main's boot) fill the review cap (`intakt.lanes.review_cap`, 2 by default), and while a pause or a drain is in effect (a pause named first); a slot already holding a task keeps it.
 
 A project's new tasks wait while its open pull requests reach its in-flight limit (`heads_in_flight`, its build slots when unset, 0 for off); reworks and merges of main still start. Measured expiring room lifts the limit for a fresh build; an unknown room, which is every install's until live readings are stored, keeps it.
 
@@ -285,6 +285,8 @@ Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `Us
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red or the watcher sends that commit back, [below](#the-review-lanes-queue)) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
 
+One finished head is the exception (issue #6133): a head whose boot retry waits because [main waits to be booted again](boot-step.md#the-boot-retries), after a refused download or its first timeout with an empty log, is `ForMain` and does not hold the cap. No reviewer can move it, and main's download may be refused without limit, so it could otherwise stop every normal build.
+
 Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) leaves a chosen head queued until `takeAdmitted()` removes it in its round start's transaction, so a head whose round started has left the queue and the count.
 
 The default of 2 is a builder's choice, since the design sets no number: one head in review beside one queued keeps a reviewer busy without letting built work go stale. Today, with heads in review not counted, two queued heads with finished, green CI fill it, while any number of queued heads still waiting for CI do not.
@@ -486,8 +488,9 @@ The message names both the slot and the task, so a release handed out again afte
 | `ForCi` | `for_ci` | no | yes |
 | `ForRunner` | `for_runner` | no | yes |
 | `ForLanding` | `for_landing` | no | yes |
+| `ForMain` | `for_main` | no: its boot retry waits until main can be booted | yes |
 
-`HeadWait::holdsTheReviewCap()` is the one home of the review cap's rule. A head waiting for CI, for a CI runner or for the landing step does not count against the cap, because no reviewer can move it and a cap filled with such heads would stop the builders while the review worker has nothing to review.
+`HeadWait::holdsTheReviewCap()` is the one home of the review cap's rule. A head waiting for CI, for a CI runner, for the landing step or for main does not count against the cap, because no reviewer can move it and a cap filled with such heads would stop the builders while the review worker has nothing to review.
 
 Those heads still count against the in-flight limit, which counts every open pull request of the project that is not a draft, whatever phase its head waits in. A pushed branch without an open pull request, or with a draft one, does not count.
 
@@ -599,6 +602,8 @@ Built in issue #4478 (part 1 of #4454); the watcher queues pushed heads since is
 
 The boolean `blocker` (default false), set once a look confirmed and marked the head a [blocker](#the-review-lanes-queue), comes from migration `Version20261215110000`.
 
+The boolean `waits_for_main` (default false), set while the head's boot retry waits for main, comes from migration `Version20261227120000`. A push that replaces the head resets it to false.
+
 `Infrastructure\ReviewLaneHeads` writes it with plain conditional statements on the connection, so two turns that read the same row never overwrite each other's facts.
 
 - `queue(PushedHead, at)` (`Domain\PushedHead`: the project, the change and the head's commit) inserts the head, due at `at` and not pending. A different head for a queued change replaces the queued one under a new id and resets `look_again_at` to `at`, `looks` to 0 and `pending_since`, `ci_finished_at`, `ci_mark_look` and the four missed-start times to empty, `run_seen_look` to 0 and `blocker` to false; the same head queued again keeps its id and times. It runs outside a caller's transaction.
@@ -620,7 +625,8 @@ The boolean `blocker` (default false), set once a look confirmed and marked the 
 - For a red head (`ReviewLaneQueue::clearFinishedMarkOfRedHead()`), `clearFinishedMarkDueBy()` clears the mark the same way but keeps a due `look_again_at` and moves a later one (a failed boot's year) back to now, in the same statement.
 - The same statement empties `boot_failure`, because the red head's own send-back replaces a failed boot's hand-back of that commit.
 - `handedBackAfterFailedBoot()` gives the entries with `boot_failure` set and `handed_over_at` empty, earliest due first.
-- `waits()` gives the `HeadWait` of every queued head not handed over, of all projects: `ForReviewer` with `ci_finished_at` set, else `ForCi` ([The review cap in the fill](#the-review-cap-in-the-fill)).
+- `waits()` gives the `HeadWait` of every queued head not handed over, of all projects, as `ReviewLaneHead::waitsFor()` answers it: `ForCi` without `ci_finished_at`, `ForMain` with `waits_for_main` also set, else `ForReviewer` ([The review cap in the fill](#the-review-cap-in-the-fill)).
+- `startWaitForMain(entry, look)` and `endWaitForMain(entry, look)` set and clear `waits_for_main` and change nothing else, so the head keeps its first green time and its place. Both write only `WHERE id = ? AND looks = ?`, so a replaced entry or a look that a later one overtook changes nothing ([Boot step](boot-step.md#the-boot-retries)).
 
 **Queuing pushed heads.** Each watcher tick's `ChangedHeads` (in `Core/Watcher`) records its listing in `watcher_seen_change` in one transaction. `SeenChange::see()` empties the row's `queued_head` (migration `Version20261207130000`) when the listing brings a different head, and a pull request not seen before starts with it empty. A title, label or update time that alone moved leaves it as it was, so a head already taken for review is not queued again.
 
@@ -740,7 +746,7 @@ Free slots left over go to `Pending` heads whose `pending_since` is at least 30 
 
 **Blockers first.** Built in issue #4883 (part 2 of #4880). Among the heads it would take, `take()` moves those whose `LookedHead::$blocker` is set to the front with a stable sort, so each group keeps the order above. The mark only orders: a blocker is taken only when finished or aged, within the free slots, and the cycle limit and the guarded choice below apply to it as to any head. The backups are ordered the same way.
 
-**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it chose as `Domain\AdmittedHead` values (the head, the look it was chosen on and the due time the choice wrote); since issue #4594 (part 1 of #4586) it leaves them queued.
+**Admitting heads to review.** Built in issue #4523 (part 2 of #4479). `UseCase\AdmitToReviewLane\AdmitToReviewLane` runs one turn of the lane with the caller's number of free review slots and returns the heads it chose as `Domain\AdmittedHead` values (the head, the look it was chosen on with its number, and the due time the choice wrote); since issue #4594 (part 1 of #4586) it leaves them queued.
 
 It reads the heads whose `look_again_at` has come (`ReviewLaneHeads::due(now)`, earliest first), looks at each with `LookAtQueuedHead`, and asks `ReviewAdmission::take()` which to take. No lock is held up to here.
 
@@ -776,9 +782,11 @@ A busy lock leaves a chosen head's due time unchanged; a free one moves it one s
 
 `admit(project, changes, freeSlots)` reads only the due heads of the given changes of that project (`ReviewLaneHeads::dueIn(project, changes, now)`, narrowed in the query before any look, in batches of 500 changes merged back into the due order), so no other project's CI is read, and runs the turn above with the caller's free review slots ([Review slots](#review-slots)); with none free it admits no head.
 
-It returns `Contract\AdmittedReviewHead` values: the project, the change, the commit and why the head was admitted (`admittedBy()`: `Contract\AdmittedBy::FinishedCi`, or `Age` for a pending head), nothing else of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look and its due time inside the module.
+It returns `Contract\AdmittedReviewHead` values: the project, the change, the commit and why the head was admitted (`admittedBy()`: `Contract\AdmittedBy::FinishedCi`, or `Age` for a pending head), nothing else of the queue row. `Domain\AdmittedHead` implements that interface and keeps the entry, its look with its number and its due time inside the module.
 
 `takeAdmitted(AdmittedReviewHead)` hands the head to `ReviewLaneHeads::takeAdmitted()` on the install's connection, so the transaction check and the guard above decide: a take outside an open transaction throws, and one whose entry a push replaced returns false. An object this chooser did not return from `admit()`, a copy included, is refused with `Domain\AdmittedHeadMustComeFromTheLane`, by `takeAdmitted()` and by `startWithCyclesLeft(AdmittedReviewHead, start)`, which runs the round start only while the change still has review cycles left ([below](#the-review-cycle-limit)). The watcher's tick is the caller (below).
+
+`startWaitForMain(AdmittedReviewHead)` and `endWaitForMain(AdmittedReviewHead)` refuse such an object too. The watcher calls one of them once an admitted head's boot was judged ([Boot step](boot-step.md#the-boot-retries)). For every head a turn looked at and did not admit, `AdmitToReviewLane` ends the wait itself.
 
 ### Admission in the watcher's tick
 
@@ -1123,6 +1131,7 @@ Tests, on SQLite:
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsTest.php` (a second head replaces the first and resets its times, the same head keeps them, a head for a change in review is queued next, a replaced head is not taken, `pending_since` written only while empty, a replaced entry's turn leaves the newer one alone, also after pushes A, B, A).
 - Also in `ReviewLaneHeadsTest.php`: two looks on one entry take numbers 1 and 2, a look at a replaced or taken entry takes none; every pending, red or finished look raises `run_seen_look`, also with `pending_since` set, and an older one never lowers it.
 - Also there: finished CI written only while empty, cleared by a new head and left alone by a look at the replaced one; finished CI emptied by a failed look, but not by a failed look at a replaced head, one that started earlier or one with the mark's own number, and not set by a green look that started earlier; the waits of a finished and an unfinished head, and none once a review took the head).
+- Also there: a head that waits for main is `ForMain` with its first green time kept until the wait ends; a look at a replaced entry changes nothing, also after pushes A, B, A, and neither does a look without a number; a push ends the mark, and an unfinished head stays `ForCi`.
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsFirstGreenInterleavingTest.php` (an older red write forced between the statements of a newer green write leaves the reported first green and the stored `ci_finished_at` in agreement; a green look after a red look reports a new first green).
 - `tests/Core/Lanes/Infrastructure/ReviewLaneHeadsRaceTest.php` (a competing insert forced between the update and the insert, taken by a review before the retry or left queued, and a queue that loses every attempt).
 - `tests/Core/Lanes/UseCase/LookAtQueuedHead/LookAtQueuedHeadTest.php` (a pending head, replayed from a recorded GitHub answer, stays queued with its look-again time and holds nothing, an unreplaced cancelled run fails the head, a queued run a newer green run replaced holds nothing, a head without runs keeps its look-again time and still has no `pending_since` 30 minutes later, the forced order where one turn records pending and the other turn's read then fails, an answer about another head).
@@ -1140,6 +1149,7 @@ Tests, on SQLite:
 - `tests/Core/Review/Infrastructure/StoredChangeRequestsTest.php` (`persistence`) covers the tally: two send-backs count none, the third one, five count one, a published request for changes gives two free ones again, and another change or project counts none. With every row in one frozen instant, two send-backs before a published request for changes and one after it count one cycle, three before it count two, and a red-CI row that does not read counts none.
 - `tests/Core/Lanes/UseCase/AdmitToReviewLane/AdmitToReviewLaneTest.php` (recorded GitHub answers, a controlled clock): a finished head is chosen before an older pending one and stays queued, and is chosen again on the next turn; a head pending for 30 minutes is chosen, stays due and is chosen again, while one pending for 29 minutes stays with a later look-again time; two free slots take a finished and an aged pending head, both stay queued; one left over is postponed; no free slot chooses nothing.
 - Also in `AdmitToReviewLaneTest.php`: with the lane lock held by the test, the chosen head stays queued and due, and the next turn chooses it; a pending backup that fills a stale choice's slot is never postponed and stays due; a postponement forced to fail (a SQLite trigger) puts back the one before it and leaves the chosen head due.
+- Also in `AdmitToReviewLaneTest.php`, for a head that waits for main: an older admission whose boot ends late neither ends nor starts again the wait a later one decided, nor marks the same commit pushed again; a turn that leaves the head out ends its wait, and one that admits it again keeps it; a copy of an admission is refused.
 - Also in `AdmitToReviewLaneTest.php`, with a configured limit of 2: a head at or past the limit is handed over with cause `review_cycles` in the install's ledger and not chosen, one cycle below it is chosen; a backup fills the slot; an aged pending head at the limit is not postponed.
 - Also in `AdmitToReviewLaneTest.php`, with blocker detection scripted in the advisory case's shape (`ScriptedBlockerDetection`: main's audit fails, #4870's fix passes after it): an advisory blocker takes the only free slot ahead of an urgent head whose CI finished first, in the turn that marks it and on the next; a blocker at its cycle limit is handed over and the urgent head takes its slot; no free slot admits no blocker; a push that replaces a marked blocker starts unmarked.
 - `BlockerMarkingOnSqliteTest.php` also runs admission with three free slots over three red heads (#4872, #4873, #4874, in `recorded/others-red-on-the-audit.json`) while #4871 is open and labeled: heads failing only the audit stay queued with no `red_ci_sent_back` row.

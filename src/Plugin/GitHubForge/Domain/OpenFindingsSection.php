@@ -31,15 +31,33 @@ final readonly class OpenFindingsSection
      */
     public function bodyFor(array $pull, CommitId $head): ?string
     {
-        $current = is_array($pull['head'] ?? null) ? $pull['head']['sha'] ?? null : null;
-        if ($current !== $head->hash) {
+        if (self::headOf($pull) !== $head->hash) {
             return null;
         }
 
-        $body = is_string($pull['body'] ?? null) ? $pull['body'] : '';
+        $body = self::bodyOf($pull);
         $written = $this->withSection($body);
 
         return $written === $body ? null : $written;
+    }
+
+    // Empty for a null body, because GitHub sends null for a description that was never written.
+    /**
+     * @param array<mixed> $pull
+     */
+    public static function bodyOf(array $pull): string
+    {
+        return is_string($pull['body'] ?? null) ? $pull['body'] : '';
+    }
+
+    /**
+     * @param array<mixed> $pull
+     */
+    public static function headOf(array $pull): ?string
+    {
+        $head = is_array($pull['head'] ?? null) ? $pull['head']['sha'] ?? null : null;
+
+        return is_string($head) ? $head : null;
     }
 
     private function withSection(string $body): string
