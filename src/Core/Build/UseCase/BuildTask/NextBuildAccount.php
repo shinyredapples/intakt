@@ -66,7 +66,7 @@ final readonly class NextBuildAccount
             return null;
         }
 
-        $this->picks->recordHandOff(new AccountHandOff($limited->account, HandOffCause::Limit, $next->account, $this->clock->now()));
+        $this->recordHandOff(new AccountHandOff($limited->account, HandOffCause::Limit, $next->account, $this->clock->now()));
 
         return $next;
     }
@@ -88,5 +88,15 @@ final readonly class NextBuildAccount
     private function report(Account $limited, Throwable $failure): void
     {
         new BuildErrorLog($this->logger)->report('Cooling {account} down at its limit, or picking the next account, failed.', ['account' => $limited->key()], $failure);
+    }
+
+    private function recordHandOff(AccountHandOff $handOff): void
+    {
+        try {
+            $this->picks->recordHandOff($handOff);
+            // Boundary: the next session and the stopped sessions' usage, which must not be lost because a row the team page shows is missing.
+        } catch (Throwable $unrecorded) {
+            new BuildErrorLog($this->logger)->report('Recording that a build moved from {account} to {next} failed, and the build goes on.', ['account' => $handOff->left->key(), 'next' => $handOff->took->key()], $unrecorded);
+        }
     }
 }

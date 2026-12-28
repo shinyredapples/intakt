@@ -9,6 +9,8 @@ use DateTimeZone;
 use Doctrine\DBAL\Connection;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
@@ -17,6 +19,7 @@ use Intakt\Core\Budget\Contract\Usage;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WeeklyBuildShares;
 use Intakt\Core\Budget\Contract\WindowReading;
+use Intakt\Core\Budget\Infrastructure\LedgerAccountPicks;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskCommand;
@@ -40,10 +43,12 @@ use Intakt\Core\Job\Contract\EgressLogin;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Memory\Contract\HandOffNote;
 use Intakt\Core\Memory\Contract\HandOffNotes;
+use Intakt\Core\Memory\Infrastructure\StoredHandOffNotes;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\LocalChangeOpening;
@@ -54,15 +59,18 @@ use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\FiledParts;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Job\LocalEgressProxy;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\PinnableClock;
+use Intakt\Tests\Support\StoredSerializerFactory;
 use LogicException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
 use Symfony\AI\Agent\MessageStore\ManagedMessageStoreInterface;
 use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
@@ -73,6 +81,7 @@ use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Finder;
 use Symfony\Component\Finder\SplFileInfo;
 use Symfony\Component\Process\Process;
+use UnexpectedValueException;
 
 // The whole command with SQLite and the real build script, so the login is followed to the CLI and back through the checks.
 #[Group('persistence')]
@@ -273,7 +282,27 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'], $this->recordedSteps('step'));
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::ChangeOpened));
         self::assertSame(['reading' => 'read', 'input_tokens' => 25, 'output_tokens' => 2, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], $this->payloadsOf(LedgerEventKind::BuildStepEnded)[3]['usage'] ?? null);
-        self::assertSame(0, $this->rowsIn('memory_hand_off_note'), 'a finished build leaves no note');
+        self::assertNull(new StoredHandOffNotes($this->connection())->of('acme', 42), 'a finished build leaves no note to read');
+    }
+
+    public function testABuildGoesOnAndRecordsBothSessionsUsageWhenTheLedgerRefusesTheHandOffAndTheLoggerFailsToo(): void
+    {
+        $this->refuseTheHandOffAndFailItsLogger();
+        $this->limit(self::LOGIN);
+        $this->scriptAStoppedSessionAndThen('commit "test: finish task 42" c.txt', 'text "Adds the thing."');
+        $before = ini_set('error_log', $this->folder.'/error-log');
+
+        try {
+            $tester = $this->build();
+        } finally {
+            ini_set('error_log', (string) $before);
+        }
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::AccountHandedOff));
+        self::assertSame(['reading' => 'read', 'input_tokens' => 25, 'output_tokens' => 2, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], $this->payloadsOf(LedgerEventKind::BuildStepEnded)[3]['usage'] ?? null);
+        self::assertStringContainsString('Recording that a build moved from claude_code.default to claude_code.team failed', new Filesystem()->readFile($this->folder.'/error-log'));
     }
 
     public function testTheNextAccountIsToldOfTheStoppedSessionInsideFencesOnly(): void
@@ -646,6 +675,23 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(HandOffNotes::class, $notes);
 
         return $notes->of('acme', 42) ?? self::fail('The task has no hand-off note.');
+    }
+
+    // Only the hand-off's ledger and logger fail, because the picks, the cooldown and the usage of the same build must still reach SQLite.
+    private function refuseTheHandOffAndFailItsLogger(): void
+    {
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new UnexpectedValueException('The log cannot be written.'));
+        $serializer = StoredSerializerFactory::create();
+        $picks = new LedgerAccountPicks(new InMemoryLedger(0), new LedgerPayloads($serializer), $serializer, $logger);
+        $logins = self::getContainer()->get(AccountLogins::class);
+        self::assertInstanceOf(AccountLogins::class, $logins);
+        $cooldowns = self::getContainer()->get(AccountCooldowns::class);
+        self::assertInstanceOf(AccountCooldowns::class, $cooldowns);
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+
+        self::getContainer()->set(NextBuildAccount::class, new NextBuildAccount($logins, $cooldowns, $picks, $clock, $logger));
     }
 
     // One script for both sessions, told apart by the first one's commit; what the first says holds a forged marker, because the next session's fence must stay closed to it.
