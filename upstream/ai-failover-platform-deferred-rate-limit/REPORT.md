@@ -16,7 +16,7 @@ Filed as symfony/ai#2944 on 2026-11-14. Versions: `symfony/ai-failover-platform`
    │ Both platforms share the rate-limit key Symfony\AI\Platform\Platform
 ```
 
-The second test is the control: the same 429 raised inside `invoke()` (a `MockPlatformFactory` platform whose `ScriptedResponse` closure throws) fails over as documented. The third test is the shared limiter key of two platforms of one class, already reported in `upstream/ai-failover-platform-retries-a-failed-platform/` and fixed by the open symfony/ai#2890; it stays here because two accounts of one provider are exactly that case.
+The second test is the control: the same 429 raised inside `invoke()` (a `MockPlatformFactory` platform whose `ScriptedResponse` closure throws) fails over as documented. The third test is the shared limiter key of two platforms of one class, already reported in `upstream/ai-failover-platform-retries-a-failed-platform/` and fixed by `symfony/ai#2890` (merged on 2026-12-27, not in a release yet); it stays here because two accounts of one provider are exactly that case.
 
 ## Expected
 

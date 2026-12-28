@@ -58,4 +58,4 @@ The `ISSUE.md` of `ai-failover-platform-deferred-rate-limit/` is the upstream is
 
 The execution fails, the tool runs once, and each round's `StreamResult` holds its own usage once, but `Execution::getMetadata()` holds no usage after the cut, while the same run without the cut reports both rounds once.
 
-Its `COMMENT.md` is the comment posted on the open symfony/ai#2617 on 2026-11-14; that pull request counts the tool round but not the cut one. Intakt reads usage from each round's `DeferredResult` (see [Vendor](vendor.md)) and moves to another account through its own cooldowns (see [AI providers](ai-providers.md)), so neither bug changes what it records.
+Its `COMMENT.md` is the comment posted on the open `symfony/ai#2617` on 2026-11-14; that pull request counts the tool round but not the cut one. Intakt reads usage from each round's `DeferredResult` (see [Vendor](vendor.md)) and moves to another account through its own cooldowns (see [AI providers](ai-providers.md)), so neither bug changes what it records.
