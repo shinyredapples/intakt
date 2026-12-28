@@ -2624,7 +2624,11 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 - the status is `pending` with the description "Intakt approves this head; it touches protected paths and waits for the owner.", never `success`;
 - the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
 
-Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
+For a change to protected paths, or a dependency change the policy sends to you, Intakt asks on the first pushed head that shows it, while CI and the reviews still run. The comment says what was found. Answer on the head the pull request shows then, with an approving review or an `approve <full commit id>` comment.
+
+Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
+
+The request below is for what no early question covers. Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 

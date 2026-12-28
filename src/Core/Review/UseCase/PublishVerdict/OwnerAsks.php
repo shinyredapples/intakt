@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
@@ -22,14 +23,17 @@ use Intakt\Plugin\Forge\Contract\CommentBodies;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
+use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 
-// Asked once per head on the forge and in the ledger, and only when nothing but the owner's approval is missing, because a protected head of a pull request handed to Intakt merges only with that approval: docs/design/05-architecture/08-merge.md
+// The request at the end, once per head on the forge and in the ledger, for a head no question about its decisions covers, and only when nothing but the owner's approval is missing, because such a head of a pull request handed to Intakt merges only with that approval: docs/design/05-architecture/08-merge.md
 final readonly class OwnerAsks
 {
     private const string PROTECTED = 'Intakt approves this head; it touches protected paths and waits for the owner.';
     private const string BOT = 'Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
+    private const string DEPENDENCY = 'Intakt approves this head; its dependency change waits for the owner.';
     private const string DEFERRED = 'Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
     private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
@@ -43,6 +47,7 @@ final readonly class OwnerAsks
         private LaterRounds $later,
         private OwnerAskText $text,
         private Ledger $ledger,
+        private EarlyOwnerAsks $early,
     ) {
     }
 
@@ -51,6 +56,9 @@ final readonly class OwnerAsks
      * @throws ChangeNotFound
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     * @throws ReviewTextHoldsSecret
+     * @throws OwnerAskNotRecorded
      */
     public function askFor(ReviewRound $round, LoopPublication $publication): ?OwnerAsk
     {
@@ -59,8 +67,11 @@ final readonly class OwnerAsks
             return null;
         }
 
+        $listed = new ListedHead($round->project(), $round->change(), $verdict->head->hash);
+        // Before the request at the end, because a decision asked at first is not asked again, also when no watcher pass read the head yet.
+        $this->early->askAbout($listed);
         $changes = $this->protected->of($round->project(), $verdict->head->hash);
-        $cause = $this->causeOf($round, $changes);
+        $cause = $this->causeOf($listed, $changes);
         if (!$cause instanceof OutcomeCause) {
             return null;
         }
@@ -100,18 +111,22 @@ final readonly class OwnerAsks
         }
     }
 
-    // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows.
+    // The author asked only for a head without protected paths, because a protected head needs the owner whoever opened it, while a dependency bot's needs the owner whatever it shows. A head whose dependency change was never read counts as one the owner decides.
     /**
      * @throws ForgeReadFailed
      * @throws ForgeRateLimited
      */
-    private function causeOf(ReviewRound $round, ProtectedChanges $changes): ?OutcomeCause
+    private function causeOf(ListedHead $listed, ProtectedChanges $changes): ?OutcomeCause
     {
         if ($changes->touchesProtectedPaths()) {
             return OutcomeCause::ProtectedPaths;
         }
 
-        return $this->authorship->isCreatedByDependencyBot(new ChangeId($round->change())) ? OutcomeCause::DependencyBot : null;
+        if ($this->authorship->isCreatedByDependencyBot(new ChangeId($listed->change))) {
+            return OutcomeCause::DependencyBot;
+        }
+
+        return $this->heads->showsNoDependencyDecision($listed) ? null : OutcomeCause::DependencyChange;
     }
 
     // Before every other step, because the head of a withdrawn later round was refused whatever the reviewers, the ledger or the forge say of it; after them again, because the mark can be set during the forge's reads.
@@ -144,9 +159,14 @@ final readonly class OwnerAsks
      */
     private function recordedStepOf(ReviewRound $round, CommitId $head): ?OwnerAskStep
     {
+        $ask = $this->heads->protectedAskAt($round->project(), $round->change(), $head->hash);
+        $state = $this->heads->protectedAskStateAt($round->project(), $round->change(), $head->hash);
+
         return match (true) {
-            $this->heads->protectedAskAt($round->project(), $round->change(), $head->hash) instanceof ProtectedAsk => OwnerAskStep::Asked,
-            $this->heads->protectedAskStateAt($round->project(), $round->change(), $head->hash) instanceof ProtectedAskState => OwnerAskStep::Answered,
+            // A request at the end named this head, and its answer is shown by the label.
+            null !== $ask?->round => OwnerAskStep::Asked,
+            ProtectedAskState::Approved === $state, ProtectedAskState::SentBack === $state => OwnerAskStep::Answered,
+            $ask instanceof ProtectedAsk => OwnerAskStep::Asked,
             default => null,
         };
     }
@@ -158,7 +178,11 @@ final readonly class OwnerAsks
             OwnerAskStep::Deferred, OwnerAskStep::Withdrawn => self::DEFERRED,
             OwnerAskStep::Outvoted => self::OUTVOTED,
             OwnerAskStep::Answered => self::ANSWERED,
-            OwnerAskStep::Asking, OwnerAskStep::Asked => OutcomeCause::DependencyBot === $cause ? self::BOT : self::PROTECTED,
+            OwnerAskStep::Asking, OwnerAskStep::Asked => match ($cause) {
+                OutcomeCause::DependencyBot => self::BOT,
+                OutcomeCause::DependencyChange => self::DEPENDENCY,
+                default => self::PROTECTED,
+            },
         };
     }
 

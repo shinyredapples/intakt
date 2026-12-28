@@ -37,7 +37,7 @@ final class RecordedHandedOverPull
 
     public function __construct(
         private readonly RecordedTrust $trust,
-        private readonly string $head,
+        private string $head,
     ) {
         $this->updatedAt = new DateTimeImmutable('2026-11-25T08:30:00+00:00');
         $this->conversation = new RecordedStatusOfPullRequest(self::REPOSITORY.'/issues/4', RecordedTrust::OWN_IDENTITY);
@@ -65,6 +65,14 @@ final class RecordedHandedOverPull
             $this->conversation->answers($path) => $this->conversation->answer($method, $path, $body),
             default => $this->owner->answer($path, (string) $address->getQuery(), $body) ?? $this->trust->answer($url, $options),
         };
+    }
+
+    // As a push of the branch leaves the pull request: its head and the branch's record move on.
+    public function pushed(string $head): void
+    {
+        $this->head = $head;
+        $this->owner->source['sha'] = $head;
+        $this->owner->pushes = [$this->owner->push($head, $this->updatedAt->format('Y-m-d\TH:i:s\Z')), ...$this->owner->pushes];
     }
 
     // The run as the watcher's recorded reads take it, so the watcher and the readiness check see one CI.

@@ -52,7 +52,15 @@ Not handed over:
 
 The publication is the one [Capability tiers](capability-tiers.md) describes: `VerdictForTheLoop` decides the `PublishedVerdict`, its `ReviewToken` is the round's id, and `GitHubForge::publishVerdict()` ends the comment with `<!-- intakt-verdict: <round id> -->` and posts it once, found again by that marker on a retry. The comment's `json` block is the same as in `reviewer-for-loop` mode, its `reviewers` list with each reviewer's own lane, tier, vote and highest severity included (issue #4807).
 
-**Asking the owner for a protected head.** The owner is asked once per head, and only when nothing but that approval is missing (plan task T64). `OwnerAsk::$step` says where an approved head stands:
+**Asking on the first head that shows a decision** (plan task T64). `EarlyOwnerAsks` asks about a protected diff, and about a dependency change the [dependency policy](dependency-policy.md) sends to the owner, on the first pushed head that shows it, whatever CI, the reviews and main say. The watcher pass runs it for every open handed-over head, and the publication of an approved head runs it first.
+
+- **One question per decision,** named by its content (`protected_paths:<digest>` or `dependency_change:<digest>`). A later head that keeps it asks nothing; a head that changes it is asked again. The protected digest covers what the head changes on each protected path against its merge base with main; the dependency digest covers the whole Composer change (requirements, locked packages with their `source` and `dist`, and settings).
+- **The comment** is marked by the decision, so a retry after a failed record posts no second one. It carries no status. A head that cannot be read is asked nothing until a later pass.
+- **The answer** given on the asked head, or on a later head read as keeping the decision, covers the heads that keep it: `WatchedHeads::protectedAskStateAt()` reads it. A send-back counts over an older approval and carries no approval.
+- **Not asked early:** a dependency bot's head, and a head the owner already decided.
+- **Not built yet:** reading an answer written on an asked head after the branch moved past it. The question therefore asks the owner to answer on the head the pull request shows.
+
+**The request at the end.** For a head no question covers (a dependency bot's, or one Intakt could not read), the owner is asked once per head, and only when nothing but that approval is missing. `OwnerAsk::$step` says where an approved head stands:
 
 - `deferred`: not ready yet. The review comment goes out with a `pending` status, `Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.` There is no request and no ledger line.
 - `outvoted`: the quorum approves, but a reviewer asks for changes, in this round or in a later one that ended without a judgment, so the owner is not asked. A later round of the head without that objection, or a new head, goes on. The description is `Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.`

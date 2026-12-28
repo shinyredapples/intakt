@@ -20,6 +20,8 @@ final readonly class PublishedVerdict
         public ?string $openFindings = null,
         public StatusPublication $statusPublication = StatusPublication::Always,
         public HeadCondition $headCondition = HeadCondition::Any,
+        // The decision the asks are about, which marks them in place of the head.
+        public ?string $askedDecision = null,
     ) {
         if ('' === trim($description)) {
             throw new InvalidArgumentException('A published verdict has a description.');

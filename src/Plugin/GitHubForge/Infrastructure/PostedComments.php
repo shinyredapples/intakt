@@ -79,7 +79,7 @@ final readonly class PostedComments
     {
         $bodies = [];
         foreach ([...$verdict->ownerAsks] as $index => $ask) {
-            $marker = new OwnerAskMarker($verdict->head, $index + 1);
+            $marker = null === $verdict->askedDecision ? new OwnerAskMarker($verdict->head, $index + 1) : new OwnerDecisionMarker($verdict->askedDecision, $index + 1);
             if (!$this->holdsOwn($address, $marker->marks(...))) {
                 $bodies[] = VerdictComments::markedBody($address->otherProjectLinks()->unlinked($ask), $marker->text);
             }

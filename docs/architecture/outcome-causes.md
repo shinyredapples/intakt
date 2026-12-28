@@ -42,6 +42,7 @@ Tests: `BuildTaskParksOnSqliteTest` stores `no_progress`, `ceiling`, `failed_che
 | `blocker_merge` | `ReworkPullRequestCommand`, or `InterruptedMergeOfMain` for a killed run, after a [merge of main](build-rework.md#after-a-blocker) that pushed no head | `task_handed_over` |
 | `protected_paths` | `OwnerAsks::payloadOf()`, in the row written once per asked head | `owner_asked` |
 | `dependency_bot` | the same row, for a dependency bot's head without protected paths | `owner_asked` |
+| `dependency_change` | `EarlyOwnerAsks`, one row per question; the request at the end for a head whose dependency change could not be read | `owner_asked` |
 
 The `rework_refused` rows after the notice record no cause, because the notice is the outcome.
 

@@ -9,4 +9,6 @@ enum StatusPublication: string
 {
     case Always = 'always';
     case UnlessPublished = 'unless_published';
+    // No status at all, because a comment that judges no head must not change one.
+    case Never = 'never';
 }

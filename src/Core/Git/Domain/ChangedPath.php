@@ -18,6 +18,8 @@ final readonly class ChangedPath
     public function __construct(
         public string $path,
         public bool $submodule,
+        // Git's own record of the change (modes, objects, status), which tells two changes of one path apart.
+        public string $record,
     ) {
     }
 
@@ -55,6 +57,6 @@ final readonly class ChangedPath
             throw ChangeNotRead::because('git printed a raw diff record that is not one');
         }
 
-        return new self($path, self::SUBMODULE_MODE === $modes[1] || self::SUBMODULE_MODE === $modes[2]);
+        return new self($path, self::SUBMODULE_MODE === $modes[1] || self::SUBMODULE_MODE === $modes[2], $status);
     }
 }

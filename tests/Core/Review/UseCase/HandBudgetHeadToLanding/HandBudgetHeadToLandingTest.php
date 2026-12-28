@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Merge\Contract\LandingNotChanged;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\EarlyOwnerAskRecovery;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\BootHandOverRecovery;
 use Intakt\Core\Review\Contract\ChangeSource;
@@ -701,7 +702,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
         $rounds = new StartedRounds($entities, new PendingHeads($entities, $clock), new DiscardedRounds(new RecordingCommandBus(), $logger));
         $find = new FindChangedPullRequests(self::createStub(OpenChanges::class), new SeenListings($entities, new LockFactory(new InMemoryStore())), $logger);
 
-        return new StatusMirrors($find, $rounds, new RoundStatusMirror(self::createStub(LatestRoundStatus::class), new LockFactory(new InMemoryStore()), $logger), $approvals, self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
+        return new StatusMirrors($find, $rounds, new RoundStatusMirror(self::createStub(LatestRoundStatus::class), new LockFactory(new InMemoryStore()), $logger), $approvals, self::createStub(EarlyOwnerAskRecovery::class), self::createStub(ReviewCycleRecovery::class), self::createStub(SizeHandOverRecovery::class), self::createStub(BootHandOverRecovery::class), self::createStub(VerdictPublicationRecovery::class), self::createStub(ReviewRoundRecovery::class), $logger);
     }
 
     // One whole pass, because only the real order of the listing and the read of the owner's decision shows what the read can miss.

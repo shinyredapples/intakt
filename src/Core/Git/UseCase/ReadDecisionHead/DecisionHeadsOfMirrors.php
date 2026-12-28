@@ -1,0 +1,52 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Git\UseCase\ReadDecisionHead;
+
+use Intakt\Core\Git\Contract\DecisionHeads;
+use Intakt\Core\Git\Contract\GitServices;
+use Intakt\Core\Git\Contract\HeadDecisionContent;
+use Intakt\Core\Git\Contract\ProtectedDiff;
+use Intakt\Core\Git\Domain\Mirrors;
+use Intakt\Core\Git\Domain\ProjectNameRefused;
+use Intakt\Core\Git\Domain\ProtectedPathRefused;
+use Intakt\Core\Git\Domain\ProtectedPaths;
+use Intakt\Core\Git\UseCase\DecideDependencyChange\DecideDependencyChange;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\CommitNameRefused;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
+use NoDiscard;
+use Symfony\Component\DependencyInjection\Attribute\Autowire;
+
+final readonly class DecisionHeadsOfMirrors implements DecisionHeads
+{
+    /**
+     * @param array<string, list<string>> $protectedPaths
+     */
+    public function __construct(
+        private ListProtectedChanges $changes,
+        private DecideDependencyChange $dependencies,
+        private Mirrors $mirrors,
+        #[Autowire(param: GitServices::PROTECTED_PATHS)]
+        private array $protectedPaths,
+    ) {
+    }
+
+    #[NoDiscard]
+    public function of(string $project, string $head): ?HeadDecisionContent
+    {
+        try {
+            $repository = $this->mirrors->pathOf($project);
+            $protected = $this->changes->diffOf($repository, $head, new ProtectedPaths($this->protectedPaths[$project] ?? []));
+            if (!$protected instanceof ProtectedDiff) {
+                return null;
+            }
+
+            $dependencies = $this->dependencies->of($repository, $head);
+        } catch (ProjectNameRefused|CommitNameRefused|ProtectedPathRefused) {
+            return null;
+        }
+
+        return null === $dependencies->identity ? null : new HeadDecisionContent($protected, $dependencies);
+    }
+}

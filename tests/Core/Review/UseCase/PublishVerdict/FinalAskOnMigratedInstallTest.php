@@ -6,9 +6,12 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\UseCase\DecideDependencyChange\DecideDependencyChange;
+use Intakt\Core\Git\UseCase\DecideDependencyChange\RevisionFiles;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
+use Intakt\Core\Git\UseCase\ReadDecisionHead\DecisionHeadsOfMirrors;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Infrastructure\BuildSlots;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -16,6 +19,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\PublishHandedOverChange;
 use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
@@ -23,6 +27,8 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
+use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
 use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
@@ -38,6 +44,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
+use Intakt\Plugin\Language\Contract\Language;
 use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
@@ -72,6 +79,8 @@ use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 // On the tables the migrations build, with the container's watcher, publisher and GitHub adapters over recorded answers and the protected paths read from a real mirror, because tests of the single parts cannot prove that they meet on an install.
 #[Group('persistence')]
 #[CoversClass(OwnerAsks::class)]
+#[CoversClass(EarlyOwnerAsks::class)]
+#[CoversClass(DecisionHeadsOfMirrors::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(PublishVerdictHandler::class)]
 #[CoversClass(RecoverVerdictPublication::class)]
@@ -107,7 +116,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
     private string $head = '';
 
-    public function testAProtectedHeadIsAskedAboutOnceItIsReadyAndHoldsNoBuildSlotWhileItWaits(): void
+    public function testAProtectedHeadIsAskedAboutOnItsFirstPassAndHoldsNoBuildSlotWhileItWaits(): void
     {
         $slots = self::getContainer()->get(BuildSlots::class);
         $builds = new QueuedBuilds($this->entities()->getConnection());
@@ -134,12 +143,12 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertSame([
             'building' => ['slot held', 0, []],
-            'approved, CI running' => ['slot free', 0, []],
-            'CI green, conflict with main' => ['slot free', 0, []],
+            'approved, CI running' => ['slot free', 1, ['owner_asked protected_paths']],
+            'CI green, conflict with main' => ['slot free', 1, ['owner_asked protected_paths']],
             'ready' => ['slot free', 1, ['owner_asked protected_paths']],
             'a week later' => ['slot free', 1, ['owner_asked protected_paths']],
         ], $steps);
-        self::assertSame([self::DEFERRED, self::WAITS], $this->statuses());
+        self::assertSame([self::WAITS], $this->statuses());
         self::assertSame(['status:waiting-on-you'], $this->pull->conversation->labels);
         self::assertStringContainsString('- <code>bin/check</code>', implode("\n", $this->pull->conversation->comments));
     }
@@ -207,6 +216,50 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([self::DEFERRED, $waits], $this->statuses());
     }
 
+    public function testAnUntrustedPackageIsAskedAboutOnTheFirstHeadWhileCiIsRedAndAgainOnlyWhenItChanges(): void
+    {
+        $this->openPullOf('composer.json', '{"require": {"acme/tool": "^1.0"}}');
+        $this->push('composer.lock', self::lockFrom('https://example.invalid/a.zip'));
+        $this->pull->ciConclusion = 'failure';
+        $this->passAt('+0 minutes');
+        $heads = ['first' => [$this->shown()[0], $this->answerAtTheHead()]];
+        $asked = implode("\n", $this->pull->conversation->comments);
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+10 minutes');
+        $heads['approved'] = [$this->shown()[0], $this->answerAtTheHead()];
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        $heads['unchanged rework'] = [$this->shown()[0], $this->answerAtTheHead()];
+        $this->push('composer.lock', self::lockFrom('https://example.invalid/b.zip'));
+        $this->passAt('+30 minutes');
+        $heads['another artifact'] = [$this->shown()[0], $this->answerAtTheHead()];
+
+        self::assertSame([
+            'first' => [1, ProtectedAskState::Open],
+            'approved' => [1, ProtectedAskState::Approved],
+            'unchanged rework' => [1, ProtectedAskState::Approved],
+            'another artifact' => [2, ProtectedAskState::Open],
+        ], $heads);
+        self::assertStringContainsString('<code>acme/tool</code>: is not from a trusted vendor', $asked);
+        self::assertSame([], $this->statuses());
+    }
+
+    public function testAChangedProtectedDiffIsAskedAboutAgainAndAnUnchangedOneIsNot(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $asked = [$this->shown()[0]];
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+10 minutes');
+        $asked[] = $this->shown()[0];
+        $this->push('bin/check', "changed again\n");
+        $this->passAt('+20 minutes');
+        $asked[] = $this->shown()[0];
+
+        self::assertSame([1, 1, 2], $asked);
+    }
+
     public function testAnOrdinaryHeadNeverWaitsForTheOwner(): void
     {
         $this->openPullOf('src/Thing.php');
@@ -229,7 +282,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     public static function reviewsWithAMissingVendor(): iterable
     {
         yield 'the quorum is met without it' => [QuorumPolicy::Majority, [1, ['owner_asked protected_paths']], self::WAITS];
-        yield 'no quorum without it' => [QuorumPolicy::All, [0, []], 'error: Intakt could not review this head.'];
+        yield 'no quorum without it' => [QuorumPolicy::All, [1, ['owner_asked protected_paths']], 'error: Intakt could not review this head.'];
     }
 
     /**
@@ -323,9 +376,26 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         ];
     }
 
-    private function openPullOf(string $path): void
+    private function push(string $path, string $content): void
     {
-        $this->head = $this->scenario->branch('intakt/task', $path, "changed\n");
+        $this->head = $this->scenario->commitOn('intakt/task', $path, $content);
+        $this->scenario->fetchIntoTheMirror('intakt/task');
+        $this->pull->pushed($this->head);
+    }
+
+    private function answerAtTheHead(): ?ProtectedAskState
+    {
+        return new WatchedHeads($this->fixture->ledger())->protectedAskStateAt('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+    }
+
+    private static function lockFrom(string $artifact): string
+    {
+        return json_encode(['packages' => [['name' => 'acme/tool', 'version' => '1.0.0', 'dist' => ['type' => 'zip', 'url' => $artifact]]], 'packages-dev' => []], JSON_THROW_ON_ERROR);
+    }
+
+    private function openPullOf(string $path, string $content = "changed\n"): void
+    {
+        $this->head = $this->scenario->branch('intakt/task', $path, $content);
         $this->scenario->fetchIntoTheMirror('intakt/task');
         $this->pull = new RecordedHandedOverPull(new RecordedTrust($this->clock), $this->head);
         $container = self::getContainer();
@@ -415,6 +485,8 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $container->set('github.client', $github);
         $container->set(PushedHeadSizing::class, new WithinTheSizeLimit());
         $container->set(ProtectedHeadsOfMirrors::class, new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/check']]));
+        $changed = new ChangedPaths(new HardenedGit());
+        $container->set(DecisionHeadsOfMirrors::class, new DecisionHeadsOfMirrors(new ListProtectedChanges($changed), new DecideDependencyChange($changed, new RevisionFiles(new HardenedGit()), $container->get(Language::class)), $this->scenario->mirrors(), ['alpha' => ['bin/check']]));
         $reads = $container->get(GitHubWatchReads::class);
         $container->set(FindChangedPullRequests::class, new FindChangedPullRequests($reads, $container->get(SeenListings::class), new NullLogger()));
         $container->set(FinalAskReadiness::class, new FinalAskReadiness($container->get(LaterRounds::class), $reads, $container->get(GitHubPullRequestBranches::class), new NullLogger()));

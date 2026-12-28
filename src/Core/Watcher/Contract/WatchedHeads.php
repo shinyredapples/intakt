@@ -6,6 +6,7 @@ namespace Intakt\Core\Watcher\Contract;
 
 use Closure;
 use DateTimeImmutable;
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\Mentions;
@@ -13,6 +14,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Core\Watcher\Domain\DecisionLines;
 use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -83,16 +85,54 @@ final readonly class WatchedHeads
         return array_reduce($lines->counting(), fn (?string $open, RecordedEvent $line): ?string => $this->awaitedAfter($line, $open));
     }
 
-    // Null when no ask was recorded for this head, because a pending status alone proves none.
+    // Null when no ask covers this head, because a pending status alone proves none: neither a request naming it nor a question about each decision it shows.
     public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
     {
-        return $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked)->ask();
+        $listed = new ListedHead($project, $change, $head);
+        $ask = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask();
+
+        if ($ask instanceof ProtectedAsk) {
+            return $ask;
+        }
+
+        $decisions = $this->decisionLinesOf($listed);
+
+        return $decisions->areAllAsked($decisions->shownAt($head) ?? []) ? new ProtectedAsk(null, $this->protectedAskStateAt($project, $change, $head) ?? ProtectedAskState::Open) : null;
     }
 
-    // Null while the owner was neither asked about this head nor decided on it, because an approval given before the request answers it as well as one given after.
+    // Null while the owner was neither asked about this head or a decision it shows nor decided on it, because an approval given before the request answers it as well as one given after.
     public function protectedAskStateAt(string $project, string $change, string $head): ?ProtectedAskState
     {
-        return $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked)->askState();
+        $listed = new ListedHead($project, $change, $head);
+
+        return $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->askState() ?? $this->carriedStateOf($listed);
+    }
+
+    // True once nothing is left to ask: the head was read, and the owner decided it or every decision it shows has its question.
+    public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
+    {
+        $decisions = $this->decisionLinesOf($listed);
+        $shown = $decisions->shownAt($listed->head);
+
+        return null !== $shown && (
+            [] === $shown
+            || $decisions->areAllAsked($shown)
+            || $this->ownerDecisionOn($listed) instanceof OwnerHeadDecision
+            || null !== $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask()
+        );
+    }
+
+    public function isOwnerDecisionAsked(ListedHead $listed, string $decision): bool
+    {
+        return $this->decisionLinesOf($listed)->isAsked($decision);
+    }
+
+    // False for a head that was never read, because what it changes is then unknown.
+    public function showsNoDependencyDecision(ListedHead $listed): bool
+    {
+        $shown = $this->decisionLinesOf($listed)->shownAt($listed->head);
+
+        return null !== $shown && !array_any($shown, static fn (string $decision): bool => str_starts_with($decision, OutcomeCause::DependencyChange->value.':'));
     }
 
     // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because an ask and an approval write the pull request's address with different escaping, and only few lines name one head.
@@ -101,6 +141,41 @@ final readonly class WatchedHeads
         $lines = $this->ledger->readOfKindsMentioning(new Mentions($listed->head), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided, ...array_values($others));
 
         return new OwnerDecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head'))));
+    }
+
+    // Null for a head that shows no decision Intakt asked about. Approved only while the newest answer on every one of them is an approval; a send-back carries nowhere, so the head then waits.
+    private function carriedStateOf(ListedHead $listed): ?ProtectedAskState
+    {
+        $decisions = $this->decisionLinesOf($listed);
+        $shown = $decisions->shownAt($listed->head) ?? [];
+
+        if (!array_any($shown, $decisions->isAsked(...))) {
+            return null;
+        }
+
+        return array_all($shown, fn (string $decision): bool => $this->isApproved($decisions, $listed, $decision)) ? ProtectedAskState::Approved : ProtectedAskState::Open;
+    }
+
+    private function isApproved(DecisionLines $decisions, ListedHead $listed, string $decision): bool
+    {
+        $newest = null;
+
+        foreach ($decisions->answeringHeadsOf($decision) as $head) {
+            $standing = $this->ownerDecisionOn(new ListedHead($listed->project, $listed->change, $head));
+
+            if ($standing instanceof OwnerHeadDecision && (!$newest instanceof OwnerHeadDecision || $standing->overrides($newest))) {
+                $newest = $standing;
+            }
+        }
+
+        return OwnerDecisionKind::Approval === $newest?->kind;
+    }
+
+    private function decisionLinesOf(ListedHead $listed): DecisionLines
+    {
+        $lines = $this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), LedgerEventKind::OwnerDecisionsShown, LedgerEventKind::OwnerAsked);
+
+        return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change))));
     }
 
     private function newestCiLineOn(ListedHead $listed): ?RecordedEvent
