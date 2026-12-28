@@ -98,6 +98,19 @@ final class LandingOnAMigratedInstallTest extends KernelTestCase
         self::assertNull($this->rig->holderOf('alpha'));
     }
 
+    public function testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays(): void
+    {
+        $before = $this->scenario->tipOf('main');
+        $head = $this->scenario->branch('intakt/task', 'bin/check', "two\n");
+        $this->protect('bin/check');
+        $this->ownerDecided(LedgerEventKind::OwnerApprovedHead, $head, '2026-12-19T09:20:00+00:00');
+        $this->rig->hand('alpha', self::PULL, $head);
+        self::assertNull($this->rig->deliver(new Land('alpha', self::PULL, $head, 1)));
+
+        self::assertSame([$before, []], [$this->scenario->tipOf('main'), $this->rig->world->moved]);
+        self::assertSame($this->linesOfThePull('landing_slot_taken alpha %s', 'landing_refused alpha %s protected_paths', 'landing_slot_released alpha %s no_longer_ready'), $this->rig->lines());
+    }
+
     // The branch already holds main, because only then does one delivery go from the first look all the way to the push.
     public function testAGreenHeadTheOwnerSentBackIsRefusedAndLandsOnceTheOwnerApprovesIt(): void
     {
