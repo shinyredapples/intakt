@@ -8,5 +8,8 @@ namespace Intakt\Plugin\Forge\Contract;
 interface OpenFindingsWrites
 {
     // Null unless the publication under this token wrote exactly the given description, because a single byte a person changed must count as an edit.
+    /**
+     * @throws OpenFindingsStillBeingWritten
+     */
     public function descriptionBefore(string $token, string $written): ?string;
 }

@@ -44,7 +44,7 @@ final readonly class PullRequestOpenFindings
             return;
         }
 
-        // Recorded before the write, because the watcher can read the new text the moment GitHub stores it, and a write GitHub stored but answered with an error must be known as Intakt's own too. Read again after the record, because the database can wait for a lock and an edit made meanwhile would be lost.
+        // Recorded before the write, because the watcher can read the new text the moment GitHub stores it, and a write GitHub stored but answered with an error must be known as Intakt's own too; the caller's verdict lock keeps the watcher from counting the record until the publication has ended. Read again after the record, because the database can wait for a lock and an edit made meanwhile would be lost.
         $earlier = $this->writes->of($verdict->token);
         $this->writes->record($verdict->token, OpenFindingsSection::bodyOf($found), $written);
         $sent = false;

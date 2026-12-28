@@ -440,7 +440,7 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   After a push, the read after the `PATCH` leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
 
-  The section Intakt wrote does not withdraw the approval it belongs to (#6155). The markers prove nothing, since a person can write between them: the approval stays only when the whole description matches Intakt's own record of its write byte for byte. Every other edit on the same head withdraws it.
+  The section Intakt wrote does not withdraw the approval it belongs to (#6155). The markers prove nothing, since a person can write between them: the approval stays only when the whole description matches Intakt's own record of its write byte for byte. The watcher counts the record only once the publication has ended, so a copy a person inserts just before the write does not pass for Intakt's. Every other edit on the same head withdraws it.
 
 ## Writing project memory
 

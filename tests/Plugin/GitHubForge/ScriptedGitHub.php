@@ -133,7 +133,7 @@ final class ScriptedGitHub
     ) {
         $this->clock = new MockClock('2026-11-25 10:00:00 UTC');
         $this->log = new BufferingLogger();
-        $this->ownWrites = $ownWrites ?? OpenFindingsWriteTable::inMemory();
+        $this->ownWrites = $ownWrites ?? OpenFindingsWriteTable::inMemory($locks);
     }
 
     public function passTime(int $seconds): void

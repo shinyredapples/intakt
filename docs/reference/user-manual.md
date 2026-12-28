@@ -2065,6 +2065,8 @@ On the same head, the next watcher pass withdraws the round's review (`Intakt wi
 
 The "Open P2 findings" section that Intakt itself writes into the description ([reviewer-for-loop mode](#reviewer-for-loop-mode)) does not cause a new review of the same head: the approval stays. This holds while the description is exactly as Intakt left it. If you edit the title, the text around the section or the text between its markers, the approval is withdrawn as above. Taking the whole section out again, so that the text is the one the reviewers read, withdraws nothing.
 
+When the watcher finds this section while Intakt is still publishing the review, it decides nothing yet and looks again about a minute later.
+
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
 The last column, `CLI calls`, lists for a tier on `claude_code` or `codex` each reviewer, the judge (`light` tier), sizing (`standard`) and the escalation review (`strong`), each with where its call runs: `review job` for a reviewer when `INTAKT_CONTAINER_ENGINE` names an engine, `in process` otherwise and always for the judge, sizing and the escalation review. A tier on another provider shows `-`.

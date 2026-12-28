@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -42,6 +43,7 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
@@ -63,6 +65,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
@@ -233,6 +236,58 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->assertTheApprovalStands();
     }
 
+    // The copy is byte for byte what Intakt is about to write, and the watcher looks before Intakt has read the text again, so only a look that waits for the publication tells the two apart. The first delivery is refused, because it shows the test the text to copy and how many reads come before the write.
+    public function testAPersonsCopyOfTheSectionSeenWhileIntaktIsAboutToWriteItWithdrawsTheApproval(): void
+    {
+        $this->startTheSecondHead();
+        $reads = 0;
+        $this->github->duringPullRead = static function () use (&$reads): void {
+            ++$reads;
+        };
+        $this->github->refuseOnce('/pulls/7', 422);
+        $this->assertThePublicationFails(fn () => $this->reviewSplit('The total rounds the discount down.'));
+        $copy = array_last(array_filter($this->github->writes, static fn (array $write): bool => str_starts_with($write[0], 'PATCH ')))[1]['body'] ?? null;
+        self::assertIsString($copy);
+        $beforeTheWrite = $reads;
+        $reads = 0;
+        $this->github->duringPullRead = function () use (&$reads, $beforeTheWrite, $copy): void {
+            ++$reads;
+            if ($beforeTheWrite - 1 === $reads) {
+                $this->edit($copy);
+            }
+            if ($beforeTheWrite === $reads) {
+                $this->tick();
+            }
+        };
+
+        $this->assertThePublicationFails($this->publishAgain(...));
+        self::assertSame($beforeTheWrite, $reads);
+        $this->publishAgain();
+        self::assertSame('success', $this->latestStatus());
+        $this->lookAgain();
+
+        self::assertSame('text_rewritten', $this->latestRound()['stale_cause']);
+    }
+
+    public function testAnApprovalStandsWhenTheWatcherLooksBetweenTheSectionAndTheStatus(): void
+    {
+        $this->startTheSecondHead();
+        $looks = 0;
+        $this->github->duringPullRead = function () use (&$looks): void {
+            if (0 === $looks && str_ends_with($this->body(), self::END)) {
+                ++$looks;
+                $this->tick();
+                self::assertNull($this->latestRound()['stale_cause']);
+            }
+        };
+
+        $this->reviewSplit('The total rounds the discount down.');
+        self::assertSame(1, $looks);
+        $this->lookAgain();
+
+        $this->assertTheApprovalStands();
+    }
+
     protected function setUp(): void
     {
         $this->now = new DateTimeImmutable('2026-10-30 12:00:00');
@@ -246,7 +301,8 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $_SERVER[self::RECORDING_VARIABLE] = $_ENV[self::RECORDING_VARIABLE] = $this->recording;
         $this->scriptTheInstall();
         $this->fixture = new RoundFixture(self::getContainer(), $this->modes());
-        $this->github = new ScriptedGitHub(ownWrites: $this->service(StoredOpenFindingsWrites::class));
+        // The install's locks, because the watcher must see the publication's lock as it does between two workers.
+        $this->github = new ScriptedGitHub($this->service(LockFactory::class), $this->service(StoredOpenFindingsWrites::class));
         $this->github->pull = ['title' => 'Add the thing', 'body' => 'Adds the thing.'];
     }
 
@@ -320,12 +376,29 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     // Lists the pull request as GitHub now holds it, later than before, because every edit, comment and status moves its update time; a minute on, so a withdrawn head is due again.
     private function tick(): void
     {
-        $this->now = $this->now->modify('+2 minutes');
-        self::mockTime($this->now);
+        $this->passTwoMinutes();
         $pull = ['number' => 7, 'html_url' => self::PULL, 'title' => $this->github->pull['title'] ?? '', 'body' => $this->body(), 'head' => ['sha' => $this->head], 'updated_at' => $this->now->format(DATE_ATOM), 'author_trusted' => true];
         $run = ['name' => 'ci', 'event' => 'pull_request', 'head_sha' => $this->head, 'created_at' => '2026-10-30T11:00:00+00:00', 'status' => 'completed', 'conclusion' => 'success'];
         new Filesystem()->dumpFile($this->recording, json_encode(['pulls' => [$pull], 'workflow_runs' => [$run]], JSON_THROW_ON_ERROR));
 
+        $this->watch();
+    }
+
+    // Over the listing of the last tick, because a head the watcher settled is not looked at again until its pull request is listed as changed.
+    private function lookAgain(): void
+    {
+        $this->passTwoMinutes();
+        $this->watch();
+    }
+
+    private function passTwoMinutes(): void
+    {
+        $this->now = $this->now->modify('+2 minutes');
+        self::mockTime($this->now);
+    }
+
+    private function watch(): void
+    {
         $this->service(WatchPullRequestsHandler::class)(new WatchPullRequests(self::PROJECT));
     }
 
@@ -365,12 +438,40 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
      */
     private function undelivered(): array
     {
-        $queue = self::getContainer()->get('messenger.transport.async');
-        self::assertInstanceOf(InMemoryTransport::class, $queue);
-        $sent = array_slice($queue->getSent(), $this->delivered);
+        $sent = array_slice($this->sent(), $this->delivered);
         $this->delivered += count($sent);
 
-        return array_values(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $sent));
+        return $sent;
+    }
+
+    // As Messenger does with a publication that failed.
+    private function publishAgain(): void
+    {
+        $this->publication()(array_find(array_reverse($this->sent()), static fn (object $message): bool => $message instanceof PublishVerdict) ?? self::fail('No publication was queued.'));
+    }
+
+    /**
+     * @return list<object>
+     */
+    private function sent(): array
+    {
+        $queue = self::getContainer()->get('messenger.transport.async');
+        self::assertInstanceOf(InMemoryTransport::class, $queue);
+
+        return array_values(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $queue->getSent()));
+    }
+
+    private function assertThePublicationFails(Closure $publish): void
+    {
+        $failure = null;
+
+        try {
+            $publish();
+        } catch (ForgeWriteFailed $refused) {
+            $failure = $refused;
+        }
+
+        self::assertInstanceOf(ForgeWriteFailed::class, $failure);
     }
 
     // The installed handler over the scripted GitHub, in the mode that publishes, because the test install's own forge has no App.

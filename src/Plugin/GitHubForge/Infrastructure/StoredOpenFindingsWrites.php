@@ -15,6 +15,7 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
 {
     public function __construct(
         private Connection $connection,
+        private VerdictLocks $locks,
     ) {
     }
 
@@ -42,12 +43,15 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
         $this->connection->delete(OpenFindingsWrite::TABLE, ['token' => $token->value]);
     }
 
+    // A match is read again under the verdict lock, because the publication can still take its record back when it finds that a person wrote the same text first. No match needs no lock, because the record always comes before Intakt's own write, so a text without one is an edit.
     #[Override]
     public function descriptionBefore(string $token, string $written): ?string
     {
-        $before = $this->connection->fetchOne('SELECT description_before FROM '.OpenFindingsWrite::TABLE.' WHERE token = ? AND written_digest = ?', [$token, OpenFindingsWrite::digestOf($written)]);
+        if (null === $this->recordedBefore($token, $written)) {
+            return null;
+        }
 
-        return is_string($before) ? $before : null;
+        return $this->locks->betweenPublications(new ReviewToken($token), fn (): ?string => $this->recordedBefore($token, $written));
     }
 
     // Update, then insert, because a retry of the publication meets its own row; the key can still be taken when the update changed nothing, as MySQL and MariaDB count no row whose values stay the same, and the caller's verdict lock keeps every other writer of the token out.
@@ -62,5 +66,12 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
         } catch (UniqueConstraintViolationException) {
             return;
         }
+    }
+
+    private function recordedBefore(string $token, string $written): ?string
+    {
+        $before = $this->connection->fetchOne('SELECT description_before FROM '.OpenFindingsWrite::TABLE.' WHERE token = ? AND written_digest = ?', [$token, OpenFindingsWrite::digestOf($written)]);
+
+        return is_string($before) ? $before : null;
     }
 }

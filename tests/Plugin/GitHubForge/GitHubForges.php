@@ -75,7 +75,7 @@ final readonly class GitHubForges
             new PublishedStatuses(new PartIssueCalls($calls, $checked, new NextLinks())),
             new VerdictLocks($this->locks),
             $this->app,
-            new PullRequestOpenFindings($calls, $checked, $this->ownWrites ?? OpenFindingsWriteTable::inMemory()),
+            new PullRequestOpenFindings($calls, $checked, $this->ownWrites ?? OpenFindingsWriteTable::inMemory($this->locks)),
             new VerdictsWhileOpen(new GitHubCiStartNudges(new PartIssueCalls($calls, $checked, new NextLinks()), new WatchedRepositories([])), $this->verdictLog),
             $this->repositories,
         );

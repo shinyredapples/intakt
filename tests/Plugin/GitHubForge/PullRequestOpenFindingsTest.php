@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenFindingsStillBeingWritten;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
@@ -29,12 +30,15 @@ use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
 use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(PullRequestOpenFindings::class)]
 #[CoversClass(StoredOpenFindingsWrites::class)]
+#[CoversClass(VerdictLocks::class)]
+#[CoversClass(OpenFindingsStillBeingWritten::class)]
 #[UsesClass(OpenFindingsWrite::class)]
 #[UsesClass(ForgeRateLimited::class)]
 #[UsesClass(OpenFindingsSection::class)]
@@ -173,6 +177,31 @@ final class PullRequestOpenFindingsTest extends TestCase
 
         self::assertSame([], $this->github->writes);
         self::assertNull($this->recordedBefore($inserted));
+    }
+
+    // Asked during the read that follows the record, because Intakt can still take the record back then.
+    public function testTheRecordCannotBeReadUntilItsPublicationHasEnded(): void
+    {
+        $written = "Adds the thing.\n\n".$this->marked();
+        $wait = null;
+
+        $this->publishAsking(function () use ($written, &$wait): void {
+            $wait = $this->waitFor($written);
+        });
+
+        self::assertInstanceOf(OpenFindingsStillBeingWritten::class, $wait);
+        self::assertSame('Adds the thing.', $this->recordedBefore($written));
+    }
+
+    public function testAnotherTextThanTheRecordedOneIsAnEditAlsoWhileThePublicationRuns(): void
+    {
+        $answer = 'not asked';
+
+        $this->publishAsking(function () use (&$answer): void {
+            $answer = $this->recordedBefore('Adds the thing and drops the check.');
+        });
+
+        self::assertNull($answer);
     }
 
     public function testAFailedSecondReadLeavesNoRecord(): void
@@ -340,6 +369,33 @@ final class PullRequestOpenFindingsTest extends TestCase
         self::assertIsString($written);
 
         return $this->github->ownWrites->descriptionBefore($this->verdict(self::SECTION)->token->value, $written);
+    }
+
+    // Through the whole publication, because it holds the verdict lock around the write.
+    /**
+     * @param Closure(): void $ask
+     */
+    private function publishAsking(Closure $ask): void
+    {
+        $this->github->duringPullRead = function () use ($ask): void {
+            if ($this->github->ownWrites->of($this->verdict(self::SECTION)->token) instanceof OpenFindingsWrite) {
+                $this->github->duringPullRead = null;
+                $ask();
+            }
+        };
+
+        self::assertTrue($this->github->forge()->publishVerdict('widgets', new ChangeId(self::PULL), $this->verdict(self::SECTION)));
+    }
+
+    private function waitFor(string $written): ?OpenFindingsStillBeingWritten
+    {
+        try {
+            $this->recordedBefore($written);
+        } catch (OpenFindingsStillBeingWritten $wait) {
+            return $wait;
+        }
+
+        return null;
     }
 
     private function write(?string $section): void

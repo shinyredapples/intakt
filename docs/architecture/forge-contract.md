@@ -94,6 +94,8 @@ Since #6155, Intakt reads the pull request twice before the `PATCH`. After the f
 
 The new record stays only when GitHub may have stored the text: after a success, a 5xx answer or a dropped connection. When the second read fails or shows a change, or GitHub refuses the `PATCH` (4xx or rate limit), the record from before this delivery comes back, or none. A person's own copy of the section then never counts as Intakt's. A worker that dies between the record and the `PATCH` does leave its record behind.
 
+Until the publication ends, nobody can count on the record, because it can still be taken back. So `descriptionBefore()` reads a matching record again under the round's verdict lock (`VerdictLocks::betweenPublications()`, tried without waiting) and throws `OpenFindingsStillBeingWritten` while a publication holds it. A description without a matching record is answered null at once: the record always comes before Intakt's own write, so such a text is an edit.
+
 On the read after the `PATCH`, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
 
 ### Owner decisions are never written
@@ -566,6 +568,8 @@ When `IdentityField::TaskRevision` is among the changed fields and the change is
 
 To tell its own section from an edit (#6155), the watcher asks `Plugin/Forge/Contract/OpenFindingsWrites::descriptionBefore()` with the round's id and the present description. The answer is the description Intakt found before [its write](#forge-writes), and null unless the present one matches that write byte for byte. `noteRewrittenText()` then asks for the standing again with the present title and that earlier description, and keeps the round when the task revision is unchanged.
 
+When the forge answers `OpenFindingsStillBeingWritten`, the round is neither kept nor withdrawn yet. `FailedHeads` treats it as a wait: it logs `A head waits until Intakt has published its review.`, counts no failure and moves the head's next look 60 seconds on.
+
 So a person's edit of the title, outside the section or between its markers withdraws the approval, and so does a section without a record, such as one an earlier release wrote. A person who takes the section out and so restores the reviewed text withdraws nothing. The moved-head check does not ask for the record: once the head moves, the section counts as a change of the text.
 
 An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
@@ -586,7 +590,7 @@ Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch ac
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
-`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
+`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 

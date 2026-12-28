@@ -20,6 +20,7 @@ use Intakt\Core\Watcher\Domain\StartedRound;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenFindingsStillBeingWritten;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use LogicException;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
@@ -92,7 +93,10 @@ final readonly class StaleVerdicts
         return in_array(IdentityField::TaskRevision, $this->standingOf($round, $start)->changed, true);
     }
 
-    // The task as it was before the round's own approval wrote its open findings section, null when the description is not byte for byte the one that write left. The markers prove nothing, because a person can write between them, so only the forge's record of its write counts; the title is the present one, so an edited title still withdraws.
+    // The task as it was before the round's own approval wrote its open findings section, null when the description is not byte for byte the one that write left. The markers prove nothing, because a person can write between them, so only the forge's record of its write counts; the title is the present one, so an edited title still withdraws. While the round is still being published the forge answers with a wait, which is left to the head's back-off, because an answer now could keep the approval on a person's text or withdraw it for Intakt's own.
+    /**
+     * @throws OpenFindingsStillBeingWritten
+     */
     private function taskBeforeOwnSection(StartedRound $round, WatchedProject $project, WatchedTask $task): ?WatchedTask
     {
         $published = $task->published;
