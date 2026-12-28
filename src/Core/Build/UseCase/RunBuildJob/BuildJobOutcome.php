@@ -40,6 +40,10 @@ final readonly class BuildJobOutcome
         public ?AccountLogin $login = null,
         // Whatever the verdict, because the account stands at its limit also when the job had finished its work before.
         public ?AccountLimit $limit = null,
+        // The head the run itself put on the branch when a limit stopped a session, because the later checks and a parked question belong to it and not to the head the run started from.
+        public ?string $pushedHead = null,
+        // Why the work of a session stopped at a limit could not go to another account, because the limit alone would not say that its commits were refused.
+        public ?string $notHandedOn = null,
     ) {
     }
 
@@ -52,7 +56,8 @@ final readonly class BuildJobOutcome
     {
         return match (true) {
             $this->built() => null,
-            $this->stoppedAtALimit() => self::AT_A_LIMIT,
+            // The second also for a next session with a stop cause of its own, because the run still stands where the limit stopped it.
+            $this->stoppedAtALimit(), null !== $this->notHandedOn => self::AT_A_LIMIT.(null === $this->notHandedOn ? '' : ', and its work could not be handed on: '.$this->notHandedOn),
             default => $this->verdict->reason(),
         };
     }
@@ -64,6 +69,11 @@ final readonly class BuildJobOutcome
             && !$this->stopCause instanceof BuildStopCause
             && null === $this->pullRequestText
             && in_array($this->verdict, [BuildVerdict::NoCommits, BuildVerdict::NoPullRequestText], true);
+    }
+
+    public function canBeHandedOn(): bool
+    {
+        return $this->stoppedAtALimit() && null === $this->notHandedOn;
     }
 
     // Only a job that ended on its own without a commit, because a stopped, killed or refused job says nothing about what the head needs.
@@ -91,6 +101,12 @@ final readonly class BuildJobOutcome
         return clone($this, ['usage' => $usage]);
     }
 
+    // With what the sessions before it spent, because one row stands for all of them; null stays null, because nothing says then what this session spent.
+    public function includingUsage(?SessionUsage $earlier): self
+    {
+        return $earlier instanceof SessionUsage ? clone($this, ['usage' => $this->usage?->plus($earlier)]) : $this;
+    }
+
     public function withContext(?ContextFigures $context): self
     {
         return clone($this, ['context' => $context]);
@@ -106,8 +122,18 @@ final readonly class BuildJobOutcome
         return clone($this, ['observation' => $observation]);
     }
 
-    public function ofJobHolding(?AccountLogin $login): self
+    public function pushedAt(string $head): self
     {
-        return clone($this, ['login' => $login]);
+        return clone($this, ['pushedHead' => $head]);
+    }
+
+    public function notHandedOn(string $reason): self
+    {
+        return clone($this, ['notHandedOn' => $reason]);
+    }
+
+    public function of(BuildJob $job): self
+    {
+        return clone($this, ['login' => $job->login, 'pushedHead' => $job->pushedHead]);
     }
 }

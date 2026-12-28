@@ -73,9 +73,11 @@ So only the later round's withdrawal corrects the `pending` status. When the for
 
 A later round that ended unjudged can also fail after the request. Its `error`, `Intakt could not review this head.`, is then not written, because it would replace the waiting status for good (`OwnerAsks::outlastFailureOf()`, read under the change's publication lock). Only the label is reconciled. With a reviewer that asked for changes the `error` is written, and so is the withdrawal of a round marked stale.
 
-This holds only while the review the owner was asked about has not been withdrawn: the newest published round of the head is `pending` and not marked stale (`HeadVerdict::stillWaitsForTheOwner()`). The `owner_asked` line outlives a withdrawal, so it does not decide alone. After a withdrawal the `error` is written, because the status would otherwise go on promising a review that already failed.
+This holds only while the wait stands (`LaterRounds::leavesTheWaitStanding()`). The newest published round of the head is `pending` and not marked stale (`HeadVerdict::stillWaitsForTheOwner()`), and no round of the head after it is marked stale, whether or not its withdrawal is published. So a withdrawal GitHub refuses does not hide the `error` of the next failed review. A mark from before a newer published approval does not count.
 
-The label and the card follow the same rule ([Review flow](review-flow.md#the-status-of-a-protected-head)).
+The `owner_asked` line outlives a withdrawal, so it does not decide alone. After a withdrawal the `error` is written, because the status would otherwise go on promising a review that already failed.
+
+The label and the card also keep the wait after such a failure ([Review flow](review-flow.md#the-status-of-a-protected-head)). For them a withdrawal ends it only once it is published, so while GitHub refuses it they go on saying that the head waits for the owner.
 
 The owner's answer is read from the ledger again after the forge answered, so one given during those reads makes the head `answered` and nothing is posted. No lock covers the time from these last looks to the post. A review or an answer that starts in it counts like one that comes after the request, and leaves at most one request that was not needed.
 
@@ -151,7 +153,7 @@ Tests: `PublishVerdictTest` (group `persistence`: a handed-over pull request in 
 
 It also covers a head decided before the hand-over published once recognized, an unchanged head handed over before publications were queued published on the next tick, the lookup left to a worker, no round, only the round of the listed head also when another spelling numbers its rounds higher, a listed head not yet decided, a protected file name holding a secret, and a retry whose protected paths changed.
 
-`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head and an ordinary head.
+`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head and an ordinary head. It also covers a review that fails after a withdrawal GitHub refused.
 
 It also covers a later review that failed (before or after the request, or after the asked review was withdrawn), stalled, was withdrawn or ended with an objection, with the status each leaves, a head replaced right after the forge reads, a secret in a protected file name of a deferred head, and the build slot that the head's task held and the wait leaves free. `FinalAskReadsTest` covers the two GitHub reads behind it.
 

@@ -72,7 +72,7 @@ final readonly class BuildTask
         private EarlierBuildJobs $earlierJobs,
         private FileBuildRemainder $remainders,
         private AccountLogins $logins,
-        private WeeklyShareOfBuild $weeklyShares,
+        private ContinuedBuildJob $continued,
     ) {
     }
 
@@ -207,7 +207,7 @@ final readonly class BuildTask
             $this->record($run, $ended);
 
             if (null !== $ended->failure) {
-                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result));
+                return new BuildTaskOutcome($step, $ended->failure, $task, $run->holdAfter($result), $run->pullRequestHeadAfter($result));
             }
         }
 
@@ -246,16 +246,12 @@ final readonly class BuildTask
         }
 
         try {
-            $job = $this->jobOf($request, $run, $task);
-            $week = $this->weeklyShares->startOf($job);
-            $outcome = $this->builds->run($job);
+            $outcome = $this->continued->outcomeOf($request, $run, $this->jobOf($request, $run, $task));
         } catch (BuildRoutingNotConfigured|EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
             return $failure->getMessage();
         } catch (BuildJobEndFailed $failure) {
             return EndedStep::of(BuildStep::BuildJob, $failure->getMessage(), $failure->stopCause);
         }
-
-        $this->weeklyShares->record($week, $outcome);
 
         if ($outcome->question instanceof BuildQuestion) {
             return AskedQuestion::checkedForTheLogin($outcome->question, $outcome);

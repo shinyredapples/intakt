@@ -199,8 +199,8 @@ final readonly class PushBranch implements BranchPush
             return null;
         }
 
-        // Not when the remote already holds this signed head: a crash after the push left only its record missing, and a main that conflicts since cannot take the push back.
-        $conflicts = $remoteTip === $head ? null : $this->conflictsWith($request, $main);
+        // Not when the remote already holds this signed head: a crash after the push left only its record missing, and a main that conflicts since cannot take the push back. Nor for unfinished work, because a conflict would lose its commits.
+        $conflicts = $remoteTip === $head || $request->unfinished ? null : $this->conflictsWith($request, $main);
 
         if ($conflicts instanceof MainConflicts) {
             return $conflicts;

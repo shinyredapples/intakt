@@ -355,6 +355,69 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([self::WAITS, self::UNREVIEWED], $this->descriptions());
     }
 
+    /**
+     * @return iterable<string, array{Closure(self): string}>
+     */
+    public static function reviewsThatEndedUnjudged(): iterable
+    {
+        yield 'one whose judging failed for good' => [static function (self $test): string {
+            $roundId = $test->reviewedRound(new VerdictPerRole());
+            $test->failJudgingOf($roundId);
+
+            return $roundId;
+        }];
+        yield 'one that stalled' => [static function (self $test): string {
+            $roundId = $test->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+            $test->fixture->clock->sleep(3 * 3600);
+
+            return $roundId;
+        }];
+    }
+
+    // The withdrawal refused, so the asked round stays the newest published one and only the mark tells that the head was refused since.
+    /**
+     * @param Closure(self): string $endedUnjudged
+     */
+    #[DataProvider('reviewsThatEndedUnjudged')]
+    public function testAThirdReviewThatFailsAfterTheSecondOnesWithdrawalWasRefusedShowsItsError(Closure $endedUnjudged): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $endedUnjudged($this);
+        $this->markStale($second);
+        $this->refuseTheWithdrawalOf($second);
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([self::WAITS, self::WITHDRAWN, self::UNREVIEWED], $this->descriptions());
+        self::assertSame(['pending', 'failure', 'error'], $this->states());
+        // The request and the error alone, because GitHub refused the withdrawal between them.
+        self::assertCount(2, array_filter($this->github->stored, static fn (string $write): bool => str_contains($write, '/statuses/')));
+        self::assertNull($this->fixture->transactions()->stored($second)->publishedAt());
+    }
+
+    public function testAReviewThatFailsAfterANewerApprovalThanTheRefusedWithdrawalLeavesTheWaitingStatus(): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->markStale($second);
+        $this->refuseTheWithdrawalOf($second);
+        $this->publish($this->approvedRound());
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([self::WAITS, self::WITHDRAWN, self::WAITS], $this->descriptions());
+    }
+
+    public function testAReviewThatFailsAfterAWithdrawnReviewOfAnotherHeadLeavesTheWaitingStatus(): void
+    {
+        $this->publish($this->approvedRound());
+        $this->markStale($this->fixture->startAtHead(self::PULL, SampleIdentity::NEW_HEAD));
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([self::WAITS], $this->descriptions());
+    }
+
     public function testALaterReviewWithAnObjectionThatFailsAfterTheRequestStillShowsItsError(): void
     {
         $this->publish($this->approvedRound());
@@ -1000,6 +1063,17 @@ final class FinalAskTest extends KernelTestCase
     {
         foreach ([0, 15, 60, 120, 24 * 60] as $later) {
             $this->passAfterMinutes($minutes + $later);
+        }
+    }
+
+    private function refuseTheWithdrawalOf(string $roundId): void
+    {
+        $this->github->refuseOnce('/statuses/'.SampleIdentity::HEAD, 422);
+        try {
+            $this->publish($roundId);
+            self::fail('A refused withdrawal must fail the publication.');
+        } catch (ForgeWriteFailed) {
+            self::assertSame(self::WITHDRAWN, array_last($this->descriptions()));
         }
     }
 

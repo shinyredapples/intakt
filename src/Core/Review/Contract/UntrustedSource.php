@@ -25,4 +25,5 @@ enum UntrustedSource: string
     case SentBackHead = 'sent back head';
     case CheckNames = 'check names';
     case EarlierVerdict = 'earlier verdict';
+    case KeptConversation = 'kept conversation';
 }

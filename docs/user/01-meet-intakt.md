@@ -72,13 +72,15 @@ The reviewers of a watched pull request read its title and description first, wh
 
 A pull request opened by a GitHub App counts the same way when GitHub shows that the App itself pushed the latest commit to the project's repository, which needs write access. The same-repository rule applies to people and Apps alike: a pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
-A head whose CI fails, or whose changed project does not start, goes back unreviewed and awaits no reviewer. The one exception is the dependency audit wait above. If either happens after its review started, its approvals are withdrawn. If GitHub refuses the withdrawal of a review without a verdict, Intakt resends it.
+A head whose CI fails, or whose changed project does not start, goes back unreviewed and leaves the review queue, except for the dependency audit wait above.
+
+If that happens after its review started, the review's approvals are withdrawn. A later failed review then shows `error`, even after Intakt asked for your approval. Intakt resends a withdrawal GitHub refused for a review without a verdict.
 
 A waiting head needs no push: Intakt rereads it once its CI ends.
 
-A failure that is not the code's fault, such as a package registry out of reach or a runner that shut down, first gets its failed job run once more, and the head waits for it. A second failure goes back. A project whose failed CI another tool already reruns can switch this off (`rerun_transient_ci: false`); its failures then go back at once.
+A failure that is not the code's fault, such as an unreachable package registry or a runner that shut down, gets its failed job run once more while the head waits. A second failure goes back. If another tool already reruns failed CI, switch this off (`rerun_transient_ci: false`); failures then go back at once.
 
-A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other pull request gets one comment naming the files both it and main changed, and is reviewed again once a new head is pushed.
+A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other pull request gets one comment naming the files both it and main changed, and is reviewed again after a push.
 
 When a task is handed to you, a fix for main stalls, Intakt files a security issue or a catch-up review fails three times, it notifies your phone once through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once set up. `php bin/console intakt:notifier:test` sends a test, or prints why it failed. None is resent; check **You** or GitHub.
 
