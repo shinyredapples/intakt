@@ -38,6 +38,9 @@ trait NeverLimitedBuilds
 
     private ?AccountCooldowns $cooldowns = null;
 
+    // The hand-off's and the stop rule's in one, so a test can say how long a session took.
+    private ?MockClock $buildClock = null;
+
     private function neverLimited(RunBuildJob $builds, BuildCheckout $checkout, HandBackFile $files): ContinuedBuildJob
     {
         $work = new StoppedWork(new HandBackCheck($checkout, self::createStub(HandBackChecks::class), $files, new BuildChangeSize(new HardenedGit(), '')), new PushStep(self::createStub(BranchPush::class), $checkout), $checkout);
@@ -49,7 +52,9 @@ trait NeverLimitedBuilds
     {
         $accounts = new NextBuildAccount($logins, $this->cooldowns ?? self::createStub(AccountCooldowns::class), new PicksInMemory(), new MockClock(), new NullLogger());
         $shares = $this->weeklyShares ?? new WeeklyShareOfBuild(self::createStub(WeeklyUseMeter::class), self::createStub(WeeklyBuildShares::class), self::createStub(ManagerRegistry::class), new NullLogger());
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnArgument(0);
 
-        return new ContinuedBuildJob($builds, $work, new KeptHandOffs(self::createStub(HandOffNotes::class), new InMemoryMessageStore(), self::createStub(Redactor::class), new InMemoryLedger(), new NullLogger()), $accounts, $shares, new MockClock());
+        return new ContinuedBuildJob($builds, $work, new KeptHandOffs(self::createStub(HandOffNotes::class), new InMemoryMessageStore(), $redactor, new InMemoryLedger(), new NullLogger()), $accounts, $shares, $this->buildClock ?? new MockClock());
     }
 }

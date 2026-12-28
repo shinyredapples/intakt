@@ -1,0 +1,2 @@
+## Symfony components
+| RateLimiter `fixed_window` after a build's usage limit | a build that reaches its account's limit cools that account until the reset the vendor named and goes on at once with the next free account; the same anchored window as every account cooldown, no new RateLimiter feature | in progress | T81 (#4169, #6187), `src/Core/Build/UseCase/BuildTask/NextBuildAccount.php`, `src/Core/Ai/Infrastructure/AccountCooldownWindows.php` |
