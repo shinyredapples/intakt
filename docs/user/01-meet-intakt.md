@@ -74,7 +74,9 @@ Edit the title or description later, and Intakt reviews that version again. The 
 
 A pull request opened by a GitHub App counts the same way when GitHub shows that the App itself pushed the latest commit to the project's repository, which needs write access. A pull request from a fork supplies neither title nor description, whoever opened it. Otherwise the reviewers read only that instruction ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
-A head whose CI fails, or whose changed project does not start, goes back without a review and stops counting as work waiting for a reviewer. The one exception is the dependency audit wait above. If its CI fails or it stops starting after its review started, the review's approvals are withdrawn.
+A head whose CI fails, or whose changed project does not start, goes back unreviewed and leaves the review queue, except for the dependency audit wait above.
+
+If that happens after its review started, the review's approvals are withdrawn. A later failed review then shows `error`, even after Intakt asked for your approval.
 
 A waiting head needs no push: Intakt reads it again once its CI ends.
 

@@ -52,7 +52,7 @@ Each reviewer names a tier. So one changed line moves every reviewer on that tie
 
 ## When a build runs long
 
-A build past its allowance may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A stopped build keeps its commits, and they are checked and pushed like any other.
+A build past its allowance may go on while it makes progress. Two limits stop it even then: the runaway ceiling for one build, and the per-task total across its continuations. A stopped build's commits are checked and pushed like any other.
 
 Intakt watches a running build. One over its allowance with no progress for the idle limit is stopped. Progress is a commit that changes content (not only spaces, blank lines or line breaks), or a command of the Developer's still running, such as a long test run.
 
@@ -77,7 +77,7 @@ A Claude subscription does not tell Intakt, but the build hands back `usage.log`
 
 When a provider limits a call, its account cools down until the reset time, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
-Before the answer's first chunk, the call moves to the same provider's next ranked account; `intakt:team` shows it. A streamed answer cut later is not continued.
+Before the answer's first chunk, the call moves to the same provider's next ranked account; `intakt:team` shows it. A streamed answer cut later is not continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise.
 
 With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts like the reviewer's own, who [catches up](../reference/user-manual.md#substitutes) after the merge. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 
