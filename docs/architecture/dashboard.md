@@ -1452,7 +1452,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   **Limit:** a round that ends otherwise (no outcome in time, or the judging failed) keeps Stop and hides the start until the page is reloaded, because no stream marks that end.
 
-  The route `dashboard_start_review` (`POST /reviews/{round}/start`, `UseCase/StartReview/StartReviewController`) sits under `DashboardRoutes::PREFIX`, so `RefuseForeignHost` covers it. It checks the token first: `400` when missing or wrong, and nothing dispatched. Then `UseCase/StartReview/ReviewStarts` takes project, change, task, repository and base from the ledger, never from the form.
+  The route `dashboard_start_review` (`POST /reviews/{round}/start`, `UseCase/StartReview/StartReviewController`) sits under `DashboardRoutes::PREFIX`, so `RefuseForeignHost` covers it. It checks the token first: `400` when missing or wrong, and nothing dispatched. Then `UseCase/StartReview/ReviewStarts` takes project, change, task, repository, base and left-out reason from the ledger, never from the form.
 
   It dispatches `Review\Contract\StartReview` on `Bus::Command`: project, task and a `RequestedRound`. The round's `number` is the form's hidden `number`, which the page fills with `Review::nextNumber()`. The controller accepts it only as a positive integer, else it answers `400` and dispatches nothing.
 
