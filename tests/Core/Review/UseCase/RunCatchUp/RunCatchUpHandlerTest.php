@@ -62,6 +62,7 @@ use Intakt\Core\Review\UseCase\RunCatchUp\GivenUpCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
 use Intakt\Core\Review\UseCase\RunCatchUp\ReviewerRoom;
 use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUpHandler;
+use Intakt\Core\Review\UseCase\RunCatchUp\UnfiledCatchUpTasks;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\ServeReviewTools\ReviewCredential;
@@ -117,6 +118,7 @@ use Throwable;
 #[CoversClass(GivenUpCatchUps::class)]
 #[CoversClass(FailedCatchUp::class)]
 #[CoversClass(CatchUpRunRequested::class)]
+#[UsesClass(UnfiledCatchUpTasks::class)]
 #[UsesClass(LedgerNotices::class)]
 #[CoversClass(LiveReviewDemand::class)]
 #[CoversClass(ReviewerRoom::class)]
@@ -878,6 +880,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
             $rounds,
             $this->fixture->recordingLedger(),
             new CatchUpTasks(new DueCatchUps($ledger, $payloads), new LandedRepository(new WatchedRepositories([])), self::createStub(WorkSource::class), $this->fixture->recordingLedger(), $this->fixture->clock, $this->fixture->log),
+            new UnfiledCatchUpTasks(new DueCatchUps($ledger, $payloads), new LedgerNotices($this->notices, $this->phone, $this->locks, $this->fixture->log)),
             new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($this->notices, $this->phone, $this->locks, $this->fixture->log)),
         );
     }

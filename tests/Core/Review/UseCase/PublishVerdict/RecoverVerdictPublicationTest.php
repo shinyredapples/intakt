@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
@@ -18,6 +19,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Contract\WithdrawalCause;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\MarkReplay\FlagProjectAsReplayHandler;
 use Intakt\Core\Review\UseCase\MarkVerdictsStale\MarkVerdictsStaleHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
@@ -35,6 +37,7 @@ use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
 use Intakt\Core\Watcher\Domain\SeenChange;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -44,6 +47,7 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Review\SampleIdentity;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\ClockThatOpensARoundWhenFirstRead;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Plugin\Forge\RecordingStatusLabels;
@@ -74,6 +78,8 @@ use Symfony\Component\Messenger\Transport\TransportFactoryInterface;
 #[CoversClass(PublishVerdict::class)]
 #[UsesClass(ListedHeads::class)]
 #[UsesClass(ReviewRounds::class)]
+#[UsesClass(UnjudgedRounds::class)]
+#[UsesClass(WatcherLedger::class)]
 #[UsesClass(ChangePublications::class)]
 #[UsesClass(PublishedReviews::class)]
 #[UsesClass(HandedOverChanges::class)]
@@ -94,6 +100,8 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     private const string STATUS = 'POST '.self::API.'/statuses/'.SampleIdentity::HEAD;
     private const string REPLACEMENT = 'abcdef0123456789abcdef0123456789abcdef01';
     private const string START = '2026-12-20T10:00:00+00:00';
+    // Three hours, because each of the two reviewers and the judge has one before a round without a judgment is given up on.
+    private const int CEILING = 3 * 3600;
     private RoundFixture $fixture;
     private ?DoctrineTransport $doctrineQueue = null;
     private ScriptedGitHub $github;
@@ -338,6 +346,141 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         self::assertCount(0, $this->queue->queued);
     }
 
+    public function testTwoPassesAtTheDeadlineOfALostWithdrawalQueueOneRetryAndAnEarlierPassNone(): void
+    {
+        $roundId = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAfterSeconds(5 * 60 - 1);
+        $early = count($this->queue->queued);
+        $this->passAfterMinutes(5);
+        $this->pass();
+
+        self::assertSame([0, [$roundId], [true]], [$early, $this->retriedRounds(), $this->queue->inTransaction]);
+    }
+
+    public function testALostWithdrawalOfAPullRequestHandedToIntaktIsRetriedInLiveMode(): void
+    {
+        $roundId = $this->withdrawnUnjudgedRound(self::CEILING);
+        new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', $this->listedAt(SampleIdentity::HEAD));
+
+        $this->passAfterMinutes(5, SampleIdentity::HEAD, 'live');
+
+        self::assertSame([$roundId], $this->retriedRounds());
+    }
+
+    // The deadline is left as it was too, because the round recovery takes the round up only while it is due.
+    public function testAWithdrawnRoundThatCanStillBeReviewedKeepsItsDeadlineForTheRoundRecovery(): void
+    {
+        $roundId = $this->withdrawnUnjudgedRound(self::CEILING - 1);
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([], $this->retriedRounds());
+        self::assertTrue($this->storedRound($roundId)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    public function testARoundThatEndedWithoutAJudgmentAndWasNotWithdrawnGetsNoRetry(): void
+    {
+        $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->fixture->clock->sleep(self::CEILING);
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([], $this->retriedRounds());
+    }
+
+    public function testAWithdrawnUnjudgedRoundOfAReplayProjectGetsNoRetry(): void
+    {
+        new FlagProjectAsReplayHandler($this->fixture->entities)(new FlagProjectAsReplay('alpha'));
+        $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAfterMinutes(60);
+
+        self::assertSame([], $this->retriedRounds());
+    }
+
+    public function testANewerJudgmentOfTheHeadReplacesAnOlderLostWithdrawal(): void
+    {
+        $this->withdrawnUnjudgedRound(self::CEILING);
+        $this->deliver(new PublishVerdict($this->judgedRound()));
+
+        $this->passAfterMinutes(60);
+
+        self::assertSame([], $this->retriedRounds());
+    }
+
+    public function testARecordedWithdrawalOfANewerRoundLeavesAnOlderLostOneAlone(): void
+    {
+        $this->withdrawnUnjudgedRound(self::CEILING);
+        $newer = $this->withdrawnUnjudgedRound(self::CEILING);
+        $this->deliver(new PublishVerdict($newer));
+
+        $this->passAfterMinutes(60);
+
+        self::assertSame([], $this->retriedRounds());
+    }
+
+    public function testALostWithdrawalIsRetriedWhileANewerReviewOfTheHeadStillRuns(): void
+    {
+        $lost = $this->withdrawnUnjudgedRound(self::CEILING);
+        $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+
+        $this->passAfterMinutes(5);
+
+        self::assertSame([$lost], $this->retriedRounds());
+    }
+
+    public function testALostWithdrawalOfAnEarlierHeadIsNotRetriedWhileTheChangeStandsAtAnotherHead(): void
+    {
+        $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAfterMinutes(60, self::REPLACEMENT);
+
+        self::assertSame([], $this->retriedRounds());
+    }
+
+    // Recorded between the read and the claim, because only that order needs the second look under the lock.
+    public function testAWithdrawalRecordedBetweenTheReadAndTheClaimQueuesNoRetry(): void
+    {
+        $roundId = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAtTheDeadlineWhile(fn () => $this->recordWithdrawalOf($roundId));
+
+        self::assertSame([], $this->retriedRounds());
+        self::assertTrue($this->storedRound($roundId)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    public function testANewerRoundJudgedBetweenTheReadAndTheClaimLeavesTheOlderLostWithdrawalAlone(): void
+    {
+        $lost = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAtTheDeadlineWhile(fn () => $this->judgedRound());
+
+        self::assertSame([], $this->retriedRounds());
+        self::assertTrue($this->storedRound($lost)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    public function testANewerWithdrawalRecordedBetweenTheReadAndTheClaimLeavesTheOlderLostOneAlone(): void
+    {
+        $lost = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAtTheDeadlineWhile(fn () => $this->recordWithdrawalOf($this->withdrawnUnjudgedRound(self::CEILING)));
+
+        self::assertSame([], $this->retriedRounds());
+        self::assertTrue($this->storedRound($lost)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    // The other side of the look under the lock, because a round that only started has not changed the head's status yet.
+    public function testANewerRoundThatOnlyStartedBetweenTheReadAndTheClaimLeavesTheLostWithdrawalToBeClaimed(): void
+    {
+        $lost = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAtTheDeadlineWhile(fn () => $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD));
+
+        self::assertSame([$lost], $this->retriedRounds());
+        self::assertFalse($this->storedRound($lost)->publicationRetryIsDue($this->clock->now()));
+    }
+
     protected function setUp(): void
     {
         $clock = self::getContainer()->get(ClockInterface::class);
@@ -354,11 +497,50 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         $entities->flush();
     }
 
+    // Armed on the pinned clock, because the fixture opens a round and measures its age on its own.
+    private function withdrawnUnjudgedRound(int $ageInSeconds): string
+    {
+        $roundId = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $rounds = $this->fixture->transactionsAt($this->clock);
+        $rounds->lookAgainSoon($rounds->stored($roundId));
+        $this->fixture->clock->sleep($ageInSeconds);
+        $this->markStale($roundId);
+
+        return $roundId;
+    }
+
+    private function recordWithdrawalOf(string $roundId): void
+    {
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
+    }
+
+    // The recovery reads its clock first after it chose the round and before it takes the row lock, so the step lands exactly between the two.
+    /**
+     * @param Closure(): mixed $step
+     */
+    private function passAtTheDeadlineWhile(Closure $step): void
+    {
+        $this->clock->pinAt($this->after(5 * 60));
+        $clock = new ClockThatOpensARoundWhenFirstRead($this->clock, $step);
+
+        $this->recovery('reviewer-for-loop', $clock, $this->queue)->recoverFor('alpha', $this->listedAt(SampleIdentity::HEAD));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function retriedRounds(): array
+    {
+        return array_map(static fn (PublishVerdict $retry): string => $retry->roundId, $this->queue->queued);
+    }
+
     private function judgedRound(Verdict $every = new Verdict(Decision::Approve, [], [], [])): string
     {
         $vendor = new VerdictPerRole([], null, $every);
+        $sent = count($this->fixture->bus->messages);
         $roundId = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
-        foreach ($this->fixture->bus->messages as $message) {
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
             $this->fixture->deliver($message, $vendor);
         }
         foreach ($this->fixture->judgings() as $judging) {
@@ -401,10 +583,19 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
 
     private function pass(string $head = SampleIdentity::HEAD, string $mode = 'reviewer-for-loop', ?MessageBusInterface $commands = null): void
     {
-        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($this->fixture->ledger()));
-        $recovery = new RecoverVerdictPublication($published, $this->fixture->transactions(), $this->ownerAsks(), $this->clock, $commands ?? $this->queue);
+        $this->recovery($mode, $this->clock, $commands ?? $this->queue)->recoverFor('alpha', $this->listedAt($head));
+    }
 
-        $recovery->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now()));
+    private function recovery(string $mode, ClockInterface $clock, MessageBusInterface $commands): RecoverVerdictPublication
+    {
+        $published = new PublishedReviews(new ConfiguredProjectModes(['alpha' => $mode]), new HandedOverChanges($this->fixture->ledger()));
+
+        return new RecoverVerdictPublication($published, $this->fixture->transactions(), $this->fixture->unjudgedRounds(), $this->ownerAsks(), $clock, $commands);
+    }
+
+    private function listedAt(string $head): OpenChange
+    {
+        return new OpenChange(new ChangeId(self::PULL), new CommitId($head), $this->clock->now());
     }
 
     // No path is protected, because these tests follow a verdict nobody has to be asked about.

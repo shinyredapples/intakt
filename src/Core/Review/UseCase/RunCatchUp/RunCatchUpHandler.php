@@ -27,6 +27,7 @@ final readonly class RunCatchUpHandler
         private ReviewRounds $rounds,
         private RoundLedger $ledger,
         private CatchUpTasks $tasks,
+        private UnfiledCatchUpTasks $unfiled,
         private GivenUpCatchUps $givenUp,
     ) {
     }
@@ -41,8 +42,9 @@ final readonly class RunCatchUpHandler
         }
 
         try {
-            // Before the notice, because a task refused here can be the third failure.
+            // Before the notices, because a task refused here can be the third failure and one filed here needs no owner.
             $this->tasks->fileOwed();
+            $this->unfiled->tellTheOwner();
             // Before the review, because that can take an hour; a run that fails for the last time is told by the next message, a minute later, which is also what a worker that died in between leaves to it.
             $this->givenUp->tellTheOwner();
             $this->runTheFirstThatMayRun();

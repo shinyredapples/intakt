@@ -38,3 +38,4 @@ After a refused commit, DBAL and the driver agree: either DBAL rolls the driver'
 - **Decision:** `filed as pull request` [doctrine/dbal#7652](https://github.com/doctrine/dbal/pull/7652) "Roll back the transaction when commit fails" against `4.6.x` on 2026-11-29 (the owner's OK), replacing [doctrine/dbal#7633](https://github.com/doctrine/dbal/pull/7633) (filed 2026-11-20, closed without merging on 2026-11-29). Checked 2026-11-29: doctrine/dbal#7652 is open, head f1c057d6a.
 - **Status:** next: recheck doctrine/dbal#7652 for review and CI.
 - **State on 2026-12-07:** `doctrine/dbal#7652` open at head f1c057d6, review required, only the automated Greptile summary (2026-11-29); `doctrine/dbal#7633` closed (GitHub REST API, #5874).
+- **State on 2026-12-28:** `doctrine/dbal#7652` open, same head, no maintainer review yet; its test workflows wait for a maintainer to start them (read on GitHub, #6200).

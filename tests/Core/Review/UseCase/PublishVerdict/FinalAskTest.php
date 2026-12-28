@@ -60,6 +60,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -127,6 +128,8 @@ final class FinalAskTest extends KernelTestCase
     private const string WITHDRAWN = 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).';
     private const string UNPUBLISHABLE = 'Intakt could not publish its review of this head.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
+    // Three times, because the async queue delivers a publication once and retries it twice.
+    private const array REFUSED = ['failure', 'failure', 'failure'];
 
     private RoundFixture $fixture;
     private ScriptedGitHub $github;
@@ -452,7 +455,7 @@ final class FinalAskTest extends KernelTestCase
     }
 
     // The mark forced between the two looks at the rounds, because it is set without the publication lock.
-    public function testALaterReviewWithdrawnDuringTheForgeReadsLeavesNothingToPublish(): void
+    public function testALaterReviewWithdrawnDuringTheForgeReadsLeavesOnlyItsWithdrawalToPublish(): void
     {
         $first = $this->approvedRound();
         $second = $this->reviewedRound(new VerdictPerRole());
@@ -463,8 +466,9 @@ final class FinalAskTest extends KernelTestCase
         $this->passAfterMinutes(5);
         $this->passAfterMinutes(120);
 
-        self::assertSame([['ci', 'merge'], [self::UNREVIEWED], [], []], [$this->readiness->reads, $this->descriptions(), $this->bodies(), $this->ownerAsks()]);
-        self::assertCount(1, $this->queue->queued);
+        // The mark here queues no withdrawal of its own, so the watcher's retry writes it.
+        self::assertSame([['ci', 'merge'], [self::UNREVIEWED, self::WITHDRAWN], [], []], [$this->readiness->reads, $this->descriptions(), $this->bodies(), $this->ownerAsks()]);
+        self::assertCount(2, $this->queue->queued);
     }
 
     public function testALaterReviewWithdrawnWhileTheForgeGivesNoAnswerLeavesNothingToPublish(): void
@@ -478,6 +482,81 @@ final class FinalAskTest extends KernelTestCase
         $this->publish($first);
 
         self::assertSame([['ci', 'merge'], []], [$this->readiness->reads, $this->github->writes]);
+    }
+
+    public function testALostWithdrawalOfALaterReviewThatFailedForGoodIsWrittenOnceByTheNextDueRetry(): void
+    {
+        $this->publishADeferredApproval();
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->failJudgingOf($second);
+
+        $this->loseTheWithdrawalOf($second);
+        $this->passAfterMinutes(4);
+        $early = count($this->queue->queued);
+        $this->passAfterMinutes(5);
+        $retried = $this->github->writes;
+        $this->passManyTimesAfterMinutes(6);
+
+        self::assertSame(1, $early);
+        self::assertSame(['pending', 'error', ...self::REFUSED, 'failure'], $this->states());
+        self::assertSame(self::WITHDRAWN, array_last($this->descriptions()));
+        self::assertSame($retried, $this->github->writes);
+        self::assertSame([HeadStatus::Failure, 2, [], 0], [$this->fixture->round($second)->publishedStatus(), count($this->queue->queued), $this->ownerAsks(), $this->askComments()]);
+    }
+
+    public function testALostWithdrawalOfALaterReviewThatStalledIsWrittenOnceByTheNextDueRetry(): void
+    {
+        $this->publishADeferredApproval();
+        $second = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->fixture->clock->sleep(3 * 3600);
+
+        $this->loseTheWithdrawalOf($second);
+        $this->passAfterMinutes(5);
+        $retried = $this->github->writes;
+        $this->passManyTimesAfterMinutes(6);
+
+        self::assertSame(['pending', ...self::REFUSED, 'failure'], $this->states());
+        self::assertSame(self::WITHDRAWN, array_last($this->descriptions()));
+        self::assertSame($retried, $this->github->writes);
+        self::assertSame([HeadStatus::Failure, 1, []], [$this->fixture->round($second)->publishedStatus(), count($this->queue->queued), $this->ownerAsks()]);
+    }
+
+    // The verdict's own retry is due in the same pass, so the withdrawal must come after it to be the status that stays.
+    public function testALostWithdrawalOnAnOrdinaryHeadIsQueuedAfterTheLostApprovalBeforeIt(): void
+    {
+        $this->protectedChanges = ProtectedChanges::touching(new Paths());
+        $first = $this->approvedRound();
+        $this->github->refuseOnce('/statuses/'.SampleIdentity::HEAD, 500);
+        $this->publishRefused($first);
+        $second = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->fixture->clock->sleep(3 * 3600);
+
+        $this->loseTheWithdrawalOf($second);
+        $this->passAfterMinutes(5);
+        $this->passManyTimesAfterMinutes(6);
+
+        self::assertSame([$first, $second], array_map(static fn (PublishVerdict $retry): string => $retry->roundId, $this->queue->queued));
+        self::assertSame(['success', ...self::REFUSED, 'success', 'failure'], $this->states());
+    }
+
+    // The error is no recorded publication and says nothing about the head, so it must not keep the lost withdrawal from being sent.
+    public function testALostWithdrawalReplacesTheErrorOfAReviewThatFailedAfterItOnce(): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->failJudgingOf($second);
+        $this->loseTheWithdrawalOf($second);
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+        $before = $this->states();
+
+        $this->passAfterMinutes(5);
+        $retried = $this->github->writes;
+        $this->passManyTimesAfterMinutes(6);
+
+        self::assertSame(['pending', ...self::REFUSED, 'error'], $before);
+        self::assertSame([...$before, 'failure'], $this->states());
+        self::assertSame($retried, $this->github->writes);
+        self::assertSame([HeadStatus::Failure, 1], [$this->fixture->round($second)->publishedStatus(), count($this->ownerAsks())]);
     }
 
     public function testANewApprovedReviewAfterAWithdrawnOneIsAskedAboutOnce(): void
@@ -943,7 +1022,7 @@ final class FinalAskTest extends KernelTestCase
 
     private function recovery(): RecoverVerdictPublication
     {
-        return new RecoverVerdictPublication($this->published(), $this->fixture->transactions(), $this->asks(), $this->clock, $this->queue);
+        return new RecoverVerdictPublication($this->published(), $this->fixture->transactions(), $this->fixture->unjudgedRounds(), $this->asks(), $this->clock, $this->queue);
     }
 
     private function listedAt(string $head): OpenChange
@@ -991,6 +1070,42 @@ final class FinalAskTest extends KernelTestCase
     private function markStale(string $roundId): void
     {
         $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+    }
+
+    private function publishADeferredApproval(): void
+    {
+        $this->readiness->ci = [CiRunState::Unfinished];
+        $this->publish($this->approvedRound());
+    }
+
+    // Refused on the first delivery and on both of the queue's retries, because only then nothing but the watcher can send it again. Armed on the pinned clock, because the fixture opened the round on its own.
+    private function loseTheWithdrawalOf(string $roundId): void
+    {
+        $rounds = $this->fixture->transactionsAt($this->clock);
+        $rounds->lookAgainSoon($rounds->stored($roundId));
+        $this->markStale($roundId);
+
+        foreach (self::REFUSED as $_) {
+            $this->github->refuseOnce('/statuses/'.SampleIdentity::HEAD, 500);
+            $this->publishRefused($roundId);
+        }
+    }
+
+    private function publishRefused(string $roundId): void
+    {
+        try {
+            $this->publish($roundId);
+            self::fail('A refused status must fail the publication.');
+        } catch (ForgeWriteFailed $refused) {
+            self::assertStringContainsString('500', $refused->getMessage());
+        }
+    }
+
+    private function passManyTimesAfterMinutes(int $minutes): void
+    {
+        foreach ([0, 15, 60, 120, 24 * 60] as $later) {
+            $this->passAfterMinutes($minutes + $later);
+        }
     }
 
     private function refuseTheWithdrawalOf(string $roundId): void

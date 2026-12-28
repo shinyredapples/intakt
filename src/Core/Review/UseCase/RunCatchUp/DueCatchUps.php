@@ -13,6 +13,7 @@ use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpRunRequested;
 use Intakt\Core\Review\Contract\CatchUpTaskSettled;
+use Intakt\Core\Review\Contract\CatchUpTaskUnfiled;
 
 final readonly class DueCatchUps
 {
@@ -40,19 +41,27 @@ final readonly class DueCatchUps
         $runs = [];
         $answered = [];
         $settled = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested, LedgerEventKind::CatchUpTaskSettled) as $recorded) {
+        $unfiled = [];
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested, LedgerEventKind::CatchUpTaskSettled, LedgerEventKind::CatchUpTaskUnfiled) as $recorded) {
             $catchUp = $this->catchUpOf($recorded);
             match ($recorded->event->kind) {
-                LedgerEventKind::CatchUpEnded => $runs[$catchUp][] = $this->payloads->of($recorded, CatchUpEnded::class),
+                LedgerEventKind::CatchUpEnded => $runs[$catchUp][] = new RecordedRun($this->payloads->of($recorded, CatchUpEnded::class), $recorded->recordedAt),
                 LedgerEventKind::CatchUpRunRequested => $answered[$catchUp][] = $this->payloads->of($recorded, CatchUpRunRequested::class)?->failedRun,
                 LedgerEventKind::CatchUpTaskSettled => $settled[$catchUp][] = $this->settledTaskOf($recorded),
+                LedgerEventKind::CatchUpTaskUnfiled => $unfiled[$catchUp][] = $this->payloads->of($recorded, CatchUpTaskUnfiled::class),
                 default => $due[$catchUp] = $this->payloads->of($recorded, CatchUpDue::class),
             };
         }
 
         $histories = [];
         foreach (array_filter($due) as $catchUp => $landed) {
-            $histories[] = new CatchUpHistory($landed, $runs[$catchUp] ?? [], array_values(array_filter($answered[$catchUp] ?? [], is_string(...))), array_values(array_filter($settled[$catchUp] ?? [])));
+            $histories[] = new CatchUpHistory(
+                $landed,
+                $runs[$catchUp] ?? [],
+                array_values(array_filter($answered[$catchUp] ?? [], is_string(...))),
+                array_values(array_filter($settled[$catchUp] ?? [])),
+                array_values(array_filter($unfiled[$catchUp] ?? [])),
+            );
         }
 
         usort($histories, static fn (CatchUpHistory $one, CatchUpHistory $other): int => [$other->due->sensitive, $one->due->landedAt] <=> [$one->due->sensitive, $other->due->landedAt]);

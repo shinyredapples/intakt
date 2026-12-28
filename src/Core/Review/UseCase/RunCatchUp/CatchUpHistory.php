@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\RunCatchUp;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpTaskSettled;
+use Intakt\Core\Review\Contract\CatchUpTaskUnfiled;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FailedCatchUp;
@@ -23,9 +24,10 @@ final readonly class CatchUpHistory
     private const int MOST_RUNS = 3;
 
     /**
-     * @param list<CatchUpEnded|null>  $runs
+     * @param list<RecordedRun>        $runs
      * @param list<string>             $answeredRuns
      * @param list<CatchUpTaskSettled> $settledTasks
+     * @param list<CatchUpTaskUnfiled> $unfiledTasks
      */
     public function __construct(
         public CatchUpDue $due,
@@ -34,13 +36,31 @@ final readonly class CatchUpHistory
         private array $answeredRuns,
         // Without a row this release cannot read or that names no single outcome, because filing that task again finds the one filed before.
         private array $settledTasks,
+        private array $unfiledTasks,
     ) {
     }
 
     // Told from the rows alone, because a worker may have died between the rejection's row and its task's.
-    public function unsettledRejection(): ?CatchUpEnded
+    public function owedTask(): ?OwedTask
     {
-        return array_find($this->runs, fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && $this->hasRejected($run) && !$this->settledTaskOf($run) instanceof CatchUpTaskSettled);
+        foreach ($this->runs as $run) {
+            $ended = $run->ended;
+
+            if ($ended instanceof CatchUpEnded && $this->hasRejected($ended) && !$this->settledTaskOf($ended) instanceof CatchUpTaskSettled) {
+                return new OwedTask($this->due, $ended, $run->recordedAt, $this->lastFailureToFile($ended));
+            }
+        }
+
+        return null;
+    }
+
+    // The newest of each run, also of a rejection settled since, because a worker may have died before the notice and the next try filed the task.
+    /**
+     * @return array<CatchUpTaskUnfiled>
+     */
+    public function recordedFailuresToFile(): array
+    {
+        return array_column($this->unfiledTasks, null, 'run');
     }
 
     // Null while there is nothing Intakt may start. A run the Maintainer asked for may use any account, because a person looked at the failure and only the retry must prove that no account was at fault.
@@ -73,10 +93,20 @@ final readonly class CatchUpHistory
         return $run->decision instanceof Decision && Decision::Changes === new ChangeDecision()->published($run->decision, $run->findings);
     }
 
+    private function settledTaskOf(CatchUpEnded $run): ?CatchUpTaskSettled
+    {
+        return array_find($this->settledTasks, static fn (CatchUpTaskSettled $settled): bool => $settled->run === $run->run);
+    }
+
+    private function lastFailureToFile(CatchUpEnded $run): ?CatchUpTaskUnfiled
+    {
+        return array_last(array_filter($this->unfiledTasks, static fn (CatchUpTaskUnfiled $unfiled): bool => $unfiled->run === $run->run));
+    }
+
     // A run whose row cannot be read closes the catch-up, because it may hold a verdict and a review nobody asked for costs an account.
     private function hasOnlyFailed(): bool
     {
-        return array_all($this->runs, fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && $this->hasFailed($run));
+        return array_all($this->runs, fn (RecordedRun $run): bool => $run->ended instanceof CatchUpEnded && $this->hasFailed($run->ended));
     }
 
     // Also a rejection whose text may not be filed, because nobody would ever read that review.
@@ -87,16 +117,11 @@ final readonly class CatchUpHistory
 
     private function lastRun(): ?CatchUpEnded
     {
-        return array_last($this->runs);
+        return array_last($this->runs)?->ended;
     }
 
     private function isAnswered(): bool
     {
         return in_array($this->lastRun()?->run, $this->answeredRuns, true);
-    }
-
-    private function settledTaskOf(CatchUpEnded $run): ?CatchUpTaskSettled
-    {
-        return array_find($this->settledTasks, static fn (CatchUpTaskSettled $settled): bool => $settled->run === $run->run);
     }
 }

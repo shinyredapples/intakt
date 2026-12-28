@@ -767,7 +767,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times. Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times or whose task could not be filed for an hour. Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -1915,9 +1915,11 @@ The reviewer gets the task and the change as it merged, not the substitute's rev
 
 When the review asks for changes, or approves but still lists a P1, Intakt files one task in the repository the change landed in. It names the merged pull request and holds the whole review, marked as outside text. It has no label, so nothing is built from it until a person with write access adds one. The ledger gets a `catch_up_task_settled` event with the issue's number.
 
-When GitHub cannot take the task, or the project's `github` key names another repository by then, the worker's log gives the reason and Intakt tries again every minute. The review does not run again for it. Restart the workers after you change the key back.
+When GitHub cannot take the task, or the project's `github` key names another repository by then, the worker's log gives the reason and Intakt tries again every minute for the first hour after the review, then once an hour. The review does not run again for it. Restart the workers after you change the key back.
 
-If GitHub never said whether it stored the task and Intakt finds none, it files no second one, and the warning in the log repeats every minute. Look for the task in the repository then; the findings are in the `catch_up_ended` event.
+Each failed try after the first hour is a `catch_up_task_unfiled` event with the reason. With Home Assistant set up, the first one also sends you one [notice on your phone](#notices-on-your-phone) that names the merged pull request and the reason, for example a missing permission. Once you fixed it, Intakt files the task within about an hour and sends no second notice.
+
+If GitHub never said whether it stored the task and Intakt finds none, it files no second one. You get the same notice after an hour, and the warning in the log repeats once an hour. Look for the task in the repository then; the findings are in the `catch_up_ended` event.
 
 Intakt removes credentials it recognizes and then scans the text for secrets. A very long review is shortened to fit one issue, and the scan reads the parts left out too. When the scan still finds a secret, nothing is filed. The `catch_up_task_settled` event then holds the `refusal` instead of a number, and the run counts as failed.
 
@@ -2175,6 +2177,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project, and in `live` mode only for a pull request [handed to Intakt](#pull-requests-handed-to-intakt). A round judged by an earlier release has no stored time and is retried on the next pass.
 
   A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again, a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good, or one still waiting in the queue, is not queued again, and a round of an older head, or an older round of the same head, is left alone.
+
+  The withdrawal of a round that ended without a verdict (its judging failed for good, or it ran out of time) is posted again too, on the same pauses, when GitHub refused it. So an earlier approval's `pending` does not go on saying that you will be asked. It stops once the withdrawal is recorded, a later round of the head is judged, or a new head is listed.
+
+  The withdrawal of a round that can still get a verdict is not posted again before that: the round then publishes its withdrawal instead of its verdict.
 
   A reviewer is not asked again while its message still waits in the queue (for example behind a paused or full review start), while a worker holds it, or while it waits for the network.
 
@@ -2632,9 +2638,9 @@ The request below is for what no early question covers. Intakt asks it only when
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
-The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you.
+The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you. A withdrawal GitHub accepts only after that `error` replaces it with `failure`.
 
-A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it.
+A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it. When GitHub refuses that withdrawal and the later review ended without a verdict, Intakt [posts it again](#reviewer-for-loop-mode), so the status stops saying that you will be asked.
 
 The project's quorum must be met, and no reviewer may ask for changes. When the quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
 
@@ -3035,7 +3041,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers and given-up catch-up reviews are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers, given-up catch-up reviews and unfiled catch-up tasks are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
