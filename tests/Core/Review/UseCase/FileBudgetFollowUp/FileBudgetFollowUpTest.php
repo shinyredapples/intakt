@@ -22,6 +22,7 @@ use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Infrastructure\LandedRepository;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\BudgetFollowUpText;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\FollowUpNotFiled;
@@ -55,6 +56,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(BudgetFollowUpText::class)]
 #[CoversClass(FollowUpNotFiled::class)]
 #[CoversClass(FollowUpFiling::class)]
+#[CoversClass(LandedRepository::class)]
 #[CoversClass(AttemptRecords::class)]
 #[CoversClass(LandingTurns::class)]
 #[CoversClass(ChangeLanded::class)]
@@ -348,11 +350,40 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     public function testATextThatStillHoldsASecretAfterRedactionIsNotFiled(): void
     {
         try {
-            (void) $this->filing()->fileFollowUp('alpha', new FollowUpTask('Title', AppKey::generate()->private, 'key', $this->clock->now()));
+            (void) $this->filing()->fileFollowUp('alpha', new FollowUpTask('Title', AppKey::generate()->private, '', 'key', $this->clock->now()));
             self::fail('A text the scan refuses must not be filed.');
         } catch (ReviewTextHoldsSecret) {
             self::assertSame([], $this->tracker->filed());
         }
+    }
+
+    // The shortened body passes the scan by itself, because only then does the test show that the whole text was scanned.
+    public function testAFindingWhoseKeyBlockLosesItsEndToTheShorteningIsNotFiled(): void
+    {
+        $key = AppKey::generate()->body();
+        $block = sprintf('-----%s PGP PRIVATE KEY BLOCK-----%s-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN', str_repeat($key, (int) ceil(BudgetFollowUpText::LISTED_CHARACTERS / strlen($key))), 'END');
+        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, $block)]);
+        self::assertStringContainsString('BEGIN PGP PRIVATE KEY BLOCK', $task->body);
+        self::assertFalse($this->secretScan()->findsSecretIn($task->body));
+
+        try {
+            (void) $this->filing()->fileFollowUp('alpha', $task);
+            self::fail('A text the scan refuses must not be filed.');
+        } catch (ReviewTextHoldsSecret) {
+            self::assertSame([], $this->tracker->requests);
+        }
+    }
+
+    // Quoted without a key, because a review of code that handles keys names this header and holds no secret.
+    public function testAFindingThatQuotesOnlyTheHeaderOfAKeyBlockIsFiled(): void
+    {
+        $header = sprintf('-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN');
+        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, 'The redaction misses '.$header.' and leaves the whole block in the text that the forge publishes.')]);
+
+        self::assertSame(1, $this->filing()->fileFollowUp('alpha', $task));
+
+        self::assertCount(1, $this->filedFindings());
+        self::assertStringContainsString($header, $this->filedFindings()[0][0]);
     }
 
     protected function setUp(): void
@@ -481,7 +512,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     {
         $configured = new WatchedRepositories(null === $this->repository ? [] : ['alpha' => ['github' => $this->repository]]);
 
-        return new FileBudgetFollowUpHandler($this->review->transactions(), $this->ledgerReading(), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger(), $configured);
+        return new FileBudgetFollowUpHandler($this->review->transactions(), $this->ledgerReading(), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger(), new LandedRepository($configured));
     }
 
     private function ledgerReading(): RoundLedgerReading
@@ -491,10 +522,15 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private function filing(): WorkSource
     {
-        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'), new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'), $this->secretScan());
         $tasks = self::createStub(WorkSource::class);
         $tasks->method('fileFollowUp')->willReturnCallback($filing->numberOf(...));
 
         return $tasks;
+    }
+
+    private function secretScan(): SecretScan
+    {
+        return new SecretScan(dirname(__DIR__, 5), 'gitleaks');
     }
 }

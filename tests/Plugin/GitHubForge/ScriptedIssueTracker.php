@@ -52,6 +52,9 @@ final class ScriptedIssueTracker
     // Answered after the issue is kept, because GitHub can create an issue and still answer 502.
     public ?int $answerToAStoredCreate = null;
 
+    // Run once an issue is kept and before its answer, so a test can kill the worker in between.
+    public ?Closure $afterACreate = null;
+
     // Answered instead of keeping the issue, because GitHub stores nothing for a create it refuses or cannot serve.
     public ?int $answerToAnUnstoredCreate = null;
 
@@ -283,6 +286,10 @@ final class ScriptedIssueTracker
         // By the App's bot and with no App named, because GitHub answers an issue created with an installation token so (#5813).
         $stored = [...$payload, 'number' => count($this->issues) + 1, 'state' => 'open', 'labels' => array_map(static fn (mixed $label): array => ['name' => $label], $labels), 'user' => ['login' => RecordedTrust::OWN_IDENTITY, 'type' => 'Bot'], 'created_at' => self::MOMENT, 'updated_at' => $this->nextMoment(), 'performed_via_github_app' => null, ...$this->storedOtherwise];
         $this->issues[] = $stored;
+
+        if ($this->afterACreate instanceof Closure) {
+            ($this->afterACreate)();
+        }
 
         if (null !== $this->answerToAStoredCreate) {
             return new MockResponse('{"message":"Bad Gateway"}', ['http_code' => $this->answerToAStoredCreate]);

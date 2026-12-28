@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
@@ -30,6 +31,9 @@ use Intakt\Core\Build\UseCase\BuildTask\KeptHandOffs;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
 use Intakt\Core\Build\UseCase\BuildTask\StoppedWork;
 use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\RunningReworks;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountState;
@@ -40,8 +44,15 @@ use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
 use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Contract\JobResult;
+use Intakt\Core\Job\Contract\JobRunner;
+use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
+use Intakt\Core\Lanes\Contract\PushedHeadScreening;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadFields;
@@ -99,6 +110,9 @@ use UnexpectedValueException;
 #[CoversClass(HandBackCheck::class)]
 #[CoversClass(HandBackFile::class)]
 #[CoversClass(WeeklyShareOfBuild::class)]
+#[CoversClass(ReworkPullRequestCommand::class)]
+#[CoversClass(RunningReworks::class)]
+#[UsesClass(ReworkRuns::class)]
 #[UsesClass(LocalChangeOpening::class)]
 #[UsesClass(RecordedIssues::class)]
 #[UsesClass(ScriptedJobRunner::class)]
@@ -109,6 +123,10 @@ use UnexpectedValueException;
 final class BuildLoginOnSqliteTest extends KernelTestCase
 {
     private const string BRANCH = 'feat/42';
+
+    private const string PULL = 'https://github.com/acme/widgets/pull/10';
+
+    private const string ALREADY_RUNNING = "rework refused (already_running): a rework run of the head of pull request 10 is still going, so no second one starts\n";
 
     // No known shape, so only the comparison can find it, never the secret scan.
     private const string LOGIN = 'dummy build login for a scripted cli';
@@ -375,6 +393,33 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame([Account::DEFAULT, 'team'], array_column($this->recordedPicks(), 'picked'), 'no further account is tried');
         self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
         self::assertStringContainsString($this->onTheRemote('rev-parse', self::BRANCH), $this->storedNote()->text);
+    }
+
+    public function testASecondReworkOfTheHandOffHeadIsRefusedWithoutCountingAnotherRun(): void
+    {
+        $this->sentBackPullRequest();
+
+        [$first, $second, $pushed] = $this->reworkWithASecondRequestAtItsSecondSession();
+
+        self::assertSame([Command::FAILURE, self::ALREADY_RUNNING], [$second->getStatusCode(), $second->getDisplay()]);
+        self::assertSame(Command::SUCCESS, $first->getStatusCode(), $first->getDisplay());
+        self::assertStringEndsWith("rework pushed: the new head is on feat/42, the branch of pull request 10\n", $first->getDisplay());
+        self::assertSame(['1'], array_column($this->payloadsOf(LedgerEventKind::ReworkAccepted), 'run'));
+        self::assertSame([['already_running', $pushed]], array_map(static fn (array $row): array => [$row['reason'] ?? null, $row['head'] ?? null], $this->payloadsOf(LedgerEventKind::ReworkRefused)));
+        self::assertSame(1, count(array_keys($this->recordedSteps('step'), 'build_job', true)));
+    }
+
+    public function testASecondReworkOfTheHandOffHeadDuringTheThirdRunHandsNothingOver(): void
+    {
+        $this->sentBackPullRequest();
+        $this->countRunsOfThePullRequest(2);
+
+        [$first, $second] = $this->reworkWithASecondRequestAtItsSecondSession();
+
+        self::assertSame([Command::FAILURE, self::ALREADY_RUNNING], [$second->getStatusCode(), $second->getDisplay()]);
+        self::assertStringStartsWith("rework accepted: run 3 of 3\n", $first->getDisplay());
+        self::assertSame(Command::SUCCESS, $first->getStatusCode(), $first->getDisplay());
+        self::assertSame([[], []], [$this->payloadsOf(LedgerEventKind::TaskNeedsPerson), $this->payloadsOf(LedgerEventKind::TaskHandedOver)]);
     }
 
     public function testAStoppedSessionWithTheLoginInItsWorkIsNotPushedAndStartsNoSecondJob(): void
@@ -728,6 +773,100 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         $tester->execute(['project' => 'acme', 'issue' => (string) $issue, '--remote' => $this->remote->path, '--branch' => 'feat/'.$issue, '--directory' => $this->folder.'/clone-'.$issue, '--image' => 'intakt-job-acme:1']);
 
         return $tester;
+    }
+
+    // Green on main and red on the branch, so the command accepts a rework of it; its commit adds no file, because the scripted sessions are told apart by the file the first one commits.
+    private function sentBackPullRequest(): void
+    {
+        $this->remote->checkoutNewBranch(self::BRANCH);
+        $head = $this->remote->commitSignedWith($this->folder.'/keys/signing_key', 'feat: build task 42');
+        $this->remote->checkout('main');
+        // Within the limit, because the test's project is not watched, so nothing could measure it.
+        $sizing = self::createStub(PushedHeadSizing::class);
+        $sizing->method('screen')->willReturn(PushedHeadScreening::Within);
+        self::getContainer()->set(PushedHeadSizing::class, $sizing);
+        $this->setVariables(['REWORK_RECORDING' => $this->folder.'/ci-runs.json', 'REWORK_THREAD' => dirname(__DIR__, 2).'/Fixtures/rework-thread.json']);
+        $this->listAsSentBack($head, 'created');
+        $this->record(LedgerEventKind::BuildStepEnded, ['project' => 'acme', 'task' => '42', 'run' => 'run-1', 'step' => 'pull_request', 'outcome' => 'passed', 'change' => self::PULL]);
+    }
+
+    // The opening row, because the local forge lists a pull request at the head of its newest one.
+    private function listAsSentBack(string $head, string $opening): void
+    {
+        $this->record(LedgerEventKind::ChangeOpened, ['project' => 'acme', 'branch' => self::BRANCH, 'head' => $head, 'change' => self::PULL, 'opening' => $opening]);
+        new Filesystem()->dumpFile($this->folder.'/ci-runs.json', json_encode([$head => [['name' => 'ci', 'change' => self::PULL, 'state' => 'failed', 'created_at' => '2026-12-01T10:00:00+00:00']]], JSON_THROW_ON_ERROR));
+    }
+
+    private function countRunsOfThePullRequest(int $runs): void
+    {
+        for ($run = 1; $run <= $runs; ++$run) {
+            $this->record(LedgerEventKind::ReworkAccepted, ['project' => 'acme', 'number' => '10', 'change' => self::PULL, 'head' => str_repeat((string) $run, 40), 'run' => (string) $run], ReworkRuns::subjectOfAddress(self::PULL));
+        }
+    }
+
+    /**
+     * @param array<string, string> $payload
+     */
+    private function record(LedgerEventKind $kind, array $payload, string $subject = ''): void
+    {
+        self::assertTrue($this->ledger()->append(new LedgerEvent($kind, json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES), '' === $subject ? null : $subject))->succeeded());
+    }
+
+    // The first session stops at the limit, so its head is pushed before the second starts: the second request comes exactly then, while the first run is still going.
+    /**
+     * @return array{CommandTester, CommandTester, string}
+     */
+    private function reworkWithASecondRequestAtItsSecondSession(): array
+    {
+        $this->limit(self::LOGIN);
+        $this->scriptAStoppedSessionAndThen('commit "test: finish task 42" c.txt', 'text "Adds the thing."');
+        $second = null;
+        $pushed = '';
+        $jobs = new ScriptedCliJobRunner(new ScriptedJobRunner($this->folder.'/output'), $this->folder.'/cli');
+        self::getContainer()->set(ReadingDuringJobRunner::class, $this->beforeTheSecondSession($jobs, function () use (&$second, &$pushed): void {
+            $pushed = $this->onTheRemote('rev-parse', self::BRANCH);
+            $this->listAsSentBack($pushed, 'updated_own');
+            $second = $this->rework('second-clone');
+        }));
+
+        $first = $this->rework('first-clone');
+
+        self::assertInstanceOf(CommandTester::class, $second, $first->getDisplay());
+
+        return [$first, $second, $pushed];
+    }
+
+    private function rework(string $clone): CommandTester
+    {
+        $kernel = self::$kernel ?? self::bootKernel();
+        $tester = new CommandTester(new Application($kernel)->find('intakt:build:rework'));
+        $tester->execute(['project' => 'acme', 'number' => '10', '--remote' => $this->remote->path, '--directory' => $this->folder.'/'.$clone, '--image' => 'intakt-job-acme:1']);
+
+        return $tester;
+    }
+
+    /**
+     * @param Closure(): void $first
+     */
+    private function beforeTheSecondSession(JobRunner $jobs, Closure $first): JobRunner
+    {
+        return new class($jobs, $first) implements JobRunner {
+            private int $sessions = 0;
+
+            public function __construct(private readonly JobRunner $jobs, private readonly Closure $first)
+            {
+            }
+
+            public function run(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
+            {
+                // Only the second one, because a request the fix lets through would otherwise start the hook again from its own build.
+                if (2 === ++$this->sessions) {
+                    ($this->first)();
+                }
+
+                return $this->jobs->run($spec, $watcher);
+            }
+        };
     }
 
     private function given(string $file): string

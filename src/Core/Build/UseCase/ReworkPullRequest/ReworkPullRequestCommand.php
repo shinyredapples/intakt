@@ -97,7 +97,7 @@ final readonly class ReworkPullRequestCommand
         } finally {
             // After the hand-over, because the lane hands over an accepted merge of main whose lock is free.
             $decision->running?->release();
-            $decision->headLock?->release();
+            $decision->headLocks?->release();
         }
     }
 
@@ -249,6 +249,7 @@ final readonly class ReworkPullRequestCommand
             $assembled->sentBack,
             mergeMain: $assembled->rework->mergeMain instanceof MergeMainCause,
             mustContain: $assembled->blockerMerge?->hash,
+            headClaim: $assembled->headClaim,
         );
 
         try {

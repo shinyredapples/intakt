@@ -59,6 +59,8 @@ final readonly class PushBranch implements BranchPush
         $this->refuseAStaleMain($request, $main);
         $head = $this->signed->of($request->repository, $request->accepted, $main);
         $this->signed->verify($request->repository, $head, $main);
+        // Before any remote write, so a claim that fails publishes nothing.
+        $request->headClaim?->claim($head);
         $this->checks->carryToSigned($request->accepted->head, $head);
 
         return $this->lackingRequiredCommit($request, $head) ?? $this->notLanded($request, $head, $main) ?? new PushedBranch($head, $main, $this->records->changeRecordsOf($request));
