@@ -79,6 +79,17 @@ final class StartReviewControllerTest extends DashboardPageTestCase
         self::assertSelectorTextSame('.toast', 'Started round 2.');
     }
 
+    public function testTheNextRoundAfterOneWithATrustNoticeCarriesItsReason(): void
+    {
+        $this->ledger->startRoundWithPublishedTextLeftOutOf('feat/thing', 'round-1', 1);
+        $commands = $this->commandBus();
+        $commands->expects(self::once())->method('dispatch')
+            ->with(self::equalTo(new StartReview('alpha', 'Add the thing.', new RequestedRound('feat/thing', 2, new ChangeSource('/repos/alpha', 'main'), publishedTextLeftOut: RequestedRound::UNCONFIRMED_TRUST))))
+            ->willReturn(new Envelope(new stdClass(), [new HandledStamp('round-2', 'handler')]));
+
+        $this->browser->request('POST', '/reviews/round-1/start', ['_token' => $this->token(), 'number' => '2']);
+    }
+
     public function testTheStartToastCarriesNoRoundId(): void
     {
         $this->ledger->startRecordedRoundOf('feat/thing', 'round-1', 1);

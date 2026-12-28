@@ -142,6 +142,8 @@ The card shows the change's number and its project. Once the latest round has an
 
 The card then shows "Review of" the change, its round (with the word's explanation when you point at it), the number of reviewers and the cost so far, and opens the review page of its latest round. A round from before Intakt recorded its change shows its round id instead.
 
+When the latest round left the pull request's title and description out for want of trust, the card says why in one sentence (see the watched round's task under [Capability tiers per project](#capability-tiers-per-project)).
+
 A card whose latest round (the one it shows and opens) was stored as a replay (a recording played back for the demo) carries a **Replay** label beside its project: that round's verdicts were never given on the change and never count as one.
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
@@ -1835,7 +1837,7 @@ With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes t
 
 `resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
 
-A build start writes one such row, also when every account is left out and no job starts.
+A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for its next account, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -1954,6 +1956,8 @@ An account serves **Developer** when a project's build routing can pick its prov
 It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` is marked `(the build runtime cannot run it)`, because the build runs on the Claude Code CLI alone. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
+
+After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. It can be missing here only when Intakt could not save its pause, or the pause was already over.
 
 After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
 
@@ -2104,6 +2108,10 @@ Intakt asks GitHub for a person's write access on each check, so the title and d
 An App's push keeps counting: when an App loses its write access, the heads it already pushed stay trusted, and so do later heads that a person with write access or another App pushes to a branch the author App pushed to before. The App itself can push no new head then.
 
 A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
+
+A round that left them out for want of this trust shows this sentence on its board card, while it is the latest round, and on its pass in the Full record: `The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.`
+
+The `task` text is not changed by it. A next round that reuses that task (started from the dashboard, or a re-review) shows the sentence too. Rounds started before Intakt recorded the reason show none.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole, as long as the title and the `task` text together fit within 100000 bytes (a title long enough to push the `task` text past that limit gets it cut like any long task): they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out.
 
@@ -4045,7 +4053,9 @@ A question that breaks the question rule fails the step. So does one that holds 
 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
-<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
+<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. It is never the account that just reached its limit, also when Intakt could not save that account's pause.
+
+`intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
 
 The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
 

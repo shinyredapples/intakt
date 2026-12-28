@@ -936,7 +936,7 @@ Once the key's lock is free again, the handler reads `EscalationsOfChange::outco
 
 It asks `handedOver()` first without locks, then under the round's and the change's locks, and starts the re-review while holding them. The verdict step that writes a hand-over takes the change's lock, so none commits between the second check and the start.
 
-`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository and base of its `review_started`. A start that stops because the pull request is merged or closed (`PullRequestClosed`) starts nothing more ([A closed pull request](#a-closed-pull-request)).
+`HolderReReviews` dispatches `Contract\StartReviewAtHead` for the change's next round number on the rejected round's head, with the task of the round and the repository, base and left-out reason of its `review_started`. A start that stops because the pull request is merged or closed (`PullRequestClosed`) starts nothing more ([A closed pull request](#a-closed-pull-request)).
 
 `EscalateRecurringP1Handler` runs that start, together with the round's and the change's locks and their transaction, inside `Budget\Contract\DeployReviewAdmission::startWhileOpen()`, so the round-start lock is given back only after the re-review has committed. While a deploy that found the install idle holds rounds back, or the round-start lock is busy, it starts nothing and throws `ReReviewHeldBack`, a recoverable failure, so the escalation comes back later and starts the re-review once the drain is lifted ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)).
 
