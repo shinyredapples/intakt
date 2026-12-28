@@ -72,7 +72,7 @@ The reviewers of a watched pull request read its title and description first, wh
 
 A pull request opened by a GitHub App counts the same way when GitHub shows that the App itself pushed the latest commit to the project's repository, which needs write access. The same-repository rule applies to people and Apps alike: a pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
-A head whose CI fails, or whose changed project does not start, goes back unreviewed and stops waiting for a reviewer. The exception is the dependency audit wait above. If either happens after its review started, its approvals are withdrawn. If GitHub refuses the withdrawal of a review without a verdict, Intakt resends it.
+A head whose CI fails, or whose changed project does not start, goes back unreviewed and awaits no reviewer. The one exception is the dependency audit wait above. If either happens after its review started, its approvals are withdrawn. If GitHub refuses the withdrawal of a review without a verdict, Intakt resends it.
 
 A waiting head needs no push: Intakt rereads it once its CI ends.
 
