@@ -46,7 +46,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`). A job that ended unfinished at its account's limit goes on with another account first ([A build at its account's limit](#a-build-at-its-accounts-limit)).
 
-   A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or runs on no build CLI (`TierResolutionFailure`, `UnsupportedBuildProvider`), no account of the tier's provider to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a Codex login that cannot be refreshed or [used through the proxy](build-job.md#a-codex-build), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
+   A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or runs on no build CLI (`TierResolutionFailure`, `UnsupportedBuildProvider`), no account of the tier's provider to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a Codex login that cannot be refreshed or [used through the proxy](build-job.md#the-steps) (`BuildLoginNotProtected`), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
 
    The tier's provider is checked before a login is picked, so a tier on another provider fails with `UnsupportedBuildProvider` also without an account.
 
@@ -171,7 +171,7 @@ A failed hand-back check or pre-push check records an [outcome cause](outcome-ca
 
 ## The account of a build start
 
-Issue #5181. `BuildTask::jobOf()` asks `AccountLogins::claudeCode()`, or `codex()` for a `codex` tier, for the login, for a first build and a rework alike. Both answer through `Ai\Infrastructure\LoginPick`: the accounts of that provider ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
+Issue #5181. For a first build and a rework alike, `BuildLogin::of()` asks `AccountLogins::claudeCode()` for the login, or `codex()` for a `codex` tier. Both answer through `Ai\Infrastructure\LoginPick`: the accounts of that provider ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
 
 The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stays behind the Ai module's contract; Build never calls it.
 
@@ -215,7 +215,7 @@ A run records one `build_job` row, with the last session's verdict and the usage
 
 A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
-A build continues on Claude Code accounts only, so its model never changes: a [Codex build](build-job.md#a-codex-build) hands back no conversation yet, so at a limit it cools its account down, pushes its commits and ends. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
+A build continues on Claude Code accounts only, so its model never changes: a [Codex build](build-job.md#the-steps) hands back no conversation yet, so at a limit it cools its account down, pushes its commits and ends. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
 Tests: `BuildLoginOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
 
