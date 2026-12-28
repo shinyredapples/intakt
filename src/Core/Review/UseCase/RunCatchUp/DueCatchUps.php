@@ -45,7 +45,7 @@ final readonly class DueCatchUps
             match ($recorded->event->kind) {
                 LedgerEventKind::CatchUpEnded => $runs[$catchUp][] = $this->payloads->of($recorded, CatchUpEnded::class),
                 LedgerEventKind::CatchUpRunRequested => $answered[$catchUp][] = $this->payloads->of($recorded, CatchUpRunRequested::class)?->failedRun,
-                LedgerEventKind::CatchUpTaskSettled => $settled[$catchUp][] = $this->payloads->of($recorded, CatchUpTaskSettled::class),
+                LedgerEventKind::CatchUpTaskSettled => $settled[$catchUp][] = $this->settledTaskOf($recorded),
                 default => $due[$catchUp] = $this->payloads->of($recorded, CatchUpDue::class),
             };
         }
@@ -58,6 +58,13 @@ final readonly class DueCatchUps
         usort($histories, static fn (CatchUpHistory $one, CatchUpHistory $other): int => [$other->due->sensitive, $one->due->landedAt] <=> [$one->due->sensitive, $other->due->landedAt]);
 
         return $histories;
+    }
+
+    private function settledTaskOf(RecordedEvent $recorded): ?CatchUpTaskSettled
+    {
+        $settled = $this->payloads->of($recorded, CatchUpTaskSettled::class);
+
+        return true === $settled?->namesOneOutcome() ? $settled : null;
     }
 
     // By the two ids alone, so a result row whose other fields a later release cannot read still counts for its catch-up.

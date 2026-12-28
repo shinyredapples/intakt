@@ -35,4 +35,10 @@ final readonly class CatchUpTaskSettled
     {
         return new self($rejection->round, $rejection->reviewer, $rejection->run, refusal: $refusal);
     }
+
+    // Asked of a stored row, because one without an outcome, or with two, would close a rejection nobody was ever pointed to.
+    public function namesOneOutcome(): bool
+    {
+        return null === $this->refusal ? $this->task > 0 : null === $this->task && '' !== trim($this->refusal);
+    }
 }

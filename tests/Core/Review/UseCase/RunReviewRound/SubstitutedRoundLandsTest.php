@@ -642,7 +642,24 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
     }
 
-    public function testASettledRowThatCannotBeReadLeadsToTheTaskAlreadyFiledAndToNoSecondOne(): void
+    /**
+     * @return iterable<string, array{array<string, mixed>}>
+     */
+    public static function settledRowsThatSettleNothing(): iterable
+    {
+        yield 'a run that cannot be read' => [['run' => [], 'task' => 1]];
+        yield 'neither a task nor a refusal' => [[]];
+        yield 'both outcomes empty' => [['task' => null, 'refusal' => null]];
+        yield 'both outcomes set' => [['task' => 1, 'refusal' => 'It holds a secret.']];
+        yield 'a task number no issue has' => [['task' => 0]];
+        yield 'a blank refusal' => [['refusal' => ' ']];
+    }
+
+    /**
+     * @param array<string, mixed> $fields
+     */
+    #[DataProvider('settledRowsThatSettleNothing')]
+    public function testASettledRowThatSettlesNothingLeadsToTheTaskAlreadyFiledAndToNoSecondOne(array $fields): void
     {
         $this->rejectedAfterTheMerge();
         $this->catchUpLedger = new KindRefusingLedger($this->fixture->ledger());
@@ -650,8 +667,8 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->aMinuteKillsTheWorker(ReviewEventNotRecorded::class);
         $this->catchUpLedger->refused = null;
         [$ended] = $this->payloads(LedgerEventKind::CatchUpEnded);
-        $unreadable = json_encode(['round' => $ended['round'], 'reviewer' => $ended['reviewer'], 'run' => []], JSON_THROW_ON_ERROR);
-        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::CatchUpTaskSettled, $unreadable))->succeeded());
+        $settlesNothing = json_encode(['round' => $ended['round'], 'reviewer' => $ended['reviewer'], 'run' => $ended['run'], ...$fields], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::CatchUpTaskSettled, $settlesNothing))->succeeded());
 
         $this->aMinutePasses();
         $this->aMinutePasses();

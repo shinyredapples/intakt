@@ -32,7 +32,7 @@ final readonly class CatchUpHistory
         private array $runs,
         // Named by the failed run each request answers, because a request must not count for a later failure.
         private array $answeredRuns,
-        // Without a row this release cannot read, because filing that task again finds the one filed before.
+        // Without a row this release cannot read or that names no single outcome, because filing that task again finds the one filed before.
         private array $settledTasks,
     ) {
     }
