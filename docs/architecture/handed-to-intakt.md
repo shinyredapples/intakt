@@ -77,7 +77,7 @@ The label and the card follow the same rule ([Review flow](review-flow.md#the-st
 
 The owner's answer is read from the ledger again after the forge answered, so one given during those reads makes the head `answered` and nothing is posted. No lock covers the time from these last looks to the post. A review or an answer that starts in it counts like one that comes after the request, and leaves at most one request that was not needed.
 
-Every review must approve, not only the quorum (`LoopPublication::$isOutvoted`). A reviewer without a verdict that leaves no quorum gives an `error` status and no request; where the quorum is met without it, the owner is asked. No timer approves anything.
+The quorum must be met and no reviewer may ask for changes (`LoopPublication::$isOutvoted`). A reviewer without a verdict is no objection and no approval: where the quorum is met without it, the owner is asked; where it is not, and no reviewer asks for changes, the head gets an `error` status and no request. No timer approves anything.
 
 A `deferred`, `outvoted` or `answered` head is looked at again every five minutes by [the publication's retry](review-flow.md). It writes the status only when GitHub shows another description, so an early answer, or its withdrawal, is shown at the next look. The wait is these ledger lines and the round's row alone, so it holds no build slot.
 
