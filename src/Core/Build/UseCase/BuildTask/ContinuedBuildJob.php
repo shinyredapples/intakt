@@ -68,7 +68,7 @@ final readonly class ContinuedBuildJob
 
     private function session(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
     {
-        $outcome = $this->builds->run($job);
+        $outcome = $this->ranWithAFreshLoginIfNeeded($job);
         $this->accounts->coolDown($outcome);
 
         if ($outcome->built()) {
@@ -76,6 +76,24 @@ final readonly class ContinuedBuildJob
         }
 
         return $outcome->stoppedAtALimit() ? $this->work->pushedOf($request, $outcome) : $outcome;
+    }
+
+    // Once more only, because a vendor that rejects a token it has just given out means the account and not the token's age.
+    private function ranWithAFreshLoginIfNeeded(BuildJob $job): BuildJobOutcome
+    {
+        $startedAt = $this->clock->now()->getTimestamp();
+        $rejected = $this->builds->run($job);
+        $fresh = $this->accounts->refreshedAfter($rejected);
+
+        // A finished build is kept as it is, because a second session could only replace its work.
+        if (!$fresh instanceof AccountLogin || !$rejected->endedUnfinished()) {
+            return $rejected;
+        }
+
+        $again = $this->builds->run($job->after($rejected, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($fresh, $job->brief->handOff));
+        $this->accounts->takeOutWhenRejectedAgain($again);
+
+        return $again->includingUsage($rejected->usage);
     }
 
     // Neither written again nor replaced, because a session without a commit left the task where its hand-off says and has less to tell than the one before it.

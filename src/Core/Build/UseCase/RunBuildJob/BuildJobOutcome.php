@@ -69,11 +69,15 @@ final readonly class BuildJobOutcome
         };
     }
 
-    // Only a job that wrote no pull request text and that nothing else stopped, because the text says the builder had finished, and a build stopped at its own limits did not end for its account's.
     public function stoppedAtALimit(): bool
     {
-        return $this->limit instanceof AccountLimit
-            && !$this->stopCause instanceof BuildStopCause
+        return $this->limit instanceof AccountLimit && $this->endedUnfinished();
+    }
+
+    // Only a job that wrote no pull request text and that nothing else stopped, because the text says the builder had finished, and a build stopped at its own limits did not end for its account's.
+    public function endedUnfinished(): bool
+    {
+        return !$this->stopCause instanceof BuildStopCause
             && null === $this->pullRequestText
             && in_array($this->verdict, [BuildVerdict::NoCommits, BuildVerdict::NoPullRequestText], true);
     }

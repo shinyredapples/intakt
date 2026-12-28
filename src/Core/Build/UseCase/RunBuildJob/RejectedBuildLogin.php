@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\JobResult;
 use Psr\Log\LoggerInterface;
 use Throwable;
@@ -23,6 +24,11 @@ final readonly class RejectedBuildLogin
     public function takeOutAfter(JobResult $result, ?AccountLogin $login): void
     {
         if (!$result->loginRejected || !$login instanceof AccountLogin) {
+            return;
+        }
+
+        // Its token may only have expired, so ContinuedBuildJob asks for a fresh one before the account counts as rejected.
+        if (Provider::Codex === $login->account->provider) {
             return;
         }
 

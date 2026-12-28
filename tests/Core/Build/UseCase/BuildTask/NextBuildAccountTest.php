@@ -133,6 +133,33 @@ final class NextBuildAccountTest extends TestCase
         self::assertStringNotContainsString('PLANT', $logged);
     }
 
+    public function testACodexAccountThatCannotBeTakenOutAfterASecondRejectionIsReportedAndNotThrown(): void
+    {
+        $down = new RuntimeException('PLANT-text');
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('coolDownRejected')->willThrowException($down);
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::once())->method('error')->with(self::stringContains('rejected its fresh login'), ['account' => 'codex.default', 'exception' => $down]);
+
+        $this->accounts(self::createStub(AccountLogins::class), $cooldowns)->takeOutWhenRejectedAgain(new BuildJobOutcome(
+            BuildVerdict::NoCommits,
+            login: new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-file'),
+            loginRejected: true,
+        ));
+    }
+
+    public function testARejectedClaudeCodeLoginIsNeverRefreshed(): void
+    {
+        $logins = $this->createMock(AccountLogins::class);
+        $logins->expects(self::never())->method('codexRefreshed');
+
+        self::assertNull($this->accounts($logins)->refreshedAfter(new BuildJobOutcome(
+            BuildVerdict::NoCommits,
+            login: $this->login('default'),
+            loginRejected: true,
+        )));
+    }
+
     protected function setUp(): void
     {
         $this->picks = new PicksInMemory();

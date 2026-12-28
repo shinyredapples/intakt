@@ -16,9 +16,11 @@ use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
+use Intakt\Core\Build\UseCase\BuildTask\ContinuedBuildJob;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCli;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Domain\Mirrors;
 use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
@@ -30,12 +32,18 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeOpening;
+use Intakt\Plugin\Forge\Contract\OpenedChange;
+use Intakt\Plugin\Forge\Contract\Opening;
+use Intakt\Plugin\Forge\Contract\ProposedChange;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\ScriptedCliJobRunner;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Job\LocalEgressProxy;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\Log\AssertsLoggedErrors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -61,7 +69,9 @@ use Symfony\Component\Process\Process;
 #[CoversClass(BuildCli::class)]
 #[CoversClass(HandBackFile::class)]
 #[CoversClass(AskedQuestion::class)]
+#[CoversClass(ContinuedBuildJob::class)]
 #[CoversClass(NextBuildAccount::class)]
+#[CoversClass(RejectedBuildLogin::class)]
 #[CoversClass(EnvironmentAccountLogins::class)]
 #[CoversClass(AccountLogin::class)]
 #[CoversClass(CodexSignIn::class)]
@@ -71,6 +81,8 @@ use Symfony\Component\Process\Process;
 #[UsesClass(LocalEgressProxy::class)]
 final class CodexBuildOnSqliteTest extends KernelTestCase
 {
+    use AssertsLoggedErrors;
+
     private const string BRANCH = 'feat/42';
 
     private const string PROJECTS = "accounts:\n    claude_code: [default]\n    codex: [default, team]\ncodex: { model: gpt-6.3-astra, effort: high }\nprojects:\n   acme:\n        tiers:\n            strong: { provider: codex, model: gpt-6.3-astra }\n            standard: { provider: codex, model: gpt-6.3-astra }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
@@ -94,11 +106,18 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
     public function testACodexBuildRunsTheCodexCliAndHandsBackItsCommitAndPullRequestText(): void
     {
         $this->scriptCodex('cat > received-prompt', 'cp received-prompt '.$this->folder.'/cli/prompt-read', 'rm received-prompt', 'commit "feat: build task 42"', 'text "Adds the thing."');
+        $forge = $this->createMock(ChangeOpening::class);
+        $forge->expects(self::once())->method('openOrUpdate')->willReturnCallback(static function (ProposedChange $change): OpenedChange {
+            self::assertSame(['feat(widgets): add the thing', 'Adds the thing.'], [$change->text->title, $change->text->body]);
+
+            return new OpenedChange(new ChangeId('acme:'.$change->branch), Opening::Created);
+        });
+        self::getContainer()->set(ChangeOpening::class, $forge);
 
         $tester = $this->build();
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertSame('feat: build task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertSame('feat: build task 42',$this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'], $this->recorded(LedgerEventKind::BuildStepEnded, 'step'));
         self::assertCount(1, $this->recorded(LedgerEventKind::ChangeOpened, 'change'));
         self::assertSame(['codex'], $this->recorded(LedgerEventKind::AccountPicked, 'provider'));
@@ -167,6 +186,74 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertSame([new Account(Provider::Codex, Account::DEFAULT)->key()], $this->recorded(LedgerEventKind::AccountCooledDown, 'account'));
         self::assertSame([], $this->recorded(LedgerEventKind::AccountHandedOff, 'took'));
         self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+    }
+
+    public function testAnExpiredAccessTokenIsRefreshedAndTheBuildRunsOnceMoreOnTheSameAccount(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex('ask || exit 1', 'commit "feat: build task 42"', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame([2, 1], [$this->sessions(), $this->tokenEndpoint->getRequestsCount()]);
+        self::assertSame('Bearer '.$this->token('fresh'), $this->vendorRequest()['headers']['authorization'] ?? null);
+        self::assertSame([], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+        self::assertSame(['default'], $this->recorded(LedgerEventKind::AccountPicked, 'picked'));
+    }
+
+    public function testAFreshTokenTheVendorRejectsTooTakesTheAccountOutAndStartsNoThirdSession(): void
+    {
+        $this->rejectTheTokens($this->token('access'), $this->token('fresh'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex('ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame([2, 1], [$this->sessions(), $this->tokenEndpoint->getRequestsCount()]);
+        self::assertSame(['codex.default'], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+    }
+
+    public function testARefusedRefreshAfterARejectionTakesTheAccountOutAndStartsNoSecondSession(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['error' => 'refused'], ['http_code' => 401]));
+        $this->scriptCodex('ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame([1, 1], [$this->sessions(), $this->tokenEndpoint->getRequestsCount()]);
+        self::assertSame(['codex.default'],$this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+    }
+
+    public function testARefreshThatFailsForAnotherReasonIsLoggedAndKeepsTheAccountIn(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['error' => 'down'], ['http_code' => 500]));
+        $this->scriptCodex('ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(1, $this->sessions());
+        self::assertSame([], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+        self::assertLoggedError('error', 'The login of codex.default was not refreshed after the vendor rejected it in a build.');
+    }
+
+    public function testAFinishedBuildWhoseTokenExpiredIsNotRunAgainAndLeavesAFreshLoginForTheNext(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex('commit "feat: build task 42"', 'text "Adds the thing."', 'ask');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(1, $this->sessions());
+        self::assertStringContainsString($this->token('fresh'), new Filesystem()->readFile($this->folder.'/codex/logins/default/auth.json'));
     }
 
     public function testACodexBuildWithEveryCodexAccountOutNeverMovesToAVendorOfAnotherTier(): void
@@ -278,6 +365,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $request = escapeshellarg(PHP_BINARY).' -r '.escapeshellarg('$call = curl_init($argv[1]."/responses"); curl_setopt_array($call, [CURLOPT_POSTFIELDS => "{}", CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer ".getenv("INTAKT_GATEWAY_PASS"), "ChatGPT-Account-ID: another-account"]]); curl_exec($call); exit(200 === curl_getinfo($call, CURLINFO_RESPONSE_CODE) ? 0 : 1);').' -- "$base"';
         $script = <<<SH
             #!/bin/sh
+            echo started >> '{$cli}/sessions'
             env > '{$cli}/session-environment'
             printf '%s\n' "\$@" > '{$cli}/session-arguments'
             base=\$(printf '%s\n' "\$@" | sed -n 's/^model_providers\\.intakt\\.base_url="\\(.*\\)"\$/\\1/p')
@@ -324,6 +412,22 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
     private function token(string $name): string
     {
         return 'dummy codex '.$name.' value '.$this->nonce;
+    }
+
+    private function rejectTheTokens(string ...$tokens): void
+    {
+        $rejections = array_fill_keys(array_map(static fn (string $token): string => 'Bearer '.$token, $tokens), [':status' => '401']);
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode($rejections, JSON_THROW_ON_ERROR));
+    }
+
+    private function answerTheRefreshWith(JsonMockResponse $answer): void
+    {
+        $this->tokenEndpoint->setResponseFactory(static fn (): JsonMockResponse => $answer);
+    }
+
+    private function sessions(): int
+    {
+        return substr_count($this->given('sessions'), "started\n");
     }
 
     // Names only the kinds of places that hold the value, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
