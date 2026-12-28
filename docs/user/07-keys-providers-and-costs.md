@@ -79,7 +79,7 @@ When a provider limits a call, its account cools down until the reset, between o
 
 Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise, even if cooldown or recording fails.
 
-With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts like the reviewer's own, who [catches up](../reference/user-manual.md#substitutes) after the merge. With all out, the review ends blocked; with none, the reviewer waits out the reset.
+With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts fully; the reviewer [catches up](../reference/user-manual.md#substitutes) after merging, shown on **Reviews**. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 
 The ledger names a fallback and the model it replaced ([details](../reference/user-manual.md#more-than-one-account-of-a-provider)).
 

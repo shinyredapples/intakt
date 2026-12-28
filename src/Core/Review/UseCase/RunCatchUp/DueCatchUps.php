@@ -12,15 +12,40 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpRunRequested;
+use Intakt\Core\Review\Contract\CatchUpState;
+use Intakt\Core\Review\Contract\CatchUpStates;
 use Intakt\Core\Review\Contract\CatchUpTaskSettled;
 use Intakt\Core\Review\Contract\CatchUpTaskUnfiled;
+use Override;
+use Symfony\Component\DependencyInjection\Attribute\AsAlias;
 
-final readonly class DueCatchUps
+#[AsAlias(CatchUpStates::class)]
+final readonly class DueCatchUps implements CatchUpStates
 {
     public function __construct(
         private Ledger $ledger,
         private LedgerPayloads $payloads,
     ) {
+    }
+
+    #[Override]
+    public function queueFirst(): array
+    {
+        $queued = [];
+        $others = [];
+        foreach ($this->histories() as $catchUp) {
+            if ($catchUp->nextAttempt() instanceof CatchUpAttempt) {
+                $queued[] = $catchUp->state();
+
+                continue;
+            }
+
+            $others[] = $catchUp->state();
+        }
+
+        usort($others, static fn (CatchUpState $one, CatchUpState $other): int => $other->due->landedAt <=> $one->due->landedAt);
+
+        return [...$queued, ...$others];
     }
 
     /**
