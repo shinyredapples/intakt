@@ -767,7 +767,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times. Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times or whose task could not be filed for an hour. Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -1915,9 +1915,11 @@ The reviewer gets the task and the change as it merged, not the substitute's rev
 
 When the review asks for changes, or approves but still lists a P1, Intakt files one task in the repository the change landed in. It names the merged pull request and holds the whole review, marked as outside text. It has no label, so nothing is built from it until a person with write access adds one. The ledger gets a `catch_up_task_settled` event with the issue's number.
 
-When GitHub cannot take the task, or the project's `github` key names another repository by then, the worker's log gives the reason and Intakt tries again every minute. The review does not run again for it. Restart the workers after you change the key back.
+When GitHub cannot take the task, or the project's `github` key names another repository by then, the worker's log gives the reason and Intakt tries again every minute for the first hour after the review, then once an hour. The review does not run again for it. Restart the workers after you change the key back.
 
-If GitHub never said whether it stored the task and Intakt finds none, it files no second one, and the warning in the log repeats every minute. Look for the task in the repository then; the findings are in the `catch_up_ended` event.
+Each failed try after the first hour is a `catch_up_task_unfiled` event with the reason. With Home Assistant set up, the first one also sends you one [notice on your phone](#notices-on-your-phone) that names the merged pull request and the reason, for example a missing permission. Once you fixed it, Intakt files the task within about an hour and sends no second notice.
+
+If GitHub never said whether it stored the task and Intakt finds none, it files no second one. You get the same notice after an hour, and the warning in the log repeats once an hour. Look for the task in the repository then; the findings are in the `catch_up_ended` event.
 
 Intakt removes credentials it recognizes and then scans the text for secrets. A very long review is shortened to fit one issue, and the scan reads the parts left out too. When the scan still finds a secret, nothing is filed. The `catch_up_task_settled` event then holds the `refusal` instead of a number, and the run counts as failed.
 
@@ -3035,7 +3037,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers and given-up catch-up reviews are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers, given-up catch-up reviews and unfiled catch-up tasks are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
