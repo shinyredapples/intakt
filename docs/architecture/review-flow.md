@@ -1061,7 +1061,7 @@ The success path is unchanged: the `judge` transition queues `PublishVerdict` (`
 
 Every watcher pass calls `Review/Contract/VerdictPublicationRecovery::recoverFor()` for each open change (`StatusMirrors`, apart from the label and the three hand-over recoveries, so one failure stops none of the others).
 
-`RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until the owner is asked ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+`RecoverVerdictPublication` acts on every pull request Intakt publishes on (`PublishedReviews`: `reviewer-for-loop` mode, or handed to Intakt in any mode). A round published as `pending` without a recorded request to the owner is retried too, five minutes after each look (`ReviewRounds::lookAgainSoon()`), until the owner is asked or a later round of the head is marked stale ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 It takes the newest judged round of the listed head (`ReviewRounds::latestJudgedAt()`), skips a replay round and any other round whose publication is recorded, and when the deadline has passed claims the retry under the round's row lock (`withLockedRound()`): it checks again, calls `ReviewRound::claimPublicationRetry()`, which stores the next deadline (15, 45, then 60 minutes, and 60 for every later one), and dispatches `PublishVerdict(roundId, retry)` in the same transaction, which the Doctrine queue shares.
 
@@ -1074,6 +1074,8 @@ The check runs once, on entry: the re-publication that follows a stale mark comm
 `isRetry()` first asks `ReflectionProperty::isInitialized()` whether the number was set, so a `PublishVerdict` the release before queued (unserialized without its constructor, so without the property) counts as a first publication.
 
 Only a recorded publication counts: a refused write, or the `error` status of an unreviewable head, leaves a live round retried. A replay round is never retried, although its publication stays unrecorded too.
+
+Nor is an approval that published nothing because a later round of its head is marked stale. `ReviewRound::endPublicationRetries()` stores -1 as `publication_retries`, and the round is due again only once it is marked stale itself.
 
 Tests: `tests/Core/Review/UseCase/PublishVerdict/RecoverVerdictPublicationTest.php` (a refused status after the comment, a restart after judgment, the 5, 15, 45, 60, 60 minute schedule on a pinned clock, a replacement head, a retry after another worker's record, a stale mark during a retried approval, a message from the release before, an accepted `error` status, the queue entry inside the claim's transaction and a refused one, two passes, an unjudged round, a replay, live mode).
 
@@ -1170,6 +1172,8 @@ For `WithdrawalCause::TextRewritten` the description is `Intakt withdrew its rev
 Under the lock the handler reads the round, publishes, then reads it again until its stale mark no longer changed during the write, because a mark is made without this lock: a mark that committed while the approval was on the way is withdrawn by the same publication, and the publication the mark queued follows it.
 
 So the last status written for a commit is the one of its latest decided round with that round's stale state, whatever order the writes interleave in. It drops a publication when `ReviewRounds::judgedAfter()` finds a decided round of the same project and change with a higher round number that reviewed the same head commit, because a forge status belongs to a commit and that later round's status is the one the commit stands at.
+
+An approval of a head that needs the owner also gives way to a later round marked stale before it was decided ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 A later decided round of another head does not drop it, so in the order A, B, A the returning A's withdrawal still replaces A's old `success`. The watcher's `SettleHead` sends `MarkVerdictsStale` for the round already started on a head that `BootGate` refuses (the head fails to boot while main boots), on every refusal; `BootGate` boots, and so refuses, only a head whose pull request author is trusted ([Boot step](boot-step.md#in-the-watcher)).
 
