@@ -1071,7 +1071,9 @@ The ledger records `boot_result_computed` each time main's result is computed, a
 
 The watcher boots a pull request head before its review starts, whether its CI is green or the review lane picked it after 30 minutes of pending CI, but only when the pull request's author is trusted and the head is a branch of the project's own repository. A person is trusted with write access.
 
-A GitHub App (Intakt's own and the maintainer's included) is trusted when GitHub's activity list for the branch shows two things: the App itself pushed the head or an earlier one to the branch, and the head was pushed by the App, by a person with write access or by another App. Only the 100 newest entries count. A head that arrived by a merge does not, and neither does the App's push to an earlier branch of the same name that was deleted.
+A GitHub App (Intakt's own and the maintainer's included) is trusted when GitHub's activity list for the branch shows two things: the App itself pushed the head or an earlier one to the branch, and the head was pushed by the App, by a person with write access or by another App.
+
+Only the 100 newest entries count. A head that arrived by a merge does not, and neither does the App's push to an earlier branch of the same name that was deleted.
 
 GitHub reports an App's collaborator permission as `none` even when its installation can write, so Intakt does not read it for Apps.
 
