@@ -1903,7 +1903,15 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event with the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection, trying a failed catch-up again and showing it on the dashboard are planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, so a retried catch-up has two. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
+
+An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
+
+While no Codex account has a login file Intakt can read, a catch-up review on Codex waits too. It starts once you copy a login in, and the wait uses up no try.
+
+A run that failed before it asked any account, for example because its review job never started, names no `account`. Neither does one whose container engine failed while the job ran. Its retry may use any account, also your only one.
+
+The retry also waits while the reviewer's tier is mapped to another provider than the one that failed, until you map it back. After a second failure Intakt starts no further try. Handing it to the Maintainer is planned.
 
 A catch-up review keeps one queue worker busy while it runs, and uses the reviewer's accounts like any review. On an install from a clone, keep `php bin/console messenger:consume scheduler_catch_up` and `php bin/console messenger:consume async` running; the container image does it for you.
 
@@ -1957,7 +1965,7 @@ Once the `codex` section is there, map a tier to `provider: codex` and the model
 
 List the accounts under `accounts:` as for the other providers (`codex: [default, team]`); each needs its login file. Without the `codex` section Codex is simply left out, with no "disabled" line.
 
-An account without a login file Intakt can read is skipped as long as another one has it, and it never keeps a [substitute](#substitutes) out. When no account has one, a tier with substitutes goes to a substitute, and a call of a tier without them fails. For a call in Intakt's own process, the log then names each missing file.
+An account without a login file Intakt can read is skipped as long as another one has it, and it never keeps a [substitute](#substitutes) out. When no account has one, a tier with substitutes goes to a substitute, and a call of a tier without them fails; only a [catch-up review](#substitutes) waits for a login. For a call in Intakt's own process, the log then names each missing file.
 
 Like the reviewer on a Claude subscription, it reads the change through the review's own server: for that call only, the tool is started with that server as its one MCP server (its own settings, which could name others, are still not read), allowed just its read-only reading tools (file, directory and search) and given a credential made for that one review, which reaches it in its environment, never on its command line.
 

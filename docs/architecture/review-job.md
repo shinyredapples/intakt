@@ -41,7 +41,7 @@ A context line does not count, also when its number in the changed file is the n
 
 `SymfonyAiVendor::jobReadOrRefused()`, through `JobVerdict::counted()`, counts a `codex` job's approval only then, and otherwise turns it into `Verdict::uncitedApproval()`: an unread approval with the reason that it cited no added or removed line. A `claude_code` job keeps the plain form and its proof, the confirmed read.
 
-A job signs in with one credential: the login its request carries (`ReviewJobRequest::$login`), never another account's. `AccountLogins::claudeCode()` or `AccountLogins::codex()` gives `ReviewerInJob` the account the call runs on, which `LoginPick` chooses by the same ranking by measured room and cooldowns for both providers.
+A job signs in with one credential: the login its request carries (`ReviewJobRequest::$login`), never another account's. `AccountLogins::claudeCode()` or `AccountLogins::codex()` gives `ReviewerInJob` the account the call runs on, which `LoginPick` chooses by the same ranking by measured room and cooldowns for both providers. The retry of a failed catch-up review leaves out the account that failed (`ReviewRequest::$accounts`, [Review rounds](review-rounds.md)).
 
 For `codex` the pick is among the enabled accounts with a kept login. `CodexLogins::handedOver()` refreshes the login and writes the read-only copy in the app, under the account's lock, as `handOver()` does, and the job gets the contents written under that lock, never the call home read again; the job never refreshes. A refresh refused with HTTP 401 takes the account out (`coolDownRejected()`), as in the app's own process.
 

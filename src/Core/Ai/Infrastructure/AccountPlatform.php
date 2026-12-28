@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\PinnedProvider;
@@ -62,6 +63,12 @@ final readonly class AccountPlatform implements PlatformInterface
 
         $sentAt = $this->clock->now();
         $this->failures->tried($this->account);
+        $choice = $options[AccountChoice::OPTION] ?? null;
+        unset($options[AccountChoice::OPTION]);
+        // Before the call, because a call that fails must leave the account it failed on.
+        if ($choice instanceof AccountChoice) {
+            $choice->sentTo($this->account);
+        }
 
         try {
             $result = $this->platform->invoke($model, $input, $this->sessionBoundHere($options));

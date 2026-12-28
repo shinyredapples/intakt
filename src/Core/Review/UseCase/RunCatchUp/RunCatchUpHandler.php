@@ -9,7 +9,6 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Job\Contract\ReviewProxy;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
-use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -52,8 +51,8 @@ final readonly class RunCatchUpHandler
     // Past one whose vendor refused after all, because another reviewer's vendor may have room and the refused one stays due.
     private function runTheFirstThatMayRun(): void
     {
-        foreach ($this->due->inOrder() as $due) {
-            $ended = $this->mayRun($due) ? $this->reviews->run($due) : null;
+        foreach ($this->due->inOrder() as $attempt) {
+            $ended = $this->mayRun($attempt) ? $this->reviews->run($attempt) : null;
 
             if ($ended instanceof CatchUpEnded) {
                 $this->rounds->inOneTransaction(fn () => $this->ledger->catchUpEnded($ended));
@@ -64,18 +63,18 @@ final readonly class RunCatchUpHandler
     }
 
     // Asked for each one, because a refused call takes time in which a pause can begin or a live head can arrive.
-    private function mayRun(CatchUpDue $due): bool
+    private function mayRun(CatchUpAttempt $attempt): bool
     {
         if (!$this->guard->decideRound()->admits()) {
             return false;
         }
 
-        $model = $this->room->freeModelOf($due->project, $due->tier);
+        $model = $this->room->freeModelFor($attempt);
 
-        return $model instanceof ResolvedModel && !$this->live->waitsFor($model) && $this->hasItsProxyImage($due->project);
+        return $model instanceof ResolvedModel && !$this->live->waitsFor($model) && $this->hasItsProxyImage($attempt->due->project);
     }
 
-    // Asked before the review, because without the image its job fails, and a catch-up that ended is never run again.
+    // Asked before the review, because without the image its job fails, and a failed run uses up one of the catch-up's few attempts.
     private function hasItsProxyImage(string $project): bool
     {
         try {

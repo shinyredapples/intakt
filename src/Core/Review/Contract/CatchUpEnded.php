@@ -30,7 +30,21 @@ final readonly class CatchUpEnded
         // Set for a run without a verdict and for a blocked one, because the decision alone does not say what stopped the review.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?string $reason = null,
+        // The key of the account the run went to last, because a retry must run on another one; left out when no call was sent and no review job gave a result, and in rows written before a retry existed.
+        #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
+        public ?string $account = null,
     ) {
+    }
+
+    // A review that judged nothing, so neither an approval nor a rejection; without a get, is or has in the name, because the serializer would store it.
+    public function failed(): bool
+    {
+        return !$this->decision instanceof Decision || Decision::Blocked === $this->decision;
+    }
+
+    public function onAccount(?string $account): self
+    {
+        return clone($this, ['account' => $account]);
     }
 
     public static function withVerdict(CatchUpDue $due, string $run, Verdict $verdict): self

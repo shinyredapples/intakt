@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Review\Infrastructure;
 use Closure;
 use FilesystemIterator;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
@@ -93,6 +94,7 @@ use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\NullLogger;
@@ -133,6 +135,7 @@ use Throwable;
 #[UsesClass(ReviewJobRequest::class)]
 #[UsesClass(ReviewerPrompt::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(AccountChoice::class)]
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(Checkout::class)]
 #[UsesClass(JobReview::class)]
@@ -891,6 +894,60 @@ final class ReviewerInJobTest extends TestCase
         self::assertStringNotContainsString(self::TOKEN, $this->seen['command'].file_get_contents($this->folder.'/token').file_get_contents($this->folder.'/arguments'));
     }
 
+    #[TestWith([Provider::ClaudeCode])]
+    #[TestWith([Provider::Codex])]
+    public function testAJobThatFailedAfterItsCliRanNamesTheOtherAccountItRanOn(Provider $provider): void
+    {
+        $choice = new AccountChoice($provider->value.'.default');
+
+        $answer = $this->judgedBeside($choice, $this->endingWithOne($provider->value." started\n"));
+
+        self::assertSame([$provider->value.'.team', $provider->value.'.team'], [$answer->account?->key(), $choice->used]);
+    }
+
+    #[TestWith([Provider::ClaudeCode])]
+    #[TestWith([Provider::Codex])]
+    public function testAReviewWhoseHeadCouldNotBeClonedNamesNoAccount(Provider $provider): void
+    {
+        $this->head = str_repeat('f', 40);
+        $choice = new AccountChoice($provider->value.'.default');
+
+        self::assertInstanceOf(ProcessFailedException::class, $this->failureBeside($choice, self::createStub(JobRunner::class)));
+        self::assertNull($choice->used);
+    }
+
+    #[TestWith([Provider::ClaudeCode])]
+    #[TestWith([Provider::Codex])]
+    public function testAJobThatNeverStartedNamesNoAccount(Provider $provider): void
+    {
+        $choice = new AccountChoice($provider->value.'.default');
+
+        self::assertSame('The job never started.', $this->failureBeside($choice, $this->neverStarting())->getMessage());
+        self::assertNull($choice->used);
+    }
+
+    #[TestWith([Provider::ClaudeCode])]
+    #[TestWith([Provider::Codex])]
+    public function testAJobThatEndedBeforeItsCliRanNamesNoAccount(Provider $provider): void
+    {
+        $choice = new AccountChoice($provider->value.'.default');
+
+        self::assertInstanceOf(ReviewJobFailure::class, $this->failureBeside($choice, $this->endingWithOne("refused: the checkout is a link\n")));
+        self::assertNull($choice->used);
+    }
+
+    #[TestWith([Provider::ClaudeCode])]
+    #[TestWith([Provider::Codex])]
+    public function testASecondJobThatNeverStartedKeepsTheAccountOfTheFirst(Provider $provider): void
+    {
+        $choice = new AccountChoice($provider->value.'.default');
+        $this->judgedBeside($choice, $this->endingWithOne($provider->value." started\n"));
+
+        $this->failureBeside($choice, $this->neverStarting(), 'spare');
+
+        self::assertSame($provider->value.'.team', $choice->used);
+    }
+
     // Searched from the CLI's own place, because whatever the CLI starts, its probe tool included, can read at most what the CLI can.
     public function testNoCommandOfAClaudeCodeReviewCanReadTheLoginAndTheVendorStillGetsTheRequestSignedIn(): void
     {
@@ -1181,6 +1238,45 @@ final class ReviewerInJobTest extends TestCase
             $this->changeModes($clone, static fn (int $mode): int => $mode | 0o200);
         }
         new Filesystem()->remove($this->folder);
+    }
+
+    private function endingWithOne(string $log): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturn(new JobResult(new JobEnd(JobCause::Exited, 1), OutputFiles::of([ReviewJob::LOG => $log])));
+
+        return $runner;
+    }
+
+    // The default account's login is given unless the choice's excluded account is asked for, so a review that dropped it would name the wrong account.
+    private function judgedBeside(AccountChoice $choice, JobRunner $runner, string $other = 'team'): JobVerdict
+    {
+        $provider = Account::providerOfKey((string) $choice->except) ?? self::fail('The excluded account names no provider.');
+        $pick = static fn (?string $except = null): AccountLogin => new AccountLogin(new Account($provider, $choice->except === $except ? $other : Account::DEFAULT), Provider::Codex === $provider ? self::CODEX_LOGIN : self::TOKEN);
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('claudeCode')->willReturnCallback($pick);
+        $logins->method('codex')->willReturnCallback($pick);
+        $request = $this->requestIn(ReviewLane::Code);
+
+        return $this->reviewer($runner, logins: $logins)->review(new ReviewRequest($request->checkout, $request->brief, $request->conversation, accounts: $choice), new JobReview(new CommitId($this->head), 'correctness', self::createStub(JobReviewer::class)), new ResolvedModel($provider, 'any-model'));
+    }
+
+    private function failureBeside(AccountChoice $choice, JobRunner $runner, string $other = 'team'): RuntimeException
+    {
+        try {
+            $this->judgedBeside($choice, $runner, $other);
+        } catch (RuntimeException $failure) {
+            return $failure;
+        }
+        self::fail('A review whose CLI never ran gave a verdict.');
+    }
+
+    private function neverStarting(): JobRunner
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException(new RuntimeException('The job never started.'));
+
+        return $runner;
     }
 
     private function oversizedRequest(): ReviewRequest
