@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
 use Closure;
 use Generator;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AiServices;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
@@ -434,6 +435,37 @@ final class SymfonyAiVendorTest extends KernelTestCase
         self::assertCount(2, $reviewer->ids);
         self::assertSame($request->conversation->id->toRfc4122(), $reviewer->ids[0]);
         self::assertNotSame($reviewer->ids[0], $reviewer->ids[1]);
+    }
+
+    /**
+     * @return iterable<string, array{Closure(): string}>
+     */
+    public static function firstAnswersTheVendorAsksAgainAfter(): iterable
+    {
+        yield 'no verdict' => [static fn (): string => 'not a verdict'];
+        yield 'a cut stream, asked again unstreamed' => [self::cutAgain(...)];
+        yield 'an answer stopped by the output limit' => [static fn (): never => throw new MaxOutputTokensException('Truncated at the output limit.')];
+    }
+
+    /**
+     * @param Closure(): string $first
+     */
+    #[DataProvider('firstAnswersTheVendorAsksAgainAfter')]
+    public function testTheVendorsOwnSecondCallKeepsTheAccountChoiceOfTheReview(Closure $first): void
+    {
+        $choices = [];
+        $answers = [$first, static fn (): string => VerdictDocument::fromTheDesign()->json()];
+        $answer = static function (Model $model, array|string|object $input, array $options) use (&$choices, $answers): string {
+            $choices[] = $options[AccountChoice::OPTION];
+
+            return $answers[count($choices) - 1]();
+        };
+        $request = $this->request();
+        $choice = new AccountChoice('anthropic.default');
+
+        $this->vendor($answer)->review('alpha', Tier::Strong, new ReviewRequest($request->checkout, $request->brief, $request->conversation, accounts: $choice));
+
+        self::assertSame([$choice, $choice], $choices);
     }
 
     public function testAnAnsweredCallIsRecordedOnceAsStartedThenSettledWithItsTokens(): void

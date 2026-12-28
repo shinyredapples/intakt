@@ -6,6 +6,7 @@ namespace Intakt\Tests\Plugin\SymfonyAiVendor;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Provider;
@@ -90,6 +91,7 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(Verdict::class)]
 #[UsesClass(CommitId::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(AccountChoice::class)]
 #[UsesClass(VerdictUnreadable::class)]
 final class JobReviewVendorTest extends TestCase
 {
@@ -319,6 +321,24 @@ final class JobReviewVendorTest extends TestCase
         });
 
         self::assertSame(Decision::Approve, $this->reviewedOn(Provider::ClaudeCode, $jobs, self::createStub(Reviewer::class))->verdict);
+    }
+
+    // By identity, because the job names its account in the object the caller reads after the review.
+    public function testBothJobsOfAReviewGetTheAccountChoiceItWasAskedWith(): void
+    {
+        $choice = new AccountChoice('claude_code.default');
+        $given = [];
+        $jobs = $this->createMock(JobReviewer::class);
+        $jobs->expects(self::exactly(2))->method('review')->willReturnCallback(function (ReviewRequest $request) use (&$given): JobVerdict {
+            $given[] = $request->accounts;
+
+            return 1 === count($given) ? new JobVerdict(VerdictUnreadable::because('no verdict', VerdictUnreadableStage::BrokenJson), false, [$this->spent()], null) : new JobVerdict($this->approve(), true, [$this->spent()], null);
+        });
+        $job = new JobReview(new CommitId(str_repeat('a', 40)), 'correctness', $jobs);
+
+        $this->vendorFor(Provider::ClaudeCode, self::createStub(Reviewer::class))->review('alpha', Tier::Strong, $this->request($job, $choice));
+
+        self::assertSame([$choice, $choice], $given);
     }
 
     /**
@@ -619,13 +639,14 @@ final class JobReviewVendorTest extends TestCase
         return new SymfonyAiVendor($tiers, $resolver, $reviewer, self::createStub(VerdictStep::class), $usage, $limit, $clock, self::createStub(ReviewServerAccesses::class));
     }
 
-    private function request(?JobReview $job): ReviewRequest
+    private function request(?JobReview $job, ?AccountChoice $accounts = null): ReviewRequest
     {
         return new ReviewRequest(
             new Checkout(sys_get_temp_dir()),
             new ReviewBrief(new ChangeUnderReview('alpha', 'Task', 'Diff'), [], 1),
             new ReviewerConversation('Review correctness', new UuidV7()),
             job: $job,
+            accounts: $accounts,
         );
     }
 }

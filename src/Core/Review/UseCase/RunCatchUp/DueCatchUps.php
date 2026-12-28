@@ -10,6 +10,7 @@ use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\CatchUpDue;
+use Intakt\Core\Review\Contract\CatchUpEnded;
 
 final readonly class DueCatchUps
 {
@@ -19,30 +20,35 @@ final readonly class DueCatchUps
     ) {
     }
 
-    // Sensitive merges first, then the oldest landing; two of one landing keep the ledger's order, because the sort is stable. One that ended is left out whatever its result.
+    // Sensitive merges first, then the oldest landing; two of one landing keep the ledger's order, because the sort is stable. A retry keeps its landing's place, because a failed review leaves the merged change as unreviewed as before.
     /**
-     * @return list<CatchUpDue>
+     * @return list<CatchUpAttempt>
      */
     public function inOrder(): array
     {
         $due = [];
-        $ended = [];
+        $runs = [];
         foreach ($this->ledger->readOfKinds(LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded) as $recorded) {
             $catchUp = $this->catchUpOf($recorded);
             if (LedgerEventKind::CatchUpEnded === $recorded->event->kind) {
-                $ended[$catchUp] = true;
+                $runs[$catchUp][] = $this->payloads->of($recorded, CatchUpEnded::class);
             } else {
                 $due[$catchUp] = $this->payloads->of($recorded, CatchUpDue::class);
             }
         }
 
-        $waiting = array_values(array_filter(array_diff_key($due, $ended)));
-        usort($waiting, static fn (CatchUpDue $one, CatchUpDue $other): int => [$other->sensitive, $one->landedAt] <=> [$one->sensitive, $other->landedAt]);
+        $waiting = [];
+        foreach (array_filter($due) as $catchUp => $landed) {
+            $waiting[] = CatchUpAttempt::after($landed, $runs[$catchUp] ?? []);
+        }
+
+        $waiting = array_values(array_filter($waiting));
+        usort($waiting, static fn (CatchUpAttempt $one, CatchUpAttempt $other): int => [$other->due->sensitive, $one->due->landedAt] <=> [$one->due->sensitive, $other->due->landedAt]);
 
         return $waiting;
     }
 
-    // By the two ids alone, so a result row whose other fields a later release cannot read still ends its catch-up.
+    // By the two ids alone, so a result row whose other fields a later release cannot read still counts for its catch-up.
     private function catchUpOf(RecordedEvent $recorded): string
     {
         $fields = PayloadFields::of($recorded);
