@@ -8,6 +8,7 @@ use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\NewestCi;
+use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -73,8 +74,42 @@ final class WatchedHeadsTest extends TestCase
         yield 'a queued round after the red line' => [[$red, [LedgerEventKind::RoundQueued, []]], false];
     }
 
+    // The branch moved from head a to head b and back to a, whose own answer is then not always the newest one on what it shows.
     /**
-     * @param list<array{LedgerEventKind, array<string, string>}> $lines
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $answers
+     */
+    #[DataProvider('answersOnTwoHeads')]
+    public function testAnApprovedHeadListedAgainWaitsOnlyWhileANewerSendBackStandsOnItsDecision(array $answers, string $shownOnB, ProtectedAskState $state): void
+    {
+        $heads = $this->after([
+            [LedgerEventKind::OwnerDecisionsShown, ['decisions' => [['decision' => 'protected_paths:one']]]],
+            [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']],
+            [LedgerEventKind::OwnerDecisionsShown, ['head' => 'b', 'decisions' => [['decision' => $shownOnB]]]],
+            ...$answers,
+        ]);
+
+        self::assertSame([$state, $state], [$heads->protectedAskStateAt('widget', self::FIX, 'a'), $heads->protectedAskAt('widget', self::FIX, 'a')?->state]);
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>, string, ProtectedAskState}>
+     */
+    public static function answersOnTwoHeads(): iterable
+    {
+        $on = static fn (LedgerEventKind $kind, string $head, string $time): array => [$kind, ['head' => $head, 'decided_at' => '2026-12-20T'.$time.'+00:00']];
+        $approvedA = $on(LedgerEventKind::OwnerApprovedHead, 'a', '10:00:00');
+        $sentBackB = $on(LedgerEventKind::OwnerSentBackHead, 'b', '11:00:00');
+
+        yield 'a newer send-back of a head that keeps the decision' => [[$approvedA, $sentBackB], 'protected_paths:one', ProtectedAskState::Open];
+        yield 'a send-back in the same second' => [[$approvedA, $on(LedgerEventKind::OwnerSentBackHead, 'b', '10:00:00')], 'protected_paths:one', ProtectedAskState::Open];
+        yield 'a send-back of another decision' => [[$approvedA, $sentBackB], 'protected_paths:two', ProtectedAskState::Approved];
+        yield 'an approval of the head after the send-back' => [[$approvedA, $sentBackB, $on(LedgerEventKind::OwnerApprovedHead, 'a', '12:00:00')], 'protected_paths:one', ProtectedAskState::Approved];
+        yield 'a send-back of the head itself, whatever is approved later elsewhere' => [[$on(LedgerEventKind::OwnerSentBackHead, 'a', '10:00:00'), $on(LedgerEventKind::OwnerApprovedHead, 'b', '11:00:00')], 'protected_paths:one', ProtectedAskState::SentBack];
+        yield 'a request at the end answered by the older approval' => [[[LedgerEventKind::OwnerAsked, ['round' => 'round-1']], $approvedA, $sentBackB], 'protected_paths:one', ProtectedAskState::Open];
+    }
+
+    /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $lines
      */
     private function after(array $lines): WatchedHeads
     {

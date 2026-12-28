@@ -14,4 +14,11 @@ interface PublishedAnswers
      * @throws ForgeWriteFailed
      */
     public function arePublished(ChangeId $change, PublishedVerdict $verdict): bool;
+
+    // The head the posted question about this owner decision names, or null when none is posted, because a question whose ledger line failed may have been answered on that head since.
+    /**
+     * @throws ForgeRateLimited
+     * @throws ForgeWriteFailed
+     */
+    public function headAskedAbout(ChangeId $change, string $decision): ?CommitId;
 }

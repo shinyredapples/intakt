@@ -89,26 +89,29 @@ final readonly class WatchedHeads
     public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
     {
         $listed = new ListedHead($project, $change, $head);
-        $ask = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask();
-
-        if ($ask instanceof ProtectedAsk) {
-            return $ask;
-        }
-
+        $request = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask();
         $decisions = $this->decisionLinesOf($listed);
 
-        return $decisions->areAllAsked($decisions->shownAt($head) ?? []) ? new ProtectedAsk(null, $this->protectedAskStateAt($project, $change, $head) ?? ProtectedAskState::Open) : null;
+        return $request instanceof ProtectedAsk || $decisions->areAllAsked($decisions->shownAt($head) ?? [])
+            ? new ProtectedAsk($request?->round, $this->protectedAskStateAt($project, $change, $head) ?? ProtectedAskState::Open)
+            : null;
     }
 
-    // Null while the owner was neither asked about this head or a decision it shows nor decided on it, because an approval given before the request answers it as well as one given after.
+    // Null while the owner was neither asked about this head or a decision it shows nor decided on it, because an approval given before the request answers it as well as one given after. The head's own answer first, but an approval only while no newer send-back stands on a decision the head shows, because the branch can move back to a head approved before it.
     public function protectedAskStateAt(string $project, string $change, string $head): ?ProtectedAskState
     {
         $listed = new ListedHead($project, $change, $head);
+        $lines = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked);
+        $state = $lines->askState();
 
-        return $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->askState() ?? $this->carriedStateOf($listed);
+        return match ($state) {
+            ProtectedAskState::Approved => $this->isSentBackSince($listed, $lines->standing()) ? ProtectedAskState::Open : $state,
+            null => $this->carriedStateOf($listed),
+            default => $state,
+        };
     }
 
-    // Because a settled head needs no second reading: it was read, and the owner decided it or every decision it shows has its question.
+    // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, or every decision it shows has its question or the request at the end.
     public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
     {
         $decisions = $this->decisionLinesOf($listed);
@@ -117,9 +120,26 @@ final readonly class WatchedHeads
         return null !== $shown && (
             [] === $shown
             || $decisions->areAllAsked($shown)
-            || $this->ownerDecisionOn($listed) instanceof OwnerHeadDecision
-            || $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask() instanceof ProtectedAsk
+            || $decisions->isByDependencyBot($listed->head)
+            || $this->isOwnerInvolvedAt($listed)
         );
+    }
+
+    // Whether the head needs no question of its own, because the owner decided on it or already has the request at the end about the whole head.
+    public function isOwnerInvolvedAt(ListedHead $listed): bool
+    {
+        $lines = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked);
+
+        return $lines->standing() instanceof OwnerHeadDecision || $lines->ask() instanceof ProtectedAsk;
+    }
+
+    // What the first reading of the head recorded of each decision, or null while it was never read, because a later pass must not repeat that reading.
+    /**
+     * @return ?list<PayloadFields>
+     */
+    public function ownerDecisionsReadAt(ListedHead $listed): ?array
+    {
+        return $this->decisionLinesOf($listed)->readAt($listed->head);
     }
 
     public function isOwnerDecisionAsked(ListedHead $listed, string $decision): bool
@@ -141,6 +161,19 @@ final readonly class WatchedHeads
         $lines = $this->ledger->readOfKindsMentioning(new Mentions($listed->head), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided, ...array_values($others));
 
         return new OwnerDecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head'))));
+    }
+
+    // Any head that keeps the decision, also one read before the question, because a send-back needs no question to count. False for an older release's approval, because it names no time to compare.
+    private function isSentBackSince(ListedHead $listed, ?OwnerHeadDecision $approval): bool
+    {
+        $decisions = $this->decisionLinesOf($listed);
+        $keeping = array_merge(...array_map($decisions->headsKeeping(...), $decisions->shownAt($listed->head) ?? []));
+
+        return $approval instanceof OwnerHeadDecision && array_any($keeping, function (string $head) use ($listed, $approval): bool {
+            $standing = $this->ownerDecisionOn(new ListedHead($listed->project, $listed->change, $head));
+
+            return OwnerDecisionKind::Changes === $standing?->kind && $standing->overrides($approval);
+        });
     }
 
     // Null for a head that shows no decision Intakt asked about. Approved only while the newest answer on every one of them is an approval; a send-back carries nowhere, so the head then waits.

@@ -2648,7 +2648,9 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 For a change to protected paths, or a dependency change the policy sends to you, Intakt asks on the first pushed head that shows it, while CI and the reviews still run. The comment says what was found. Answer on the head the pull request shows then, with an approving review or an `approve <full commit id>` comment.
 
-Your answer carries to later heads that keep that change as it is. A head that changes it is asked about again. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
+An answer Intakt has read carries to later heads that keep that change as it is. A head that changes it is asked about again. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
+
+A send-back counts over an approval you gave before it. When the branch moves back to a head you approved earlier, and that head shows the same change, it waits for you again.
 
 The request below is for what no early question covers. Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
@@ -2678,7 +2680,7 @@ The one exception is a pull request whose only judged round of that head was kep
 
 A head Intakt asks changes for, or could not review, asks nothing. Intakt reads your approval, but does not merge a protected head yet.
 
-The `owner_asked` event also records the cause: `protected_paths`, or `dependency_bot` for a dependency bot's head without protected paths.
+The `owner_asked` event also records the cause: `protected_paths`, `dependency_change`, or `dependency_bot` for a dependency bot's head without protected paths.
 
 ## Job containers
 

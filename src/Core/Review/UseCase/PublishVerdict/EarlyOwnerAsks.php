@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
+use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Git\Contract\DecisionHeads;
 use Intakt\Core\Git\Contract\HeadDecisionContent;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -26,7 +27,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadCondition;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\OpenChange;
-use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
+use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
@@ -45,6 +46,7 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
         private PublicationHolds $holds,
         private OwnerAskText $text,
         private ForgeWrites $forge,
+        private PublishedAnswers $answers,
         private Ledger $ledger,
     ) {
     }
@@ -84,21 +86,17 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
             return;
         }
 
-        $content = $this->content->of($listed->project, $listed->head);
-        if (!$content instanceof HeadDecisionContent) {
+        $decisions = $this->decisionsAt($listed);
+
+        // Not asked about a head the owner already decided, because an approval given before any question covers that head alone, nor about one that already has its request at the end, because one answer is enough.
+        if ([] === $decisions || $this->heads->isOwnerInvolvedAt($listed)) {
             return;
         }
 
-        $decisions = ShownDecision::shownBy($content);
-        if ([] !== $decisions && $this->authorship->isCreatedByDependencyBot(new ChangeId($listed->change))) {
-            return;
-        }
+        if ($this->authorship->isCreatedByDependencyBot(new ChangeId($listed->change))) {
+            // Recorded, because the next pass would otherwise ask the forge for the author again.
+            $this->recordReading($listed, $decisions, ['author' => OutcomeCause::DependencyBot->value]);
 
-        // Before any question, because the answer to it counts on every head shown to keep the decision, also when its own record failed.
-        $this->recordShown($listed, $decisions);
-
-        // Not asked about a head the owner already decided, because an approval given before any question covers that head alone.
-        if ($this->heads->ownerDecisionOn($listed) instanceof OwnerHeadDecision) {
             return;
         }
 
@@ -109,17 +107,42 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
         }
     }
 
+    // Read once per head and then taken from the ledger, because a pass whose question cannot be posted would otherwise run git and the dependency policy again. Recorded before any question and before the author is read, so neither failure costs a second reading. None for a head that cannot be read, which the next pass reads again.
     /**
-     * @param list<ShownDecision> $decisions
+     * @return list<ShownDecision>
      *
      * @throws OwnerAskNotRecorded
      */
-    private function recordShown(ListedHead $listed, array $decisions): void
+    private function decisionsAt(ListedHead $listed): array
     {
-        $this->append($listed, LedgerEventKind::OwnerDecisionsShown, ['decisions' => array_column($decisions, 'identity')]);
+        $recorded = $this->heads->ownerDecisionsReadAt($listed);
+        if (null !== $recorded) {
+            return array_map(ShownDecision::recorded(...), $recorded);
+        }
+
+        $content = $this->content->of($listed->project, $listed->head);
+        if (!$content instanceof HeadDecisionContent) {
+            return [];
+        }
+
+        $decisions = ShownDecision::shownBy($content);
+        $this->recordReading($listed, $decisions);
+
+        return $decisions;
     }
 
-    // Recorded only after a write the forge took, so no ledger line names a question the pull request does not show.
+    /**
+     * @param list<ShownDecision>   $decisions
+     * @param array<string, string> $more
+     *
+     * @throws OwnerAskNotRecorded
+     */
+    private function recordReading(ListedHead $listed, array $decisions, array $more = []): void
+    {
+        $this->append($listed, LedgerEventKind::OwnerDecisionsShown, ['decisions' => array_map(static fn (ShownDecision $decision): array => $decision->fields(), $decisions), ...$more]);
+    }
+
+    // Recorded only after a write the forge took, so no ledger line names a question the pull request does not show. With the head of the question already on the pull request, if any, because its record may have failed and the owner may have answered on that head since.
     /**
      * @throws ChangeNotFound
      * @throws ForgeRateLimited
@@ -131,6 +154,7 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
     private function ask(ListedHead $listed, ShownDecision $decision): void
     {
         $head = new CommitId($listed->head);
+        $asked = $this->answers->headAskedAbout(new ChangeId($listed->change), $decision->identity) ?? $head;
         // Encoded as a list, so no project or change name can end where another begins.
         $token = new ReviewToken('ask-'.hash('sha256', json_encode([$listed->project, strtolower(ChangeAddress::canonical($listed->change)), $decision->identity], JSON_THROW_ON_ERROR)));
         // No status and no review comment, because it judges no head; only while the head is current, because it names that head as the one to answer on.
@@ -150,7 +174,7 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
             return;
         }
 
-        $this->append($listed, LedgerEventKind::OwnerAsked, [
+        $this->append(new ListedHead($listed->project, $listed->change, $asked->hash), LedgerEventKind::OwnerAsked, [
             'decision' => $decision->identity,
             'cause' => $decision->cause->value,
             'paths' => [...$decision->paths],

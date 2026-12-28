@@ -42,6 +42,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
+use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
 use Intakt\Plugin\Language\Contract\Language;
@@ -94,6 +95,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private const string START = '2026-11-25T10:00:00+00:00';
     private const string DEFERRED = 'pending: Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
     private const string WAITS = 'pending: Intakt approves this head; it touches protected paths and waits for the owner.';
+    private const string ANSWERED = 'pending: Intakt approves this head; it needs the owner, who has already answered.';
     private const string BOT_WAITS = 'pending: Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
 
     /** @var array<mixed> */
@@ -281,6 +283,40 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
 
         self::assertSame([ProtectedAskState::Approved, ProtectedAskState::SentBack, ProtectedAskState::Open], $answers);
         self::assertSame(1, $this->shown()[0]);
+    }
+
+    public function testAnEarlyApprovalWithdrawnAfterTheStatusSaysAnsweredMakesTheStatusWaitAgain(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z');
+        $this->passAt('+10 minutes');
+        $this->reviewed(new VerdictPerRole());
+        $this->passAt('+15 minutes');
+        $answered = $this->statuses();
+        $this->pull->owner->reviews = [];
+        $this->pull->owner->reviewed('DISMISSED', '2026-11-25T10:04:00Z');
+        $this->passAt('+25 minutes');
+        $this->passAt('+35 minutes');
+        $this->passAt('+7 days');
+
+        self::assertSame([[self::ANSWERED], [self::ANSWERED, self::WAITS]], [$answered, $this->statuses()]);
+        self::assertSame(1, $this->shown()[0]);
+    }
+
+    // Read from the comment as Intakt really words it, because a question whose ledger line failed is recorded later with the head it names.
+    public function testThePostedQuestionStillNamesItsFirstHeadAfterARework(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $asked = $this->head;
+        $line = array_first(iterator_to_array($this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked), false)) ?? self::fail('The first pass asks the owner.');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+10 minutes');
+
+        self::assertSame($asked, self::getContainer()->get(PublishedAnswers::class)->headAskedAbout(new ChangeId(RecordedHandedOverPull::ADDRESS), (string) PayloadFields::of($line)->text('decision'))?->hash);
     }
 
     public function testAnOrdinaryHeadNeverWaitsForTheOwner(): void

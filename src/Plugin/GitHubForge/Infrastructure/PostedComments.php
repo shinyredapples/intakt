@@ -88,23 +88,33 @@ final readonly class PostedComments
         return $bodies;
     }
 
+    // The text of the oldest comment of this App that matches, or null.
+    /**
+     * @param Closure(string): bool $matches
+     */
+    public function ownCommentWith(PullRequestAddress $address, Closure $matches): ?string
+    {
+        for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
+            $comments = $this->page($address, $page);
+            $own = array_find($comments, fn (mixed $comment): bool => $this->isOwnCommentWith($comment, $matches));
+            if (is_array($own) && is_string($own['body'] ?? null)) {
+                return $own['body'];
+            }
+
+            if (count($comments) < self::PAGE_SIZE) {
+                return null;
+            }
+        }
+
+        throw new ForgeWriteFailed('The pull request holds more comments than this forge reads before a post.');
+    }
+
     /**
      * @param Closure(string): bool $matches
      */
     private function holdsOwn(PullRequestAddress $address, Closure $matches): bool
     {
-        for ($page = 1; $page <= self::MAX_PAGES; ++$page) {
-            $comments = $this->page($address, $page);
-            if (array_any($comments, fn (mixed $comment): bool => $this->isOwnCommentWith($comment, $matches))) {
-                return true;
-            }
-
-            if (count($comments) < self::PAGE_SIZE) {
-                return false;
-            }
-        }
-
-        throw new ForgeWriteFailed('The pull request holds more comments than this forge reads before a post.');
+        return null !== $this->ownCommentWith($address, $matches);
     }
 
     /**

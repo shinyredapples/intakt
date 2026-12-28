@@ -76,6 +76,8 @@ An answer whose head is missing or no full commit hash is no sign of a move: it 
 
 `PublishedAnswers::arePublished()` (implemented by `GitHubPublishedAnswers`, through the same `PostedComments` and `PublishedStatuses` reads the publication makes) answers whether the comment and the status are shown without writing, so the watcher's catch-up schedules nothing for a head that shows both ([Lanes](lanes.md#catching-up-a-missing-publication)).
 
+`PublishedAnswers::headAskedAbout()` reads which head the posted question about an owner decision names, from the heading of the comment of this App that ends with the question's marker. It is null when none is posted, when the heading was edited away and without a GitHub App. `EarlyOwnerAsks` records the question with that head.
+
 `PublishedStatuses` reads every page of the head's combined status (`/commits/<head>/status`, 100 per page, following the `Link` header, also after a match) and counts only a row with context `intakt/review` and the same state and description. Comments and status are decided apart: a delivery cut off after the comment posts only the status.
 
 `PublishedStatuses` decodes keeping objects: a non-JSON answer, a missing `statuses` list, an object in its place, a row that is no object or more than 30 pages throw `ForgeReadFailed` before any write.

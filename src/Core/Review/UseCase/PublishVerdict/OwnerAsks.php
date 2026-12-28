@@ -85,19 +85,19 @@ final readonly class OwnerAsks
         return new OwnerAsk($changes, $cause, $step, OwnerAskStep::Asking === $step ? $pending->onlyWhileCurrent() : $pending);
     }
 
-    // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status.
+    // For a head whose approval the forge shows without a request, also one the owner was asked about or answered early, because an early approval can still be given or withdrawn and nothing else would then ask about the head or correct its status.
     public function isStillOwedFor(ReviewRound $round): bool
     {
         return HeadStatus::Pending === $round->publishedStatus()
             && !$round->hasStaleVerdicts()
-            && !$this->isRecordedFor($round)
+            && true !== $this->askAbout($round)?->isRequest()
             && !$this->later->endTheWaitOf($round);
     }
 
     // Whether the head's request stands although this later round ended unjudged, because such a round says nothing of the head unless one of its reviewers asked for changes. Not by the request's line alone, because it outlives the withdrawal of the review it asked about. Read under the change's publication lock, where the request is recorded too.
     public function outlastFailureOf(ReviewRound $round): bool
     {
-        return $this->isRecordedFor($round) && $this->later->leavesTheWaitStanding($round);
+        return $this->askAbout($round) instanceof ProtectedAsk && $this->later->leavesTheWaitStanding($round);
     }
 
     /**
@@ -163,12 +163,16 @@ final readonly class OwnerAsks
         $state = $this->heads->protectedAskStateAt($round->project(), $round->change(), $head->hash);
 
         return match (true) {
-            // Only a request at the end names a round, because a question about a decision judges none.
-            null !== $ask?->round => OwnerAskStep::Asked,
+            true === $ask?->isRequest() => OwnerAskStep::Asked,
             ProtectedAskState::Approved === $state, ProtectedAskState::SentBack === $state => OwnerAskStep::Answered,
-            $ask instanceof ProtectedAsk => OwnerAskStep::Asked,
+            $ask instanceof ProtectedAsk => OwnerAskStep::Questioned,
             default => null,
         };
+    }
+
+    private function askAbout(ReviewRound $round): ?ProtectedAsk
+    {
+        return $this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash);
     }
 
     private function descriptionOf(OwnerAskStep $step, OutcomeCause $cause): string
@@ -178,17 +182,12 @@ final readonly class OwnerAsks
             OwnerAskStep::Deferred, OwnerAskStep::Withdrawn => self::DEFERRED,
             OwnerAskStep::Outvoted => self::OUTVOTED,
             OwnerAskStep::Answered => self::ANSWERED,
-            OwnerAskStep::Asking, OwnerAskStep::Asked => match ($cause) {
+            OwnerAskStep::Asking, OwnerAskStep::Asked, OwnerAskStep::Questioned => match ($cause) {
                 OutcomeCause::DependencyBot => self::BOT,
                 OutcomeCause::DependencyChange => self::DEPENDENCY,
                 default => self::PROTECTED,
             },
         };
-    }
-
-    private function isRecordedFor(ReviewRound $round): bool
-    {
-        return $this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash) instanceof ProtectedAsk;
     }
 
     // Invalid UTF-8 substituted, because git allows any bytes in a file name and the line must still be written.

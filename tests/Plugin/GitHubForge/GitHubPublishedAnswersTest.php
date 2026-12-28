@@ -5,11 +5,13 @@ declare(strict_types=1);
 namespace Intakt\Tests\Plugin\GitHubForge;
 
 use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommentBodies;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubAppSetting;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPublishedAnswers;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -57,10 +59,31 @@ final class GitHubPublishedAnswersTest extends TestCase
         self::assertTrue($answers->arePublished(new ChangeId(self::PULL), $this->answer()));
     }
 
+    public function testAPostedQuestionNamesTheHeadItWasAskedOn(): void
+    {
+        $this->github->forge()->publishVerdict('alpha', new ChangeId(self::PULL), $this->question('protected_paths:one', '**Waiting for the owner** (head '.self::HEAD.")\n\nA question."));
+        $this->github->forge()->publishVerdict('alpha', new ChangeId(self::PULL), $this->question('protected_paths:two', 'An edited question.'));
+        $answers = $this->github->publishedAnswers();
+
+        self::assertSame([self::HEAD, null, null], array_map(static fn (string $decision): ?string => $answers->headAskedAbout(new ChangeId(self::PULL), $decision)?->hash, ['protected_paths:one', 'protected_paths:two', 'protected_paths:three']));
+    }
+
+    public function testWithoutAnAppNoQuestionWasAsked(): void
+    {
+        $answers = $this->github->publishedAnswers(new GitHubForges(app: new GitHubAppSetting('', new NullLogger())));
+
+        self::assertNull($answers->headAskedAbout(new ChangeId(self::PULL), 'protected_paths:one'));
+    }
+
     protected function setUp(): void
     {
         $this->github = new ScriptedGitHub();
         $this->github->pullHead = self::HEAD;
+    }
+
+    private function question(string $decision, string $text): PublishedVerdict
+    {
+        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'Waiting for the owner.', null, new ReviewToken('ask-'.hash('sha256', $decision)), new CommentBodies($text), statusPublication: StatusPublication::Never, askedDecision: $decision);
     }
 
     private function answer(): PublishedVerdict

@@ -68,7 +68,7 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $ledger = $fixture->ledger();
         $later = new LaterRounds($fixture->transactions(), $fixture->unjudgedRounds(), $fixture->verdictsForTheLoop());
 
-        $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), $this, $this, new ChangePublications(new LockFactory(new InMemoryStore())), new OwnerAskText(), $this, $ledger);
+        $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), $this, $this, new ChangePublications(new LockFactory(new InMemoryStore())), new OwnerAskText(), $this, new QuestionWorld(), $ledger);
 
         return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, new OwnerAskText(), $askLedger ?? $ledger, $early);
     }

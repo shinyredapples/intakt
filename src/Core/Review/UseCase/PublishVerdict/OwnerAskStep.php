@@ -12,6 +12,8 @@ enum OwnerAskStep
     case Outvoted;
     case Asking;
     case Asked;
+    // Apart from Asked, because only questions about the head's decisions stand, and the owner's answer to them still changes what the status says.
+    case Questioned;
     case Answered;
     // Nothing is published, because a later review of the head was withdrawn and only a new one speaks for the head again.
     case Withdrawn;
@@ -20,7 +22,7 @@ enum OwnerAskStep
     public function isLookedAtAgain(): bool
     {
         return match ($this) {
-            self::Deferred, self::Outvoted, self::Answered => true,
+            self::Deferred, self::Outvoted, self::Questioned, self::Answered => true,
             self::Asking, self::Asked, self::Withdrawn => false,
         };
     }
