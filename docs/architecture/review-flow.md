@@ -1369,7 +1369,9 @@ A decision without an ask counts only once a review of that head is published as
 
 A later review that ended without a judgment (it failed for good or passed its wait ceiling, `UnjudgedRounds::endedUnjudged()`) no longer keeps an asked or answered head in review. The newest decided round of the listed head then gives the status, open owner findings and red CI included, when it was published as `pending` (`ReviewRounds::judgedPublicationAt()`).
 
-The head stays `InReview` while any later round of the change can still be judged, when it was neither asked about nor answered, and when that round was published as `success` or `failure`. `ofRound()` still takes the newest round's id.
+The head stays `InReview` while any later round of the change can still be judged, when it was neither asked about nor answered, and when that round was published as `success` or `failure`, the published withdrawal of the review the owner was asked about included. `ofRound()` still takes the newest round's id.
+
+It also stays `InReview` once a later round without a judgment has a publication of its own. Only a withdrawal gives it one (the head did not boot, for example), and the pull request then shows that `failure`, not the wait.
 
 For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
 
@@ -1395,7 +1397,7 @@ Like an unpublished round, its card is then placed by the judge's call (Done), a
 
 `Plugin/Forge/Contract/RoundStatusMirror` reads it for the `status:` label of a pull request (`RoundStatusLabel::of()` maps `InReview`, `WithBuilder` and `Approved` to `status:in-review` and only `WaitingOnYou` to `status:waiting-on-you`), and the dashboard reads the same status to place the pull request's card ([Dashboard](dashboard.md)). Every watcher tick reconciles the label, as do two more callers (issue #3945): `RunReviewRound/MirrorOpenedRoundStatusHandler`, which handles the `RoundOpened` message the opening queues on the Doctrine transport, and `PublishVerdictHandler` after `recordPublication()` once `publishVerdict()` returned true.
 
-`PublishVerdictHandler` also reconciles the label when it leaves out the `error` of a failed later round on a head the owner was asked about ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+`PublishVerdictHandler` also reconciles the label when it leaves out the `error` of a failed later round on a head that still waits for the owner ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 After that record `PublishVerdictHandler` dispatches `Review/Contract/VerdictPublished` with the round's id, once the record's own transaction committed, so the dashboard pushes the board and the project cards with the new status also when the publication follows the judged update ([Dashboard](dashboard.md)). A publication that records nothing (refused, skipped, `Error`) dispatches nothing.
 
