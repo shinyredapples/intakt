@@ -34,7 +34,7 @@ flowchart TD
 | A task went **back in line** after waiting too long | it waited past the time limit for its checks, a reviewer or the latest changes from main, so Intakt freed the place for other work and kept the task's spot | nothing: it is picked up again in turn. You hear about it only if it happens three times in a row |
 | **CI was cancelled** | the checks ran out of time, or someone stopped them for good, so no newer checks replaced them | Treated like failing checks; the ledger (and the `intakt/review` check where Intakt publishes one) says it was cancelled. Make them finish in time, then rerun or push again. Replaced runs count as no failure |
 | A banner **Main of <project> does not boot** | main's latest commit failed its boot check, so pull requests are reviewed without it until main boots. A refused download or one silent timeout shows none: Intakt retries | fix main so `bin/instance` boots; it goes away once a new main commit boots, or main or Intakt's tools go back to versions that booted (and comes back with one that failed) |
-| A banner **Reviews in containers wait** | with a copy button: Docker lacks this release's image for container reviews. Without one: Intakt cannot tell, and the banner says why | with a button: Intakt builds the image once a review asks to start (opening the board builds nothing); if it stays, [run the command](../user/08-when-something-goes-wrong.md#the-board-says-reviews-in-containers-wait). Without: fix that reason |
+| A banner **Reviews in containers wait** | This release's proxy image is missing or unknown | Missing: Intakt builds it once a review asks to start; if the banner stays, [run its command](../user/08-when-something-goes-wrong.md#the-board-says-reviews-in-containers-wait). Unknown: fix the reason shown |
 | **on hold** | the task needs something outside it (another task, a change to Intakt) | nothing: it comes back by itself when the reason is gone |
 | **dependency** badge | it `Waits for` another task | finish or unblock that task |
 | An item labelled **hands-off** (planned) | a person is driving it, so Intakt neither builds nor reworks it ([details](../design/05-architecture/08-merge.md#hands-off-and-take-over)) | remove `hands-off` to hand it back |
@@ -87,7 +87,7 @@ The dashboard serves the same JSON at `http://localhost:7780/status` to scripts 
 
 ## Reading Intakt's log
 
-This is the service log, not the live job log on a task's card (described under "Still stuck?" below); they are two different things.
+This is the service log, not the live job log on a task's card (see "Still stuck?" below).
 
 Intakt writes its warnings and errors to the service output: the journal when it runs as a service, or `docker logs` when it runs in a container. Each line is one record in JSON. It holds the time, the level (such as warning or error), the message, and the item it belongs to, such as the reviewer, the round or the account. For a failure it also holds the kind of error and the place in the code where it happened. To see more, such as notes about what Intakt skipped, set `INTAKT_LOG_LEVEL=info` and restart it.
 
