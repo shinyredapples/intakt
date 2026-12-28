@@ -122,6 +122,8 @@ final class RecordedTrust
 
     private ?string $branchActivity = null;
 
+    private ?string $olderActivity = null;
+
     public function __construct(
         private readonly ClockInterface $readerClock,
         private readonly int $tokenStatus = 201,
@@ -142,6 +144,18 @@ final class RecordedTrust
         }
 
         $this->branchActivity = json_encode($entries, JSON_THROW_ON_ERROR);
+        $this->olderActivity = null;
+    }
+
+    // The first page names the older one in its Link header as GitHub does, so a check that read on would find what the older page holds.
+    /**
+     * @param list<array<string, mixed>> $newest
+     * @param list<array<string, mixed>> $older
+     */
+    public function recordActivityPages(array $newest, array $older): void
+    {
+        $this->branchActivity = json_encode($newest, JSON_THROW_ON_ERROR);
+        $this->olderActivity = json_encode($older, JSON_THROW_ON_ERROR);
     }
 
     // Read from the recorded answer, so a test admits the head GitHub reports unless it moves the branch on purpose; a pull request without a recorded head gets any well-formed one, because its trust fails before the head counts.
@@ -215,11 +229,18 @@ final class RecordedTrust
 
     private function activity(string $query): MockResponse
     {
+        parse_str($query, $parameters);
+
+        if (null !== $this->olderActivity) {
+            return isset($parameters['after'])
+                ? new MockResponse($this->olderActivity)
+                : new MockResponse((string) $this->branchActivity, ['response_headers' => ['Link' => '<https://api.github.com/repos/acme/widget/activity?'.$query.'&after=older>; rel="next"']]);
+        }
+
         if (null !== $this->branchActivity) {
             return new MockResponse($this->branchActivity);
         }
 
-        parse_str($query, $parameters);
         $ref = $parameters['ref'] ?? null;
         $fixture = is_string($ref) ? (self::ACTIVITIES[$ref] ?? null) : null;
 

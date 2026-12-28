@@ -1,0 +1,5 @@
+[
+  {"id":41803,"node_id":"PSH_kwDOAAB5AM4AAKNL","before":"0000000000000000000000000000000000000000","after":"6666666666666666666666666666666666666666","ref":"refs/heads/feat/12-part-one","timestamp":"2026-11-25T09:40:00Z","activity_type":"branch_creation","actor":{"login":"alice","id":101,"node_id":"U_kgDOAAAAZQ","type":"User","site_admin":false}},
+  {"id":41802,"node_id":"PSH_kwDOAAB5AM4AAKNK","before":"9999999999999999999999999999999999999999","after":"0000000000000000000000000000000000000000","ref":"refs/heads/feat/12-part-one","timestamp":"2026-11-25T09:35:00Z","activity_type":"branch_deletion","actor":{"login":"alice","id":101,"node_id":"U_kgDOAAAAZQ","type":"User","site_admin":false}},
+  {"id":41801,"node_id":"PSH_kwDOAAB5AM4AAKNJ","before":"8888888888888888888888888888888888888888","after":"9999999999999999999999999999999999999999","ref":"refs/heads/feat/12-part-one","timestamp":"2026-11-25T09:30:00Z","activity_type":"push","actor":{"login":"acme-builder[bot]","id":207,"node_id":"BOT_kgDOAAAAzw","type":"Bot","site_admin":false}}
+]

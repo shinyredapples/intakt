@@ -17,6 +17,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
 {
     // A merge is no push here, because it may carry another account's commits.
     private const array PUSHES = ['push', 'force_push', 'branch_creation'];
+    private const string DELETION = 'branch_deletion';
 
     public function __construct(
         private TrustAnswers $github,
@@ -137,8 +138,10 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
 
         // Newer entries are left out, because the branch can move after the pull request was read, and the author's first push after this head does not show that it could write when the head arrived.
         $untilHead = array_slice($activities, $newest);
+        // Entries before the last deletion are left out, because they belong to an earlier branch of the same name, whose pushes say nothing about this one.
+        $ofThisBranch = array_slice($untilHead, 0, array_find_key($untilHead, static fn (array $activity): bool => self::DELETION === $activity['type']));
 
-        if (!array_any($untilHead, static fn (array $activity): bool => in_array($activity['type'], self::PUSHES, true) && $author === ($activity['actor']['id'] ?? null))) {
+        if (!array_any($ofThisBranch,static fn (array $activity): bool => in_array($activity['type'], self::PUSHES, true) && $author === ($activity['actor']['id'] ?? null))) {
             return false;
         }
 
