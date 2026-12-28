@@ -1071,7 +1071,7 @@ The ledger records `boot_result_computed` each time main's result is computed, a
 
 The watcher boots a pull request head before its review starts, whether its CI is green or the review lane picked it after 30 minutes of pending CI, but only when the pull request's author is trusted and the head is a branch of the project's own repository. A person is trusted with write access.
 
-A GitHub App (Intakt's own and the maintainer's included) is trusted when GitHub's activity list for the branch shows two things: the App pushed to the branch itself, and the head was pushed by the App, by a person with write access or by another App. Only the 100 newest entries count, and a head that arrived by a merge does not.
+A GitHub App (Intakt's own and the maintainer's included) is trusted when GitHub's activity list for the branch shows two things: the App itself pushed the head or an earlier one to the branch, and the head was pushed by the App, by a person with write access or by another App. Only the 100 newest entries count, and a head that arrived by a merge does not.
 
 GitHub reports an App's collaborator permission as `none` even when its installation can write, so Intakt does not read it for Apps.
 
@@ -2095,7 +2095,11 @@ A round the watcher starts gets the pull request's title and description as GitH
 
 The title and description count only when the pull request's author is trusted and its head is a branch of the project's own repository, by the same check that decides whether the head is booted ([above](#checking-that-an-install-boots)); otherwise the round gets the `task` text alone.
 
-So a pull request a GitHub App opened and pushed to keeps them when a person with write access or another App pushes a later head. It loses them at a head whose pusher has no write access, or lost it since. A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
+So a pull request a GitHub App opened and pushed to keeps them when a person with write access or another App pushes a later head.
+
+Intakt asks GitHub for a person's write access on each check, so the title and description are left out at a head pushed by a person who has no write access, or has lost it since. An App's push keeps counting: when an App loses its write access, the heads it already pushed stay trusted, and so do later heads that a person with write access or another App pushes to a branch the author App pushed to before. The App itself can push no new head then.
+
+A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole, as long as the title and the `task` text together fit within 100000 bytes (a title long enough to push the `task` text past that limit gets it cut like any long task): they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out.
 

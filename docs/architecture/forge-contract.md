@@ -517,7 +517,7 @@ For the mark's owner, the same file tests: a person's mark, another App's, a per
 
 `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)).
 
-Trusted is a person with write access, or a GitHub App (Intakt's own and the maintainer's identity included) that pushed to the head's branch in the repository itself, when the head was pushed by that App, by a person with write access or by another App (#6210).
+Trusted is a person with write access, or a GitHub App (Intakt's own and the maintainer's identity included) that pushed the head or an earlier one to its branch in the repository itself, when the head was pushed by that App, by a person with write access or by another App (#6210).
 
 A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
 

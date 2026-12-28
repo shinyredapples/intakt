@@ -247,6 +247,23 @@ final class GitHubAuthorTrustTest extends TestCase
         $this->assertNoPermissionWasAsked();
     }
 
+    // The branch can move between the read of the pull request and the read of its activity, so the App's first push may be newer than the admitted head and says nothing about it (#6210).
+    public function testAnAppThatFirstPushedAfterAWritersHeadIsNotTrustedAtThatHead(): void
+    {
+        $this->github->recordActivity('activity_app_after_the_head.json');
+
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        self::assertSame([], $this->logger->lines);
+        $this->assertNoPermissionWasAsked();
+    }
+
+    public function testAnAppThatPushedBeforeAWritersHeadIsTrustedAtThatHeadThoughTheBranchMovedOn(): void
+    {
+        $this->github->recordActivity('activity_app_after_the_head.json', [2 => ['actor' => ['login' => RecordedTrust::APP_WRITER, 'id' => 207, 'type' => 'Bot']]]);
+
+        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+    }
+
     // A login can pass from a deleted App to a new one, so only the account id ties the push to the author.
     public function testAnAppIsNotTrustedWhenItsHeadWasPushedByAnotherAccountOfTheSameLogin(): void
     {

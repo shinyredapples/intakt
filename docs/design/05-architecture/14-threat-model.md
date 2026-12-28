@@ -596,7 +596,9 @@ Booting a pull request head runs its code, so it runs in a job container, never 
 
 GitHub answers the collaborator permission of an App's bot account with `none` even when its installation can write, so that read never shows an App's access. The proof is the repository's activity for the head's branch (`GET /repos/{owner}/{repo}/activity?ref=refs/heads/<branch>`, the newest 100 entries), and it has two parts.
 
-First, one entry must be a push, force push or branch creation by the author's own account id, not only its login. GitHub accepts a push to a branch of the repository only from an account that can write its contents, so this is the author's own write. An App that cannot write may still open a pull request for a branch a writer pushed, and that writer never vouches for the App's text.
+First, the newest entry that set the branch to the head, or an older one, must be a push, force push or branch creation by the author's own account id, not only its login. The author's first push after that head does not count for it, because the branch can move between the read of the pull request and the read of its activity.
+
+GitHub accepts a push to a branch of the repository only from an account that can write its contents, so this is the author's own write. An App that cannot write may still open a pull request for a branch a writer pushed, and that writer never vouches for the App's text.
 
 Second, the newest entry that set the branch to the head must be such a push too, by one of three: the author itself, a person whose label or comment would steer (write access, asked on each check), or another App.
 

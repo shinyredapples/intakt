@@ -110,7 +110,7 @@ Also `FailingMainsTest`, `BootKeyTest`, `BootRecordTest` and, for the two column
 
 1. it asks `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted()` for the change at that head (issue #1975, decision 1), because booting runs the head's code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)).
 
-   It is not trusted for a person GitHub's steering check calls `NonWriter` or `ForeignBot`, an App that never pushed to the branch itself or whose head was pushed by neither itself, a person with write access nor another App (#4967, #5102, #6210), any other author type, a head in a fork (even deleted), or a check that fails or cannot answer, which the contract answers `false`.
+   It is not trusted for a person GitHub's steering check calls `NonWriter` or `ForeignBot`, an App that had not pushed to the branch itself when the head arrived or whose head was pushed by neither itself, a person with write access nor another App (#4967, #5102, #6210), any other author type, a head in a fork (even deleted), or a check that fails or cannot answer, which the contract answers `false`.
 
    A check that throws anyway counts as untrusted too and logs the warning `The pull request author counts as untrusted, because the trust check failed.` For an untrusted author the gate boots nothing, neither main nor the head, appends `head_boot_skipped` (project, change, head and `cause` `boot_skipped_untrusted_author`, `BootGate::UNTRUSTED_AUTHOR`) through `WatcherLedger::headBootSkipped()`, and answers the green decision unchanged.
 

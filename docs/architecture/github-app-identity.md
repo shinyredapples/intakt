@@ -66,7 +66,9 @@ When the answer's `head.sha` is not the admitted head (the branch moved after th
 
 Otherwise the activity must show two things. A push here is an entry whose `activity_type` is `push`, `force_push` or `branch_creation`.
 
-1. **The author pushed to the branch.** Any entry of the page is a push whose `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over). GitHub accepts a push to a branch of the base repository only from an account that can write its contents, so this shows the author's own write access, not another writer's.
+1. **The author pushed to the branch, with the head or before it.** The newest entry whose `after` is the head, or an older entry of the page, is a push whose `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over). A newer entry never counts: the branch can move between the two reads, and an App's first push after the head says nothing about that head.
+
+   GitHub accepts a push to a branch of the base repository only from an account that can write its contents, so this shows the author's own write access, not another writer's.
 2. **A trusted account pushed the head** (#6210). The newest entry whose `after` is the head is a push by the author itself, by a `User` for whom `SteeringTrustCheck::check()` steers, or by any other `Bot`.
 
 `actor.type` tells a person from an App, never the login. Another App is trusted without a permission read, because GitHub reports `none` for it and its push into the base repository already shows its write access.
@@ -75,7 +77,7 @@ Only the newest entry for the head decides, so when a person without write acces
 
 Untrusted without a warning:
 
-- no push by the author, or no entry for the head, in the newest 100 (one older than that, or one GitHub has not listed yet);
+- no push by the author up to the head, or no entry for the head, in the newest 100 (one older than that, or one GitHub has not listed yet);
 - a head pushed by a person without write access, a deleted account (`actor` null) or an account of any other type;
 - a head that arrived by `pr_merge` or `merge_queue_merge`, whoever merged.
 

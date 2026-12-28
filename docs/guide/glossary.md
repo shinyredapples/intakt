@@ -12,7 +12,7 @@ The words used across Intakt's guides and dashboard, in plain terms. Each entry 
 | **Back-off** | a short wait after a failure before trying again | [engine room](the-engine-room.md#budgets-windows-and-pace) |
 | **Blocker** | a pull request that repairs a check failing on main. The Security engineer owns one fixing a security advisory (planned); the Maintainer watches all of them for stalls | [journey](the-journey-of-a-task.md#when-things-go-wrong) |
 | **Blocking reviewer** | a reviewer that must approve before a merge | [how it works](how-intakt-works.md#which-reviewers-look-at-a-change) |
-| **Boot check** | starting the changed application to see it runs, only for a pull request from the project's own repository by a writer, or an App when it and the newest pusher can write there; others are reviewed without starting it | [journey](the-journey-of-a-task.md#3-checking) |
+| **Boot check** | starting the changed application to see it runs, only for a pull request from the project's own repository by a person who can write there now, or by an App that has pushed to its branch, when such a person, that App or another App pushed the newest commit; others are reviewed without starting it | [journey](the-journey-of-a-task.md#3-checking) |
 | **Briefing** | the short summary of project memory every job starts with | [project memory](project-memory.md) |
 | **Build slot** | a bench where one Developer works on one task | [engine room](the-engine-room.md#lanes-and-slots-the-workbenches) |
 | **Bundle** | the sealed package of commits a Developer hands back | [journey](the-journey-of-a-task.md#2-building) |

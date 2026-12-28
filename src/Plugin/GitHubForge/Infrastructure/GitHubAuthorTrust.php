@@ -116,7 +116,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         return $sha === $admitted->hash ? ['ref' => $ref, 'sha' => $sha] : null;
     }
 
-    // GitHub answers the collaborator permission of an App's bot account with `none` whatever its installation may write, so the App's write access is read from the branch's activity (#5102): a push by the author's own account id shows that the author can write, because an App that cannot may still open a pull request of a branch somebody else pushed, and the newest entry that set the branch to this head names the account that must be trusted for it (#6210).
+    // GitHub answers the collaborator permission of an App's bot account with `none` whatever its installation may write, so the App's write access is read from the branch's activity (#5102): a push by the author's own account id, of this head or before it, shows that the author can write, because an App that cannot may still open a pull request of a branch somebody else pushed, and the newest entry that set the branch to this head names the account that must be trusted for it (#6210).
     /**
      * @param array{ref: string, sha: string}|null $head
      */
@@ -129,13 +129,22 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         $query = http_build_query(['ref' => 'refs/heads/'.$head['ref'], 'direction' => 'desc', 'per_page' => 100]);
         $activities = $this->activitiesIn($this->github->ofInstallation($pull->repositoryPath().'/activity?'.$query, $this->tokens->current()->value));
 
-        if (!array_any($activities, static fn (array $activity): bool => in_array($activity['type'], self::PUSHES, true) && $author === ($activity['actor']['id'] ?? null))) {
+        $newest = array_find_key($activities, static fn (array $activity): bool => $head['sha'] === $activity['after']);
+
+        if (null === $newest) {
             return false;
         }
 
-        $arrival = array_find($activities, static fn (array $activity): bool => $head['sha'] === $activity['after']);
+        // Newer entries are left out, because the branch can move after the pull request was read, and the author's first push after this head does not show that it could write when the head arrived.
+        $untilHead = array_slice($activities, $newest);
 
-        if (null === $arrival || null === $arrival['actor'] || !in_array($arrival['type'], self::PUSHES, true)) {
+        if (!array_any($untilHead, static fn (array $activity): bool => in_array($activity['type'], self::PUSHES, true) && $author === ($activity['actor']['id'] ?? null))) {
+            return false;
+        }
+
+        $arrival = $activities[$newest];
+
+        if (null === $arrival['actor'] || !in_array($arrival['type'], self::PUSHES, true)) {
             return false;
         }
 
