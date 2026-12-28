@@ -56,7 +56,14 @@ final readonly class BuildCli
     {
         $signIn = $login->codex ?? throw BuildLoginNotProtected::for(Provider::Codex);
 
-        return new self($model, $host, new EgressLogin($host, $signIn->accessToken(), $signIn->accountId), Provider::Codex);
+        $sent = new EgressLogin($host, $signIn->accessToken(), $signIn->accountId);
+
+        // Refused, because the returned work is searched for the token as the login file holds it, and the gateway would send another form of it.
+        if ($sent->token() !== $signIn->accessToken()) {
+            throw BuildLoginNotProtected::for(Provider::Codex);
+        }
+
+        return new self($model, $host, $sent, Provider::Codex);
     }
 
     // Without a login too, because a build run by hand then signs in with whatever the image itself holds.
