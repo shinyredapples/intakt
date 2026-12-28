@@ -46,7 +46,7 @@ final readonly class CatchUpTaskText
         ];
     }
 
-    // Every field the reviewer filled in, because the change has merged and the reader of the task has no other copy of the review.
+    // Every field the reviewer filled in, because the change has merged and the reader of the task has no other copy of the review; not `repeat`, because a catch-up reviewer is given no earlier findings.
     /**
      * @return list<string>
      */
@@ -61,6 +61,7 @@ final readonly class CatchUpTaskText
             'Requirement' => $finding->requirement,
             'Searched for' => self::searchOf($finding->search_target),
             'Fixable by' => $finding->fixable_by->value,
+            'Regression' => $finding->regression ? 'yes' : null,
             'Gap in a gate that passed' => $finding->gate_gap ? 'yes' : null,
             'Probe' => $finding->evidence?->probe,
             'Probe output' => $finding->evidence?->output,

@@ -223,10 +223,47 @@ final class TierPlatformCodexLoginTest extends TestCase
         }
     }
 
+    public function testALookAheadCountsTheSameLoginsAsASelection(): void
+    {
+        $tiers = $this->tierPlatform();
+        $without = $this->providersThatCouldAnswer($tiers, 'substituted');
+        $this->withALogin = ['team'];
+
+        self::assertSame([['openai'], ['codex']], [$without, $this->providersThatCouldAnswer($tiers, 'substituted')]);
+    }
+
+    public function testALookAheadWhileEveryProviderIsOutGivesOnlyThoseAWaitBringsBack(): void
+    {
+        $this->cooldowns->coolDown(new Account(Provider::OpenAi, Account::DEFAULT), 30);
+        $tiers = $this->tierPlatform();
+        $withoutALogin = $this->providersThatCouldAnswer($tiers, 'substituted');
+
+        $this->withALogin = ['default'];
+        $this->cooldowns->coolDown($this->codex('default'), 60);
+
+        self::assertSame([['openai'], ['codex', 'openai']], [$withoutALogin, $this->providersThatCouldAnswer($tiers, 'substituted')]);
+    }
+
+    public function testALookAheadOnATierWithoutSubstitutesGivesItsOwnModelAlsoWhileItIsOut(): void
+    {
+        $this->withALogin = ['default'];
+        $this->cooldowns->coolDown($this->codex('default'), 60);
+
+        self::assertSame(['codex'], $this->providersThatCouldAnswer($this->tierPlatform(), 'alone'));
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-11-02 12:00:00', 'UTC');
         $this->cooldowns = new AccountWindowsOnAClock($this->clock, ['codex' => ['default', 'team'], 'openai' => [Account::DEFAULT]]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function providersThatCouldAnswer(TierPlatform $tiers, string $project): array
+    {
+        return array_map(static fn (ResolvedModel $model): string => $model->provider->value, $tiers->couldAnswer($project, Tier::Strong));
     }
 
     private function codex(string $name): Account
