@@ -151,7 +151,7 @@ final readonly class RunBuildJob
     #[NoDiscard]
     public function run(BuildJob $job): BuildJobOutcome
     {
-        return $this->ran($job)->ofJobHolding($job->login);
+        return $this->ran($job)->of($job);
     }
 
     // For a caller that picks a login, because a tier on another provider starts no job.

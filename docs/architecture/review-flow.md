@@ -1383,7 +1383,7 @@ A later review that ended without a judgment (it failed for good or passed its w
 
 The head stays `InReview` while any later round of the change can still be judged, when it was neither asked about nor answered, and when that round was published as `success` or `failure`, the published withdrawal of the review the owner was asked about included. `ofRound()` still takes the newest round's id.
 
-It also stays `InReview` once a later round without a judgment has a publication of its own. Only a withdrawal gives it one (the head did not boot, for example), and the pull request then shows that `failure`, not the wait.
+It also stays `InReview` once a later round without a judgment has a publication of its own. Only a withdrawal gives it one (the head did not boot, for example), and the pull request then shows that `failure`, not the wait. Until the forge takes that withdrawal, the asked round goes on giving the status, also when a still later failed review already wrote its `error`.
 
 For this and the other two reads at the listed head (parked questions and owner findings, below), a listing at the merge of main the change's landing turn recorded counts as the approved head, so the status holds while it lands ([Merge](merge.md#the-landing-step)). Once that turn ends without landing, the merge is a replacement head.
 

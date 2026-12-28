@@ -1941,7 +1941,17 @@ Intakt sends it with every call of a reviewer or the Code reviewers' verdict ste
 
 When a provider stops a reviewer's answer at the limit, Intakt runs that reviewer once more with twice the limit (twice the default above when the tier sets none). When the answer is stopped again, the reviewer ends `failed`, and its `reviewer_failed` event names `MaxOutputTokensException`. Each of the two calls has its own usage row. The verdict step is not run again.
 
-**Listing the team.** `php bin/console intakt:team` prints each account once, one line each: its key (`provider.account`), its state (`ready`, `cooling-down`, `rejected` or `no-key`) and the roles it serves, or `no role`. An account serves **Developer** when a project's build routing can pick its provider: for the default tier, for the strong tier that a sensitive path, a confirmed escalation or a setback routes to, and for each tier a `model:` label can name. A tier the project maps no model to adds no role, and the project's other tiers keep theirs. It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` is marked `(the build runtime cannot run it)`, because the build runs on the Claude Code CLI alone. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts. After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end. After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`. The ledger keeps each hand-off as an `account_handed_off` event. Today only a model call that moves off its picked account because of a limit records one, so the cause shown is `limit`. It prints the providers its routing or panel picks, and nothing from a provider key.
+**Listing the team.** `php bin/console intakt:team` prints each account once, one line each: its key (`provider.account`), its state (`ready`, `cooling-down`, `rejected` or `no-key`) and the roles it serves, or `no role`.
+
+An account serves **Developer** when a project's build routing can pick its provider: for the default tier, for the strong tier that a sensitive path, a confirmed escalation or a setback routes to, and for each tier a `model:` label can name. A tier the project maps no model to adds no role, and the project's other tiers keep theirs.
+
+It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` is marked `(the build runtime cannot run it)`, because the build runs on the Claude Code CLI alone. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
+
+After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
+
+After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
+
+The ledger keeps each hand-off as an `account_handed_off` event. Today a model call that moves off its picked account because of a limit records one, and so does a [build](#a-build-at-a-limit), so the cause shown is `limit`. It prints the providers its routing or panel picks, and nothing from a provider key.
 
 ### A reviewer on a Claude subscription
 
@@ -2616,11 +2626,17 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
-A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you, as long as the review you were asked about has not been withdrawn. If it was withdrawn, or if a reviewer of the later review asked for changes, the status is `error` with "Intakt could not review this head."
+A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
+
+The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you.
 
 A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it.
 
-Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
+The project's quorum must be met, and no reviewer may ask for changes. When the quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
+
+A reviewer that gave no verdict, for example because its AI vendor rejected your key, approves nothing. When the quorum is met without it, you are asked and the head waits for you, however long that takes. When it is not met and no reviewer asks for changes, you are not asked, and the status is `error` with "Intakt could not review this head."
+
+When a review approves the head on a split vote, possible from the second reviewed head on (see [Reading a verdict](#reading-a-verdict)), the reviewer that asked for changes counts as approving, so it does not hold the request and you are asked, even while its P2 findings are still open.
 
 You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
 
@@ -3636,7 +3652,13 @@ retention:
     conversation_days: 30
 ```
 
-`conversation_days` is a whole number of days from 1 to 36500 (default 30) or `forever`, which deletes nothing. A task that runs every ten minutes deletes each conversation whose last message is older than that. A conversation of a review round that is still open (collecting verdicts, or complete and waiting for its judging) is kept whatever its age, and so is every conversation started after the oldest open round began, which covers an earlier attempt of a retried reviewer. A round stays open only until the upper wait of its panel (one hour for each reviewer plus one for the judge) runs out, when the review ends it as `no outcome in time`, so a round left behind by a crashed worker keeps nothing for longer than that. A round whose judging failed for good counts as finished at once, so its conversations expire. The task runs in the scheduler worker: the container starts it, and on an install from a clone run `php bin/console messenger:consume scheduler_retention`. Only conversations are deleted: the ledger, which records what happened, is never touched. Developer conversations will follow the same setting once they are stored. A value that is not a whole number from 1 to 36500 or `forever` stops the application at start with a message naming the key.
+`conversation_days` is a whole number of days from 1 to 36500 (default 30) or `forever`, which deletes nothing. A task that runs every ten minutes deletes each conversation whose last message is older than that. What a Developer said before a [usage limit](#a-build-at-a-limit) stopped it follows the same setting.
+
+A conversation of a review round that is still open (collecting verdicts, or complete and waiting for its judging) is kept whatever its age, and so is every conversation started after the oldest open round began, which covers an earlier attempt of a retried reviewer.
+
+A round stays open only until the upper wait of its panel (one hour for each reviewer plus one for the judge) runs out, when the review ends it as `no outcome in time`, so a round left behind by a crashed worker keeps nothing for longer than that. A round whose judging failed for good counts as finished at once, so its conversations expire.
+
+The task runs in the scheduler worker: the container starts it, and on an install from a clone run `php bin/console messenger:consume scheduler_retention`. Only conversations are deleted: the ledger, which records what happened, is never touched. A value that is not a whole number from 1 to 36500 or `forever` stops the application at start with a message naming the key.
 
 Besides conversations, the same task deletes the session files that Claude Code and Codex save for a review round's reviewer so it can resume after a network outage (under `var/claude-code*/.claude/projects/` and `var/codex/homes/*/sessions/`), once they last changed longer ago than `conversation_days`. A resume after a longer wait starts the review over.
 
@@ -3991,7 +4013,11 @@ A question that breaks the question rule fails the step. So does one that holds 
 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
-When the account the build ran on reached its usage limit before the Developer finished, the step fails with `the build stopped at a usage limit of the account it ran on`. Nothing of that build is pushed. Carrying it on with another account is planned.
+<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
+
+The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost.
+
+With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
 
@@ -4438,6 +4464,8 @@ Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building
 The push signs every new commit with Intakt's own SSH key (the file `/app/var/data/keys/signing_key`, on the volume you mount at `/app/var/data`, which `ssh-keygen` from OpenSSH reads; a build never sees it; it must be an ed25519 key, any other type stops the push) and checks that every commit of the branch carries a signature of that key alone, so a commit signed by another key, or not signed, stops the push.
 
 Before anything is pushed, main is merged into the branch in the repository's object store only; a real conflict pushes nothing. `intakt:build:task` records the push as failed with the number of conflicting files (never their names, which the Developer chose) and ends the run; it does not send the branch back to the Developer yet.
+
+Unfinished work that a [usage limit](#a-build-at-a-limit) stopped is pushed also when it conflicts with main, so none of its commits is lost.
 
 The push and the pull request go only against the remote's current default branch: when the remote names another default branch than the mirror's main (or none), nothing is pushed and the push fails with `the remote's default branch is not the main of the repository ...`. Run `intakt:mirror:update`, or the build again, which updates the mirror first.
 

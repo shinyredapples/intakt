@@ -273,7 +273,7 @@ final readonly class ReworkPullRequestCommand
 
         // After the failed step's line, because that line stays true: the build job made no commit.
         try {
-            $this->holds->hold(new ReworkRequest($input->project, $input->number), $assembled->sentBack, $outcome->hold);
+            $this->holds->hold(new ReworkRequest($input->project, $input->number), $outcome->pullRequestHead ?? $assembled->sentBack, $outcome->hold);
         } catch (HoldNotRecorded $failure) {
             $io->writeln('rework not held: '.OutputFormatter::escape($failure->getMessage()));
 

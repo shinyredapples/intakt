@@ -1,0 +1,434 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
+
+use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Git\Contract\HardenedGit;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ListProtectedChanges;
+use Intakt\Core\Git\UseCase\ListProtectedChanges\ProtectedHeadsOfMirrors;
+use Intakt\Core\Lanes\Contract\PushedHeadSizing;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\PublishHandedOverChange;
+use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
+use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
+use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
+use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
+use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
+use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Domain\StartedRound;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\FindChangedPullRequests;
+use Intakt\Core\Watcher\UseCase\FindChangedPullRequests\SeenListings;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\OwnerApprovedHeads;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\StartedRounds;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\CommitId;
+use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubPullRequestBranches;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubWatchReads;
+use Intakt\Plugin\Vendor\Contract\ProviderRejectedTheKey;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
+use Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot\BuildOnASlot;
+use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
+use Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests\StandingQueryBus;
+use Intakt\Tests\Plugin\GitHubForge\AppKey;
+use Intakt\Tests\Plugin\GitHubForge\RecordedOwnerDecisions;
+use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
+use Intakt\Tests\Support\CompiledContainers;
+use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\PinnableClock;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\Group;
+use Psr\Log\NullLogger;
+use RuntimeException;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
+use Symfony\Component\Console\Tester\ApplicationTester;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Messenger\Stamp\ReceivedStamp;
+use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
+
+// On the tables the migrations build, with the container's watcher, publisher and GitHub adapters over recorded answers and the protected paths read from a real mirror, because tests of the single parts cannot prove that they meet on an install.
+#[Group('persistence')]
+#[CoversClass(OwnerAsks::class)]
+#[CoversClass(FinalAskReadiness::class)]
+#[CoversClass(PublishVerdictHandler::class)]
+#[CoversClass(RecoverVerdictPublication::class)]
+#[CoversClass(WatchPullRequestsHandler::class)]
+#[CoversClass(OwnerApprovedHeads::class)]
+final class FinalAskOnMigratedInstallTest extends KernelTestCase
+{
+    use BuildOnASlot;
+
+    private const string PROJECTS = "projects:\n    alpha:\n        watch: { repository: /nowhere/widget, base: main, task: Review the pull request., github: acme/widget }\n";
+    private const string START = '2026-11-25T10:00:00+00:00';
+    private const string DEFERRED = 'pending: Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
+    private const string WAITS = 'pending: Intakt approves this head; it touches protected paths and waits for the owner.';
+    private const string BOT_WAITS = 'pending: Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
+
+    /** @var array<mixed> */
+    private array $savedServer = [];
+
+    /** @var array<mixed> */
+    private array $savedEnv = [];
+
+    private CompiledContainers $containers;
+
+    private string $install = '';
+
+    private MergeScenario $scenario;
+
+    private RoundFixture $fixture;
+
+    private PinnableClock $clock;
+
+    private RecordedHandedOverPull $pull;
+
+    private string $head = '';
+
+    public function testAProtectedHeadIsAskedAboutOnceItIsReadyAndHoldsNoBuildSlotWhileItWaits(): void
+    {
+        $slots = self::getContainer()->get(BuildSlots::class);
+        $builds = new QueuedBuilds($this->entities()->getConnection());
+        $build = $this->claimTheSlot($builds);
+        $slot = static fn (): string => null === $slots->holding('alpha', 7) && $slots->isFree(1) ? 'slot free' : 'slot held';
+        $steps = ['building' => [$slot(), ...$this->shown()]];
+        $this->endTheBuild($build, $builds);
+
+        $this->openPullOf('bin/check');
+        $this->pull->ciConclusion = null;
+        $this->reviewed(new VerdictPerRole());
+        $this->passAt('+0 minutes');
+        $steps['approved, CI running'] = [$slot(), ...$this->shown()];
+        $this->pull->ciConclusion = 'success';
+        $this->pull->mergeable = false;
+        $this->passAt('+5 minutes');
+        $steps['CI green, conflict with main'] = [$slot(), ...$this->shown()];
+        $this->pull->mergeable = true;
+        $this->passAt('+10 minutes');
+        $steps['ready'] = [$slot(), ...$this->shown()];
+        $this->passAt('+15 minutes');
+        $this->passAt('+7 days');
+        $steps['a week later'] = [$slot(), ...$this->shown()];
+
+        self::assertSame([
+            'building' => ['slot held', 0, []],
+            'approved, CI running' => ['slot free', 0, []],
+            'CI green, conflict with main' => ['slot free', 0, []],
+            'ready' => ['slot free', 1, ['owner_asked protected_paths']],
+            'a week later' => ['slot free', 1, ['owner_asked protected_paths']],
+        ], $steps);
+        self::assertSame([self::DEFERRED, self::WAITS], $this->statuses());
+        self::assertSame(['status:waiting-on-you'], $this->pull->conversation->labels);
+        self::assertStringContainsString('- <code>bin/check</code>', implode("\n", $this->pull->conversation->comments));
+    }
+
+    // Delivered twice, because Messenger hands a message out again when its worker stopped before it acknowledged it.
+    public function testAPublicationDeliveredAgainAsksNoSecondTime(): void
+    {
+        $this->openPullOf('bin/check');
+        $roundId = $this->reviewed(new VerdictPerRole());
+        $this->passAt('+0 minutes');
+        $before = $this->shown();
+
+        $this->deliver(new PublishVerdict($roundId));
+
+        self::assertSame([[1, ['owner_asked protected_paths']], $before], [$before, $this->shown()]);
+    }
+
+    public function testAnApprovalTheOwnerWithdrawsMakesTheHeadWaitAgainWithoutASecondRequest(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->reviewed(new VerdictPerRole());
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z');
+        $this->passAt('+10 minutes');
+        $approved = $this->pull->conversation->labels;
+
+        // The same review, because GitHub keeps a dismissed one in place and only changes its state.
+        $this->pull->owner->reviews = [];
+        $this->pull->owner->reviewed('DISMISSED', '2026-11-25T10:04:00Z');
+        $this->passAt('+20 minutes');
+        $withdrawn = $this->pull->conversation->labels;
+        $this->reviewed(new VerdictPerRole());
+        $this->passAt('+30 minutes');
+        $this->passAt('+7 days');
+
+        self::assertSame([['status:in-review'], ['status:waiting-on-you'], ['status:waiting-on-you']], [$approved, $withdrawn, $this->pull->conversation->labels]);
+        self::assertSame([1, ['owner_asked protected_paths', 'owner_approved_head', 'owner_approvals_voided']], $this->shown());
+    }
+
+    /**
+     * @return iterable<string, array{string, string, string}>
+     */
+    public static function headsOfADependencyBot(): iterable
+    {
+        yield 'without protected paths' => ['composer.lock', 'dependency_bot', self::BOT_WAITS];
+        yield 'with a protected path' => ['bin/check', 'protected_paths', self::WAITS];
+    }
+
+    // Handed over by the line alone, because a dependency bot's pull request is not taken in yet (T97) and only its request at the end is built.
+    #[DataProvider('headsOfADependencyBot')]
+    public function testADependencyBotsHeadIsAskedAboutOnceAtTheEndWhateverItTouches(string $path, string $cause, string $waits): void
+    {
+        $this->openPullOf($path);
+        $this->pull->author = RecordedTrust::FOREIGN_BOT;
+        new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt('alpha', $this->listed());
+        $this->pull->mergeable = false;
+        $this->reviewed(new VerdictPerRole());
+        $this->passAt('+0 minutes');
+        $before = $this->shown();
+        $this->pull->mergeable = true;
+        $this->passAt('+5 minutes');
+        $this->passAt('+7 days');
+
+        self::assertSame([[0, []], [1, ['owner_asked '.$cause]]], [$before, $this->shown()]);
+        self::assertSame([self::DEFERRED, $waits], $this->statuses());
+    }
+
+    public function testAnOrdinaryHeadNeverWaitsForTheOwner(): void
+    {
+        $this->openPullOf('src/Thing.php');
+        $this->pull->mergeable = false;
+        $this->reviewed(new VerdictPerRole());
+
+        $this->passAt('+0 minutes');
+        $conflicting = [$this->shown(), $this->statuses()];
+        $this->pull->mergeable = true;
+        $this->passAt('+5 minutes');
+        $this->passAt('+7 days');
+
+        $approvedAtOnce = [[0, []], ['success: Intakt approves this head.']];
+        self::assertSame([$approvedAtOnce, $approvedAtOnce], [$conflicting, [$this->shown(), $this->statuses()]]);
+    }
+
+    /**
+     * @return iterable<string, array{QuorumPolicy, array{int, list<string>}, string}>
+     */
+    public static function reviewsWithAMissingVendor(): iterable
+    {
+        yield 'the quorum is met without it' => [QuorumPolicy::Majority, [1, ['owner_asked protected_paths']], self::WAITS];
+        yield 'no quorum without it' => [QuorumPolicy::All, [0, []], 'error: Intakt could not review this head.'];
+    }
+
+    /**
+     * @param array{int, list<string>} $asked
+     */
+    #[DataProvider('reviewsWithAMissingVendor')]
+    public function testAMissingReviewerVendorLeavesTheDecisionToTheOwnerForGood(QuorumPolicy $quorum, array $asked, string $status): void
+    {
+        $this->openPullOf('bin/check');
+        $this->reviewed(new VerdictPerRole(failures: ['Look at part 3.' => new ProviderRejectedTheKey(new RuntimeException('401'))]), $quorum);
+
+        $this->passAt('+0 minutes');
+        $soon = $this->shown();
+        $this->passAt('+30 days');
+
+        self::assertSame([$asked, $asked, [$status]], [$soon, $this->shown(), array_values(array_unique($this->statuses()))]);
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        self::compiledContainers()->remove();
+        parent::tearDownAfterClass();
+    }
+
+    protected function setUp(): void
+    {
+        $this->savedServer = $_SERVER;
+        $this->savedEnv = $_ENV;
+        $this->locks = new LockFactory(new InMemoryStore());
+        $this->install = sys_get_temp_dir().'/intakt-final-ask-'.bin2hex(random_bytes(6));
+        new Filesystem()->dumpFile($this->install.'/intakt.yaml', self::PROJECTS);
+        $settings = [
+            'INTAKT_CONFIG' => $this->install.'/intakt.yaml',
+            'WATCHER_RECORDING' => $this->install.'/recording.json',
+            'GITHUB_APP_ID' => '12345',
+            'GITHUB_APP_INSTALLATION_ID' => '678',
+            'GITHUB_APP_PERMISSIONS' => 'contents:write,pull_requests:write,workflows:write',
+            'GITHUB_APP_REPOSITORIES' => 'acme/widget,acme/gadget',
+            'GITHUB_OWNER_LOGIN' => RecordedOwnerDecisions::OWNER,
+            'GITHUB_APP_PRIVATE_KEY' => AppKey::generate()->private,
+        ];
+        foreach ($settings as $name => $value) {
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
+
+        self::ensureKernelShutdown();
+        $this->containers = self::compiledContainers();
+        // Keyed by the project file's text alone, because its path changes per test and the container is built from the text.
+        $this->containers->useFor([self::PROJECTS]);
+        self::bootKernel();
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(PinnableClock::class, $clock);
+        $clock->pinAt(self::START);
+        $this->clock = $clock;
+        $this->scenario = new MergeScenario();
+        $this->answerFromRecordings();
+        // Before the migrations, because the fixture empties the database into the schema of the mapping.
+        $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
+        $this->fixture->clock->modify(self::START);
+        $this->migrateAnEmptyDatabase();
+    }
+
+    protected function tearDown(): void
+    {
+        $this->scenario->remove();
+        self::ensureKernelShutdown();
+        $_SERVER = $this->savedServer;
+        $_ENV = $this->savedEnv;
+        $this->containers->restoreTheSharedCache();
+        new Filesystem()->remove($this->install);
+        parent::tearDown();
+    }
+
+    private function entities(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
+    // The requests on the pull request and the owner's lines of the ledger, the two places a second request would show.
+    /**
+     * @return array{int, list<string>}
+     */
+    private function shown(): array
+    {
+        $comments = isset($this->pull) ? $this->pull->conversation->comments : [];
+        $lines = $this->fixture->ledger()->readOfKinds(LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerApprovalsVoided);
+
+        return [
+            count(array_filter($comments, static fn (string $comment): bool => str_starts_with($comment, '**Waiting for the owner**'))),
+            array_map(static fn (RecordedEvent $line): string => rtrim($line->event->kind->value.' '.PayloadFields::of($line)->text('cause')), iterator_to_array($lines, false)),
+        ];
+    }
+
+    private function openPullOf(string $path): void
+    {
+        $this->head = $this->scenario->branch('intakt/task', $path, "changed\n");
+        $this->scenario->fetchIntoTheMirror('intakt/task');
+        $this->pull = new RecordedHandedOverPull(new RecordedTrust($this->clock), $this->head);
+        $container = self::getContainer();
+        // The head's own terms scripted as unchanged, because the project names no work tree to read them from and a changed task would withdraw the review.
+        $container->set(StaleVerdicts::class, new StaleVerdicts(new StandingQueryBus($this->fixture->identityFor(RoundFixture::TASK, $this->head), $this->entities()), $container->get('command.bus'), $container->get(StartedRounds::class), $container->get(WatcherLedger::class), $container->get(OpenFindingsWrites::class)));
+    }
+
+    // The watcher's own start of the round recorded with it, because a head without one would get a second review once its CI is green.
+    private function reviewed(VerdictPerRole $vendor, ?QuorumPolicy $quorum = null): string
+    {
+        [$sent, $judged] = [count($this->fixture->bus->messages), count($this->fixture->judgings())];
+        $roundId = $quorum instanceof QuorumPolicy ? $this->fixture->startAtHeadUnder(RecordedHandedOverPull::ADDRESS, $this->head, $quorum) : $this->fixture->startAtHead(RecordedHandedOverPull::ADDRESS, $this->head);
+        if (0 === $this->entities()->getRepository(StartedRound::class)->count([])) {
+            $this->entities()->persist(new StartedRound('alpha', $this->listed(), $roundId));
+            $this->entities()->flush();
+        }
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+        foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
+            $this->fixture->judge($vendor)($judging);
+        }
+
+        return $roundId;
+    }
+
+    // A worker's turn, the watcher's pass and another turn, because the pass only queues what the worker publishes.
+    private function passAt(string $later): void
+    {
+        $now = new MockClock(self::START)->now()->modify($later);
+        $this->clock->pinAt($now->format(DATE_ATOM));
+        // Moved each time, because GitHub moves it with each comment, review and label, and the watcher reads the owner's decision only then.
+        $this->pull->updatedAt = $now->modify('-1 minute');
+        new Filesystem()->dumpFile($this->install.'/recording.json', json_encode(['pulls' => [], 'workflow_runs' => [$this->pull->run()]], JSON_THROW_ON_ERROR));
+
+        $this->work();
+        self::getContainer()->get(WatchPullRequestsHandler::class)(new WatchPullRequests('alpha'));
+        $this->work();
+    }
+
+    private function work(): void
+    {
+        $queue = self::getContainer()->get('messenger.transport.async');
+        self::assertInstanceOf(InMemoryTransport::class, $queue);
+
+        while ([] !== $waiting = [...$queue->get()]) {
+            foreach ($waiting as $envelope) {
+                $queue->ack($envelope);
+                $message = $envelope->getMessage();
+                if ($message instanceof PublishVerdict || $message instanceof PublishHandedOverChange) {
+                    $this->deliver($message);
+                }
+            }
+        }
+    }
+
+    // Marked as received, because the bus would only queue the message again.
+    private function deliver(PublishVerdict|PublishHandedOverChange $message): void
+    {
+        self::getContainer()->get('command.bus')->dispatch($message, [new ReceivedStamp('async')]);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function statuses(): array
+    {
+        return array_map(static fn (array $status): string => $status['state'].': '.$status['description'], $this->pull->statuses);
+    }
+
+    private function listed(): OpenChange
+    {
+        return new OpenChange(new ChangeId(RecordedHandedOverPull::ADDRESS), new CommitId($this->head), $this->pull->updatedAt);
+    }
+
+    private static function compiledContainers(): CompiledContainers
+    {
+        return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'final-ask');
+    }
+
+    // GitHub's own adapters in place of the recordings the test environment lists heads and reads CI from, as an install wires them; before anything else is read, because a service the container already made cannot be replaced.
+    private function answerFromRecordings(): void
+    {
+        $container = self::getContainer();
+        $github = new MockHttpClient(fn (string $method, string $url, array $options) => $this->pull->answer($method, $url, $options), 'https://api.github.com');
+        $container->set('http_client', $github);
+        $container->set('github.client', $github);
+        $container->set(PushedHeadSizing::class, new WithinTheSizeLimit());
+        $container->set(ProtectedHeadsOfMirrors::class, new ProtectedHeadsOfMirrors(new ListProtectedChanges(new ChangedPaths(new HardenedGit())), $this->scenario->mirrors(), ['alpha' => ['bin/check']]));
+        $reads = $container->get(GitHubWatchReads::class);
+        $container->set(FindChangedPullRequests::class, new FindChangedPullRequests($reads, $container->get(SeenListings::class), new NullLogger()));
+        $container->set(FinalAskReadiness::class, new FinalAskReadiness($container->get(LaterRounds::class), $reads, $container->get(GitHubPullRequestBranches::class), new NullLogger()));
+    }
+
+    private function migrateAnEmptyDatabase(): void
+    {
+        EmptyDatabase::in(self::getContainer());
+        $application = new Application(self::$kernel ?? self::fail('The kernel is booted before the migrations.'));
+        $application->setAutoExit(false);
+        $console = new ApplicationTester($application);
+        $console->run(['command' => 'doctrine:migrations:migrate', '--no-interaction' => true]);
+        $console->assertCommandIsSuccessful($console->getDisplay());
+        // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
+        self::getContainer()->get('doctrine.dbal.default_connection')->close();
+    }
+}

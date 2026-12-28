@@ -138,7 +138,9 @@ It also returns when a later round of the change that reviewed the same head com
 
 It builds a `Plugin/Forge/Contract/PublishedVerdict` for the round's reviewed head (`ReviewRound::identity()`), carrying the round's id as its `ReviewToken`. A round whose `ReviewRound::replayMark()` is `Replay` is `Error` with the description `Intakt does not count a replay as a review of this head.` and no comment. That comes before any vote is read and before the withdrawal of a stale round, so a replay round marked stale keeps that `Error`.
 
-A round not in the `judged` state (only a verdict step that failed for good publishes one) and a `blocked` decision are `Error` with the description `Intakt could not review this head.` and no verdict comment, because the comment's verdict is only `approve` or `changes`. On a head the owner was already asked about, the first kind is not written unless a reviewer asked for changes or the review the owner was asked about has been withdrawn ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+A round not in the `judged` state (only a verdict step that failed for good publishes one) and a `blocked` decision are `Error` with the description `Intakt could not review this head.` and no verdict comment, because the comment's verdict is only `approve` or `changes`.
+
+On a head the owner was already asked about, the first kind is written only when one of its reviewers asked for changes, or when the head's newest published review or a review after it is marked stale, whether or not that withdrawal is published ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 When every vote is `blocked`, that `Error` carries one comment from `LoopReviewComment::blockedTextOf()` with no `json` block: the heading, `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason (`StoredVerdicts::reasonOf()`, the words `intakt:review` prints), each redacted on its own line with `<!--` broken. A `blocked` decision beside a counted approval keeps the bare `Error`.
 

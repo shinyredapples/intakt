@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -25,6 +26,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
@@ -57,6 +59,7 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
@@ -91,6 +94,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OwnerAskText::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(LaterRounds::class)]
+#[CoversClass(CountedVotes::class)]
 #[CoversClass(HeadVerdict::class)]
 #[CoversClass(UnjudgedRounds::class)]
 #[CoversClass(PublishVerdictHandler::class)]
@@ -349,6 +353,69 @@ final class FinalAskTest extends KernelTestCase
         $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
 
         self::assertSame([self::WAITS, self::UNREVIEWED], $this->descriptions());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(self): string}>
+     */
+    public static function reviewsThatEndedUnjudged(): iterable
+    {
+        yield 'one whose judging failed for good' => [static function (self $test): string {
+            $roundId = $test->reviewedRound(new VerdictPerRole());
+            $test->failJudgingOf($roundId);
+
+            return $roundId;
+        }];
+        yield 'one that stalled' => [static function (self $test): string {
+            $roundId = $test->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+            $test->fixture->clock->sleep(3 * 3600);
+
+            return $roundId;
+        }];
+    }
+
+    // The withdrawal refused, so the asked round stays the newest published one and only the mark tells that the head was refused since.
+    /**
+     * @param Closure(self): string $endedUnjudged
+     */
+    #[DataProvider('reviewsThatEndedUnjudged')]
+    public function testAThirdReviewThatFailsAfterTheSecondOnesWithdrawalWasRefusedShowsItsError(Closure $endedUnjudged): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $endedUnjudged($this);
+        $this->markStale($second);
+        $this->refuseTheWithdrawalOf($second);
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([self::WAITS, self::WITHDRAWN, self::UNREVIEWED], $this->descriptions());
+        self::assertSame(['pending', 'failure', 'error'], $this->states());
+        // The request and the error alone, because GitHub refused the withdrawal between them.
+        self::assertCount(2, array_filter($this->github->stored, static fn (string $write): bool => str_contains($write, '/statuses/')));
+        self::assertNull($this->fixture->transactions()->stored($second)->publishedAt());
+    }
+
+    public function testAReviewThatFailsAfterANewerApprovalThanTheRefusedWithdrawalLeavesTheWaitingStatus(): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->markStale($second);
+        $this->refuseTheWithdrawalOf($second);
+        $this->publish($this->approvedRound());
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([self::WAITS, self::WITHDRAWN, self::WAITS], $this->descriptions());
+    }
+
+    public function testAReviewThatFailsAfterAWithdrawnReviewOfAnotherHeadLeavesTheWaitingStatus(): void
+    {
+        $this->publish($this->approvedRound());
+        $this->markStale($this->fixture->startAtHead(self::PULL, SampleIdentity::NEW_HEAD));
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([self::WAITS], $this->descriptions());
     }
 
     public function testALaterReviewWithAnObjectionThatFailsAfterTheRequestStillShowsItsError(): void
@@ -777,6 +844,25 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame(1, $this->askComments());
     }
 
+    // An earlier head judged first, because a split vote approves only from the second reviewed head on; the P2 cites a requirement, because a later head's new P2 would otherwise count as a P3.
+    public function testAHeadApprovedOnASplitVoteIsAskedAboutOnce(): void
+    {
+        $p2 = new Finding('N1', Severity::P2, 'src/Thing.php', 3, null, 'The total ignores the discount.', FixableBy::Developer, false, 'The task asks for the discount.', null);
+        $oneAsksForChanges = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, [$p2], [], [])->provedBy(ApprovalProof::CheckoutRead)]);
+        $this->github->pull = ['title' => 'Add the thing', 'body' => 'Adds the thing.', 'head' => ['sha' => SampleIdentity::HEAD]];
+        $this->judged($this->fixture->startAtHead(self::PULL, SampleIdentity::NEW_HEAD), $oneAsksForChanges);
+        $roundId = $this->judged($this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD), $oneAsksForChanges);
+
+        $this->publish($roundId);
+        $this->publish($roundId);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([1, [[$roundId, 'protected_paths']], ReviewStatus::WaitingOnYou], [$this->askComments(), $this->ownerAsks(), $this->shownStatus()]);
+        self::assertSame([self::WAITS, self::WAITS], $this->descriptions());
+        // The section only a split approval writes, so a plain approval cannot pass for one here.
+        self::assertStringContainsString('**Open P2 findings** (head '.substr(SampleIdentity::HEAD, 0, 12).')', json_encode($this->github->pull, JSON_THROW_ON_ERROR));
+    }
+
     protected function setUp(): void
     {
         $clock = self::getContainer()->get(ClockInterface::class);
@@ -905,6 +991,17 @@ final class FinalAskTest extends KernelTestCase
     private function markStale(string $roundId): void
     {
         $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+    }
+
+    private function refuseTheWithdrawalOf(string $roundId): void
+    {
+        $this->github->refuseOnce('/statuses/'.SampleIdentity::HEAD, 422);
+        try {
+            $this->publish($roundId);
+            self::fail('A refused withdrawal must fail the publication.');
+        } catch (ForgeWriteFailed) {
+            self::assertSame(self::WITHDRAWN, array_last($this->descriptions()));
+        }
     }
 
     // Ready only after the withdrawal was published, because a head ready before it would have been asked about already.
