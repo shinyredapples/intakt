@@ -39,3 +39,28 @@ A provider error that a platform reports through its `DeferredResult` fails over
 - **Decision:** `filed as symfony/ai#2944` (https://github.com/symfony/ai/issues/2944), filed 2026-11-14 from the owner's account as a new issue with the text of `ISSUE.md`, which names #2890 and #1953 in one line each; open, no replies on 2026-11-16.
 - **Status:** recheck #2944 for replies, and #2890 (still open at head cf789ecd0822; it does not touch this bug). Checked 2026-11-22: #2944 is open, label `Platform`, no replies; #2890 is still open (approved by a reviewer on 2026-11-21, not merged).
 - **State on 2026-12-07:** issue `symfony/ai#2944` open, no comments (GitHub REST API, #5874).
+- **State on 2026-12-28:** issue `symfony/ai#2944` closed on 2026-12-27 by `symfony/ai#3282`, merged as `6a2a7bf39ada` (read on GitHub, #6200). It replaces `FailoverPlatform` with `FailoverModelRouter` and `FailoverProvider`. The newest release is still v1.0.0-BETA1. `DeferredRateLimitFailoverTest.php` tests the removed class, so it cannot run on a release with this change.
+- **Run on the new classes (2026-12-28, `symfony/ai` `main` b4adbb89e6b4):** the two cassettes of this folder, as two Generic providers of one `Platform` with a `FailoverModelRouter`: the 429 read from the first answer moves on and the second account answers. A 429 thrown while a stream is read does not move on, not even before the first chunk.
+
+## Can the new failover replace the old one in Intakt?
+
+Measured on 2026-12-28 (#6200) in a throwaway copy: `src/platform` of `symfony/ai` `main` b4adbb89e6b4 loaded in place of the locked `symfony/ai-platform`, and the 185 tests of `AccountFailoverPlatform`, `AccountPlatform` and `TierPlatform`. Each run printed the files its classes came from.
+
+| `AccountFailoverPlatform` built on | Symfony AI | Failing tests |
+| --- | --- | --- |
+| `FailoverPlatform`, as today | v1.0.0-BETA1 | 0 of 185 |
+| `FailoverPlatform`, its old file kept | `main` | 0 of 185 |
+| `FailoverProvider` | `main` | 8 of 185 |
+| `FailoverProvider`, the provider's error replaced with a neutral one | `main` | 6 of 185 |
+| a plain loop over the free accounts | `main` | 0 of 185 |
+| a plain loop over the free accounts | v1.0.0-BETA1 | 0 of 185 |
+
+`FailoverProvider` does not fit here without changing what Intakt does:
+
+- **A key in an error:** when every provider fails, it throws the last provider's own exception. With every key rejected, the provider's text reached the caller, and it reaches a logger if one is set. `FailoverPlatform` threw `All platforms failed.` instead.
+- **Any failed read moves on:** a rejected key and an answer that cannot be converted are sent to the next account too. Intakt moves on after a limit only and reports a rejected key as `KeyRejected`.
+- **The account is unknown until the answer is read:** the metadata `AccountPlatform` sets is not on the returned result, so the answering account, its file reads and the token usage of an answer that fails to convert are lost.
+
+What stays in Intakt: the ranking, the cooldowns, the typed errors and the move after a limit read from an answer or from a stream before its first chunk, which `FailoverProvider` does not do for streams. Every variant above kept that step, and its stream test passes in all of them. What can go: `FailoverPlatform` itself. Intakt gives it a limiter that never limits and a logger that logs nothing, so only its loop is used. That loop can replace it before the upgrade, because the tests pass on both versions.
+
+The upgrade needs a replacement for the removed class. With the loop, `symfony/ai-failover-platform` and the `no_limit` limiter in `failover()` have no use there. Other breaking changes of Symfony AI 1.0 were not looked at.
