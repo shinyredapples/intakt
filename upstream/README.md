@@ -4,7 +4,7 @@ One folder per likely bug in a library Intakt uses (Symfony AI, the PHP MCP SDK,
 
 ## Found and fixed upstream
 
-Building Intakt led to 18 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 19 of the bugs below (`symfony/ai#2875` fixes two); five more, `symfony/ai#2851` (checked on GitHub on 2026-11-29), `symfony/ai#3083` and `symfony/ai#3282` (both checked 2026-12-28), `symfony/symfony#69995` (checked 2026-12-23) and `phpstan/phpstan-src` commit 9009ca679 (checked 2026-12-24), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
+Building Intakt led to 19 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 20 of the bugs below (`symfony/ai#2875` fixes two); five more, `symfony/ai#2851` (checked on GitHub on 2026-11-29), `symfony/ai#3083` and `symfony/ai#3282` (both checked 2026-12-28), `symfony/symfony#69995` (checked 2026-12-23) and `phpstan/phpstan-src` commit 9009ca679 (checked 2026-12-24), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
 
 | Project | Bug | Upstream |
 | --- | --- | --- |
@@ -26,6 +26,7 @@ Building Intakt led to 18 pull requests of this project merged upstream in Symfo
 | symfony/symfony | [Messenger, MongoDB: a stopped worker hides the rest of its fetched batch](messenger-mongodb-stopped-worker-hides-fetched-batch/) | [#69520](https://github.com/symfony/symfony/pull/69520) Intakt's, merged (8.3, not released, checked 2026-12-24) <!-- upstream-link: the index links each pull request this project sent --> |
 | symfony/symfony | [Messenger: a stopped worker hides the rest of its fetched batch](messenger-concurrency-limit-hides-fetched-message/) | `symfony/symfony#68358` Intakt's, merged (8.3, not released, checked 2026-12-28); it replaces `symfony/symfony#68307`, closed without merging |
 | symfony/symfony | [Messenger, Amazon SQS: a stopped worker hides the rest of its fetched batch](messenger-sqs-stopped-worker-hides-fetched-batch/) | `symfony/symfony#69523` Intakt's, merged (8.3, FIFO queues only, not released, checked 2026-12-28) |
+| symfony/symfony | [Messenger: a parallel worker drops the stamps of a failed dispatch](messenger-parallel-worker-drops-failure-stamps/) | `symfony/symfony#70596` Intakt's, merged (8.2, not released, checked 2026-12-28) |
 | symfony/ai | [Failover retries a failed platform](ai-failover-platform-retries-a-failed-platform/) | `symfony/ai#2890` Intakt's, merged; the class was replaced the same day by `symfony/ai#3282` (not released, checked 2026-12-28) |
 | symfony/ai | [`Provider` keeps a resolved model](ai-platform-provider-keeps-resolved-model/) | [#2851](https://github.com/symfony/ai/pull/2851) fixed upstream, merged |
 | symfony/ai | [Failover misses a deferred 429](ai-failover-platform-deferred-rate-limit/) | `symfony/ai#2944` Intakt's, reported; fixed upstream by `symfony/ai#3282`, merged (not released, checked 2026-12-28) |
@@ -39,7 +40,6 @@ Building Intakt led to 18 pull requests of this project merged upstream in Symfo
 | PHPStan | [Trait alias and visibility change in one `use`](phpstan-trait-alias-drops-visibility/) | [phpstan#16010](https://github.com/phpstan/phpstan/issues/16010) Intakt's, reported |
 | PHPStan | [Nested offset write makes a sibling key optional](phpstan-nested-offset-write-optional-key/) | [phpstan#15997](https://github.com/phpstan/phpstan/issues/15997) Intakt's, reported (fails at 2.4.1, checked 2026-12-24) <!-- upstream-link: the index links each issue this project sent --> |
 | symfony/ai | [`#[NotNull]` leaves `null` in a promoted property's type](ai-platform-not-null-promoted-property/) | [#3034](https://github.com/symfony/ai/issues/3034) already reported, fix open in [#3053](https://github.com/symfony/ai/pull/3053) |
-| symfony/symfony | [Messenger: a parallel worker drops the stamps of a failed dispatch](messenger-parallel-worker-drops-failure-stamps/) | draft, not filed (no duplicate found, checked 2026-12-22) |
 | symfony/symfony | [Messenger, Amazon SQS: `reset()` releases messages another worker holds](messenger-sqs-reset-releases-expired-messages/) | draft, not filed (no duplicate found, checked 2026-12-24) |
 | PHPStan | [Trait alias missed when the trait is named in another case](phpstan-trait-alias-qualifier-case/) | draft, not filed (no duplicate found, fails at 2.4.1, checked 2026-12-23) |
 | PHPStan | [Readonly type kept after `clone with`](phpstan-clone-with-readonly-constructor-type/) | [phpstan#14838](https://github.com/phpstan/phpstan/issues/14838) already reported |
