@@ -573,7 +573,11 @@ When `IdentityField::TaskRevision` is among the changed fields and the change is
 
 To tell its own section from an edit (#6155), the watcher asks `Plugin/Forge/Contract/OpenFindingsWrites::descriptionBefore()` with the round's id and the present description. The answer is the description Intakt found before [its write](#forge-writes), and null unless the present one matches that write byte for byte. `noteRewrittenText()` then asks for the standing again with the present title and that earlier description, and keeps the round when the task revision is unchanged.
 
-When the forge answers `OpenFindingsStillBeingWritten`, the round is neither kept nor withdrawn yet. `FailedHeads` treats it as a wait: it logs `A head waits until Intakt has published its review.`, counts no failure and moves the head's next look 60 seconds on.
+A section an earlier round of the same head wrote is Intakt's own too (#6179). It happens when a head returns after another head replaced its section: the newest round starts on that text and ends unjudged, then the earlier round [asks the owner](handed-to-intakt.md#intakts-review-counts) and writes its section again.
+
+So when the newest round's own write does not explain the text, the watcher asks `Review/Contract/EarlierRoundsOnHead(roundId)` on `query.bus`. `EarlierRoundsOnHeadHandler` answers `EarlierReviewTokens`: the tokens of the earlier rounds of the same change and head, newest first, whatever became of those rounds. Each token gets the same two checks, and the first that passes keeps the newest round. A write for another head is never asked about.
+
+When the forge answers `OpenFindingsStillBeingWritten` for any of these rounds, the newest round is neither kept nor withdrawn yet. `FailedHeads` treats it as a wait: it logs `A head waits until Intakt has published its review.`, counts no failure and moves the head's next look 60 seconds on.
 
 So a person's edit of the title, outside the section or between its markers withdraws the approval, and so does a section without a record, such as one an earlier release wrote. A person who takes the section out and so restores the reviewed text withdraws nothing. The moved-head check does not ask for the record: once the head moves, the section counts as a change of the text.
 
@@ -595,7 +599,7 @@ Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch ac
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
-`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
+`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`, and the return of a head whose earlier round writes its section again (#6179): the newest round stands and the status goes on waiting for the owner, while an edit after that write withdraws it. `EarlierRoundsOnHeadTest` covers which rounds count as earlier. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
