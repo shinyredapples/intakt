@@ -308,12 +308,22 @@ final class BootGateTest extends KernelTestCase
         $this->assertHandedBackBecause('main does not boot now, so the head was not booted again', $this->gate()->admit($this->project(), $this->green()));
     }
 
+    /**
+     * @return iterable<string, array{BootOutcome}>
+     */
+    public static function resultsAfterWhichMainBootsAgain(): iterable
+    {
+        yield 'a refused download' => [BootOutcome::failedDownload(self::REFUSED)];
+        yield 'a first timeout with an empty log' => [BootOutcome::failed(self::EMPTY_LOG_TIMEOUT)];
+    }
+
     // Asked three times, because a wait that used up a retry would leave none for the head's own refusals below.
-    public function testAnOwedRetryIsKeptAndNotCountedWhileMainsDownloadIsRefused(): void
+    #[DataProvider('resultsAfterWhichMainBootsAgain')]
+    public function testAnOwedRetryIsKeptAndNotCountedWhileMainWaitsForItsNextBoot(BootOutcome $main): void
     {
         $this->refuseTheDownloadTimes(1);
         $this->mainCommit = new CommitId(str_repeat('e', 40));
-        $this->main = BootOutcome::failedDownload(self::REFUSED);
+        $this->main = $main;
 
         $waits = [$this->bootAndRecord(120), $this->bootAndRecord(60), $this->bootAndRecord(60)];
         $whileMainWaits = [$this->headBoots, count($this->linesOf(LedgerEventKind::HeadRed))];
@@ -325,6 +335,32 @@ final class BootGateTest extends KernelTestCase
             ['2026-11-13T10:19:00+00:00', '2026-11-13T10:49:00+00:00', null],
             [$this->bootAndRecord(300), $this->bootAndRecord(600), $this->bootAndRecord(1800)],
         );
+    }
+
+    /**
+     * @return iterable<string, array{BootOutcome}>
+     */
+    public static function answersThatEndTheWaitForMain(): iterable
+    {
+        yield 'the same timeout again' => [BootOutcome::failed(self::EMPTY_LOG_TIMEOUT)];
+        yield 'a timeout with log output' => [BootOutcome::failed('no answer within 30 seconds: PHP Fatal error')];
+        yield 'a crash' => [BootOutcome::crashed('composer could not run')];
+    }
+
+    // The last second of the back-off is asked too, because only then does the hand-back come from main's second boot; the crash carries the mark of the timeout before it, which must not pass for one.
+    #[DataProvider('answersThatEndTheWaitForMain')]
+    public function testAnOwedRetryEndsWithoutABootOfTheHeadWhenMainsSecondBootFailsToo(BootOutcome $second): void
+    {
+        $this->failWithAnEmptyLogAndWait();
+        $this->mainCommit = new CommitId(str_repeat('e', 40));
+        $this->main = BootOutcome::failed(self::EMPTY_LOG_TIMEOUT);
+        $this->bootAndRecord();
+        $this->main = $second;
+
+        self::assertSame('2026-11-13T10:06:59+00:00', $this->bootAndRecord(299));
+        $this->clock->modify('+1 second');
+        $this->assertHandedBackBecause('main does not boot now, so the head was not booted again', $this->gate()->admit($this->project(), $this->green()));
+        self::assertSame([1, 3], [$this->headBoots, count($this->bootedImages(BootHarness::class))]);
     }
 
     // Red CI between makes the watcher write the kept promise again, which must name the promised time and not the next look.

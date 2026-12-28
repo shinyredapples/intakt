@@ -80,7 +80,7 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 An `urgent` task still starts while it is full, one at a time. Closed work stops counting toward the cap.
 
-Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work with failed checks, on hold, or waiting for its checks, main's refused download, a merge or *you* doesn't count, because no reviewer can move it.
+Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work with failed checks, on hold, or waiting for its checks, main to start, a merge or *you* doesn't count, because no reviewer can move it.
 
 **The in-flight limit** is a second bound, set per project. It counts the project's open pull requests, whatever they wait for, a person's too, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 

@@ -2,7 +2,7 @@
 
 ## In short
 
-The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. A pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint, records `boot_result_computed` and raises `main_boot_failed` once per failing pair. Main's crash or refused download is kept for 5 minutes only and raises no alert.
+The boot step boots one commit and answers `booted`, `failed` or `crashed`, never an exception. A pull request head boots with main's `bin/instance`, so a head that changes the harness does not certify itself. `BootResults` caches main's result per project, main commit and tool fingerprint, records `boot_result_computed` and raises `main_boot_failed` once per failing pair. Main's crash, refused download or first empty-log timeout is [kept for 5 minutes only](#a-result-kept-only-for-a-back-off) and raises no alert.
 
 `BootGate` runs before the round of a green head or of a pending head the review lane admitted by age: it boots nothing for an untrusted author (`head_boot_skipped`) and sends a head back like red CI (`head_red`) only when main boots and the head fails; anything else lets the round start. After a fresh pass of main and after a head's pass, Intakt's probe canary runs through `bin/probe`; a failure records `probes_unavailable`, and a broken probe path the alert `probe_path_broken`.
 
@@ -31,7 +31,7 @@ In `src/Core/Review/Contract/`:
 
 `BootResults::ofMain(BootKey, ChangeSource)` in `src/Core/Watcher/UseCase/WatchPullRequests/` (part 2) answers main's boot result from the table `watcher_boot_result` and boots only on a miss. `BootKey` is the project, main's commit and a tool fingerprint (a string the caller passes; nothing computes one yet), so main's result is reused while both stay the same and recomputed when either changes.
 
-On a miss it asks the query bus with `BootHarness`, stores the row of a `BootRecord` (the state, the reason, whether a download was refused, and the moment, from `ClockInterface`) and appends the ledger event `boot_result_computed` (project, main commit, tool fingerprint, state, reason).
+On a miss it asks the query bus with `BootHarness`, stores the row of a `BootRecord` (the state, the reason, whether a download was refused, whether main timed out once, and the moment, from `ClockInterface`) and appends the ledger event `boot_result_computed` (project, main commit, tool fingerprint, state, reason).
 
 A cache hit appends a line only when the board shows otherwise: `WatcherLedger::failingMainOf()` reads the project's boot lines (`readOfKindsMentioning` with the kinds `boot_result_computed` and `main_boot_failed` and the text `"project":<the JSON-encoded project>`) and applies the board's own rule to them (`FailingMains` in `src/Core/Watcher/Contract/`, which the board uses too, see [Dashboard](dashboard.md)), so a line the board passes over (a late computed `booted` line of a pair already seen) is passed over here as well.
 
@@ -39,9 +39,9 @@ A stored `booted` result while the board shows the project's banner, or a stored
 
 The read and the append run while holding a Symfony Lock named after the project (`watcher-main-boot-` and the SHA-256 of the project), so two hits that read the board at once record the change once; the lock is tried without waiting, and a hit that finds it busy appends nothing. The board then ends as if the dropped hit had come just before the holder's, and the next hit of the current main reads the board again and corrects it.
 
-Repeated hits of the same state, a stored crash and a stored refused download append nothing; a ledger that refuses the line, or a lock store that fails, is logged (`Main's stored boot result could not be recorded in the ledger.`) and the stored outcome is still answered. This line never raises a second alert: the alert stays once per pair.
+Repeated hits of the same state and a stored result [kept only for a back-off](#a-result-kept-only-for-a-back-off) append nothing; a ledger that refuses the line, or a lock store that fails, is logged (`Main's stored boot result could not be recorded in the ledger.`) and the stored outcome is still answered. This line never raises a second alert: the alert stays once per pair.
 
-A crash and a refused download are stored too, but [only for a back-off](#a-result-kept-only-for-a-back-off). When the stored result is any other `failed`, its row is stored with `alert_pending` true (migration `Version20261114120000`), and the owner alert `main_boot_failed` (the same payload without the state) is appended by the worker that claims it: one conditional update sets `alert_pending` from true to false, so of two workers only the one whose update changed the row appends it.
+Some results are stored [only for a back-off](#a-result-kept-only-for-a-back-off) and raise no alert. When the stored result is any other `failed`, its row is stored with `alert_pending` true (migration `Version20261114120000`), and the owner alert `main_boot_failed` (the same payload without the state) is appended by the worker that claims it: one conditional update sets `alert_pending` from true to false, so of two workers only the one whose update changed the row appends it.
 
 The update and the append run in one transaction on the entity manager's connection, which the ledger writes through too, so the claim and the ledger line are committed together or not at all. The worker that stored the row claims it at once; a cache hit claims it only while the row still says pending.
 
@@ -51,7 +51,7 @@ A worker that stops before the commit loses the transaction with its connection:
 
 That migration sets `alert_pending` to true on every `failed` row stored before it, because none of them has raised the alert yet, so the first ask of such a key after the upgrade appends it; a crash or a refused download raises none.
 
-Main's outcome is returned in every case. When main does not boot, a head is reviewed as if the gate were not there (`BootGate` returns the green decision), unless it is owed a [retry](#the-boot-retries).
+Main's outcome is returned in every case, inside its `BootRecord`, because only the record tells main's [first empty-log timeout](#mains-first-empty-log-timeout) from the second. When main does not boot, a head is reviewed as if the gate were not there (`BootGate` returns the green decision), unless it is owed a [retry](#the-boot-retries).
 
 The board shows the alert as a banner for the project until a `booted` result is recorded for a main commit and tool fingerprint pair the project has not booted or failed before (a late `booted` line of an older main does not clear it), or a `boot_result_computed` line marked `read_from` `store` says `booted`; a marked line that says `failed` shows the banner again with its reason.
 
@@ -63,17 +63,46 @@ The record is read through the entity manager but written with one insert on the
 
 ### A result kept only for a back-off
 
-Two results of main say nothing lasting about its commit (`BootOutcome::isTemporary()`): a crash, which is the boot step's fault, and a [refused download](#a-refused-download), which is the registry's (issue #5991). `BootRecord` lets them answer for 5 minutes (`BootRecord::BACK_OFF`, counted from the row's moment), so a broken tool or a busy registry does not run main's `composer install` for every green head.
+Three results of main say nothing lasting about its commit (`BootRecord::isTemporary()`):
+
+- a crash, which is the boot step's fault;
+- a [refused download](#a-refused-download), which is the registry's (issue #5991);
+- main's [first timeout with an empty log](#mains-first-empty-log-timeout), because one slow boot proves nothing (issue #6166).
+
+`BootRecord` lets them answer for 5 minutes (`BootRecord::BACK_OFF`, counted from the row's moment), so a broken tool or a busy registry does not run main's `composer install` for every green head.
 
 - **Inside the back-off** `ofMain` answers the stored result without booting and appends no ledger line.
 - **After it** `ofMain` reads the row again from the database, because another worker may have stored a fresh result over it meanwhile, and that one answers. A row that is still expired counts as a miss: main boots again and the new result replaces it.
-- **The new result** starts a new back-off when it is a crash or a refused download again. A `booted` result and any other `failed` one are kept for good.
+- **The new result** starts a new back-off when it is one of the three again. A `booted` result and any other `failed` one, a second empty-log timeout included, are kept for good.
 
 A refused download stays `failed` in the row, with the column `download_refused` set (migration `Version20261225100000`). So a release from before the column can still read the row after a rollback, as a failure like any other, and can still insert its own rows, because the column defaults to false. A `failed` row stored before the migration has no mark and stays for good.
 
 It raises no `main_boot_failed` alert. Its `boot_result_computed` line carries `download_refused` true, and `FailingMains` passes over such a line, so it puts up no banner. The line does not count as a result of its pair either, so the `booted` line that follows clears the banner of an older main.
 
-Tests: `tests/Core/Watcher/UseCase/WatchPullRequests/BootResultsTest.php` (`persistence` group; among them both back-offs, a refused download stored by two workers in forced order, and the orders failed, booted, back to failed and booted, failed, back to booted, each with one alert and the board's banner following main, the same order after a late computed `booted` line, and two hits that read the board at once), `tests/Core/Watcher/Contract/FailingMainsTest.php`, `tests/Core/Watcher/Domain/BootKeyTest.php`, `tests/Core/Watcher/Domain/BootRecordTest.php` and `tests/Application/BootResultDownloadRefusedMigrationTest.php`.
+#### Main's first empty-log timeout
+
+It is a `failed` result whose reason is exactly the one `FailedBoot::isEmptyLogTimeout()` matches (`no answer within 30 seconds: the server log is empty`), the first of its main commit and tool fingerprint. Within the back-off it answers like the other two; the next ask after it boots main once more.
+
+- **Main boots:** `booted` is kept for good, without an alert or a banner, and the next head is gated again.
+- **The second empty-log timeout** of the pair is kept for good and raises `main_boot_failed`, so a main that really hangs is reported and not booted again.
+- **Any other failure,** such as a server that exited or a timeout with log output, is kept for good at once, before or after a first timeout.
+
+The row stays `failed` with the column `first_timeout` set (migration `Version20261228100000`, false by default), so the count survives a restart. A crash or a refused download that replaces the row keeps the mark, so the timeout after it is the second one.
+
+A release from before the column reads the row after a rollback as a failure like any other, without an alert, and still inserts its own rows. A timeout stored before the migration has no mark and stays for good.
+
+Two workers may time out on the same main at once. The first store wins. The other's insert fails on the key, because a row that carries the mark is replaced only by a lasting result or by one computed from a marked row (`BootRecord::mayReplaceAFirstTimeout()`). So the pair counts one timeout, and the back-off runs from the first store.
+
+The `boot_result_computed` line carries `first_timeout` true (`WatcherLedger::mainTimedOutOnce()`), and `FailingMains` passes over it as over a refused download: no banner, and no result of its pair. Meanwhile a green head is reviewed unbooted, as while main does not boot, and a head that is owed a [retry](#the-boot-retries) keeps it (issue #6167).
+
+Tests: `BootResultsTest` (`tests/Core/Watcher/UseCase/WatchPullRequests/`, `persistence` group) covers:
+
+- each back-off, and what two workers store in forced order;
+- main's first and second timeout across restarts, also with a crash or a refused download in between;
+- the orders failed, booted, back to failed and booted, failed, back to booted, each with one alert and the banner following main;
+- the same after a late computed `booted` line, and two hits that read the board at once.
+
+Also `FailingMainsTest`, `BootKeyTest`, `BootRecordTest` and, for the two columns, `BootResultDownloadRefusedMigrationTest` and `BootResultFirstTimeoutMigrationTest` in `tests/Application/`.
 
 ## The gate decision
 
@@ -118,17 +147,22 @@ Both count against one budget per head: a refused download gets the wait after t
 | state | ledger lines of the head | what the gate answers |
 | --- | --- | --- |
 | available | no `boot_failed` line; or a `round_queued` line after the newest promise | the head is judged as above, with the retries that are left |
-| owed | a promise, and none of the lines named in the other rows after it | before its time the same wait again; then the head boots, unless main waits for a download (below), and only `booted` admits it |
+| owed | a promise, and none of the lines named in the other rows after it | before its time the same wait again; then the head boots, unless main waits to be booted again (below), and only `booted` admits it |
 | exhausted | after the newest promise, a `boot_failed` line without a `read_again_at` | sent back with that line's reason, not booted |
 | spent | a `boot_failed` line without a `read_again_at`, with no promise before it or with a round in between | the head is judged as above, without another retry |
 
-While a retry is owed, a failure earns the next promise only when it is a refused download and a retry is left. Anything else sends the head back: another failure, a crash, a gate that throws, a main that crashes or fails for another reason than a refused download, an untrusted author and an admission by age. A head the clone cannot fetch yet keeps its retry.
+While a retry is owed, a failure earns the next promise only when it is a refused download and a retry is left. Anything else sends the head back: another failure, a crash, a gate that throws, a main that crashes or whose failure is kept for good, an untrusted author and an admission by age. A head the clone cannot fetch yet keeps its retry.
 
-So does a head whose main waits for a refused download (issue #5991), because the head itself was not tried. `HeadDecision::keepsItsRetry()` looks at it again every 60 seconds and keeps the time it was promised, which is what its ledger line names and what `BootRetries` counts, so the wait uses up no retry. It has no limit of its own: it ends when main boots or fails for another reason.
+So does a head whose main waits to be booted again, because the head itself was not tried. That is so after two results of main (`FailedBoot::$mainBootsAgain`):
 
-Because that wait has no limit, the head does not hold the [review cap](lanes.md#the-review-cap-in-the-fill) meanwhile (issue #6133). `SettleHead` has `RoundStarts::noteWaitForMain()` mark the admitted head's lane entry with `ReviewLaneAdmission::startWaitForMain()`. The entry keeps its `ci_finished_at` and its due time, so the head keeps its place.
+- a refused download (issue #5991);
+- the [first empty-log timeout](#mains-first-empty-log-timeout) of its commit and tool fingerprint (issue #6167). The second one is kept for good and sends the head back.
 
-Every other answer to an admitted head takes the mark away with `endWaitForMain()`: main boots, or main fails for another reason. So a head that waits for its own next retry holds the cap, which is one reason those waits stay under an hour in all. A look that fails before this step leaves the mark as it was for the next one.
+`HeadDecision::keepsItsRetry()` looks at the head again every 60 seconds and keeps the time it was promised, which is what its ledger line names and what `BootRetries` counts, so the wait uses up no retry. The wait has no limit of its own: it ends when main boots, crashes or fails for good.
+
+Because main's download may be refused again and again, the head does not hold the [review cap](lanes.md#the-review-cap-in-the-fill) meanwhile (issue #6133). `SettleHead` has `RoundStarts::noteWaitForMain()` mark the admitted head's lane entry with `ReviewLaneAdmission::startWaitForMain()`. The entry keeps its `ci_finished_at` and its due time, so the head keeps its place.
+
+Every other answer to an admitted head takes the mark away with `endWaitForMain()`: main boots, crashes or fails for good. So a head that waits for its own next retry holds the cap, which is one reason those waits stay under an hour in all. A look that fails before this step leaves the mark as it was for the next one.
 
 A head the lane looks at and does not admit loses the mark in the admission itself: its CI is no longer green, or no review slot is left for it. Limit: when several heads wait for main in one project, the oldest takes the free slot's admission first. The others count against the cap until they are admitted, so with fewer free slots than such heads they can still fill it.
 
@@ -228,6 +262,10 @@ Every test scripts the job runner, the image lookup, the panel and the forge's l
 
 It also scripts main's install log with a 429 from `codeload.github.com`: main boots once within the back-off and passes after it, the next head boots before its round, and a head with an owed retry keeps it until both boot. With `WATCH_TASK_EVIDENCE` set, it writes main's row and the ledger lines to `main-refused.txt`, `main-recovered.txt`, `main-definite.txt`, `owed-retry-kept.txt` and `owed-retry-recovered.txt`.
 
+Main's harness is scripted to time out with an empty log too: once, after which main boots and the next head boots before its round, and twice, after which main is not booted a day later. Both read the banners of the installed board page. With `WATCH_TASK_EVIDENCE` set, they write files that start with `main-timed-out`.
+
+A third test lets main time out once while a head is owed a retry. The head keeps its one promise, is not booted and holds no review cap until main's back-off ends; then main boots, and the head boots and gets its round. With `WATCH_TASK_EVIDENCE` set, it writes three files that start with `owed-timeout-`.
+
 Its tests with `WhileMainWaits` in their name fill a build slot with a review cap of one. While the head waits for its own retry, no normal build starts. After main's download was refused for more than an hour, one does, and the head gets its round once both boot. The head counts again for its own next retry and while no review slot is free.
 
 `testTheSameHeadPushedAgainWhileMainBootsDoesNotInheritTheWaitForMain` lists a replacement and then the same commit again while main boots for the first push. The first of these tests writes three files that start with `cap-`.
@@ -297,7 +335,7 @@ Also in that order: a withdrawal Review refuses stays owed beside the one receip
 
 Where Intakt publishes its reviews (`Watcher/Contract/PublishedReviews`), the pull request shows the hand-back too (issue #5969). After each pass has settled its heads, `RecoverBootHandOver` asks `HandedBackBoots` for every open pull request: is the newest `head_red` line a failed boot of this head without a `read_again_at`, and has no round of the head been queued since? When the forge does not show the answer yet, it queues `PublishBootHandOver`.
 
-A head that still waits for a retry shows nothing, also while [main waits for a refused download](#the-boot-retries), because its line names the time of that retry.
+A head that still waits for a retry shows nothing, also while [main waits to be booted again](#the-boot-retries), because its line names the time of that retry.
 
 Only the newest hand-over of a head stands, so no two answers overwrite each other's status. A later hand-over by the review lane ([cycle limit](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) or a missed CI start) ends the hand-back, and a later hand-back ends the lane's. Red CI after a hand-back brings no older answer back.
 

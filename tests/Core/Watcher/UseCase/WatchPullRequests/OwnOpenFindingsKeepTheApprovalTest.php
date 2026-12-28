@@ -110,7 +110,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->approveOnASplitVote();
         self::assertStringEndsWith(self::END, $this->body());
 
-        $this->tick();
+        $this->assertTheNextCheckStartsNoRound();
 
         $this->assertTheApprovalStands();
     }
@@ -125,7 +125,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->reviewSplit('The total is not named.');
         self::assertNotSame($first, $this->body());
         self::assertSame(1, substr_count($this->body(), self::START));
-        $this->tick();
+        $this->assertTheNextCheckStartsNoRound();
 
         $this->assertTheApprovalStands();
     }
@@ -139,7 +139,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
 
         $this->review(new VerdictPerRole(['Look at part 1.' => $this->approval(), 'Look at part 2.' => $this->approval()]));
         self::assertSame($first, $this->body());
-        $this->tick();
+        $this->assertTheNextCheckStartsNoRound();
 
         $this->assertTheApprovalStands();
     }
@@ -154,7 +154,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->tick();
 
         $this->reviewSplit('The total is not named.');
-        $this->tick();
+        $this->assertTheNextCheckStartsNoRound();
 
         $this->assertTheApprovalStands();
     }
@@ -487,6 +487,16 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     private function modes(): ConfiguredProjectModes
     {
         return new ConfiguredProjectModes([self::PROJECT => ProjectMode::ReviewerForLoop->value]);
+    }
+
+    // Counted before the check, because assertTheApprovalStands() counts after it and would take a round that check started for the approved one.
+    private function assertTheNextCheckStartsNoRound(): void
+    {
+        $rounds = count($this->fixture->storedRounds());
+
+        $this->tick();
+
+        self::assertCount($rounds, $this->fixture->storedRounds(), 'The check after the approval started a round.');
     }
 
     // One more pass over a newer listing, because a withdrawn head would get its new round only on the pass after the withdrawal.
