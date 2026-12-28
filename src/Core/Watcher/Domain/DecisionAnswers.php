@@ -33,31 +33,37 @@ final readonly class DecisionAnswers
         return array_all($shown, $this->isApproved(...)) ? ProtectedAskState::Approved : ProtectedAskState::Open;
     }
 
-    // On any head that keeps a decision of this one, also one read before the question, because a send-back needs no question to count. False for an older release's approval, because it names no time to compare.
+    // Whether a send-back newer than the head's own approval is the newest answer on a decision it shows, because a still newer approval elsewhere lifts that send-back here as it does on a fresh head. False for an older release's approval, because it names no time to compare.
     public function sendBackSince(string $head, ?OwnerHeadDecision $approval): bool
     {
-        $keeping = array_merge(...array_map($this->decisions->headsKeeping(...), $this->decisions->shownAt($head) ?? []));
+        return $approval instanceof OwnerHeadDecision && array_any($this->decisions->shownAt($head) ?? [], function (string $decision) use ($approval): bool {
+            $newest = $this->newestOn($decision);
 
-        return $approval instanceof OwnerHeadDecision && array_any($this->standingOnEach($keeping), static fn (OwnerHeadDecision $standing): bool => OwnerDecisionKind::Changes === $standing->kind && $standing->overrides($approval));
+            return OwnerDecisionKind::Changes === $newest?->kind && $newest->overrides($approval);
+        });
     }
 
     private function isApproved(string $decision): bool
     {
-        $newest = array_reduce(
-            $this->standingOnEach($this->decisions->answeringHeadsOf($decision)),
-            static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $standing): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $standing->overrides($newest) ? $standing : $newest,
-        );
-
-        return OwnerDecisionKind::Approval === $newest?->kind;
+        return OwnerDecisionKind::Approval === $this->newestOn($decision)?->kind;
     }
 
-    /**
-     * @param list<string> $heads
-     *
-     * @return list<OwnerHeadDecision>
-     */
-    private function standingOnEach(array $heads): array
+    private function newestOn(string $decision): ?OwnerHeadDecision
     {
-        return array_values(array_filter(array_map($this->standingOn, $heads)));
+        $approvable = $this->decisions->headsWhoseApprovalCarries($decision);
+        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable), $this->decisions->headsKeeping($decision)));
+
+        return array_reduce($answers, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $answer): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $answer->overrides($newest) ? $answer : $newest);
+    }
+
+    // A send-back from every head that keeps the decision, because it needs no question to count; an approval only from the heads whose approval carries.
+    /**
+     * @param list<string> $approvable
+     */
+    private function countingOn(string $head, array $approvable): ?OwnerHeadDecision
+    {
+        $standing = ($this->standingOn)($head);
+
+        return OwnerDecisionKind::Changes === $standing?->kind || in_array($head, $approvable, true) ? $standing : null;
     }
 }

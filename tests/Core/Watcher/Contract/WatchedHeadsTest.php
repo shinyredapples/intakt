@@ -110,6 +110,57 @@ final class WatchedHeadsTest extends TestCase
         yield 'a request at the end answered by the older approval' => [[[LedgerEventKind::OwnerAsked, ['round' => 'round-1']], $approvedA, $sentBackB], 'protected_paths:one', ProtectedAskState::Open];
     }
 
+    // On an approved head and on a fresh one that shows the same, because one decision has one newest answer whichever head asks for it.
+    /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $answers
+     */
+    #[DataProvider('answersOnThreeHeads')]
+    public function testAnApprovedHeadListedAgainAndAFreshHeadReadTheSameNewestAnswer(array $answers, ProtectedAskState $state): void
+    {
+        $shown = ['decisions' => [['decision' => 'protected_paths:one']]];
+        $heads = $this->after([
+            [LedgerEventKind::OwnerDecisionsShown, $shown],
+            [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']],
+            ...array_map(static fn (string $head): array => [LedgerEventKind::OwnerDecisionsShown, ['head' => $head, ...$shown]], ['b', 'c', 'd']),
+            [LedgerEventKind::OwnerApprovedHead, ['decided_at' => '2026-12-20T10:00:00+00:00']],
+            ...$answers,
+        ]);
+
+        self::assertSame([$state, $state], array_map(static fn (string $head): ?ProtectedAskState => $heads->protectedAskStateAt('widget', self::FIX, $head), ['a', 'd']));
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>, ProtectedAskState}>
+     */
+    public static function answersOnThreeHeads(): iterable
+    {
+        $on = static fn (LedgerEventKind $kind, string $head, string $time): array => [$kind, ['head' => $head, 'decided_at' => '2026-12-20T'.$time.'+00:00']];
+        $sentBackB = $on(LedgerEventKind::OwnerSentBackHead, 'b', '11:00:00');
+
+        yield 'an approval of a third head after the send-back' => [[$sentBackB, $on(LedgerEventKind::OwnerApprovedHead, 'c', '12:00:00')], ProtectedAskState::Approved];
+        yield 'an approval of a third head in the second of the send-back' => [[$sentBackB, $on(LedgerEventKind::OwnerApprovedHead, 'c', '11:00:00')], ProtectedAskState::Open];
+        yield 'an approval of a third head before the send-back' => [[$on(LedgerEventKind::OwnerApprovedHead, 'c', '10:30:00'), $sentBackB], ProtectedAskState::Open];
+        yield 'an approval of a third head the forge voided' => [[$sentBackB, $on(LedgerEventKind::OwnerApprovedHead, 'c', '12:00:00'), [LedgerEventKind::OwnerApprovalsVoided, ['head' => 'c', 'voided_until' => '2026-12-20T12:00:00+00:00']]], ProtectedAskState::Open];
+    }
+
+    // Two decisions on head a, because an approval of a head that shows only one of them must not lift a send-back of the other.
+    public function testAnApprovalOfOneDecisionLiftsNoSendBackOfAnother(): void
+    {
+        $shows = static fn (string $head, string ...$decisions): array => [LedgerEventKind::OwnerDecisionsShown, ['head' => $head, 'decisions' => array_map(static fn (string $decision): array => ['decision' => $decision], $decisions)]];
+        $heads = $this->after([
+            $shows('a', 'protected_paths:one', 'dependency_change:two'),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']],
+            [LedgerEventKind::OwnerAsked, ['decision' => 'dependency_change:two']],
+            $shows('b', 'protected_paths:one', 'dependency_change:two'),
+            $shows('c', 'protected_paths:one'),
+            [LedgerEventKind::OwnerApprovedHead, ['decided_at' => '2026-12-20T10:00:00+00:00']],
+            [LedgerEventKind::OwnerSentBackHead, ['head' => 'b', 'decided_at' => '2026-12-20T11:00:00+00:00']],
+            [LedgerEventKind::OwnerApprovedHead, ['head' => 'c', 'decided_at' => '2026-12-20T12:00:00+00:00']],
+        ]);
+
+        self::assertSame(ProtectedAskState::Open, $heads->protectedAskStateAt('widget', self::FIX, 'a'));
+    }
+
     /**
      * @param list<array{LedgerEventKind, array<string, mixed>}> $lines
      */

@@ -98,7 +98,7 @@ final readonly class WatchedHeads
             : null;
     }
 
-    // Null while the owner was neither asked about this head or a decision it shows nor decided on it, because an approval given before the request answers it as well as one given after. The head's own answer first, but an approval only while no newer send-back stands on a decision the head shows, because the branch can move back to a head approved before it.
+    // Null while the owner was neither asked about this head or a decision it shows nor decided on it, because an approval given before the request answers it as well as one given after. The head's own answer first, but an approval only while no newer send-back is the newest answer on a decision the head shows, because the branch can move back to a head approved before it.
     public function protectedAskStateAt(string $project, string $change, string $head): ?ProtectedAskState
     {
         $listed = new ListedHead($project, $change, $head);

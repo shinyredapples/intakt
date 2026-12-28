@@ -62,11 +62,11 @@ final readonly class DecisionLines
         return [] !== $decisions && array_all($decisions, $this->isAsked(...));
     }
 
-    // The head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before that one was answered for itself alone.
+    // The head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before that one was approved for itself alone.
     /**
      * @return list<string>
      */
-    public function answeringHeadsOf(string $decision): array
+    public function headsWhoseApprovalCarries(string $decision): array
     {
         $heads = $this->headsKeeping($decision);
         $question = array_find($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));

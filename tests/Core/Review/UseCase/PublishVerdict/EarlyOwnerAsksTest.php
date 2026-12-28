@@ -24,6 +24,7 @@ use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Lock\LockFactory;
@@ -42,6 +43,7 @@ final class EarlyOwnerAsksTest extends TestCase
     private const string PULL = 'https://github.com/acme/widget/pull/4';
     private const string HEAD_A = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
     private const string HEAD_B = 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb';
+    private const string HEAD_C = 'cccccccccccccccccccccccccccccccccccccccc';
 
     private DashboardLedger $ledger;
 
@@ -127,6 +129,27 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->passAt(self::HEAD_B);
 
         self::assertSame(ProtectedAskState::Open, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_B));
+    }
+
+    // The branch is back on a head first read before the question when the owner sends it back, because that head is not among those whose approval carries.
+    #[TestWith(['2026-12-20T11:00:00+00:00', ProtectedAskState::Open], 'after the approval')]
+    #[TestWith(['2026-12-20T09:00:00+00:00', ProtectedAskState::Approved], 'before the approval')]
+    public function testASendBackOfAHeadReadBeforeTheQuestionCountsOverAnOlderApproval(string $sentBackAt, ProtectedAskState $state): void
+    {
+        $this->world->takesPosts = false;
+        try {
+            $this->passAt(self::HEAD_A);
+            self::fail('A refused question must fail the pass.');
+        } catch (ForgeWriteFailed) {
+        }
+        $this->world->takesPosts = true;
+        $this->passAt(self::HEAD_B);
+        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_B, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->append(LedgerEventKind::OwnerSentBackHead, self::HEAD_A, ['decided_at' => $sentBackAt]);
+
+        $this->passAt(self::HEAD_C);
+
+        self::assertSame($state, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_C));
     }
 
     public function testAHeadAskedAboutAtTheEndWhileItWasUnreadableGetsNoQuestionOnceItIsReadable(): void

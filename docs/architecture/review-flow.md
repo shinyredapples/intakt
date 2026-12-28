@@ -1394,7 +1394,7 @@ It stays null when the forge took only an `Error` status for the round (a replay
 
 Neither an ask nor a decision on the listed head (a head not ready for the owner yet, a replacement head, or an ask the ledger never took) is `InReview`; an ask the owner has not answered is `WaitingOnYou`.
 
-Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval, unless a newer send-back stands on a decision the head shows; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
+Once the head's standing decision is an approval, given before or after the ask or without one, it is `Approved`, like any approval, unless a newer send-back is the newest answer on a decision the head shows; once it is a send-back, it is `WithBuilder`. `PublishVerdictHandler` records the ask before it announces the publication and reconciles the label, so both already read it.
 
 A decision without an ask, and a question about a decision the head shows, count only once a review of that head is published as `pending`, so a replacement head never uses the review of the head before. Only the request at the end proves that review by itself.
 
