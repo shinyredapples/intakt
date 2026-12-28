@@ -127,6 +127,7 @@ use Intakt\Plugin\Forge\Contract\MainCheckAlerts;
 use Intakt\Plugin\Forge\Contract\MainCheckDurations;
 use Intakt\Plugin\Forge\Contract\NewestOwnerDecision;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
+use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\OwnerApprovals;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
@@ -970,7 +971,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $authors = $this->authors();
         $gate = new BootGate($queries, $authors, new BootResults($queries, $this->entities, $clock, new WatcherLedger(new InMemoryLedger()), $redactor, $logger, $doctrine, new LockFactory(new InMemoryStore())), $ledger, $logger, self::createStub(JobImages::class), new ProbeCanaries(new PassingCanaryBus(), new WatcherLedger(new InMemoryLedger()), $redactor, $logger, new MainCanaryClaims($this->entities, $clock)), new BootRetries($ledgerStore), $clock);
         $cancelled = new CancelledHeadStatus(new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), new HandedOverChanges($ledgerStore)), $ledger, $this->github->forge(), $rounds, $this->entities, $logger);
-        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger), new HeadsWithoutRound($ledger, $pending, $queue), $starts, $cancelled, new BootRetries($ledgerStore)), $starts, $backOff, $decisions);
+        $settle = new SettleHeads(new SettleHead($gate, new StaleVerdicts($queries, $commands, $rounds, $ledger, self::createStub(OpenFindingsWrites::class)), new HeadsWithoutRound($ledger, $pending, $queue), $starts, $cancelled, new BootRetries($ledgerStore)), $starts, $backOff, $decisions);
         $projects = new WatchedProjects(['alpha' => ['repository' => $this->repository, 'base' => 'main', 'task' => 'Review it.', 'github' => 'acme/widgets']], $this->changeReads($clock), $authors);
 
         $latest = $this->latest;

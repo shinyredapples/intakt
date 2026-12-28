@@ -80,7 +80,7 @@ Planned: within one priority and milestone, a task that more other tasks wait on
 
 An `urgent` task still starts while it is full, one at a time. Closed work stops counting toward the cap.
 
-Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work with failed checks, on hold, or waiting for its checks, main's refused download, a merge or *you* doesn't count, because no reviewer can move it.
+Only work waiting for a reviewer, or being read by one, counts (work being read is not counted yet). Work with failed checks, on hold, or waiting for its checks, main to start, a merge or *you* doesn't count, because no reviewer can move it.
 
 **The in-flight limit** is a second bound, set per project. It counts the project's open pull requests, whatever they wait for, a person's too, but not drafts, which is how you park one. When that count reaches the limit, no new task of the project starts. A rework or an update from main still starts, because it finishes work already counted.
 
@@ -161,11 +161,11 @@ Locks are short-lived: a job that waits for something outside (CI, you) gives it
 
   A reviewer that asks for changes, or says it is blocked, without naming a problem gets one more chance, then fails.
 - A **stand-in** is a cheaper reviewer on an in-between version while a company's allowance is tight. The usual reviewer still reviews the final version, so it never has the last word.
-- A **catch-up review** is the missing reviewer's review, done once Intakt has merged the change and its company has room again. Intakt runs one at a time, after open changes waiting for that reviewer: sensitive first, then oldest. It judges the merged change without the substitute's review and undoes nothing.
+- A **catch-up review** is the missing reviewer's review, done once Intakt merged the change and its company has room. Intakt runs one at a time, after open changes waiting for that reviewer: sensitive first, then oldest. It judges the merged change without the substitute's review and undoes nothing.
 
-  An approval closes it. A blocked or unusable answer is tried once more, on another account of the company, waiting until one is free.
+  An approval closes it. A blocked or unusable answer is tried once more on another free account of the company; then the Maintainer can ask for another run. After three failures you get one notice.
 
-  Planned: a real problem becomes a task that waits for your label; a second failure goes to the Maintainer; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
+  Planned: a real problem becomes a task awaiting your label; smaller suggestions stay with the catch-up until the [follow-up inbox](the-journey-of-a-task.md#7-afterwards) is built.
 
 ## Router providers and their pause
 

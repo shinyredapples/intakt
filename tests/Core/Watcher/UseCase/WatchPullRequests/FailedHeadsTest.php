@@ -39,6 +39,7 @@ use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenFindingsStillBeingWritten;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
@@ -88,6 +89,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(DiskHold::class)]
 #[UsesClass(FreeSpaceUnreadable::class)]
 #[UsesClass(HeadNotFetched::class)]
+#[UsesClass(OpenFindingsStillBeingWritten::class)]
 #[UsesClass(ReviewSlots::class)]
 #[UsesClass(StartedRound::class)]
 final class FailedHeadsTest extends KernelTestCase
@@ -322,6 +324,22 @@ final class FailedHeadsTest extends KernelTestCase
         $ledger = new DashboardLedger();
 
         $this->failedHeads($ledger)->backOff('alpha', $head, $this->diskHold());
+
+        self::assertSame(0, $this->pending->failuresOf('alpha', $head));
+        self::assertSame([], new LedgerFailingHeads($ledger)->now());
+        self::assertNotContains($head->id->value, $this->dueAfter(59));
+        self::assertContains($head->id->value, $this->dueAfter(1));
+    }
+
+    public function testAHeadWhoseReviewIsStillBeingPublishedWaitsAMinuteWithoutCountingAFailure(): void
+    {
+        [$head] = $this->twoQueuedHeads();
+        $ledger = new DashboardLedger();
+        $failedHeads = $this->failedHeads($ledger);
+        $publishing = new OpenFindingsStillBeingWritten();
+
+        self::assertTrue($failedHeads->isAWait($publishing));
+        $failedHeads->backOff('alpha', $head, $publishing);
 
         self::assertSame(0, $this->pending->failuresOf('alpha', $head));
         self::assertSame([], new LedgerFailingHeads($ledger)->now());

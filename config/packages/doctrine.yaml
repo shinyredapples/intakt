@@ -65,6 +65,12 @@ doctrine:
                 dir: '%kernel.project_dir%/src/Core/Review/Domain'
                 prefix: 'Intakt\Core\Review\Domain'
                 alias: Review
+            GitHubForge:
+                type: attribute
+                is_bundle: false
+                dir: '%kernel.project_dir%/src/Plugin/GitHubForge/Domain'
+                prefix: 'Intakt\Plugin\GitHubForge\Domain'
+                alias: GitHubForge
             GitHubWorkSource:
                 type: attribute
                 is_bundle: false

@@ -93,6 +93,8 @@
   A head handed to the Maintainer for its boot is booted again when someone asks, under the same rule (#5970).
 
   Main's own refused download is no alert and no lasting result: main is booted again after a few minutes, and a head that waits for a retry keeps it meanwhile (#5991).
+
+  Main's first boot that gave no answer in time and printed nothing is no alert and no lasting result either: main is booted once more after a few minutes. A second such timeout of the same main counts as its failure (#6166). Between the two boots, a head that waits for a retry keeps it (#6167).
 - **A canary checks the probe path.** After a passing boot, one fixed probe of Intakt's own runs through the same path as a reviewer's probes and must print its known line. A failure is compared with main's canary; a broken probe path is an infrastructure alert and the reviewers run with probes marked unavailable, so a broken tool never reads as a finding against the head.
 - **Reviewers check how the code reads.** Besides correctness, every reviewer checks the principles of [How code reads](../02-principles.md#how-code-reads) explicitly: story readability (does the entry method read as named steps, can a newcomer follow the flow), needless abstraction (an interface, factory or base class without a second real case), duplication of knowledge, and comments that say what instead of why. Such a finding cites the rule it breaks in `requirement`.
 - **Findings keep their ids across rounds.** A reviewer copies the open ids, lists the fixed ones under `resolved`, and marks a finding that came back as `repeat`. From the second round on, a new blocking finding must be a regression (the reviewer sets `regression`) or cite a requirement of the task; anything else is lowered to P3 in code, before the verdict is stored, so the panel and the ledger see the same severity; a repeat keeps the severity it was first stored with. Reviewers cannot move the goalposts.
@@ -140,7 +142,7 @@
 
   When an open P1 carries a tag and evidence (a probe's failing test or reproducing input, the finding's `evidence` with the output it printed), the task goes to the Maintainer: the rework is refused and the task handed over, and no build starts while that head is the latest.
 
-  Otherwise the change merges and everything still open goes into one follow-up task, filed once the head landed. The follow-up is built. The head goes to landing without a person, also where verdicts are not published. Once it has landed, the dashboard lists the merge for the owner ([Dashboard](13-dashboard.md#budget-merges)).
+  Otherwise the change merges and everything still open in that round goes into one follow-up task, filed once the head landed. The follow-up is built. The head goes to landing without a person, also where verdicts are not published. Once it has landed, the dashboard lists the merge for the owner ([Dashboard](13-dashboard.md#budget-merges)).
 
   It does not go for a project Intakt only reviews, when a newer head replaced it, while an owner finding is open (the owner's approval of the head settles it), after the owner sent it back, or when the Maintainer holds the change. A hand-over that comes too late is dropped. When the head is reviewed again before it lands, the newest judgment decides: anything but another merge stops the landing.
 

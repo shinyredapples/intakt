@@ -1,8 +1,10 @@
 # The Maintainer's flow report, stall check and audit of main
 
-In short: `Core/Maintainer` does four things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
+In short: `Core/Maintainer` does five things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
-It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). And it prints the [pull requests the owner sent back](#the-owners-send-back). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). It prints the [pull requests the owner sent back](#the-owners-send-back), and it lists [failed catch-up reviews](#failed-catch-up-reviews) and asks for one more run.
+
+The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -83,6 +85,12 @@ Tests:
 - `MaintainerSendBackOnMigratedInstallTest` (#6071) runs the whole way on the migrated tables: `WatchPullRequestsHandler` lists recorded GitHub answers and records the owner's word while CI is pending, and the registered command prints the input. It covers both kinds of send-back, decisions that do not count (another account, another head, an edited comment), a task's pull request beside the Maintainer's, both kinds of later approval, and an approval a tick records during the command's last forge read.
 - `MaintainerSendBackOnSqliteTest` covers the command's failures, notes and heads that moved on.
 - `MaintainerPromptTest` covers the text.
+
+## Failed catch-up reviews
+
+Built in issue #6146 (design: [Reviews](../design/05-architecture/07-reviews.md)). `intakt:maintainer:catch-ups` (`RestartCatchUpCommand`) lists the catch-up reviews whose retry failed too, through `Review\Contract\FailedCatchUps`. With a failed run's id it asks for one more run and does not wait for it. No session calls it yet.
+
+The command exits with a failure and records nothing when that run's hand-over was answered already, when the id is not in the list, or when the ledger refuses the row. How the run is claimed and when the catch-up is given up: [Review rounds](review-rounds.md). Test: `RestartCatchUpCommandTest`.
 
 ## The audit of current main
 

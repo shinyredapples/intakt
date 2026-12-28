@@ -176,7 +176,7 @@ final class LandingRig implements MessageBusInterface
         $attempts = new LandingAttempts($connection);
         $locks = new LandingJobLocks($this->lockFactory);
         $ends = new TurnEnd($slots, $turns);
-        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $turns, $this->catchUps(), $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends, $this->newerJudgment($slots));
+        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $slots, $turns, $this->catchUps(), $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends, $this->newerJudgment($slots));
         $lastMerge = new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns);
 
         return new LandHandler($slots, $locks, $this->clock, $guard ?? $this->world, $lastMerge, $this->mergedHead($slots), $mainPush, $ends);
@@ -194,7 +194,7 @@ final class LandingRig implements MessageBusInterface
 
     public function records(?Ledger $ledger = null): AttemptRecords
     {
-        return new AttemptRecords($this->attempts(), $this->turns($ledger), $this->catchUps(), $this, $this->clock);
+        return new AttemptRecords($this->attempts(), $this->slots(), $this->turns($ledger), $this->catchUps(), $this, $this->clock);
     }
 
     public function failingAttempts(): FailingAttemptConnection

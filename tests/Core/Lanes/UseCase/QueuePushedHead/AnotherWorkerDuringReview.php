@@ -29,9 +29,9 @@ final readonly class AnotherWorkerDuringReview implements LandingQueue
         $this->landing->handReadyHead($project, $change, $head);
     }
 
-    public function handListedHead(string $project, OpenChange $listed): void
+    public function handListedHead(string $project, OpenChange $listed, string $sentByRound): void
     {
-        $this->landing->handListedHead($project, $listed);
+        $this->landing->handListedHead($project, $listed, $sentByRound);
     }
 
     public function release(string $project, ChangeId $change, LandingRelease $why): bool

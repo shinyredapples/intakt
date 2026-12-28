@@ -76,7 +76,7 @@ final readonly class BootGate implements HeadGate
         };
     }
 
-    // Only a fresh boot that passes on the same head with green CI admits it, because its earlier failure is confirmed and only such a boot disproves it; anything else, a crash and a failure of the gate included, waits for a retry that is left or hands the head back. A refused download of main does neither, because the head was not tried, so its retry stays owed and main's result is asked for again.
+    // Only a fresh boot that passes on the same head with green CI admits it, because its earlier failure is confirmed and only such a boot disproves it; anything else, a crash and a failure of the gate included, waits for a retry that is left or hands the head back. A refused download or a first silent timeout of main does neither, because the head was not tried, so its retry stays owed and main's result is asked for again.
     private function retried(WatchedProject $project, HeadDecision $green, BootRetry $retry): HeadDecision
     {
         if (!$green->hasGreenCi()) {
@@ -91,7 +91,7 @@ final readonly class BootGate implements HeadGate
 
         return match (true) {
             !$failed instanceof FailedBoot => $green,
-            $failed->mainWaitsForADownload => $green->keepsItsRetry($retry->failure(), $retry->dueAt(), $this->secondsFromNow(self::RETRY_AFTER_SECONDS)),
+            $failed->mainBootsAgain => $green->keepsItsRetry($retry->failure(), $retry->dueAt(), $this->secondsFromNow(self::RETRY_AFTER_SECONDS)),
             default => $this->notRecovered($green, $failed, $retry),
         };
     }

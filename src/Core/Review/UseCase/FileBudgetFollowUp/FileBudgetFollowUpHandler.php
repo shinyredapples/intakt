@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\FileBudgetFollowUp;
 use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\BudgetOutcome;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -16,6 +17,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -34,12 +36,13 @@ final readonly class FileBudgetFollowUpHandler
         private WorkSource $tasks,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        private ConfiguredRepositories $repositories,
     ) {
     }
 
     public function __invoke(ChangeLanded $landed): void
     {
-        $round = $this->rounds->latestJudgedAt($landed->project, $landed->change, $landed->reviewedHead);
+        $round = $this->roundThatSent($landed);
         $judged = $round instanceof ReviewRound ? $this->ledger->judgeDoneOf($round->id()->toRfc4122()) : null;
 
         if (!$round instanceof ReviewRound || BudgetOutcome::Merge !== $judged?->budget) {
@@ -47,6 +50,15 @@ final readonly class FileBudgetFollowUpHandler
         }
 
         $this->file($landed, $this->openFindingsOf($round, $judged));
+    }
+
+    // The latest round only for a landing that names none (a person handed the head over, or the release before queued it or started its attempt again) or names a round of another head, because the queue tells a head that release replaced after a rollback only by its ready time in whole seconds. Read through ??, because a message of that release comes back without the property.
+    private function roundThatSent(ChangeLanded $landed): ?ReviewRound
+    {
+        $named = $landed->sentByRound ?? null;
+        $round = null === $named ? null : $this->rounds->stored($named);
+
+        return $round?->headHash() === $landed->reviewedHead ? $round : $this->rounds->latestJudgedAt($landed->project, $landed->change, $landed->reviewedHead);
     }
 
     // The findings as reported and not the merged act list, because an entry that merged two of them shows the text of one; what the verdict step rejected or left unmarked is open for nobody.
@@ -67,6 +79,7 @@ final readonly class FileBudgetFollowUpHandler
     private function file(ChangeLanded $landed, array $open): void
     {
         try {
+            $this->confirmRepository($landed);
             $number = $this->tasks->fileFollowUp($landed->project, BudgetFollowUpText::of($landed, $open));
         } catch (ForgeRateLimited $limit) {
             throw FollowUpNotFiled::untilReset($limit, $landed->change, $this->clock->now());
@@ -75,5 +88,18 @@ final readonly class FileBudgetFollowUpHandler
         }
 
         $this->logger->info('The findings left open on {change} at its review budget are in follow-up task #{number}.', ['change' => $landed->change, 'number' => $number, 'project' => $landed->project]);
+    }
+
+    // On every delivery and before any forge call, because the filing writes to the repository the project names now, and one pointed elsewhere since the landing would show the findings of the first repository in the second.
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function confirmRepository(ChangeLanded $landed): void
+    {
+        $named = $this->repositories->nameOf($landed->project);
+
+        if (null === $named || strtolower($named) !== ChangeAddress::repository($landed->change)) {
+            throw new ForgeReadFailed(sprintf('Project "%s" names %s now, not the repository %s landed in.', $landed->project, $named ?? 'no GitHub repository', $landed->change));
+        }
     }
 }

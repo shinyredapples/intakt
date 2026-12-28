@@ -16,6 +16,7 @@ use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\HeadNotFetched;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenFindingsStillBeingWritten;
 use Psr\Log\LoggerInterface;
 use Psr\Log\LogLevel;
 use Symfony\Component\Clock\ClockInterface;
@@ -44,16 +45,22 @@ final readonly class FailedHeads
     ) {
     }
 
-    // A disk hold and a head not fetched yet alike, because each clears by itself and counts no failure.
+    // A disk hold, a head not fetched yet and a round still being published alike, because each clears by itself and counts no failure.
     public function isAWait(Throwable $failure): bool
     {
-        return $this->causedBy($failure, NewWorkHeld::class) || $this->causedBy($failure, HeadNotFetched::class);
+        return $this->causedBy($failure, NewWorkHeld::class) || $this->causedBy($failure, HeadNotFetched::class) || $this->causedBy($failure, OpenFindingsStillBeingWritten::class);
     }
 
     public function backOff(string $project, OpenChange $head, Throwable $failure): void
     {
         if ($this->causedBy($failure, NewWorkHeld::class)) {
-            $this->waitForRoomOnTheDisk($project, $head);
+            $this->waitAMinute($project, $head, 'A head waits for room on the disk.');
+
+            return;
+        }
+
+        if ($this->causedBy($failure, OpenFindingsStillBeingWritten::class)) {
+            $this->waitAMinute($project, $head, 'A head waits until Intakt has published its review.');
 
             return;
         }
@@ -87,10 +94,10 @@ final readonly class FailedHeads
         return false;
     }
 
-    // No failure and no install-wide report, because a hold clears by itself once space is back: counted, a long low-disk spell handed every head over, and the same words on two heads started the failure back-off.
-    private function waitForRoomOnTheDisk(string $project, OpenChange $head): void
+    // No failure and no install-wide report, because a disk hold clears by itself once space is back and a publication ends by itself: counted, a long low-disk spell handed every head over, and the same words on two heads started the failure back-off.
+    private function waitAMinute(string $project, OpenChange $head, string $why): void
     {
-        $this->logger->info('A head waits for room on the disk.', ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash]);
+        $this->logger->info($why, ['project' => $project, 'change' => $head->id->value, 'head' => $head->head->hash]);
         $this->pending->waitUntil($project, $head, $this->clock->now()->modify(sprintf('+%d seconds', self::FIRST_WAIT_SECONDS)));
     }
 

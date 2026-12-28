@@ -25,8 +25,10 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
+use Intakt\Core\Review\Contract\CatchUpRunRequested;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Evidence;
+use Intakt\Core\Review\Contract\FailedCatchUp;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
@@ -50,8 +52,11 @@ use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpAttempt;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHandOvers;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHistory;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpReview;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
+use Intakt\Core\Review\UseCase\RunCatchUp\GivenUpCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
 use Intakt\Core\Review\UseCase\RunCatchUp\ReviewerRoom;
 use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUpHandler;
@@ -63,11 +68,16 @@ use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
+use Intakt\Plugin\Notifier\Contract\Notice;
+use Intakt\Plugin\Notifier\Contract\NoticeKind;
+use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorAccountBusy;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
+use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Support\KernelTestCase;
 use Mcp\Exception\ToolCallException;
 use Override;
@@ -76,7 +86,9 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
@@ -96,6 +108,12 @@ use Throwable;
 #[CoversClass(AccountChoice::class)]
 #[CoversClass(CatchUpReview::class)]
 #[CoversClass(DueCatchUps::class)]
+#[CoversClass(CatchUpHistory::class)]
+#[CoversClass(CatchUpHandOvers::class)]
+#[CoversClass(GivenUpCatchUps::class)]
+#[CoversClass(FailedCatchUp::class)]
+#[CoversClass(CatchUpRunRequested::class)]
+#[UsesClass(LedgerNotices::class)]
 #[CoversClass(LiveReviewDemand::class)]
 #[CoversClass(ReviewerRoom::class)]
 #[CoversClass(LandedChanges::class)]
@@ -115,6 +133,11 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     private MergeScenario $git;
 
     private LockFactory $locks;
+
+    private ScriptedNotifier $phone;
+
+    // The ledger the notices are recorded in, because a test refuses the record there.
+    private KindRefusingLedger $notices;
 
     private string $main;
 
@@ -300,6 +323,211 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertSame([null, 'anthropic.default'], $this->refusedAccounts());
         self::assertSame([[$decision, $reason, 'anthropic.default'], [$decision, $reason, 'anthropic.team']], array_map(static fn (array $row): array => [$row['decision'] ?? null, $row['reason'] ?? null, $row['account'] ?? null], $this->results()));
         self::assertCount(2, array_unique(array_column($this->results(), 'run'), SORT_REGULAR));
+    }
+
+    // Asked of a hand-over made anew each time, because the Maintainer's process is never the worker's and only the stored rows can tell it.
+    public function testACatchUpWhoseRetryFailedTooIsHandedOverOnceAndStaysThereWhileMessagesPass(): void
+    {
+        $due = $this->due('older');
+        $this->answer = static fn (): never => throw VerdictUnreadable::becauseKeySafe('it held no verdict.');
+        $this->worker()();
+        self::assertSame([], $this->handOvers()->handedOver());
+
+        $this->worker()();
+        $this->worker()();
+
+        self::assertEquals([new FailedCatchUp($due->project, $due->change, 'older', $this->lastRun(), VerdictUnreadable::becauseKeySafe('it held no verdict.')->keySafeInWords())], $this->handOvers()->handedOver());
+        self::assertCount(2, $this->asked);
+        self::assertSame([], $this->phone->pushed);
+    }
+
+    public function testARunTheMaintainerAskedForMayUseAnyAccountAndItsApprovalClosesTheCatchUpWithoutANotice(): void
+    {
+        $this->due('older');
+        $this->accounts = [Account::DEFAULT, 'team', 'team'];
+        $this->failTwice();
+
+        self::assertTrue($this->handOvers()->requestRunAfter($this->lastRun()));
+        self::assertSame([], $this->handOvers()->handedOver());
+        $this->answer = $this->approving();
+        $this->worker()();
+        $this->worker()();
+
+        self::assertSame([null, 'anthropic.default', null], $this->refusedAccounts());
+        self::assertSame([null, null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
+        self::assertSame([], $this->handOvers()->handedOver());
+        self::assertSame([], $this->phone->pushed);
+    }
+
+    #[DataProvider('endsWithoutAReview')]
+    public function testAThirdFailureGivesTheCatchUpUpWithOneOwnerNoticeAndNoFourthRun(Verdict|Throwable $end, ?string $decision, ?string $reason): void
+    {
+        $due = $this->due('older');
+        $this->answer = static fn (): Verdict => $end instanceof Throwable ? throw $end : $end;
+        $this->worker()();
+        $this->worker()();
+        self::assertTrue($this->handOvers()->requestRunAfter($this->lastRun()));
+
+        $this->worker()();
+        self::assertSame([], $this->phone->pushed);
+        $this->worker()();
+        $this->worker()();
+
+        self::assertCount(3, array_unique(array_column($this->results(), 'run'), SORT_REGULAR));
+        self::assertSame(array_fill(0, 3, [$decision, $reason]), array_map(static fn (array $row): array => [$row['decision'] ?? null, $row['reason'] ?? null], $this->results()));
+        self::assertSame([], $this->handOvers()->handedOver());
+        self::assertFalse($this->handOvers()->requestRunAfter($this->lastRun()));
+        self::assertEquals([new Notice(NoticeKind::Owner, $due->project, 'older', 'catch_up_given_up '.$due->reviewer, 'The catch-up review of merged pull request older of alpha by older failed three times and is given up; the merge stands: older')], $this->phone->pushed);
+        self::assertCount(3, $this->asked);
+    }
+
+    // Refused before the push, because a worker that died after it recorded the last failure leaves the same rows: three failures and no attempt at a notice.
+    public function testANoticeTheLastWorkerDidNotSendIsSentByTheNextMessageAndOnlyOnce(): void
+    {
+        $this->due('older');
+        $this->giveUp();
+        $this->notices->refused = LedgerEventKind::NoticeSending;
+        $this->worker()();
+        self::assertSame([], $this->phone->pushed);
+
+        $this->notices->refused = null;
+        $this->worker()();
+        $this->worker()();
+
+        self::assertCount(1, $this->phone->pushed);
+        self::assertCount(3, $this->asked);
+        self::assertCount(1, iterator_to_array($this->fixture->ledger()->readOfKind(LedgerEventKind::NoticeDelivered), false));
+    }
+
+    public function testAnOwnerNoticeIsSentBeforeTheNextReviewStarts(): void
+    {
+        $this->due('older');
+        $this->giveUp();
+        $this->due('newer');
+        $toldBefore = null;
+        $this->answer = function () use (&$toldBefore): Verdict {
+            $toldBefore = count($this->phone->pushed);
+
+            return new Verdict(Decision::Approve, [], [], []);
+        };
+
+        $this->worker()();
+
+        self::assertSame(1, $toldBefore);
+    }
+
+    public function testARunTheMaintainerAskedForWaitsForRoomAndBehindALiveHeadWithoutUsingItsAttempt(): void
+    {
+        $this->due('older');
+        $this->failTwice();
+        self::assertTrue($this->handOvers()->requestRunAfter($this->lastRun()));
+        $this->answer = $this->approving();
+
+        $this->waits = [RoundFixture::MODEL => 300];
+        $this->worker()();
+        $this->waits = [];
+        $live = $this->fixture->startFor('live', $this->fixture->bus, 1);
+        $this->worker()();
+        self::assertCount(2, $this->asked);
+        self::assertCount(2, $this->results());
+
+        // Bound by its type, because PostgreSQL keeps the id as a uuid and refuses the bytes the other engines store.
+        $this->fixture->entities->getConnection()->executeStatement("UPDATE round_reviewer SET state = 'verdict' WHERE id = :id", ['id' => $this->fixture->round($live)->reviewers()[0]->id()], ['id' => UuidType::NAME]);
+        $this->worker()();
+        self::assertSame([null, null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
+    }
+
+    // The second worker enters inside the call, because only then are both past the read that found the request.
+    public function testASecondWorkerThatEntersDuringARunTheMaintainerAskedForStartsNoOther(): void
+    {
+        $this->due('older');
+        $this->failTwice();
+        self::assertTrue($this->handOvers()->requestRunAfter($this->lastRun()));
+        $this->answer = function (): Verdict {
+            $this->answer = $this->approving();
+            $this->worker()();
+
+            return Verdict::noTools();
+        };
+
+        $this->worker()();
+        $this->worker()();
+
+        self::assertCount(3, $this->asked);
+        self::assertCount(3, $this->results());
+    }
+
+    /**
+     * @return iterable<string, array{list<int>, int}>
+     */
+    public static function requestsBesideTheStandingHandOver(): iterable
+    {
+        yield 'one for the failed retry, stored twice' => [[1, 1], 1];
+        yield 'one for the first run, which the retry already answered' => [[0], 0];
+    }
+
+    /**
+     * @param list<int> $answered
+     */
+    #[DataProvider('requestsBesideTheStandingHandOver')]
+    public function testOnlyARequestForTheFailedRetryAllowsARunAndNeverMoreThanOne(array $answered, int $runs): void
+    {
+        $due = $this->due('older');
+        $this->failTwice();
+        $failed = array_column($this->results(), 'run');
+        foreach ($answered as $run) {
+            self::assertIsString($failed[$run]);
+            $this->fixture->recordingLedger()->catchUpRunRequested(new CatchUpRunRequested($due->round, $due->reviewer, $failed[$run]));
+        }
+
+        $this->worker()();
+        $this->worker()();
+
+        self::assertCount(2 + $runs, $this->asked);
+    }
+
+    public function testARequestThatNamesNoReadableRunLeavesTheHandOverStanding(): void
+    {
+        $due = $this->due('older');
+        $this->failTwice();
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::CatchUpRunRequested, json_encode(['round' => $due->round, 'reviewer' => $due->reviewer], JSON_THROW_ON_ERROR), $due->round))->succeeded());
+
+        $this->worker()();
+
+        self::assertCount(2, $this->asked);
+        self::assertCount(1, $this->handOvers()->handedOver());
+    }
+
+    public function testACatchUpWithARunThisReleaseCannotReadIsNeitherHandedOverNorGivenUp(): void
+    {
+        $due = $this->due('older');
+        $this->failTwice();
+        $payload = ['round' => $due->round, 'reviewer' => $due->reviewer, 'run' => '0193d3a4-0000-7000-8000-000000000001', 'findings' => [], 'follow_ups' => [], 'decision' => 'postponed'];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::CatchUpEnded, json_encode($payload, JSON_THROW_ON_ERROR), $due->round))->succeeded());
+
+        $this->worker()();
+
+        self::assertSame([], $this->handOvers()->handedOver());
+        self::assertSame([], $this->phone->pushed);
+        self::assertCount(2, $this->asked);
+    }
+
+    public function testTwoReviewersOfOnePullRequestHaveAHandOverAndANoticeEach(): void
+    {
+        $first = $this->due('older');
+        $second = $this->due('older');
+        $this->answer = static fn (): never => throw new RuntimeException('no verdict');
+        $this->pass(4);
+
+        $handedOver = $this->handOvers()->handedOver();
+        self::assertCount(2, $handedOver);
+        self::assertTrue($this->handOvers()->requestRunAfter($handedOver[0]->failedRun));
+        self::assertEquals([$handedOver[1]], $this->handOvers()->handedOver());
+        self::assertTrue($this->handOvers()->requestRunAfter($handedOver[1]->failedRun));
+        $this->pass(4);
+
+        self::assertSame(['catch_up_given_up '.$first->reviewer, 'catch_up_given_up '.$second->reviewer], array_map(static fn (Notice $notice): string => $notice->state, $this->phone->pushed));
+        self::assertCount(6, $this->asked);
     }
 
     public function testARetryThatFindsNoOtherAccountFreeWaitsWithoutCountingAsAnAttempt(): void
@@ -556,6 +784,8 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::bootKernel();
         $this->fixture = new RoundFixture(self::getContainer());
         $this->locks = new LockFactory(new InMemoryStore());
+        $this->phone = new ScriptedNotifier();
+        $this->notices = new KindRefusingLedger($this->fixture->ledger());
         $this->answer = $this->approving();
     }
 
@@ -643,7 +873,41 @@ final class RunCatchUpHandlerTest extends KernelTestCase
             new CatchUpReview($rounds, new LandedChanges($mirrors, $this->clones ?? $container->get(HeadClones::class), $this->fixture->log), $jobs, $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
             $rounds,
             $this->fixture->recordingLedger(),
+            new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($this->notices, $this->phone, $this->locks, $this->fixture->log)),
         );
+    }
+
+    private function handOvers(): CatchUpHandOvers
+    {
+        return new CatchUpHandOvers(new DueCatchUps($this->fixture->ledger(), $this->fixture->ledgerPayloads()), $this->fixture->recordingLedger(), $this->locks);
+    }
+
+    private function failTwice(): void
+    {
+        $this->answer = static fn (): never => throw new RuntimeException('no verdict');
+        $this->pass(2);
+    }
+
+    private function giveUp(): void
+    {
+        $this->failTwice();
+        self::assertTrue($this->handOvers()->requestRunAfter($this->lastRun()));
+        $this->worker()();
+    }
+
+    private function pass(int $messages): void
+    {
+        for ($message = 0; $message < $messages; ++$message) {
+            $this->worker()();
+        }
+    }
+
+    private function lastRun(): string
+    {
+        $run = array_last($this->results())['run'] ?? null;
+        self::assertIsString($run);
+
+        return $run;
     }
 
     /**

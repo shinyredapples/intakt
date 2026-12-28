@@ -22,17 +22,19 @@ final readonly class FailedBoot
         public string $reason,
         // Taken from the boot's outcome and never read from the reason, because the head's own code can word a reason at any step (issue #5968).
         public bool $downloadRefused = false,
-        // Only when the head was not booted for main's refused download, because then nothing was learned about the head and its retry stays owed (issue #5991).
-        public bool $mainWaitsForADownload = false,
+        // Only when the head was not booted for main's refused download or first silent timeout, because then nothing was learned about the head and its retry stays owed (issues #5991 and #6167).
+        public bool $mainBootsAgain = false,
     ) {
     }
 
-    // Null when main boots, because only then is the head's own boot asked.
-    public static function becauseOfMain(BootOutcome $main): ?self
+    // Null when main boots, because only then is the head's own boot asked. The record and not its outcome, because only the record knows whether main timed out before.
+    public static function becauseOfMain(BootRecord $main): ?self
     {
+        $outcome = $main->outcome();
+
         return match (true) {
-            BootState::Booted === $main->state => null,
-            $main->downloadRefused => new self("main's boot waits for a refused package download, so the head was not booted again", mainWaitsForADownload: true),
+            BootState::Booted === $outcome->state => null,
+            $outcome->downloadRefused, $main->isFirstTimeout() => new self('main waits to be booted again, so the head was not booted again', mainBootsAgain: true),
             default => new self('main does not boot now, so the head was not booted again'),
         };
     }

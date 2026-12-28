@@ -26,6 +26,7 @@ final readonly class RunCatchUpHandler
         private CatchUpReview $reviews,
         private ReviewRounds $rounds,
         private RoundLedger $ledger,
+        private GivenUpCatchUps $givenUp,
     ) {
     }
 
@@ -39,6 +40,8 @@ final readonly class RunCatchUpHandler
         }
 
         try {
+            // First, because the review after it can take an hour; a run that fails for the last time is told by the next message, a minute later, which is also what a worker that died in between leaves to it.
+            $this->givenUp->tellTheOwner();
             $this->runTheFirstThatMayRun();
         } finally {
             $lock->release();

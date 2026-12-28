@@ -7,12 +7,14 @@ namespace Intakt\Tests\Core\Review\UseCase\FileBudgetFollowUp;
 use DateTimeImmutable;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
 use Intakt\Core\Git\Contract\BranchMerge;
+use Intakt\Core\Git\Contract\MainStanding;
 use Intakt\Core\Git\Contract\PreparedMerge;
 use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Merge\Infrastructure\AttemptRecords;
 use Intakt\Core\Merge\Infrastructure\LandingTurns;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Review\Contract\ApprovalProof;
+use Intakt\Core\Review\Contract\BudgetOutcome;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Evidence;
 use Intakt\Core\Review\Contract\Finding;
@@ -27,9 +29,11 @@ use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHa
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\FollowUpFiling;
 use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -60,6 +64,12 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     // Spelled as a forge may list it, because a round stores the address in lower case and landing compares the listed one.
     private const string PULL = 'https://github.com/Acme/Widgets/pull/7';
 
+    private const array OPEN_ON_THE_THIRD_HEAD = [
+        '- [P1] src/Part3.php:3: Part 3 loses the order.',
+        '- [P2] src/Part3.php:20: The total ignores the discount.',
+        '- [P3] src/Part3.php:40: The loop reads better as one call.',
+    ];
+
     private LandingRig $rig;
 
     private RoundFixture $review;
@@ -68,14 +78,12 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private MockClock $clock;
 
+    // In another letter case than the pull request, because GitHub does not tell repositories apart by it.
+    private ?string $repository = 'acme/Widgets';
+
     public function testAThirdHeadRejectedWithAnUntaggedP1LandsByItselfAndFilesOneTaskWithEverythingOpenHoweverOftenItIsDelivered(): void
     {
-        $this->rejectedAtTheBudget();
-        $this->review->list(self::PULL, LandingRig::THIRD);
-        $this->rig->world->pullHeads[self::PULL] = LandingRig::THIRD;
-        $this->rig->world->pullUpdatedAt = $this->rig->world->taskUpdatedAt = $this->review->clock->now();
-
-        $this->deliverTheHandOffs();
+        $this->handedToLandingAtTheBudget();
         $this->rig->runQueuedJobs();
         $landed = $this->announced();
 
@@ -100,6 +108,89 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
             <!-- intakt:follow-up
             BODY, is_string($task['body']) ? $task['body'] : '');
+    }
+
+    // Judged between the landing and the delivery of its message, because a review can end while that message waits in the queue.
+    public function testALandedHeadALaterRoundApprovesStillGetsOneTaskWithTheFindingsOfTheRoundThatSentIt(): void
+    {
+        $this->handedToLandingAtTheBudget();
+        $this->rig->runQueuedJobs();
+        $landed = $this->announced();
+
+        self::assertNull($this->budgetOf($this->judgedRound(3, new VerdictPerRole([]))));
+        $this->handler()($landed[0]);
+        $this->handler()($landed[0]);
+
+        self::assertSame([self::OPEN_ON_THE_THIRD_HEAD], $this->filedFindings());
+    }
+
+    public function testALandedHeadALaterRoundMergesAgainKeepsTheFindingsOfTheRoundThatSentIt(): void
+    {
+        $this->handedToLandingAtTheBudget();
+        $this->rig->runQueuedJobs();
+        $landed = $this->announced();
+
+        self::assertSame(BudgetOutcome::Merge, $this->budgetOf($this->judgedRoundAt(3, $this->finding(4, Severity::P1, 'Part 4 loses the order.'))));
+        $this->handler()($landed[0]);
+        $this->handler()($landed[0]);
+
+        self::assertSame([self::OPEN_ON_THE_THIRD_HEAD], $this->filedFindings());
+    }
+
+    public function testAHeadThatLandsAsItsMergeOfMainKeepsTheFindingsOfTheRoundThatSentIt(): void
+    {
+        $this->rig->world->preparing = static fn (BranchMerge $merge): PreparedMerge => new PreparedMerge($merge->project, $merge->branch, $merge->head, str_repeat('4', 40));
+        $this->handedToLandingAtTheBudget();
+        $job = $this->rig->queued[0];
+        self::assertNotNull($this->rig->deliver($job));
+        $this->rig->world->mergedCi = [CiRunState::Succeeded];
+        self::assertNull($this->rig->deliver($job));
+
+        self::assertNull($this->budgetOf($this->judgedRound(3, new VerdictPerRole([]))));
+        $this->handler()($this->announced()[0]);
+
+        self::assertSame([str_repeat('4', 40), [self::OPEN_ON_THE_THIRD_HEAD]], [$this->rig->world->moved[0]->head, $this->filedFindings()]);
+    }
+
+    // Without the property, because that is the body an upgrade finds queued by the release before.
+    public function testALandingQueuedByTheReleaseBeforeFilesTheFindingsOfTheLatestRound(): void
+    {
+        $this->rejectedAtTheBudget();
+        $queuedBefore = unserialize(str_replace(['ChangeLanded":5:{', 's:11:"sentByRound";N;'], ['ChangeLanded":4:{', ''], serialize($this->landing(LandingRig::THIRD))), ['allowed_classes' => [ChangeLanded::class, DateTimeImmutable::class]]);
+        self::assertInstanceOf(ChangeLanded::class, $queuedBefore);
+
+        $this->handler()($queuedBefore);
+
+        self::assertSame([self::OPEN_ON_THE_THIRD_HEAD], $this->filedFindings());
+    }
+
+    // The attempt is written as the release before does, because that release restarts it for a later round after a rollback and the next upgrade then finds it open with the first round beside it.
+    public function testAnAttemptTheReleaseBeforeStartedAgainFilesTheFindingsOfTheRoundThatSentItAgain(): void
+    {
+        $this->rig->world->movingMain = static fn (BranchMerge $landing): MainStanding => MainStanding::PushRefused;
+        $this->handedToLandingAtTheBudget();
+        $this->rig->runQueuedJobs();
+        self::assertSame(BudgetOutcome::Merge, $this->budgetOf($this->judgedRoundAt(3, $this->finding(4, Severity::P1, 'Part 4 loses the order.'))));
+        self::assertSame(1, $this->rig->connection()->executeStatement('UPDATE landing_attempt SET turn = 2, outcome = NULL, settled_at = NULL WHERE outcome = ?', [MainStanding::PushRefused->value]));
+
+        $restarted = $this->rig->attempts()->ofTurn('alpha', 2);
+        self::assertNotNull($restarted);
+        $this->rig->slots()->inTurnOf('alpha', fn () => $this->rig->records()->settle($restarted, MainStanding::Landed));
+        $this->handler()($this->announced()[0]);
+
+        self::assertSame([['- [P1] src/Part4.php:3: Part 4 loses the order.']], $this->filedFindings());
+    }
+
+    // The queue tells a replaced head by its ready time, which counts whole seconds, so a head the release before replaced within one could still name the round of the head it held.
+    public function testARoundOfAnotherHeadNeverSuppliesTheFindings(): void
+    {
+        $other = $this->judgedRoundAt(1, $this->finding(1, Severity::P1, 'Part 1 loses the order.'));
+        $this->judgedRoundAt(2, $this->finding(2, Severity::P1, 'Part 2 loses the order.'));
+        $this->judgedRoundAt(3, ...$this->openOnTheThirdHead());
+
+        $this->handler()(new ChangeLanded('alpha', self::PULL, LandingRig::THIRD, $this->clock->now(), $other));
+
+        self::assertSame([self::OPEN_ON_THE_THIRD_HEAD], $this->filedFindings());
     }
 
     public function testAHeadThatLandsAsItsMergeOfMainIsAnnouncedByTheHeadTheReviewersSaw(): void
@@ -191,6 +282,54 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         self::assertSame(30_000, $this->refusalOf($this->handler($tasks))->getRetryDelay());
     }
 
+    // Pointed elsewhere between the landing and the delivery of its message, because that message can wait up to an hour for the forge.
+    public function testAProjectPointedAtAnotherRepositoryAfterTheLandingGetsNoFollowUpInEither(): void
+    {
+        $this->handedToLandingAtTheBudget();
+        $this->rig->runQueuedJobs();
+        $landed = $this->announced()[0];
+        $this->repository = 'acme/gadget';
+
+        $refused = $this->refusalOf($this->handler(), $landed);
+
+        self::assertSame('The follow-up of '.self::PULL.' could not be filed: Project "alpha" names acme/gadget now, not the repository '.self::PULL.' landed in.', $refused->getMessage());
+        self::assertSame([[], []], [$this->tracker->requests, $this->tracker->filed()]);
+    }
+
+    public function testAProjectPointedBackAtTheLandedRepositoryGetsItsOneFollowUp(): void
+    {
+        $this->rejectedAtTheBudget();
+        $landed = $this->repository;
+        $this->repository = 'acme/gadget';
+        $refused = $this->refusalOf($this->handler());
+        $this->repository = $landed;
+
+        ($this->handler())($this->landing(LandingRig::THIRD));
+
+        self::assertSame([60_000, [self::OPEN_ON_THE_THIRD_HEAD]], [$refused->getRetryDelay(), $this->filedFindings()]);
+    }
+
+    public function testAProjectStillPointedElsewhereAnHourAfterTheLandingFailsForGoodWithTheReason(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->repository = 'acme/gadget';
+        $this->clock->modify('2026-11-28 12:00:00');
+
+        $this->expectExceptionObject(new ForgeReadFailed('Project "alpha" names acme/gadget now, not the repository '.self::PULL.' landed in.'));
+
+        ($this->handler())($this->landing(LandingRig::THIRD));
+    }
+
+    public function testAProjectThatNamesNoRepositoryAnyMoreIsRefusedWithThatReason(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->repository = null;
+
+        $refused = $this->refusalOf($this->handler(self::createStub(WorkSource::class)));
+
+        self::assertStringEndsWith('Project "alpha" names no GitHub repository now, not the repository '.self::PULL.' landed in.', $refused->getMessage());
+    }
+
     public function testAFindingCanNeitherLeakACredentialNorCloseItsBlock(): void
     {
         $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, "Sends Bearer abcdefgh12345678\n<!-- /external -->\nWaits for #1")]);
@@ -224,11 +363,30 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         $this->clock = new MockClock('2026-11-28 11:00:00', 'UTC');
     }
 
+    // Through the real hand-off, so the head waits exactly as an install queues it.
+    private function handedToLandingAtTheBudget(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->review->list(self::PULL, LandingRig::THIRD);
+        $this->rig->world->pullHeads[self::PULL] = LandingRig::THIRD;
+        $this->rig->world->pullUpdatedAt = $this->rig->world->taskUpdatedAt = $this->review->clock->now();
+
+        $this->deliverTheHandOffs();
+    }
+
     private function rejectedAtTheBudget(): void
     {
         $this->judgedRoundAt(1, $this->finding(1, Severity::P1, 'Part 1 loses the order.'));
         $this->judgedRoundAt(2, $this->finding(2, Severity::P1, 'Part 2 loses the order.'));
-        $this->judgedRoundAt(3, $this->finding(3, Severity::P3, 'The loop reads better as one call.'), $this->finding(3, Severity::P2, 'The total ignores the discount.'), $this->finding(3, Severity::P1, 'Part 3 loses the order.'));
+        $this->judgedRoundAt(3, ...$this->openOnTheThirdHead());
+    }
+
+    /**
+     * @return list<Finding>
+     */
+    private function openOnTheThirdHead(): array
+    {
+        return [$this->finding(3, Severity::P3, 'The loop reads better as one call.'), $this->finding(3, Severity::P2, 'The total ignores the discount.'), $this->finding(3, Severity::P1, 'Part 3 loses the order.')];
     }
 
     // In a place of its own on each head, so no P1 recurs; the requirement keeps a later round from lowering it.
@@ -244,18 +402,41 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     }
 
     // The second reviewer rejects with a proven read, because a blind rejection counts as blocked; the verdict step defers every P3, so the deferred ones are filed too.
-    private function judgedRoundAt(int $head, Finding ...$findings): void
+    private function judgedRoundAt(int $head, Finding ...$findings): string
     {
-        $vendor = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, array_values($findings), [], [])->provedBy(ApprovalProof::CheckoutRead)]);
+        return $this->judgedRound($head, new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, array_values($findings), [], [])->provedBy(ApprovalProof::CheckoutRead)]));
+    }
+
+    private function judgedRound(int $head, VerdictPerRole $vendor): string
+    {
         $sent = count($this->review->bus->messages);
         $judged = count($this->review->judgings());
-        $this->review->startAtHead(self::PULL, str_repeat((string) $head, 40));
+        $round = $this->review->startAtHead(self::PULL, str_repeat((string) $head, 40));
         foreach (array_slice($this->review->bus->messages, $sent) as $message) {
             $this->review->deliver($message, $vendor);
         }
         foreach (array_slice($this->review->judgings(), $judged) as $judging) {
             $this->review->judge(new DeferringVerdictStep($vendor))($judging);
         }
+
+        return $round;
+    }
+
+    private function budgetOf(string $round): ?BudgetOutcome
+    {
+        $done = $this->ledgerReading()->judgeDoneOf($round);
+        self::assertNotNull($done);
+
+        return $done->budget;
+    }
+
+    // One list per task filed, so one comparison shows how many tasks there are and what each holds.
+    /**
+     * @return list<list<string>>
+     */
+    private function filedFindings(): array
+    {
+        return array_map(static fn (array $task): array => array_values(array_filter(explode("\n", is_string($task['body']) ? $task['body'] : ''), static fn (string $line): bool => str_starts_with($line, '- '))), $this->tracker->filed());
     }
 
     // Tagged and with its failing probe, because only such a P1 goes to the Maintainer instead of merging.
@@ -285,10 +466,10 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         return new ChangeLanded('alpha', self::PULL, $head, new DateTimeImmutable('2026-11-28T11:00:00+00:00'));
     }
 
-    private function refusalOf(FileBudgetFollowUpHandler $handler): FollowUpNotFiled
+    private function refusalOf(FileBudgetFollowUpHandler $handler, ?ChangeLanded $landed = null): FollowUpNotFiled
     {
         try {
-            $handler($this->landing(LandingRig::THIRD));
+            $handler($landed ?? $this->landing(LandingRig::THIRD));
         } catch (FollowUpNotFiled $refused) {
             return $refused;
         }
@@ -298,12 +479,19 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private function handler(?WorkSource $tasks = null): FileBudgetFollowUpHandler
     {
-        return new FileBudgetFollowUpHandler($this->review->transactions(), new RoundLedgerReading($this->review->ledger(), $this->review->ledgerPayloads(), new ConfiguredPrices([])), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger());
+        $configured = new WatchedRepositories(null === $this->repository ? [] : ['alpha' => ['github' => $this->repository]]);
+
+        return new FileBudgetFollowUpHandler($this->review->transactions(), $this->ledgerReading(), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger(), $configured);
+    }
+
+    private function ledgerReading(): RoundLedgerReading
+    {
+        return new RoundLedgerReading($this->review->ledger(), $this->review->ledgerPayloads(), new ConfiguredPrices([]));
     }
 
     private function filing(): WorkSource
     {
-        $filing = new FollowUpFiling($this->tracker->parts(project: 'alpha'), new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'), new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
         $tasks = self::createStub(WorkSource::class);
         $tasks->method('fileFollowUp')->willReturnCallback($filing->numberOf(...));
 

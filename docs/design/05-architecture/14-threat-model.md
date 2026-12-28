@@ -432,13 +432,15 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   A `merge` head goes to landing without a person, so a P1 whose tag or probe a steered reviewer left out can land once landing's own checks pass. The follow-up task lists what stayed open.
 
-  The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It gets no label, so it is built only once a person with write access labels it.
+  The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It is filed only in the repository whose pull request landed. It gets no label, so it is built only once a person with write access labels it.
 
   The open P2s are model text written into the pull request text, so each line is redacted and kept on one line with no comment opener, and the section is secret-scanned before it is written. It is written only while the pull request is at the approved head, and a later model reads that text only fenced, like any pull request text.
 
   **Accepted window:** GitHub cannot update a pull request body conditionally. Intakt takes its installation token before it reads the body, so no token refresh falls between the read and the write, reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This remaining window is accepted by decision (#4609).
 
-  After a push, the second read leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
+  After a push, the read after the `PATCH` leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
+
+  The section Intakt wrote does not withdraw the approval it belongs to (#6155). The markers prove nothing, since a person can write between them: the approval stays only when the whole description matches Intakt's own record of its write byte for byte. The watcher counts the record only once the publication has ended, so a copy a person inserts just before the write does not pass for Intakt's. Every other edit on the same head withdraws it.
 
 ## Writing project memory
 

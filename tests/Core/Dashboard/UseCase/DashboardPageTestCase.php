@@ -174,7 +174,7 @@ abstract class DashboardPageTestCase extends WebTestCase
         $container->set(BuildSlots::class, new BuildSlots($slots));
         // The landing tables beside them, because the project pages read the landing holder and queue from them.
         $slots->executeStatement('CREATE TABLE landing_slot (project TEXT PRIMARY KEY, change_id TEXT, head TEXT, taken_at TEXT, job_started_at TEXT, turn INTEGER NOT NULL DEFAULT 0, merged TEXT, merged_turn INTEGER, merge_shown_at TEXT, content_before_push TEXT, merged_main TEXT)');
-        $slots->executeStatement('CREATE TABLE landing_head (project TEXT, change_id TEXT, head TEXT, ready_at TEXT, PRIMARY KEY (project, change_id))');
+        $slots->executeStatement('CREATE TABLE landing_head (project TEXT, change_id TEXT, head TEXT, ready_at TEXT, sent_by_round TEXT, sent_by_round_ready_at TEXT, PRIMARY KEY (project, change_id))');
         $this->landing = new LandingSlots($slots);
         $container->set(StoredLandingBoards::class, new StoredLandingBoards($this->landing, LedgerLandingOrder::over($this->ledger)));
     }

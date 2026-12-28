@@ -40,9 +40,9 @@ final readonly class HandReadyHead implements LandingQueue
         $this->queue(new ReadyHead($project, $change->value, $head->hash, $this->clock->now()));
     }
 
-    public function handListedHead(string $project, OpenChange $listed): void
+    public function handListedHead(string $project, OpenChange $listed, string $sentByRound): void
     {
-        $this->queue(new ReadyHead($project, $listed->id->value, $listed->head->hash, $listed->updatedAt));
+        $this->queue(new ReadyHead($project, $listed->id->value, $listed->head->hash, $listed->updatedAt, $sentByRound));
     }
 
     public function release(string $project, ChangeId $change, LandingRelease $why): bool

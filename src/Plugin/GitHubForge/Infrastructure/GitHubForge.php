@@ -196,7 +196,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         return $this->whileOpen->postedWhileOpen($change, $verdict, function () use ($address, $verdict, $bodies, $statuses): void {
             $this->postEach($address->issuePath().'/comments', array_map(static fn (string $body): array => ['body' => $body], $bodies));
             // Before the status, so a head never shows the approval without the findings it leaves open.
-            $this->openFindings->write($address, $verdict->head, $verdict->openFindings);
+            $this->openFindings->write($address, $verdict);
             $this->postEach($address->repositoryPath().'/statuses/'.$verdict->head->hash, $statuses);
         });
     }
