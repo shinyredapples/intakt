@@ -93,17 +93,19 @@ The quorum must be met and no reviewer may ask for changes (`LoopPublication::$i
 
 A `deferred`, `outvoted` or `answered` head is looked at again every five minutes by [the publication's retry](review-flow.md). It writes the status only when GitHub shows another description, so an early answer, or its withdrawal, is shown at the next look. The wait is these ledger lines and the round's row alone, so it holds no build slot.
 
-A handed-over head without protected paths needs the owner only when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97).
+A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`; its request says so and its line's `cause` is `dependency_bot`; handing such pull requests to Intakt is not built yet, T97), or when its dependency change waits for the owner or could not be read (cause `dependency_change`).
 
-`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head without protected paths that no dependency bot opened ask nothing.
-
-A head whose dependency change waits for the owner, or could not be read, needs the owner too (cause `dependency_change`), and a head covered by questions about its decisions gets no request.
+`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head that needs no owner ask nothing. A head covered by questions about its decisions gets no request.
 
 The `OwnerAsk` holds the `ProtectedChanges`, the cause, the step and a new `PublishedVerdict` for the same head and token. Its status is `HeadStatus::Pending`, never `success`, and its review comment is unchanged. The ask is in `PublishedVerdict::$ownerAsks`, a `CommentBodies` of parts in posting order, empty unless the step is `asking`.
 
-An `asking` or `asked` head's description is `Intakt approves this head; it touches protected paths and waits for the owner.`, or `Intakt approves this head; a dependency bot opened it, so it waits for the owner.` An `answered` head's is `Intakt approves this head; it needs the owner, who has already answered.`
+An `asking` or `asked` head's description is `Intakt approves this head; it touches protected paths and waits for the owner.`, `Intakt approves this head; a dependency bot opened it, so it waits for the owner.`, or `Intakt approves this head; its dependency change waits for the owner.` An `answered` head's is `Intakt approves this head; it needs the owner, who has already answered.`
 
-`OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.` A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings.
+`OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`
+
+It reads instead, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`, and for a dependency change it could not read `Intakt could not read whether this head's dependency change is routine, so it merges only once the owner has approved this head.`
+
+A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings.
 
 Then follow `Intakt could not read which paths this head changes, so it counts as protected.` for an unreadable answer (git's reason is not posted, as it may name folders of the host) and `Protected paths:` with `- <code>path</code>` for every path.
 
@@ -137,7 +139,7 @@ The line is appended right after the forge took the verdict, before the publicat
 
 A line the ledger refuses throws `OwnerAskNotRecorded` after the forge write, so Messenger's retry posts only the status again (the comments are found by their markers) and appends the line. Without a GitHub App the forge writes nothing, as for any publication, and no line is recorded. The ask approves nothing: the watcher reads the owner's approval as above, and only the merge is part 3.
 
-The line's `cause` is `protected_paths` or `dependency_bot`, see [Outcome causes](outcome-causes.md).
+The line's `cause` is `protected_paths`, `dependency_bot` or `dependency_change`, see [Outcome causes](outcome-causes.md).
 
 **A round decided before the hand-over.** A round decided while its pull request was not yet recorded as handed over is acknowledged without a publication. So when `ChangesHandedToIntakt` appends a `change_handed_to_intakt` line, it also appends a `hand_over_publication_queued` line (project, change, head) and dispatches `Review/Contract/PublishHandedOverChange(project, change, head)` on the command bus, the head the forge listed.
 
