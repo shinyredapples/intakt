@@ -45,6 +45,7 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Memory\Infrastructure\StoredHandOffNotes;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\LocalChangeOpening;
@@ -277,7 +278,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'], $this->recordedSteps('step'));
         self::assertCount(1, $this->payloadsOf(LedgerEventKind::ChangeOpened));
         self::assertSame(['reading' => 'read', 'input_tokens' => 25, 'output_tokens' => 2, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], $this->payloadsOf(LedgerEventKind::BuildStepEnded)[3]['usage'] ?? null);
-        self::assertSame(0, $this->rowsIn('memory_hand_off_note'), 'a finished build leaves no note');
+        self::assertNull(new StoredHandOffNotes($this->connection())->of('acme', 42), 'a finished build leaves no note to read');
     }
 
     public function testABuildGoesOnAndRecordsBothSessionsUsageWhenTheLedgerRefusesTheHandOffAndTheLoggerFailsToo(): void
