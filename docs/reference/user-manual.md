@@ -2176,6 +2176,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again, a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good, or one still waiting in the queue, is not queued again, and a round of an older head, or an older round of the same head, is left alone.
 
+  The withdrawal of a round that ended without a verdict (its judging failed for good, or it ran out of time) is posted again too, on the same pauses, when GitHub refused it. So an earlier approval's `pending` does not go on saying that you will be asked. It stops once the withdrawal is recorded, a later round of the head is judged, or a new head is listed.
+
+  The withdrawal of a round that can still get a verdict is not posted again before that: the round then publishes its withdrawal instead of its verdict.
+
   A reviewer is not asked again while its message still waits in the queue (for example behind a paused or full review start), while a worker holds it, or while it waits for the network.
 
   Intakt reviews each head once on its own, so a head stays at `error` after you fixed the cause (a broken review job image, for example). Run `php bin/console intakt:review:retry <change> [<head>]` to have that head reviewed again (see [Retrying a review](#retrying-a-review)), or push a new commit.
@@ -2628,9 +2632,9 @@ Intakt asks only when nothing but your approval is missing: CI is green on that 
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
-The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you.
+The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you. A withdrawal GitHub accepts only after that `error` replaces it with `failure`.
 
-A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it.
+A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it. When GitHub refuses that withdrawal and the later review ended without a verdict, Intakt [posts it again](#reviewer-for-loop-mode), so the status stops saying that you will be asked.
 
 The project's quorum must be met, and no reviewer may ask for changes. When the quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
 
