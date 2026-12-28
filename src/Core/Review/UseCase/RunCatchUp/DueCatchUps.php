@@ -60,18 +60,18 @@ final readonly class DueCatchUps
         return $histories;
     }
 
-    private function settledTaskOf(RecordedEvent $recorded): ?CatchUpTaskSettled
-    {
-        $settled = $this->payloads->of($recorded, CatchUpTaskSettled::class);
-
-        return true === $settled?->namesOneOutcome() ? $settled : null;
-    }
-
     // By the two ids alone, so a result row whose other fields a later release cannot read still counts for its catch-up.
     private function catchUpOf(RecordedEvent $recorded): string
     {
         $fields = PayloadFields::of($recorded);
 
         return json_encode([$fields->text('round'), $fields->text('reviewer')], JSON_THROW_ON_ERROR);
+    }
+
+    private function settledTaskOf(RecordedEvent $recorded): ?CatchUpTaskSettled
+    {
+        $settled = $this->payloads->of($recorded, CatchUpTaskSettled::class);
+
+        return true === $settled?->namesOneOutcome() ? $settled : null;
     }
 }
