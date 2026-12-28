@@ -1589,7 +1589,6 @@ final class PublishVerdictTest extends KernelTestCase
 
     public function testAHeadHandedOverForItsSizePutBackAndApprovedEndsWithASuccessStatus(): void
     {
-        $this->github->pullHead = SampleIdentity::HEAD;
         $row = json_encode(['project' => 'alpha', 'change' => self::PULL, 'head' => SampleIdentity::HEAD, 'characters' => 216370, 'limit' => 200000], JSON_THROW_ON_ERROR);
         self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::HeadSplitRequested, $row, 'alpha'))->succeeded());
         $this->deliverSizeHandOver();
@@ -1616,6 +1615,7 @@ final class PublishVerdictTest extends KernelTestCase
     {
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']));
         $this->github = new ScriptedGitHub();
+        $this->github->pullHead = SampleIdentity::HEAD;
         $this->readiness = new ReadinessWorld();
         $this->locks = new LockFactory(new InMemoryStore());
         $this->protectedChanges = ProtectedChanges::touching(new Paths());

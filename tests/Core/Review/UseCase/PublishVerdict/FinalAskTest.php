@@ -217,6 +217,18 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([[self::DEFERRED], 0], [$this->descriptions(), $this->askComments()]);
     }
 
+    // The push lands after the forge said that this head merges and before it is asked for the head once more, right before the first write.
+    public function testAHeadReplacedRightAfterTheForgeReadsIsNotAskedAbout(): void
+    {
+        $this->readiness->duringMergeRead = function (): void {
+            $this->github->pullHead = SampleIdentity::NEW_HEAD;
+        };
+
+        $this->publish($this->approvedRound());
+
+        self::assertSame([['ci', 'merge'], [], []], [$this->readiness->reads, $this->github->writes, $this->ownerAsks()]);
+    }
+
     public function testAReviewStillRunningOnTheHeadHoldsTheRequestOfAnEarlierApproval(): void
     {
         $first = $this->approvedRound();
@@ -543,6 +555,7 @@ final class FinalAskTest extends KernelTestCase
         $this->start = new MockClock(self::START)->now();
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
         $this->github = new ScriptedGitHub();
+        $this->github->pullHead = SampleIdentity::HEAD;
         $this->readiness = new ReadinessWorld();
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
         $this->locks = new LockFactory(new InMemoryStore());

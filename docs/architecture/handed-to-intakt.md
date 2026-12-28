@@ -56,7 +56,7 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 
 - `deferred`: not ready yet. The review comment goes out with a `pending` status, `Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.` There is no request and no ledger line.
 - `outvoted`: the quorum approves, but a reviewer asks for changes, in this round or in a later one that ended without a judgment, so the owner is not asked. A later round of the head without that objection, or a new head, goes on. The description is `Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.`
-- `asking`: ready now, so this publication carries the request.
+- `asking`: ready now, so this publication carries the request. It is posted only while the pull request still stands at this head (`PublishedVerdict::onlyWhileCurrent()`). For a head replaced since the forge reads nothing is written, the review comment and the ledger line included, because the new head gets its own review.
 - `asked`: the ledger holds the head's request, also when the owner's approval was withdrawn since. No second request is posted.
 - `answered`: the owner decided on the head before any request, so none is posted. An early approval withdrawn before any request makes the head `asking` once it is ready.
 

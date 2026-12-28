@@ -68,7 +68,7 @@ Other verdicts' comments are found by their marker only. For an `UnlessPublished
 
 The comment counts with [other projects' references](#references-to-other-projects) in code, as it is posted now, or plain, as an earlier release posted it. A hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
 
-Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`; the default `Any` keeps every other verdict as it was). `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
+Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`), and since #6087 so does a verdict that carries [a request to the owner](handed-to-intakt.md#intakts-review-counts). The default `Any` keeps every other verdict as it was. `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
 
 An answer whose head is missing or no full commit hash is no sign of a move: it fails the delivery as `ForgeWriteFailed`, with no write, for Messenger to retry.
 

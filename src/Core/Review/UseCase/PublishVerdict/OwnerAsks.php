@@ -66,9 +66,11 @@ final readonly class OwnerAsks
 
         $step = $this->stepOf($round, $publication);
         $asks = OwnerAskStep::Asking === $step ? $this->text->of($verdict->head, $changes, $cause) : new CommentBodies();
-
         // Pending, never success, so Intakt's status cannot stand in for the owner's approval.
-        return new OwnerAsk($changes, $cause, $step, new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, $asks, $verdict->openFindings));
+        $pending = new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, $asks, $verdict->openFindings);
+
+        // A request only while its head is current, because a push after the forge reads would leave the owner asked about a replaced head; the review comment it skips too is not missed, because the new head gets its own review.
+        return new OwnerAsk($changes, $cause, $step, OwnerAskStep::Asking === $step ? $pending->onlyWhileCurrent() : $pending);
     }
 
     // For a head whose approval the forge shows without a request, also one the owner answered early, because an early approval can still be withdrawn and nothing else would then ask about the head or correct its status.
