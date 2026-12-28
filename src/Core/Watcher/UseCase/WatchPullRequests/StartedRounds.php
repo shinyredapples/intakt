@@ -257,18 +257,19 @@ final readonly class StartedRounds
     // Decided again inside the start, which for an admitted head runs while the change's publications are held, because a verdict published since the retry was asked must keep its round, also when the head moved away and returned since; the ask is then dropped, so the head is not asked again. A verdict withdrawn since keeps the ask, because the failed boot that withdrew it promised another one, and dropping the ask would leave the head without a review.
     private function retryRefused(?StartedRound $stored): bool
     {
-        if (!$stored instanceof StartedRound || !$this->isKeptByItsVerdict($stored)) {
+        if (!$this->isKeptByItsVerdict($stored)) {
             return false;
         }
 
         // Kept on a withdrawn round, because its row is replaceable without the ask and its promised boot stays owed in the ledger, so only the ask makes the next start read the verdict again.
-        if (!$stored->withdrawalWasRequested()) {
-            $this->dropRetry($stored);
-        }
+        $this->update($stored, ['retryRequested' => false], ['withdrawalRequested' => false]);
 
         return true;
     }
 
+    /**
+     * @phpstan-assert-if-true StartedRound $stored
+     */
     private function isKeptByItsVerdict(?StartedRound $stored): bool
     {
         return true === $stored?->retryWasRequested()
