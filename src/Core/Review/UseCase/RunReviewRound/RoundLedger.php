@@ -184,6 +184,7 @@ final readonly class RoundLedger
             array_map(static fn (Finding $finding): Finding => $finding->redactedWith($redact), $ended->findings),
             array_map(static fn (FollowUpNote $note): FollowUpNote => new FollowUpNote($redact($note->text)), $ended->followUps),
             $ended->reason,
+            $ended->account,
         ), $ended->round);
     }
 
