@@ -11,6 +11,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FollowUpNote;
+use Intakt\Core\Review\Contract\SearchTarget;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\BudgetFollowUpText;
 use Intakt\Core\Review\UseCase\PublishVerdict\LoopReviewComment;
 use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
@@ -68,7 +69,7 @@ final readonly class CatchUpTaskText
             'Kind' => $finding->kind?->value,
             'Risks' => implode(', ', array_map(static fn (FindingTag $tag): string => $tag->value, $finding->tags)),
             'Requirement' => $finding->requirement,
-            'Searched for' => $finding->search_target?->value,
+            'Searched for' => self::searchOf($finding->search_target),
             'Fixable by' => $finding->fixable_by->value,
             'Gap in a gate that passed' => $finding->gate_gap ? 'yes' : null,
             'Probe' => $finding->evidence?->probe,
@@ -79,6 +80,12 @@ final readonly class CatchUpTaskText
             '- '.LoopReviewComment::lineOf($finding),
             ...array_map(static fn (string $name, string $detail): string => '  - '.$name.': '.LoopReviewComment::protectedLine($detail), array_keys($details), array_values($details)),
         ];
+    }
+
+    // With its kind, because a name, a file and a test can be spelled the same.
+    private static function searchOf(?SearchTarget $target): ?string
+    {
+        return $target instanceof SearchTarget ? sprintf('%s %s', $target->kind->value, $target->value) : null;
     }
 
     // The catch-up and not its run, because one catch-up gets one task however many of its runs there were.

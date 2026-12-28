@@ -60,7 +60,7 @@ final readonly class RunCatchUpHandler
             if ($ended instanceof CatchUpEnded) {
                 $this->rounds->inOneTransaction(fn () => $this->ledger->catchUpEnded($ended));
                 // Only once the result is committed, because a crash after the filing must find the rejection on record.
-                $this->tasks->fileOwed();
+                $this->tasks->fileOwedBy($ended);
 
                 return;
             }

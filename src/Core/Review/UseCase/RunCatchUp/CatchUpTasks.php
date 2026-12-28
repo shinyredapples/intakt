@@ -42,6 +42,20 @@ final readonly class CatchUpTasks
         }
     }
 
+    // This run's rejection alone, because fileOwed() tried every other one at the start of this message and a refused or rate-limited forge gets its next try with the next message. Read back, because only the stored findings are redacted.
+    public function fileOwedBy(CatchUpEnded $ended): void
+    {
+        foreach ($this->due->histories() as $catchUp) {
+            $rejection = $catchUp->unsettledRejection();
+
+            if ($rejection?->run === $ended->run) {
+                $this->file($catchUp->due, $rejection);
+
+                return;
+            }
+        }
+    }
+
     private function file(CatchUpDue $due, CatchUpEnded $rejection): void
     {
         try {

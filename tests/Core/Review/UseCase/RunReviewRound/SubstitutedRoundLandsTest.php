@@ -89,6 +89,7 @@ use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
@@ -194,6 +195,8 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private LockFactory $catchUpLocks;
     private ScriptedNotifier $phone;
     private ScriptedIssueTracker $tracker;
+    // Named by the project when a task is filed, because it can point elsewhere by then.
+    private string $repository = 'acme/widgets';
     private ?Closure $beforeAFiling = null;
     // The ledger the workers' own records go to, because a test refuses one there.
     private ?KindRefusingLedger $catchUpLedger = null;
@@ -635,6 +638,138 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertCount(1, $this->caughtUp);
         self::assertCount(1, $this->tracker->filed());
         self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+    }
+
+    public function testASettledRowThatCannotBeReadLeadsToTheTaskAlreadyFiledAndToNoSecondOne(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->catchUpLedger = new KindRefusingLedger($this->fixture->ledger());
+        $this->catchUpLedger->refused = LedgerEventKind::CatchUpTaskSettled;
+        $this->aMinuteKillsTheWorker(ReviewEventNotRecorded::class);
+        $this->catchUpLedger->refused = null;
+        [$ended] = $this->payloads(LedgerEventKind::CatchUpEnded);
+        $unreadable = json_encode(['round' => $ended['round'], 'reviewer' => $ended['reviewer'], 'run' => []], JSON_THROW_ON_ERROR);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::CatchUpTaskSettled, $unreadable))->succeeded());
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([$ended['run'], 1], [$this->payloads(LedgerEventKind::CatchUpTaskSettled)[1]['run'], $this->payloads(LedgerEventKind::CatchUpTaskSettled)[1]['task']]);
+        self::assertCount(2, $this->payloads(LedgerEventKind::CatchUpTaskSettled));
+    }
+
+    public function testAnApprovalThatStillListsAP1OnTheMergedChangeIsFiledAsARejection(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->catchUpVerdict = new Verdict(Decision::Approve, [$this->findingOf(Severity::P1)], [], []);
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertCount(1, $this->tracker->filed());
+        self::assertStringContainsString("\n- [P1] src/Thing.php:3: Fix the guard.\n", $this->bodyOf($this->tracker->filed()[0]));
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+    }
+
+    public function testAnApprovalThatListsNothingAboveAP2ClosesTheCatchUpWithoutATask(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->catchUpVerdict = new Verdict(Decision::Approve, [$this->findingOf(Severity::P2)], [], []);
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertSame([], $this->tracker->requests);
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ScriptedIssueTracker): void}>
+     */
+    public static function answersThatFileNothing(): iterable
+    {
+        yield 'a read GitHub cannot serve' => [static function (ScriptedIssueTracker $tracker): void { $tracker->refusal = 503; }];
+        yield 'a create GitHub refuses' => [static function (ScriptedIssueTracker $tracker): void { $tracker->answerToAnUnstoredCreate = 422; }];
+        yield 'a rate limit' => [static function (ScriptedIssueTracker $tracker): void {
+            $tracker->answerToAnUnstoredCreate = 429;
+            $tracker->headersOfAnUnstoredCreate = ['retry-after: 60'];
+        }];
+    }
+
+    // Three failed filings, because three failed runs would end in a notice and these are none.
+    /**
+     * @param Closure(ScriptedIssueTracker): void $refuse
+     */
+    #[DataProvider('answersThatFileNothing')]
+    public function testARejectionGitHubTakesNoTaskForStaysOwedIsNoFailedRunAndIsFiledOnceGitHubAnswers(Closure $refuse): void
+    {
+        $this->rejectedAfterTheMerge();
+        $refuse($this->tracker);
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+        self::assertSame([], $this->tracker->filed());
+        self::assertStringContainsString('No catch-up review is handed over.', $this->maintainersCatchUps()->getDisplay());
+
+        $this->tracker->refusal = null;
+        $this->tracker->answerToAnUnstoredCreate = null;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+        self::assertSame([], $this->phone->pushed);
+    }
+
+    public function testAProjectPointedAtAnotherRepositoryGetsNoTaskThereAndTheOneItOwesOnceItNamesTheLandedOneAgain(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->repository = 'acme/gadgets';
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        self::assertSame([], $this->tracker->requests);
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+
+        $this->repository = 'acme/widgets';
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+    }
+
+    // The second catch-up ends as a rejection too, because its own filing right after its row must not bring the refused one along.
+    public function testARateLimitedFilingIsTriedOnceAMinuteAlsoWhenAnotherCatchUpEndsInThatMinute(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->landedPullRequest('8', 'src/Newer.php');
+        $tried = [];
+        $this->beforeAFiling = function (FollowUpTask $task) use (&$tried): never {
+            $tried[] = $task->title;
+
+            throw new ForgeRateLimited($this->fixture->clock->now()->modify('+1 hour'));
+        };
+        $first = 'Follow-up of #7: changes its catch-up review asked for';
+        $second = 'Follow-up of #8: changes its catch-up review asked for';
+
+        $this->aMinutePasses();
+        self::assertSame([$first], $tried);
+        $this->aMinutePasses();
+        self::assertCount(2, $this->caughtUp);
+        self::assertSame([$first, $first, $second], $tried);
+
+        $this->beforeAFiling = null;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(2, $this->caughtUp);
+        self::assertSame([$first, $second], array_column($this->tracker->filed(), 'title'));
     }
 
     /**
@@ -1082,7 +1217,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     private function repositories(): WatchedRepositories
     {
-        return new WatchedRepositories([MergeScenario::PROJECT => ['github' => 'acme/widgets']]);
+        return new WatchedRepositories([MergeScenario::PROJECT => ['github' => $this->repository]]);
     }
 
     // The real filing and the real scan over the scripted GitHub, so the test sees the task the owner would see.
@@ -1092,7 +1227,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $filing = new FollowUpFiling($parts, new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
         $tasks = self::createStub(WorkSource::class);
         $tasks->method('fileFollowUp')->willReturnCallback(function (string $project, FollowUpTask $task) use ($filing): int {
-            ($this->beforeAFiling ?? static fn (): null => null)();
+            ($this->beforeAFiling ?? static fn (): null => null)($task);
 
             return $filing->numberOf($project, $task);
         });
@@ -1232,7 +1367,12 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
     private function rejection(): Verdict
     {
-        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null)], [], []);
+        return new Verdict(Decision::Changes, [$this->findingOf(Severity::P2)], [], []);
+    }
+
+    private function findingOf(Severity $severity): Finding
+    {
+        return new Finding('A', $severity, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, 'The task asks for the guard.', null);
     }
 
     /**

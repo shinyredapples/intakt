@@ -67,7 +67,7 @@ final class CatchUpTaskTextTest extends TestCase
               - Kind: logic
               - Risks: security, data loss
               - Requirement: The task asks for it.
-              - Searched for: testDiscount
+              - Searched for: test testDiscount
               - Fixable by: developer
               - Gap in a gate that passed: yes
               - Probe: tests/CartProbe.php
@@ -77,6 +77,18 @@ final class CatchUpTaskTextTest extends TestCase
 
             This is the only task filed for this review. It carries no label, so nothing is built from it until a person with write access labels it.
             BODY, $this->taskOf([$finding], 'Name the constant.')->body);
+    }
+
+    public function testSearchesForANameAFileAndATestSpelledTheSameAreToldApart(): void
+    {
+        $searches = array_map(function (SearchTargetKind $kind): string {
+            $finding = new Finding('A', Severity::P1, 'src/Cart.php', 12, null, 'Nothing calls it.', FixableBy::Developer, false, 'The task asks for it.', null, search_target: new SearchTarget($kind, 'discount'));
+            preg_match('/^  - Searched for: .*$/m', $this->taskOf([$finding], 'One.')->body, $line);
+
+            return $line[0] ?? '';
+        }, SearchTargetKind::cases());
+
+        self::assertSame(['  - Searched for: name discount', '  - Searched for: file discount', '  - Searched for: test discount'], $searches);
     }
 
     // In every free text at once, because one field left out would be enough to leave the block.

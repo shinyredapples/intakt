@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\RunCatchUp;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpTaskSettled;
+use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FailedCatchUp;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -39,7 +40,7 @@ final readonly class CatchUpHistory
     // Told from the rows alone, because a worker may have died between the rejection's row and its task's.
     public function unsettledRejection(): ?CatchUpEnded
     {
-        return array_find($this->runs, fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && Decision::Changes === $run->decision && !$this->settledTaskOf($run) instanceof CatchUpTaskSettled);
+        return array_find($this->runs, fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && $this->hasRejected($run) && !$this->settledTaskOf($run) instanceof CatchUpTaskSettled);
     }
 
     // Null while there is nothing Intakt may start. A run the Maintainer asked for may use any account, because a person looked at the failure and only the retry must prove that no account was at fault.
@@ -64,6 +65,12 @@ final readonly class CatchUpHistory
     public function isGivenUp(): bool
     {
         return $this->hasOnlyFailed() && count($this->runs) >= self::MOST_RUNS;
+    }
+
+    // As a round publishes it, because an approval that still lists a P1 on merged code would otherwise stay in a row nobody is pointed to.
+    private function hasRejected(CatchUpEnded $run): bool
+    {
+        return $run->decision instanceof Decision && Decision::Changes === new ChangeDecision()->published($run->decision, $run->findings);
     }
 
     // A run whose row cannot be read closes the catch-up, because it may hold a verdict and a review nobody asked for costs an account.
