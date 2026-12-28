@@ -173,7 +173,7 @@ final class LandingAttemptsTest extends KernelTestCase
         self::assertNull($this->stored()->sentByRound);
     }
 
-    // The release before also opens the attempt of a job it delivers again, which is still the turn the round sent.
+    // Kept, because a job the release before delivers again opens its attempt too and is still the turn the round sent.
     public function testTheRoundStaysWhenTheReleaseBeforeOpensTheAttemptOfTheSameTurn(): void
     {
         $this->refusedForTheRound();

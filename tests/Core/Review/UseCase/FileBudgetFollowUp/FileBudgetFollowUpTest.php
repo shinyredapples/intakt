@@ -159,7 +159,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         self::assertSame([self::OPEN_ON_THE_THIRD_HEAD], $this->filedFindings());
     }
 
-    // Round A's push is refused, the install rolls back, round B sends the same head, and the next upgrade finds the attempt still open.
+    // The attempt is written as the release before does, because that release restarts it for a later round after a rollback and the next upgrade then finds it open with the first round beside it.
     public function testAnAttemptTheReleaseBeforeStartedAgainFilesTheFindingsOfTheRoundThatSentItAgain(): void
     {
         $this->rig->world->movingMain = static fn (BranchMerge $landing): MainStanding => MainStanding::PushRefused;

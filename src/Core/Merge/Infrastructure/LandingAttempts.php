@@ -185,15 +185,6 @@ final readonly class LandingAttempts
         );
     }
 
-    // Null when the round was stored in another turn, because only the release before moves the turn of an open attempt without it, and that round did not send the push.
-    /**
-     * @param array<string, mixed> $row
-     */
-    private function roundOfTheTurn(array $row): ?string
-    {
-        return null === $row['sent_by_round'] || $row['sent_by_round_turn'] !== $row['turn'] ? null : $this->text($row['sent_by_round']);
-    }
-
     private function text(mixed $value): string
     {
         return is_scalar($value) ? (string) $value : '';
@@ -204,5 +195,14 @@ final readonly class LandingAttempts
         $instant = $this->connection->convertToPHPValue($value, self::UTC_INSTANT);
 
         return $instant instanceof DateTimeImmutable ? $instant : null;
+    }
+
+    // Null when the round was stored in another turn, because only the release before moves the turn of an open attempt without it, and that round did not send the push.
+    /**
+     * @param array<string, mixed> $row
+     */
+    private function roundOfTheTurn(array $row): ?string
+    {
+        return null === $row['sent_by_round'] || $row['sent_by_round_turn'] !== $row['turn'] ? null : $this->text($row['sent_by_round']);
     }
 }
