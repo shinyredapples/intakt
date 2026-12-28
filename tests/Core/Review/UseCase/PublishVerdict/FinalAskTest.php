@@ -227,7 +227,7 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([[self::DEFERRED], 0], [$this->descriptions(), $this->askComments()]);
     }
 
-    // The push lands after the forge said that this head merges and before it is asked for the head once more, right before the first write.
+    // The push forced between the merge read and the read before the first write, because only that order passes the readiness check with a replaced head.
     public function testAHeadReplacedRightAfterTheForgeReadsIsNotAskedAbout(): void
     {
         $this->readiness->duringMergeRead = function (): void {
