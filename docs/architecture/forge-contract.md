@@ -605,7 +605,7 @@ Tests: `WatchedTaskTextTest` covers the empty side: an empty or whitespace-only 
 
 It also covers the ceiling: the title, description and instruction in order, a description that fills the ceiling exactly and one a byte over it, a long description kept whole around the instruction, the prompt cut of such a task with the whole instruction inside the fence and the notice outside, a split at a multibyte character, an instruction that fits after the title alone and still fits with a description, and an instruction that leaves no room).
 
-Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
+Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author who is not trusted or a trust check that throws).
 
 Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch activity read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one whose head the App pushed itself gets its title and description before the instruction, though its recorded collaborator permission is `none`; a pull request by Intakt's own App, judged by the real `GitHubAuthorTrust` over recorded GitHub answers, gets its title and description in its task).
 

@@ -68,6 +68,8 @@ Otherwise the activity must show two things. A push here is an entry whose `acti
 
 1. **The author pushed to the branch, with the head or before it.** The newest entry whose `after` is the head, or an older entry of the page, is a push whose `actor.id` is the author's `user.id` (the account id, which a login freed by a deleted App cannot carry over). A newer entry never counts: the branch can move between the two reads, and an App's first push after the head says nothing about that head.
 
+   The search goes from the head's entry back to the first `branch_deletion` entry and no further, because an older push belongs to an earlier branch of the same name.
+
    GitHub accepts a push to a branch of the base repository only from an account that can write its contents, so this shows the author's own write access, not another writer's.
 2. **A trusted account pushed the head** (#6210). The newest entry whose `after` is the head is a push by the author itself, by a `User` for whom `SteeringTrustCheck::check()` steers, or by any other `Bot`.
 
@@ -77,7 +79,7 @@ Only the newest entry for the head decides, so when a person without write acces
 
 Untrusted without a warning:
 
-- no push by the author up to the head, or no entry for the head, in the newest 100 (one older than that, or one GitHub has not listed yet);
+- no push by the author to the current branch up to the head, or no entry for the head, in the newest 100 (one older than that, or one GitHub has not listed yet);
 - a head pushed by a person without write access, a deleted account (`actor` null) or an account of any other type;
 - a head that arrived by `pr_merge` or `merge_queue_merge`, whoever merged.
 

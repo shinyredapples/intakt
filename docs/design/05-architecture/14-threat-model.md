@@ -168,7 +168,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   A trust answer that changes between two heads changes the task, so it can only make earlier verdicts stale, never keep them.
 
-  Watched pull request description (#4763): the same round's task holds the pull request's description between the title and the configured `watch.task`, read in the same forge call as the title and under the same write-access rule, so an author without write access adds no description either. It stays under the one task fence with the rest of the task, and no code decides anything on it.
+  Watched pull request description (#4763): the same round's task holds the pull request's description between the title and the configured `watch.task`, read in the same forge call as the title and only from a trusted author, by the same check as the title, so an author who is not trusted adds no description either. It stays under the one task fence with the rest of the task, and no code decides anything on it.
 
   The reviewer prompt keeps the first 100000 bytes of a task, which would let a long description push the configured instruction out. So when the whole task would pass that ceiling, the watcher (`WatchedTaskText`) puts the part of the description that fits before the instruction and the rest of the description after it.
 
@@ -602,6 +602,8 @@ GitHub answers the collaborator permission of an App's bot account with `none` e
 
 First, the newest entry that set the branch to the head, or an older one, must be a push, force push or branch creation by the author's own account id, not only its login. The author's first push after that head does not count for it, because the branch can move between the read of the pull request and the read of its activity.
 
+The search for the author's push ends at the branch's last deletion before that head, because a push to an earlier branch of the same name says nothing about the current one.
+
 GitHub accepts a push to a branch of the repository only from an account that can write its contents, so this is the author's own write. An App that cannot write may still open a pull request for a branch a writer pushed, and that writer never vouches for the App's text.
 
 Second, the newest entry that set the branch to the head must be such a push too, by one of three: the author itself, a person whose label or comment would steer (write access, asked on each check), or another App.
@@ -614,7 +616,7 @@ A merge into the branch, a deleted account, an account of any other type, a push
 
 A head in a fork never counts, not even the author's own, because the fork's owner can push new heads under the author's name.
 
-An App that can push already has that access to the repository, so trusting its pull requests widens nothing. The same author rule decides whether a watched round's task holds the title and description, but not who steers: a foreign App's labels and comments still never count.
+A trusted author's head is a branch of the repository itself, which only an account that can write its contents can push to, so booting it runs no head that came from outside those accounts. The same check decides whether a watched round's task holds the title and description, but not who steers: a foreign App's labels and comments still never count.
 
 A check that fails or cannot answer counts as untrusted, so another author's head is reviewed without ever being booted. A trusted author's head runs `composer install` (with the Composer plugins the head allows) and main's `bin/instance` in a boot job ([Boot step](../../architecture/boot-step.md#how-a-commit-boots)): no environment of the install, no mount but the head's snapshot and main's harness, read-only, and egress only to the package registries.
 
