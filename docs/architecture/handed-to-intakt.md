@@ -95,13 +95,13 @@ A `deferred`, `outvoted` or `answered` head is looked at again every five minute
 
 A handed-over head without protected paths needs the owner only when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97).
 
-`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head without protected paths that no dependency bot opened ask nothing.
+`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head without protected paths that no dependency bot opened ask nothing. A head whose dependency change waits for the owner, or could not be read, needs the owner too (cause `dependency_change`), and a head covered by questions about its decisions gets no request.
 
 The `OwnerAsk` holds the `ProtectedChanges`, the cause, the step and a new `PublishedVerdict` for the same head and token. Its status is `HeadStatus::Pending`, never `success`, and its review comment is unchanged. The ask is in `PublishedVerdict::$ownerAsks`, a `CommentBodies` of parts in posting order, empty unless the step is `asking`.
 
 An `asking` or `asked` head's description is `Intakt approves this head; it touches protected paths and waits for the owner.`, or `Intakt approves this head; a dependency bot opened it, so it waits for the owner.` An `answered` head's is `Intakt approves this head; it needs the owner, who has already answered.`
 
-`OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`
+`OwnerAskText` writes the parts. The first is `**Waiting for the owner** (head <full head>)` and the line `This head touches protected paths, so it merges only once the owner has approved this head.`, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.` A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings.
 
 Then follow `Intakt could not read which paths this head changes, so it counts as protected.` for an unreadable answer (git's reason is not posted, as it may name folders of the host) and `Protected paths:` with `- <code>path</code>` for every path.
 
@@ -167,7 +167,7 @@ It also covers a later review that failed (before or after the request, or after
 
 `FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
 
-It covers the one request once CI is green and the head merges, the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
+It covers the question on the first head (red CI, a conflict, an unchanged rework, a changed artifact or protected file), the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 
