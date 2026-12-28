@@ -98,6 +98,14 @@ final class CatchUpsPageTest extends DashboardPageTestCase
         self::assertSame(['Changes asked, task #12 filed', ''], $this->cells(4, 6));
     }
 
+    // Amber means that the owner must act, and Intakt files this task itself.
+    public function testATaskThatIntaktStillFilesIsNotMarkedAsWaitingOnTheOwner(): void
+    {
+        $this->ended($this->due('1'), Decision::Changes);
+
+        self::assertSame('dot idle', $this->page()->filter('#catch-ups tbody .dot')->attr('class'));
+    }
+
     public function testAnApprovalThatStillListsAP1ReadsAsARejection(): void
     {
         $due = $this->due('1');
