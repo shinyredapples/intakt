@@ -31,7 +31,6 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
@@ -40,6 +39,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobInput;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Build\UseCase\RunBuildJob\TierNotKnown;
+use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\JobCause;
@@ -58,6 +58,7 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Build\CliHosts;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\ConsoleDisplay;
@@ -402,7 +403,7 @@ final class RunBuildJobCommandTest extends TestCase
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
             new RejectedBuildLogin(new NoCooldowns(), new NullLogger()),
-            \Intakt\Tests\Core\Build\CliHosts::ALL,
+            CliHosts::ALL,
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([
