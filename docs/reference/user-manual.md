@@ -385,6 +385,8 @@ The project filter is hidden on a phone, so every project is shown (History is t
 
   Above the rounds, under "Merged at the review budget", a table lists every completed merge of a head the [round budget](#reviewing-a-branch) marked `merge`: the project, the change, the reviewed commit and when it merged (UTC), newest first. A head that has not landed, or that landing refused, is not listed. The project filter applies to it, and the section is absent while there is no such merge.
 
+  Under it, "Catch-up reviews" lists the [catch-up reviews](#substitutes) that are due or done. The project filter applies to it too, and the section is absent while none is due.
+
   Also above the rounds, under "Pull requests that failed", a card for each watched pull request whose head failed last time it was tried names the pull request and whether it is backing off or was handed over to the Maintainer ("Pull request 7: backing off"), shows the cause in red, then the failures in a row and the next try (UTC).
 
   A pull request whose cancelled CI run no newer run replaced has a card on `/reviews` too (the board shows no banner for it): "Pull request 7: CI cancelled" with the recorded reason, and no failure count or next try. Any later watcher line for that pull request clears it.
