@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Job\UseCase\PrepareReviewProxy;
 
-use Intakt\Core\Ai\Contract\CliCallLocation;
-use Intakt\Core\Ai\Contract\CliCallSite;
 use Intakt\Core\Ai\Contract\CliCallSites;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -56,17 +54,14 @@ final readonly class ReviewProxyCheck implements ReviewProxy
         throw $problem;
     }
 
-    // Asked of the configuration, because reviewers on an API provider run in Intakt's own process also on an install with an engine, and must not wait for an image they never use.
+    // Asked per tier, because reviewers on an API provider run in Intakt's own process also on an install with an engine, and must not wait for an image they never use.
     private function reviewsInAJob(string $project): bool
     {
-        return array_any(Tier::cases(), fn (Tier $tier): bool => array_any(
-            $this->callSites->of($project, $tier),
-            static fn (CliCallSite $site): bool => CliCallLocation::ReviewJob === $site->location,
-        ) && $this->couldAnswerFromAJob($project, $tier));
+        return array_any(Tier::cases(), fn (Tier $tier): bool => $this->callSites->sendsReviewersToAJob($project, $tier) && $this->isAnsweredByACli($project, $tier));
     }
 
-    // Asked of the model selection beside the call sites, because they name only the tier's own provider, while a substitute may be the one that answers.
-    private function couldAnswerFromAJob(string $project, Tier $tier): bool
+    // Asked of the model selection, because only it knows whether the tier's own provider or a substitute answers.
+    private function isAnsweredByACli(string $project, Tier $tier): bool
     {
         try {
             $answering = $this->models->couldAnswer($project, $tier);

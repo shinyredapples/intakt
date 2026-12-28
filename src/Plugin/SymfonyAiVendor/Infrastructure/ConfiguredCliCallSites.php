@@ -35,6 +35,11 @@ final readonly class ConfiguredCliCallSites implements CliCallSites
         return [...$this->reviewers($project, $tier), ...$this->inProcess($tier)];
     }
 
+    public function sendsReviewersToAJob(string $project, Tier $tier): bool
+    {
+        return array_any($this->reviewers($project, $tier), static fn (CliCallSite $site): bool => CliCallLocation::ReviewJob === $site->location);
+    }
+
     private function mapsToACli(string $project, Tier $tier): bool
     {
         try {

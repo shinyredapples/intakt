@@ -6,8 +6,6 @@ namespace Intakt\Tests\Core\Job;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
-use Intakt\Core\Ai\Contract\CliCallLocation;
-use Intakt\Core\Ai\Contract\CliCallSite;
 use Intakt\Core\Ai\Contract\CliCallSites;
 use Intakt\Core\Ai\Contract\CodexLoginState;
 use Intakt\Core\Ai\Contract\Provider;
@@ -26,6 +24,7 @@ use Intakt\Tests\Core\Ai\Infrastructure\AccountWindowsOnAClock;
 use Intakt\Tests\Core\Ai\Infrastructure\NoPinnedProviderCooldowns;
 use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
 use Intakt\Tests\Core\Budget\PicksInMemory;
+use LogicException;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
@@ -129,10 +128,12 @@ final class MismatchedReviewProxy implements CliCallSites, CodexLoginState, Queu
 
     public function of(string $project, Tier $tier): array
     {
-        return Tier::Standard === $tier ? [
-            new CliCallSite('sizing', CliCallLocation::InProcess),
-            ...(self::PROJECT_IN_JOBS === $project ? [new CliCallSite('reviewer docs', CliCallLocation::ReviewJob)] : []),
-        ] : [];
+        throw new LogicException('The check asks only which reviewers go to a job, because the call sites of a tier on an API provider are empty.');
+    }
+
+    public function sendsReviewersToAJob(string $project, Tier $tier): bool
+    {
+        return Tier::Standard === $tier && self::PROJECT_IN_JOBS === $project;
     }
 
     public function holdOneMentioning(string $text, Closure $names): bool

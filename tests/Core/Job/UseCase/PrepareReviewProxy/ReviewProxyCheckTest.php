@@ -16,6 +16,7 @@ use Intakt\Core\Job\UseCase\PrepareReviewProxy\PrepareReviewProxyHandler;
 use Intakt\Core\Job\UseCase\PrepareReviewProxy\ReviewProxyCheck;
 use Intakt\Tests\Core\Job\MismatchedReviewProxy;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\ErrorHandler\BufferingLogger;
@@ -157,6 +158,40 @@ final class ReviewProxyCheckTest extends TestCase
         $this->proxy->cooldowns->coolDown(new Account(Provider::Anthropic, Account::DEFAULT), 30);
 
         self::assertInstanceOf(ReviewProxyUnavailable::class, $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::ClaudeCode, Provider::Anthropic))->problem());
+    }
+
+    /**
+     * @return iterable<string, array{Provider}>
+     */
+    public static function subscriptionClis(): iterable
+    {
+        yield 'Claude Code' => [Provider::ClaudeCode];
+        yield 'Codex' => [Provider::Codex];
+    }
+
+    #[DataProvider('subscriptionClis')]
+    public function testAnApiTierWaitsWhileItsCliSubstituteIsTheOneThatAnswers(Provider $substitute): void
+    {
+        $this->proxy->cooldowns->coolDown(new Account(Provider::Anthropic, Account::DEFAULT), 60);
+        $check = $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::Anthropic, $substitute));
+
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $check->problem());
+        self::assertSame([[], [], []], [$this->proxy->queued, $this->proxy->engine->images->asked(), $this->proxy->log->cleanLogs()]);
+
+        $this->expectException(ReviewProxyUnavailable::class);
+
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+    }
+
+    #[DataProvider('subscriptionClis')]
+    public function testAnApiTierThatAnswersItselfIsNotRefusedForItsCliSubstitute(Provider $substitute): void
+    {
+        $check = $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::Anthropic, $substitute));
+
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+
+        self::assertNull($check->problem());
+        self::assertSame([], $this->proxy->queued);
     }
 
     public function testAnEngineThatDoesNotAnswerRefusesReviewsWithItsReasonAndNamesNoBuild(): void
