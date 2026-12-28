@@ -2099,6 +2099,8 @@ The "Open P2 findings" section that Intakt itself writes into the description ([
 
 The same holds for a section that an earlier review of the same head writes. This happens when a pull request goes back to a commit Intakt reviewed before, the new review of it fails, and the earlier approval then asks you: it puts its own section back, the new review is not withdrawn, and the status goes on saying that the head waits for you.
 
+Only a section Intakt writes after the watcher read the text for the newest review counts. If you paste back a section from before that, even unchanged, it is an edit and the approval is withdrawn.
+
 When the watcher finds such a section while Intakt is still publishing the review that wrote it, it decides nothing yet and looks again about a minute later.
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.

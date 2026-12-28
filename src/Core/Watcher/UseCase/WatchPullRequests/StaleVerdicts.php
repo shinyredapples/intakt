@@ -4,12 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
-use Intakt\Core\Review\Contract\EarlierReviewTokens;
-use Intakt\Core\Review\Contract\EarlierRoundsOnHead;
 use Intakt\Core\Review\Contract\HeadIdentity;
 use Intakt\Core\Review\Contract\IdentityAtHead;
 use Intakt\Core\Review\Contract\IdentityField;
 use Intakt\Core\Review\Contract\MarkVerdictsStale;
+use Intakt\Core\Review\Contract\ReviewTokensOnHead;
+use Intakt\Core\Review\Contract\RoundsOnHead;
 use Intakt\Core\Review\Contract\RoundVerdicts;
 use Intakt\Core\Review\Contract\Standing;
 use Intakt\Core\Review\Contract\StartReviewAtHead;
@@ -72,6 +72,17 @@ final readonly class StaleVerdicts
         $this->withdrawOwed($project, $open);
     }
 
+    // Asked before a fresh round of the head reads the text, because a section written before that read is part of what the round reviewed or was taken out since, and a person who pastes it back would pass for Intakt. While one of the rounds is being published the head waits, as it does for its text.
+    /**
+     * @throws OpenFindingsStillBeingWritten
+     */
+    public function forgetWritesOn(WatchedProject $project, OpenChange $open): void
+    {
+        foreach ($this->ask(new RoundsOnHead($project->name, $open->id->value, $open->head), ReviewTokensOnHead::class)->tokens as $token) {
+            $this->ownWrites->forget($token->value);
+        }
+    }
+
     // Only the round on the refused head itself, because no identity tells Review that a head stopped booting or that its CI turned red (a round started by age, or a rerun); the rounds of earlier heads booted, so the moved-head check judges them. It reads no repository, because it runs before that check and must owe the withdrawal even when that check then fails. It only owes the withdrawal, so the settling can send it and still hand a failed boot back when Review refuses it.
     public function noteRefusedHead(WatchedProject $project, HeadDecision $decision): void
     {
@@ -117,7 +128,7 @@ final readonly class StaleVerdicts
         }
     }
 
-    // The earlier rounds asked for only when the round's own write does not explain the text, because an earlier round writes its section again when it asks the owner late. Asked of Review, because the Watcher keeps no more than one started round of a head.
+    // The earlier rounds asked for only when the round's own write does not explain the text, because an earlier round writes its section again when it asks the owner late; a write from before this round is no longer recorded (forgetWritesOn()). Asked of Review, because the Watcher keeps no more than one started round of a head.
     /**
      * @return iterable<string>
      */
@@ -125,7 +136,7 @@ final readonly class StaleVerdicts
     {
         yield $round->roundId();
 
-        foreach ($this->ask(new EarlierRoundsOnHead($round->roundId()), EarlierReviewTokens::class)->tokens as $earlier) {
+        foreach ($this->ask(new RoundsOnHead($round->project(), $round->change(), new CommitId($round->head())), ReviewTokensOnHead::class)->earlierThan($round->roundId()) as $earlier) {
             yield $earlier->value;
         }
     }

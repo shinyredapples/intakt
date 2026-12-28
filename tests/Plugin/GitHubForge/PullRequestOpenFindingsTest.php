@@ -224,6 +224,34 @@ final class PullRequestOpenFindingsTest extends TestCase
         }
     }
 
+    public function testAForgottenWriteNoLongerCountsAsIntaktsOwn(): void
+    {
+        $this->write(self::SECTION);
+        $written = "Adds the thing.\n\n".$this->marked();
+        self::assertSame('Adds the thing.', $this->recordedBefore($written));
+
+        $this->github->ownWrites->forget($this->verdict(self::SECTION)->token->value);
+
+        self::assertNull($this->recordedBefore($written));
+    }
+
+    // Asked during the read that follows the record, because a publication that fails then puts back the record it found.
+    public function testAWriteCannotBeForgottenUntilItsPublicationHasEnded(): void
+    {
+        $wait = null;
+
+        $this->publishAsking(function () use (&$wait): void {
+            try {
+                $this->github->ownWrites->forget($this->verdict(self::SECTION)->token->value);
+            } catch (OpenFindingsStillBeingWritten $busy) {
+                $wait = $busy;
+            }
+        });
+
+        self::assertInstanceOf(OpenFindingsStillBeingWritten::class, $wait);
+        self::assertSame('Adds the thing.', $this->recordedBefore("Adds the thing.\n\n".$this->marked()));
+    }
+
     public function testAnotherTextThanTheRecordedOneIsAnEditAlsoWhileThePublicationRuns(): void
     {
         $answer = 'not asked';

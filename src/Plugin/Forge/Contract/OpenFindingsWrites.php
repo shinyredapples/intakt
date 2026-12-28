@@ -12,4 +12,10 @@ interface OpenFindingsWrites
      * @throws OpenFindingsStillBeingWritten
      */
     public function descriptionBefore(string $token, string $written): ?string;
+
+    // For a write from before the head's next review reads the description, because a person who restored the text since and then pastes the section back would pass for Intakt.
+    /**
+     * @throws OpenFindingsStillBeingWritten
+     */
+    public function forget(string $token): void;
 }

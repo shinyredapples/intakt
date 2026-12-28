@@ -37,6 +37,7 @@ final readonly class SettleHead
         if ($decision->startsRound()) {
             // Before the start, because a round withdrawn for a rewritten text no longer keeps its head started.
             $this->stale->noteRewrittenText($project, $decision->change, $task);
+            $this->forgetWritesBeforeAFreshRound($project, $decision->change, $admitted);
             $this->stale->noteMovedHead($project, $decision->change, $task);
             $this->starts->admittedAs($admitted)->startFor($project, $decision, $task);
 
@@ -103,6 +104,14 @@ final readonly class SettleHead
             BootRetryState::Exhausted => false,
             BootRetryState::Available, BootRetryState::Spent => $this->starts->canWaitForAdmission($project, $decision->change),
         };
+    }
+
+    // Before the moved-head check, because that check reads the pull request's text for the fresh round, and a section written after that read must stay known as Intakt's; only for a head that can start, because a round that stays still needs the records.
+    private function forgetWritesBeforeAFreshRound(WatchedProject $project, OpenChange $change, ?AdmittedReviewHead $admitted): void
+    {
+        if ($admitted instanceof AdmittedReviewHead && $this->starts->startsAfresh($project, $change)) {
+            $this->stale->forgetWritesOn($project, $change);
+        }
     }
 
     // Handed back in finally, because a failed boot needs an owner whether or not Review takes the withdrawal now (issue #5418); a refused withdrawal stays owed, throws and leaves the head pending, so the next settling sends it again.

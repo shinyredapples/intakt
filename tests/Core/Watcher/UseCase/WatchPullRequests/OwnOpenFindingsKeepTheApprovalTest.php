@@ -124,6 +124,10 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     // The install's own unless a test makes every head protected, because only a protected head waits for the owner.
     private ?OwnerAsks $asks = null;
 
+    // Run when the watcher asks whether the pull request is still open, because that is its last step between reading the text and starting the round.
+    /** @var ?Closure(): void */
+    private ?Closure $betweenTheReadAndTheStart = null;
+
     // How many messages of the queue the test already delivered, because the in-memory queue lists every message it was ever sent.
     private int $delivered = 0;
 
@@ -373,9 +377,64 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         self::assertFalse($this->headIsStillDue());
     }
 
+    // Byte for byte the section Intakt once wrote over the reviewed text, because only the time of that write tells the copy from Intakt's own.
+    public function testAPersonsCopyOfASectionWrittenBeforeTheNewestRoundWithdrawsIt(): void
+    {
+        $this->approveOnASplitVote();
+        $reviewed = $this->head;
+        $section = $this->body();
+        $approvals = new VerdictPerRole(['Look at part 1.' => $this->approval(), 'Look at part 2.' => $this->approval()]);
+        $this->push('third.php');
+        $this->tick();
+        $this->review($approvals);
+        $this->edit('Adds the thing.');
+        $this->returnTo($reviewed);
+        $this->tick();
+        $this->review($approvals);
+        self::assertSame(['Adds the thing.', 'success'], [$this->body(), $this->latestStatus()]);
+        self::assertSame([null, null, null, null], $this->staleCauses());
+
+        $this->edit($section);
+        $this->tick();
+        $this->publishQueued();
+
+        self::assertSame([[null, null, null, 'text_rewritten'], ['failure', self::REWRITTEN]], [$this->staleCauses(), $this->latestStatusLine()]);
+    }
+
+    // The earlier round writes between the newest round's read of the text and its start, because a record forgotten that late would withdraw the round for Intakt's own section.
+    public function testTheNewestRoundStandsWhenAnEarlierRoundRestoredItsSectionRightAfterTheTextWasRead(): void
+    {
+        $this->handOverWithProtectedPaths();
+        $this->readiness->ci = [CiRunState::Unfinished];
+        $this->approveOnASplitVote();
+        $protected = $this->head;
+        $section = $this->body();
+        $approval = array_last(array_filter($this->sent(), static fn (object $message): bool => $message instanceof PublishVerdict));
+        self::assertInstanceOf(PublishVerdict::class, $approval);
+        $this->push('third.php');
+        $this->tick();
+        $this->reviewSplit('The total is not named.');
+        $this->readiness->ci = [CiRunState::Succeeded];
+
+        $this->returnTo($protected);
+        $this->betweenTheReadAndTheStart = function () use ($approval, $section): void {
+            self::assertNotSame($section, $this->body());
+            $this->publication()($approval);
+            self::assertSame($section, $this->body());
+        };
+        $rounds = count($this->fixture->storedRounds());
+        $this->tick();
+        self::assertNotInstanceOf(Closure::class, $this->betweenTheReadAndTheStart);
+        self::assertCount($rounds + 1, $this->fixture->storedRounds());
+
+        $this->tick();
+
+        self::assertSame([null, null, null, null], $this->staleCauses());
+    }
+
     protected function setUp(): void
     {
-        $this->now = new DateTimeImmutable('2026-10-30 12:00:00');
+        $this->now =new DateTimeImmutable('2026-10-30 12:00:00');
         self::mockTime($this->now);
         $this->repository = new TemporaryRepository();
         $this->repository->commitFile('composer.json', '{"name": "intakt-test/widgets"}');
@@ -415,7 +474,15 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $steering = self::createStub(ChangeLabels::class);
         $steering->method('steeringOf')->willReturn(new Labels());
         $container->set(ChangeLabels::class, $steering);
-        $container->set(PullRequestStates::class, self::createStub(PullRequestStates::class));
+        $states = self::createStub(PullRequestStates::class);
+        // Once, because the round's own start asks again inside its transaction.
+        $states->method('stateOf')->willReturnCallback(function (): null {
+            [$act, $this->betweenTheReadAndTheStart] = [$this->betweenTheReadAndTheStart, null];
+            ($act ?? static fn (): null => null)();
+
+            return null;
+        });
+        $container->set(PullRequestStates::class, $states);
         $panels = self::createStub(Panels::class);
         $panels->method('panelForChange')->willReturn(new Panel(array_map(static fn (int $part): PanelReviewer => new PanelReviewer(new ReviewerRole('role-'.$part, 'Look at part '.$part.'.'), new ReviewerModel(Tier::Standard, Provider::Anthropic), 1), [1, 2]), QuorumPolicy::All));
         $container->set(Panels::class, $panels);

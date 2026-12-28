@@ -442,7 +442,7 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   The section Intakt wrote does not withdraw the approval it belongs to (#6155). The markers prove nothing, since a person can write between them: the approval stays only when the whole description matches Intakt's own record of its write byte for byte. The watcher counts the record only once the publication has ended, so a copy a person inserts just before the write does not pass for Intakt's. Every other edit on the same head withdraws it.
 
-  A section that an earlier round of the same head wrote passes by the same byte-for-byte check against that round's record (#6179), and only when the text that write replaced is the one the newest round reviewed. A record of another head's round is never asked.
+  A section that an earlier round of the same head wrote passes by the same byte-for-byte check against that round's record (#6179), and only when the text that write replaced is the one the newest round reviewed. A record of another head's round is never asked. The records of a head's rounds are deleted before its next round starts, so a person who pastes back a section from before that round does not pass for Intakt.
 
 ## Writing project memory
 
