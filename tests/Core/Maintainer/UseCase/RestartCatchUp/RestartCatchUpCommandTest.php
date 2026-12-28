@@ -96,7 +96,7 @@ final class RestartCatchUpCommandTest extends KernelTestCase
     public function testASecondRequestThatArrivesWhileTheFirstIsBeingRecordedWaitsAndIsRefused(): void
     {
         $this->endedRuns(self::FIRST_RUN, self::RETRY);
-        // Two instances over one store, as two Maintainer processes share nothing but the lock and the ledger.
+        // Two instances over one store, because two Maintainer processes share nothing but the lock and the ledger.
         $locks = new LockFactory(new FiberWaitingLockStore());
         $handOvers = fn (Ledger $ledger): CatchUpHandOvers => new CatchUpHandOvers(new DueCatchUps($ledger, $this->fixture->ledgerPayloads()), $this->fixture->recordingLedger($ledger), $locks);
         $second = new Fiber(fn (): bool => $handOvers($this->fixture->ledger())->requestRunAfter(self::RETRY));
