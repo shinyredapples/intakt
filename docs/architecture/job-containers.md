@@ -180,7 +180,7 @@ After those 20, a 401 that follows a limit, or a 429 that follows a rejection, w
 
 **A login the vendor rejects (#6078).** When the vendor answers `POST /v1/messages` with a 401, the gateway writes `login gateway: the vendor rejects the login of the account`, once until its state changes. The 401 it gives a request without the pass writes nothing, and neither does a rejected token count.
 
-`EgressLog::rejectsTheLoginIn()` reads it, and `JobResult::$loginRejected` is true only when it is the last of those lines. An answered or limited message ends it when it was sent after the rejection arrived, because the vendor took the login then. A build takes the account out ([Build task](build-task.md#the-account-of-a-build-start)); a review job does not read it.
+`EgressLog::rejectsTheLoginIn()` reads it, and `JobResult::$loginRejected` is true only when it is the last of those lines. An answered or limited message ends it when it was sent after the rejection arrived, because the vendor took the login then. A build takes the account out, a Codex one only after a refresh did not help ([Build task](build-task.md#the-account-of-a-build-start)); a review job does not read it.
 
 The gateway judges the status alone. So a command whose own request the vendor answers with 401 for another reason is counted too, unless a message sent after that 401 is answered.
 

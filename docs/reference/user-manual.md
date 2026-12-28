@@ -4039,6 +4039,8 @@ With no other account free, the step fails with `the build stopped at a usage li
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
 
+When a Codex login is rejected, Intakt first refreshes it and runs an unfinished build once more on the same account, because the login may only have expired. It pauses and reports the account only when the refresh is refused or the fresh login is rejected too.
+
 After a rejected login Intakt tries no other account in that run, also when the account had just taken over from one at its limit.
 
 If the build then fails and the run had already pushed commits, the failure says so: `the build stopped at a usage limit of the account it ran on and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch`. The commits stay on the branch, and the next run goes on from them.

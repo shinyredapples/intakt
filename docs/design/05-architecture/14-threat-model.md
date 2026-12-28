@@ -102,9 +102,10 @@ The Developer (`developer`, formerly the builder).
 
 #### The login of a build
 Decided in #5984: the login never enters the container the model's commands run in.
-- **Codex** (#6218): the same rule, with the same gateway. The orchestrator keeps the login file; only the access token and the account id go to the proxy container. The CLI gets the gateway's address and the pass, in a `CODEX_HOME` of its own without a login file.
+- **Codex** (#6218): the same rule, with the same gateway. The orchestrator keeps the login file; only the access token and the account id go to the proxy container. The CLI gets the gateway's address and the pass, in a new `CODEX_HOME` of its own without a login file; when something stands at its path already, the CLI does not run.
 - **What it signs in for Codex:** `POST /backend-api/codex/responses` alone, sent to `chatgpt.com`. The gateway sets the account itself and drops an account, organization, project or cookie the job names.
-- **No protection, no build:** `RunBuildJob` starts no job for a Codex tier without a login of that provider that names its account (`BuildLoginNotProtected`). The build script refuses `codex` without a gateway too.
+- **No protection, no build:** `RunBuildJob` starts no job for a Codex tier without a login of that provider that names its account (`BuildLoginNotProtected`). It refuses an access token with space around it too, because the hand-back checks would look for another value than the gateway sends. The build script refuses `codex` without a gateway.
+- **A rejection for Codex:** the orchestrator refreshes the login itself and runs an unfinished session once more. So a provoked 401 costs one refresh and one more session, and takes the account out only when the refresh is refused or the fresh token is rejected too.
 - **Not proven for Codex:** a session with the real vendor, and that this one request is enough for it. The tests use a made-up login and local stand-ins for the CLI and the vendor.
 
 The points below were written for Claude Code; where they name its host or requests, those above hold for Codex.
