@@ -230,9 +230,14 @@ final class PullRequestOpenFindingsTest extends TestCase
         $written = "Adds the thing.\n\n".$this->marked();
         self::assertSame('Adds the thing.', $this->recordedBefore($written));
 
-        $this->github->ownWrites->forget($this->verdict(self::SECTION)->token->value);
+        self::assertTrue($this->github->ownWrites->forget($this->verdict(self::SECTION)->token->value));
 
         self::assertNull($this->recordedBefore($written));
+    }
+
+    public function testForgettingSaysWhenNoWriteWasRecorded(): void
+    {
+        self::assertFalse($this->github->ownWrites->forget($this->verdict(self::SECTION)->token->value));
     }
 
     // Asked during the read that follows the record, because a publication that fails then puts back the record it found.

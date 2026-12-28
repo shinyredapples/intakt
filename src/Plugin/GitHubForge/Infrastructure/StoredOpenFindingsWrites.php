@@ -57,14 +57,16 @@ final readonly class StoredOpenFindingsWrites implements OpenFindingsWrites
 
     // Under the verdict lock, because a publication still running can put the record back that it found. None recorded needs no lock, because a publication that records from now on writes after this answer.
     #[Override]
-    public function forget(string $token): void
+    public function forget(string $token): bool
     {
         $recorded = new ReviewToken($token);
         if (!$this->of($recorded) instanceof OpenFindingsWrite) {
-            return;
+            return false;
         }
 
         $this->locks->betweenPublications($recorded, fn () => $this->putBack($recorded, null));
+
+        return true;
     }
 
     // Update, then insert, because a retry of the publication meets its own row; the key can still be taken when the update changed nothing, as MySQL and MariaDB count no row whose values stay the same, and the caller's verdict lock keeps every other writer of the token out.

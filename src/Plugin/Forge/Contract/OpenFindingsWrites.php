@@ -13,9 +13,9 @@ interface OpenFindingsWrites
      */
     public function descriptionBefore(string $token, string $written): ?string;
 
-    // For a write from before the head's next review reads the description, because a person who restored the text since and then pastes the section back would pass for Intakt.
+    // For a write from before the head's next review reads the description, because a person who restored the text since and then pastes the section back would pass for Intakt. True when a write was recorded, because the caller must then read the description again: the write may be newer than the read.
     /**
      * @throws OpenFindingsStillBeingWritten
      */
-    public function forget(string $token): void;
+    public function forget(string $token): bool;
 }

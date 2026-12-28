@@ -31,15 +31,19 @@ final readonly class SettleHead
         $decision = $this->bootedIfGreen($project, $decision, $admitted);
         // Before a round can start, because a start that is refused leaves the head waiting for a reviewer and no longer for main.
         $this->starts->noteWaitForMain($decision, $admitted);
-        // One task for the whole settling, so the stale check and the round start see the same title read.
+        // One task for the moved-head check and the round start, so both see the same title read.
         $task = $project->taskAt($decision->change);
 
         if ($decision->startsRound()) {
             // Before the start, because a round withdrawn for a rewritten text no longer keeps its head started.
             $this->stale->noteRewrittenText($project, $decision->change, $task);
-            $this->forgetWritesBeforeAFreshRound($project, $decision->change, $admitted);
+            // Not admitted while the head's round stays, because that round still needs the records of its writes, and a round that became replaceable only after this look would start on a text read before they were deleted; the next tick then starts it.
+            $fresh = $this->starts->startsAfresh($project, $decision->change) ? $admitted : null;
+            if ($fresh instanceof AdmittedReviewHead) {
+                $task = $this->stale->readForAFreshRound($project, $decision->change, $task);
+            }
             $this->stale->noteMovedHead($project, $decision->change, $task);
-            $this->starts->admittedAs($admitted)->startFor($project, $decision, $task);
+            $this->starts->admittedAs($fresh)->startFor($project, $decision, $task);
 
             return;
         }
@@ -104,14 +108,6 @@ final readonly class SettleHead
             BootRetryState::Exhausted => false,
             BootRetryState::Available, BootRetryState::Spent => $this->starts->canWaitForAdmission($project, $decision->change),
         };
-    }
-
-    // Before the moved-head check, because that check reads the pull request's text for the fresh round, and a section written after that read must stay known as Intakt's; only for a head that can start, because a round that stays still needs the records.
-    private function forgetWritesBeforeAFreshRound(WatchedProject $project, OpenChange $change, ?AdmittedReviewHead $admitted): void
-    {
-        if ($admitted instanceof AdmittedReviewHead && $this->starts->startsAfresh($project, $change)) {
-            $this->stale->forgetWritesOn($project, $change);
-        }
     }
 
     // Handed back in finally, because a failed boot needs an owner whether or not Review takes the withdrawal now (issue #5418); a refused withdrawal stays owed, throws and leaves the head pending, so the next settling sends it again.

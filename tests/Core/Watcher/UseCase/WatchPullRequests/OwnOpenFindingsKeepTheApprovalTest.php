@@ -50,6 +50,8 @@ use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\ChangeText;
+use Intakt\Plugin\Forge\Contract\ChangeTexts;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
@@ -127,6 +129,10 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     // Run when the watcher asks whether the pull request is still open, because that is its last step between reading the text and starting the round.
     /** @var ?Closure(): void */
     private ?Closure $betweenTheReadAndTheStart = null;
+
+    // Run before each read of the pull request's text by the watcher, because a write that lands there is older than the text the round starts on.
+    /** @var ?Closure(): void */
+    private ?Closure $beforeTheTextIsRead = null;
 
     // How many messages of the queue the test already delivered, because the in-memory queue lists every message it was ever sent.
     private int $delivered = 0;
@@ -404,19 +410,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     // The earlier round writes between the newest round's read of the text and its start, because a record forgotten that late would withdraw the round for Intakt's own section.
     public function testTheNewestRoundStandsWhenAnEarlierRoundRestoredItsSectionRightAfterTheTextWasRead(): void
     {
-        $this->handOverWithProtectedPaths();
-        $this->readiness->ci = [CiRunState::Unfinished];
-        $this->approveOnASplitVote();
-        $protected = $this->head;
-        $section = $this->body();
-        $approval = array_last(array_filter($this->sent(), static fn (object $message): bool => $message instanceof PublishVerdict));
-        self::assertInstanceOf(PublishVerdict::class, $approval);
-        $this->push('third.php');
-        $this->tick();
-        $this->reviewSplit('The total is not named.');
-        $this->readiness->ci = [CiRunState::Succeeded];
-
-        $this->returnTo($protected);
+        [$section, $approval] = $this->returnToAHeadWithADeferredApproval();
         $this->betweenTheReadAndTheStart = function () use ($approval, $section): void {
             self::assertNotSame($section, $this->body());
             $this->publication()($approval);
@@ -430,6 +424,51 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->tick();
 
         self::assertSame([null, null, null, null], $this->staleCauses());
+    }
+
+    // The earlier round writes and a person restores the text right before the newest round's read of it, because the copy pasted back later is then older than the reviewed text, though its write came after the look at the records.
+    public function testAPersonsCopyOfASectionWrittenRightBeforeTheTextWasReadWithdrawsTheNewestRound(): void
+    {
+        [$section, $approval] = $this->returnToAHeadWithADeferredApproval();
+        $restored = $this->body();
+        $this->beforeTheTextIsRead = function () use ($approval, $section, $restored): void {
+            $this->beforeTheTextIsRead = null;
+            $this->publication()($approval);
+            self::assertSame($section, $this->body());
+            $this->edit($restored);
+        };
+        $this->tick();
+        self::assertNotInstanceOf(Closure::class, $this->beforeTheTextIsRead);
+        $this->review(new VerdictPerRole(['Look at part 1.' => $this->approval(), 'Look at part 2.' => $this->approval()]));
+        self::assertSame([$restored, [null, null, null, null]], [$this->body(), $this->staleCauses()]);
+
+        $this->edit($section);
+        $this->tick();
+        $this->publishQueued();
+
+        self::assertSame([[null, null, null, 'text_rewritten'], ['failure', self::REWRITTEN]], [$this->staleCauses(), $this->latestStatusLine()]);
+    }
+
+    // A write before every read, because then no read is known to be newer than the last write; the head waits instead of reading on without end.
+    public function testNoRoundStartsWhileAnEarlierRoundKeepsWritingBeforeEachRead(): void
+    {
+        [$section, $approval] = $this->returnToAHeadWithADeferredApproval();
+        $restored = $this->body();
+        $reads = 0;
+        $this->beforeTheTextIsRead = function () use (&$reads, $approval, $section, $restored): void {
+            ++$reads;
+            $this->publication()($approval);
+            self::assertSame($section, $this->body());
+            $this->edit($restored);
+        };
+        $rounds = count($this->fixture->storedRounds());
+
+        $this->tick();
+        self::assertSame([2, $rounds, true], [$reads, count($this->fixture->storedRounds()), $this->headIsStillDue()]);
+
+        $this->beforeTheTextIsRead = null;
+        $this->lookAgain();
+        self::assertCount($rounds + 1, $this->fixture->storedRounds());
     }
 
     protected function setUp(): void
@@ -463,7 +502,15 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     {
         $container = self::getContainer();
         $recorded = $this->service(RecordedPullRequests::class);
-        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'Review it.']], $recorded, $recorded));
+        $texts = self::createStub(ChangeTexts::class);
+        // As GitHub holds it at the read and not as the listing named it, because a write or an edit can fall between the two.
+        $texts->method('publishedOf')->willReturnCallback(function (): ChangeText {
+            ($this->beforeTheTextIsRead ?? static fn (): null => null)();
+            $title = $this->github->pull['title'] ?? null;
+
+            return new ChangeText(is_string($title) ? $title : self::fail('The pull request has no title.'), $this->body());
+        });
+        $container->set(WatchedProjects::class, new WatchedProjects([self::PROJECT => ['repository' => $this->repository->path, 'base' => 'main', 'task' => 'Review it.']], $texts, $recorded));
         $container->set(JobRunner::class, new RecordingBootJobs(static fn () => RecordingBootJobs::resultOf(['boot-status' => "{\"status\":\"ready\"}\n"], exitCode: BootStep::HarnessExitedZero->value)));
         $images = self::createStub(JobImages::class);
         $images->method('idOf')->willReturn(self::IMAGE);
@@ -538,6 +585,29 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         self::assertSame($section, $this->body());
         self::assertSame([null, null, null, null], $this->staleCauses());
         self::assertSame(['pending', self::WAITS], $this->latestStatusLine());
+    }
+
+    // The approval is handed back undelivered again, because a test delivers it at the moment it forces.
+    /**
+     * @return array{string, PublishVerdict}
+     */
+    private function returnToAHeadWithADeferredApproval(): array
+    {
+        $this->handOverWithProtectedPaths();
+        $this->readiness->ci = [CiRunState::Unfinished];
+        $this->approveOnASplitVote();
+        $protected = $this->head;
+        $section = $this->body();
+        $approval = array_last(array_filter($this->sent(), static fn (object $message): bool => $message instanceof PublishVerdict));
+        self::assertInstanceOf(PublishVerdict::class, $approval);
+
+        $this->push('third.php');
+        $this->tick();
+        $this->reviewSplit('The total is not named.');
+        $this->readiness->ci = [CiRunState::Succeeded];
+        $this->returnTo($protected);
+
+        return [$section, $approval];
     }
 
     private function handOverWithProtectedPaths(): void
