@@ -384,11 +384,17 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->watch();
     }
 
-    // Over the listing of the last tick, because a head the watcher settled is not looked at again until its pull request is listed as changed.
-    private function lookAgain(): void
+    private function assertThePublicationFails(Closure $publish): void
     {
-        $this->passTwoMinutes();
-        $this->watch();
+        $failure = null;
+
+        try {
+            $publish();
+        } catch (ForgeWriteFailed $refused) {
+            $failure = $refused;
+        }
+
+        self::assertInstanceOf(ForgeWriteFailed::class, $failure);
     }
 
     private function passTwoMinutes(): void
@@ -444,7 +450,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         return $sent;
     }
 
-    // As Messenger does with a publication that failed.
+    // The same message again, because Messenger redelivers a publication that failed.
     private function publishAgain(): void
     {
         $this->publication()(array_find(array_reverse($this->sent()), static fn (object $message): bool => $message instanceof PublishVerdict) ?? self::fail('No publication was queued.'));
@@ -459,19 +465,6 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         self::assertInstanceOf(InMemoryTransport::class, $queue);
 
         return array_values(array_map(static fn (Envelope $envelope): object => $envelope->getMessage(), $queue->getSent()));
-    }
-
-    private function assertThePublicationFails(Closure $publish): void
-    {
-        $failure = null;
-
-        try {
-            $publish();
-        } catch (ForgeWriteFailed $refused) {
-            $failure = $refused;
-        }
-
-        self::assertInstanceOf(ForgeWriteFailed::class, $failure);
     }
 
     // The installed handler over the scripted GitHub, in the mode that publishes, because the test install's own forge has no App.
@@ -514,6 +507,13 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $statuses = array_filter($this->github->writes, fn (array $write): bool => str_ends_with($write[0], '/statuses/'.$this->head));
 
         return array_last(array_column($statuses, 1))['state'] ?? null;
+    }
+
+    // Over the listing of the last tick, because a head the watcher settled is not looked at again until its pull request is listed as changed.
+    private function lookAgain(): void
+    {
+        $this->passTwoMinutes();
+        $this->watch();
     }
 
     /**

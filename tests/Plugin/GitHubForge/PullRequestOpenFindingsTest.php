@@ -402,6 +402,17 @@ final class PullRequestOpenFindingsTest extends TestCase
         return $this->github->ownWrites->descriptionBefore($this->verdict(self::SECTION)->token->value, $written);
     }
 
+    private function waitFor(string $written): ?OpenFindingsStillBeingWritten
+    {
+        try {
+            $this->recordedBefore($written);
+        } catch (OpenFindingsStillBeingWritten $wait) {
+            return $wait;
+        }
+
+        return null;
+    }
+
     // Through the whole publication, because it holds the verdict lock around the write.
     /**
      * @param Closure(): void $ask
@@ -416,17 +427,6 @@ final class PullRequestOpenFindingsTest extends TestCase
         };
 
         self::assertTrue($this->github->forge()->publishVerdict('widgets', new ChangeId(self::PULL), $this->verdict(self::SECTION)));
-    }
-
-    private function waitFor(string $written): ?OpenFindingsStillBeingWritten
-    {
-        try {
-            $this->recordedBefore($written);
-        } catch (OpenFindingsStillBeingWritten $wait) {
-            return $wait;
-        }
-
-        return null;
     }
 
     private function write(?string $section): void
