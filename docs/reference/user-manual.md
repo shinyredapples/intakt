@@ -2670,7 +2670,7 @@ The proxy comes from its own image, which belongs to the release. Intakt builds 
 
 The build downloads from Docker Hub and Debian's mirrors. When it fails, a build or check job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
 
-Reviews that run in a container wait instead. While the image is missing, no round starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and a queued reviewer is asked again after a minute. A background worker builds the image meanwhile. Start a refused review again yourself.
+Reviews that run in a container wait instead. While the image is missing, no round with such a reviewer starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and such a queued reviewer is asked again after a minute. A round whose reviewers all run without a container starts as usual. A background worker builds the image meanwhile. Start a refused review again yourself.
 
 The board then shows **Reviews in containers wait** with the same command and a button that copies it. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed. The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command.
 

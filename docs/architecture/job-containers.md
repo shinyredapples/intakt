@@ -133,15 +133,21 @@ An image of an earlier release, or one built by hand as `intakt-egress-proxy` wi
 
 Only one process builds an image: the others wait on the lock `intakt-image-<image>`, without a time limit of their own, and then use what was built. Nothing of the job exists on the engine yet, neither its network nor its proxy.
 
-**Reviews wait for the image (#6053).** `Contract/ReviewProxy::requireReadyFor(project)` looks for the release's image (`EgressProxyImage::missing()`, at most 3 seconds) and never builds it. Without the image it queues one `PrepareReviewProxy` on `async`, unless one still waits or runs, and throws `ReviewProxyUnavailable`. A lock keeps two starts at once from queueing two. A worker then builds the image; a failed build is logged as a warning, and the next review that asks queues it again.
+**Reviews wait for the image (#6053).** `Contract/ReviewProxy::requireReadyFor(project, tiers)` looks for the release's image (`EgressProxyImage::missing()`, at most 3 seconds) and never builds it. Without the image it queues one `PrepareReviewProxy` on `async`, unless one still waits or runs, and throws `ReviewProxyUnavailable`. A lock keeps two starts at once from queueing two. A worker then builds the image; a failed build is logged as a warning, and the next review that asks queues it again.
 
-`UseCase/PrepareReviewProxy/ReviewProxyCheck` asks only for a project with a reviewer that would run in a job: the install names an engine (`CliCallSites::sendsReviewersToAJob()`) and `claude_code` or `codex` answers the reviewer's tier.
+`UseCase/PrepareReviewProxy/ReviewProxyCheck` refuses only when a reviewer would run in a job: the install names an engine, and `claude_code` or `codex` answers one of the tiers asked about. Those are the tiers of the round's own panel, or the stored tier of the one reviewer or catch-up. So a round of API reviewers starts although a panel rule adds a reviewer on a CLI to other changes, and a queued reviewer waits also after the panel dropped its tier.
 
 Who answers is the model selection's own rule, read ahead with `TierInvoker::couldAnswer()` ([Capability tiers](capability-tiers.md)). So a tier on an API provider waits only while its `claude_code` or `codex` substitute is the one that answers, and a `codex` tier without any login does not wait while an API substitute answers it. Without substitutes that `codex` tier still waits.
 
 While every provider of a tier with substitutes is out, the tier waits when a `claude_code` or `codex` model is among those a wait brings back. An engine that does not answer, or sources that cannot be read, refuse too, with the reason and no command.
 
-Five places ask: `RunReviewRoundHandler` before it stores a round, the watcher's `RoundStarts` before it reads the pull request (the head stays due), `ReviewProxyWait` before an unfinished reviewer is taken (queued again after 60 seconds, no attempt counted), the escalation's re-review (`ReReviewHeldBack`), and `RunCatchUpHandler` before a catch-up review (it stays due). The board shows `ReviewProxy::problem()`, which queues nothing ([Dashboard](dashboard.md)). Tests: `ReviewProxyCheckTest`, `ReviewProxyAdmissionTest`, `RoundStartsTest`, `RunCatchUpHandlerTest`.
+Three places ask with tiers: `RunReviewRoundHandler` before it stores a round, `ReviewProxyWait` before an unfinished reviewer is taken (queued again after 60 seconds, no attempt counted), and `RunCatchUpHandler` before a catch-up review (it stays due).
+
+The watcher's `RoundStarts` does not know the panel before it reads the change. `requireReadyForEveryPanelOf(project)` spares that read only when a CLI answers every tier the project's reviewers can reach (`CliCallSites::sendsReviewersToAJob()`). Otherwise the round's own check decides. Either way a refused head stays due.
+
+That check runs inside the start's transaction, whose rollback also removes the queued build. `RoundStarts` and the escalation's re-review (`ReReviewHeldBack`) therefore queue it again after the rollback with `queueBuildAfter()`.
+
+The board shows `ReviewProxy::problem()`, which queues nothing ([Dashboard](dashboard.md)). It goes by the tiers the configured panels can reach, so it also shows while only some changes need the image. It does not show for a queued reviewer or catch-up whose tier no panel reaches any more. Tests: `ReviewProxyCheckTest`, `ReviewProxyAdmissionTest`, `RoundStartsTest`, `EscalateRecurringP1Test`, `RunCatchUpHandlerTest`.
 
 For any other job, a failed build fails the job with `DockerEngineFailed::proxyImageNotBuilt()`: the reason, the build's last 20 lines and the command that builds the image by hand. The next job tries again. The build needs the engine to reach the image registry and Debian's mirrors; what it can reach is in the [threat model](../design/05-architecture/14-threat-model.md#job-image-build-inputs).
 
