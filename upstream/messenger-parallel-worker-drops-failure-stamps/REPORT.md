@@ -1,6 +1,6 @@
 # [Messenger] A parallel worker drops the stamps a failed dispatch added, so a retry runs handlers that already succeeded
 
-A draft for symfony/symfony, not filed. Found by the concurrent consumer journey (#5444). Versions: `symfony/messenger` v8.2.2 and `8.3.x-dev`, `amphp/parallel` 2.4.0, PHP 8.5.12.
+Filed as `symfony/symfony#70596`. Found by the concurrent consumer journey (#5444). Versions: `symfony/messenger` v8.2.2 and `8.3.x-dev`, `amphp/parallel` 2.4.0, PHP 8.5.12.
 
 ## What happens
 
@@ -31,4 +31,5 @@ The failed envelope holds the same stamps with and without `--concurrency`, exce
 - **Development branch:** still fails on `8.3.x-dev` (531586cfdc), run in a scratch copy outside Intakt's `composer.json` (2026-12-22).
 - **Existing issues:** none found (checked 2026-12-22). Related, all closed: symfony/symfony#67982 and #67983 (failures in a parallel worker).
 - **Pull requests and commits:** none found (checked 2026-12-22). Searched symfony/symfony issues and pull requests, open and closed: `DispatchTask`, `ParallelExecutionStrategy`, `messenger concurrency HandledStamp`, `messenger parallel worker retry`, `messenger HandlerFailedException envelope concurrency`; and the 15 newest commits on `Execution/` of the `8.3` branch. Closest: #66554 and #66551 (which stamps go to a parallel worker), #67988 and #68597 (errors that cannot be serialized).
-- **Decision:** `not filed`: a draft that waits for the owner.
+- **Checked:** 2026-12-28 against the `8.2` branch (3c6e4f873d): `reproduce.php` still fails there and passes with `fix.patch`. The component's suite passes with it (2,050 tests, 52 skipped, PHP 8.5); its `Tests/Execution` also pass on `8.3` (4c337af9a7). No duplicate found (issues and pull requests, open and closed).
+- **Decision:** `filed as pull request` `symfony/symfony#70596` on 2026-12-28, against `8.2`, and merged the same day without changes (commit `e05c880c96`). No release has it yet. Next step: the release that contains it; then the three listeners named under "Effect in Intakt" can go.
