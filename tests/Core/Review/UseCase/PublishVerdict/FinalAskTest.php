@@ -26,8 +26,10 @@ use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
+use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsk;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskNotRecorded;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
@@ -83,6 +85,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[CoversClass(OwnerAskStep::class)]
 #[CoversClass(OwnerAskText::class)]
 #[CoversClass(FinalAskReadiness::class)]
+#[CoversClass(LaterRounds::class)]
 #[CoversClass(PublishVerdictHandler::class)]
 #[CoversClass(RecoverVerdictPublication::class)]
 #[CoversClass(ReviewRounds::class)]
@@ -107,7 +110,8 @@ final class FinalAskTest extends KernelTestCase
     private const string WAITS = 'Intakt approves this head; it touches protected paths and waits for the owner.';
     private const string BOT_WAITS = 'Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
     private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
-    private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
+    private const string UNREVIEWED = 'Intakt could not review this head.';
+    private const string ANSWERED ='Intakt approves this head; it needs the owner, who has already answered.';
 
     private RoundFixture $fixture;
     private ScriptedGitHub $github;
@@ -233,6 +237,53 @@ final class FinalAskTest extends KernelTestCase
         $this->publish($first);
 
         self::assertSame([['ci', 'merge'], [self::DEFERRED], 0, []], [$this->readiness->reads, $this->descriptions(), $this->askComments(), $this->ownerAsks()]);
+    }
+
+    public function testALaterReviewWhoseJudgingFailedForGoodHoldsTheRequestNoLonger(): void
+    {
+        $first = $this->approvedRound();
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->publish($first);
+
+        $this->failJudgingOf($second);
+        $this->passAfterMinutes(5);
+
+        self::assertSame([self::DEFERRED, self::UNREVIEWED, self::WAITS], $this->descriptions());
+        self::assertSame([1, [[$first, 'protected_paths']]], [$this->askComments(), $this->ownerAsks()]);
+    }
+
+    // Two reviewers and the judge have an hour each, so the round started at the fixture's clock is given up on after three.
+    public function testALaterReviewThatStalledHoldsTheRequestOnlyUntilItsWaitCeiling(): void
+    {
+        $first = $this->approvedRound();
+        $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->publish($first);
+
+        $this->fixture->clock->sleep(3 * 3600 - 1);
+        $this->passAfterMinutes(5);
+        $before = $this->askComments();
+        $this->fixture->clock->sleep(1);
+        $this->passAfterMinutes(10);
+
+        self::assertSame([0, 1, [self::DEFERRED, self::WAITS]], [$before, $this->askComments(), $this->descriptions()]);
+        self::assertSame([[$first, 'protected_paths']], $this->ownerAsks());
+    }
+
+    public function testALaterReviewThatEndedWithAReviewerAskingForChangesLeavesTheHeadOutvoted(): void
+    {
+        $first = $this->approvedRound();
+        $second = $this->reviewedRound(new VerdictPerRole(['Look at part 2.' => $this->changes()]));
+        $this->publish($first);
+
+        $this->failJudgingOf($second);
+        $this->passAfterMinutes(5);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([[self::DEFERRED, self::UNREVIEWED, self::OUTVOTED], 0, []], [$this->descriptions(), $this->askComments(), $this->ownerAsks()]);
+
+        $this->publish($this->approvedRound());
+
+        self::assertSame(1, $this->askComments());
     }
 
     public function testARunningReviewOfAnotherHeadHoldsNothing(): void
@@ -471,9 +522,7 @@ final class FinalAskTest extends KernelTestCase
     // Not asked although the project's quorum approves, because the owner is asked only once every review approves; a later round without the objection asks.
     public function testAHeadWithAnOutvotedReviewerIsNotAskedAboutUntilALaterRoundAgrees(): void
     {
-        $finding = new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null);
-
-        $this->publish($this->roundOf(QuorumPolicy::Majority, 'Look at part 3.', new Verdict(Decision::Changes, [$finding], [], [])));
+        $this->publish($this->roundOf(QuorumPolicy::Majority, 'Look at part 3.', $this->changes()));
 
         $this->passAfterMinutes(120);
 
@@ -611,6 +660,30 @@ final class FinalAskTest extends KernelTestCase
     private function roundOf(QuorumPolicy $quorum, string $role, Verdict $verdict): string
     {
         return $this->judged($this->fixture->startAtHeadUnder(self::PULL, SampleIdentity::HEAD, $quorum), new VerdictPerRole([$role => $verdict]));
+    }
+
+    // Every reviewer in and the judging still open, because only such a round can fail its judging.
+    private function reviewedRound(VerdictPerRole $vendor): string
+    {
+        $sent = count($this->fixture->bus->messages);
+        $roundId = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        foreach (array_slice($this->fixture->bus->messages, $sent) as $message) {
+            $this->fixture->deliver($message, $vendor);
+        }
+
+        return $roundId;
+    }
+
+    // Together with the publication it queues, because that one writes an error over the status of the approved round.
+    private function failJudgingOf(string $roundId): void
+    {
+        $this->fixture->failedJudgingRecorder($this->queue, new NullLogger())(new RecordFailedVerdictStep($roundId));
+        $this->deliverQueued();
+    }
+
+    private function changes(): Verdict
+    {
+        return new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Builder, false, null, null)], [], []);
     }
 
     private function entities(): EntityManagerInterface

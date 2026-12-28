@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Review\UseCase\PublishVerdict;
 
 use Intakt\Core\Review\Domain\ReviewRound;
-use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\CiRunState;
@@ -20,7 +19,7 @@ use Psr\Log\LoggerInterface;
 final readonly class FinalAskReadiness
 {
     public function __construct(
-        private ReviewRounds $rounds,
+        private LaterRounds $later,
         private HeadChecks $checks,
         private HeadConflicts $conflicts,
         private LoggerInterface $logger,
@@ -31,20 +30,10 @@ final readonly class FinalAskReadiness
     /**
      * @throws ChangeNotFound
      */
-    public function isReachedBy(ReviewRound $round, CommitId $head): bool
+    public function stepOf(ReviewRound $round, CommitId $head): OwnerAskStep
     {
-        return $this->isNewestReviewOf($head, $round) && $this->passesOnTheForge($round, $head) && $this->isNewestReviewOf($head, $round);
-    }
-
-    // A later round of the head that still runs may yet ask for changes, so an earlier approval does not speak for every review.
-    /**
-     * @phpstan-impure
-     */
-    private function isNewestReviewOf(CommitId $head, ReviewRound $round): bool
-    {
-        $newest = array_find($this->rounds->ofEverySpelling($round->project(), $round->change()), static fn (ReviewRound $other): bool => $other->headHash() === $head->hash);
-
-        return $newest instanceof ReviewRound && $newest->id()->equals($round->id());
+        return $this->later->holdOn($round)
+            ?? ($this->passesOnTheForge($round, $head) ? $this->later->holdOn($round) ?? OwnerAskStep::Asking : OwnerAskStep::Deferred);
     }
 
     // An answer the forge does not give is no readiness, and the next look asks again, because an owner asked about a head that cannot merge would be asked about its fix too.

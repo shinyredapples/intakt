@@ -68,6 +68,12 @@ final readonly class VerdictForTheLoop
         return ReplayMark::Replay === $round->replayMark() ? OwnerFindings::None : $this->reviewOf($round)->ownerFindings;
     }
 
+    // Of a round in any state, because a reviewer's objection stands also when the round was never judged.
+    public function asksForChanges(ReviewRound $round): bool
+    {
+        return $this->anySeatAsksForChanges($this->decision->votesOf($round));
+    }
+
     // The status alone, because a comment that would leak a secret must not reach the forge in any form.
     public function unpublishable(ReviewRound $round): PublishedVerdict
     {

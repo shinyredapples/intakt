@@ -2584,9 +2584,9 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 - the status is `pending` with the description "Intakt approves this head; it touches protected paths and waits for the owner.", never `success`;
 - the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
 
-Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
+Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes. A later review of the head that failed for good, or ran out of time, no longer counts as running.
 
-Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
+Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
 
 You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
 

@@ -111,14 +111,10 @@ final readonly class OwnerAsks
     private function stepOf(ReviewRound $round, LoopPublication $publication): OwnerAskStep
     {
         $head = $publication->verdict->head;
-        $recorded = $this->recordedStepOf($round, $head);
+        $step = $this->recordedStepOf($round, $head)
+            ?? ($publication->isOutvoted ? OwnerAskStep::Outvoted : $this->readiness->stepOf($round, $head));
 
-        return match (true) {
-            $recorded instanceof OwnerAskStep => $recorded,
-            $publication->isOutvoted => OwnerAskStep::Outvoted,
-            $this->readiness->isReachedBy($round, $head) => $this->recordedStepOf($round, $head) ?? OwnerAskStep::Asking,
-            default => OwnerAskStep::Deferred,
-        };
+        return OwnerAskStep::Asking === $step ? $this->recordedStepOf($round, $head) ?? $step : $step;
     }
 
     // Impure for the static analysis, because the watcher writes the owner's answer to the ledger while the forge is read, so two calls can differ.

@@ -641,11 +641,14 @@ final readonly class RoundFixture
     // A new handler on every delivery, because a restarted worker has one too, on the landing queue the test looks at.
     public function handOff(HandBudgetHeadToLanding $message, LandingQueue $landing): void
     {
-        $judged = new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
-        $verdicts = new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), $judged, new ChangeDecision());
-        $exclusions = new LandingExclusions($this->modes, $this->transactions(), $verdicts, new WatchedHeads($this->ledger), $this->escalationsOfChange());
+        $exclusions = new LandingExclusions($this->modes, $this->transactions(), $this->verdictsForTheLoop(), new WatchedHeads($this->ledger), $this->escalationsOfChange());
 
         new HandBudgetHeadToLandingHandler($this->transactions(), new ChangePublications($this->locks), new PublishedReviews($this->modes, new HandedOverChanges($this->ledger)), new ListedHeads($this->entities), $exclusions, $this->budgetHandOffs(), $landing)($message);
+    }
+
+    public function verdictsForTheLoop(): VerdictForTheLoop
+    {
+        return new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
     }
 
     // One whole pass of the watcher, the listing and then the read of the owner's decision, because the hand-off waits for both.

@@ -55,12 +55,14 @@ The publication is the one [Capability tiers](capability-tiers.md) describes: `V
 **Asking the owner for a protected head.** The owner is asked once per head, and only when nothing but that approval is missing (plan task T64). `OwnerAsk::$step` says where an approved head stands:
 
 - `deferred`: not ready yet. The review comment goes out with a `pending` status, `Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.` There is no request and no ledger line.
-- `outvoted`: the quorum approves, but a reviewer asks for changes, so the owner is not asked. A later round of the head without that objection, or a new head, goes on. The description is `Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.`
+- `outvoted`: the quorum approves, but a reviewer asks for changes, in this round or in a later one that ended without a judgment, so the owner is not asked. A later round of the head without that objection, or a new head, goes on. The description is `Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.`
 - `asking`: ready now, so this publication carries the request.
 - `asked`: the ledger holds the head's request, also when the owner's approval was withdrawn since. No second request is posted.
 - `answered`: the owner decided on the head before any request, so none is posted. An early approval withdrawn before any request makes the head `asking` once it is ready.
 
-`FinalAskReadiness::isReachedBy()` decides readiness. This round is the newest of its head in any state (read again after the forge answered, so a review that started meanwhile holds the request), CI on exactly this head succeeded, and `HeadConflicts::mergesIntoMain()` says that the open pull request stands at this head, goes into the default branch and merges. An answer the forge does not give counts as not ready.
+`FinalAskReadiness::stepOf()` decides readiness. No later round of the head holds the request (read again after the forge answered, so a review that started meanwhile does), CI on exactly this head succeeded, and `HeadConflicts::mergesIntoMain()` says that the open pull request stands at this head, goes into the default branch and merges. An answer the forge does not give counts as not ready.
+
+`LaterRounds::holdOn()` reads the later rounds. One holds the request only while it can still be judged. One whose judging is recorded as failed (`FailedVerdictSteps::isRecorded()`), or that is past its wait ceiling (`RoundStalls::pastItsWaitCeiling()`), has ended. It holds nothing, unless one of its reviewers asked for changes: then the head is `outvoted`.
 
 The owner's answer is read from the ledger again after the forge answered, so one given during those reads makes the head `answered` and nothing is posted. No lock covers the time from these last looks to the post. A review or an answer that starts in it counts like one that comes after the request, and leaves at most one request that was not needed.
 
@@ -132,7 +134,7 @@ Tests: `PublishVerdictTest` (group `persistence`: a handed-over pull request in 
 
 It also covers a head decided before the hand-over published once recognized, an unchanged head handed over before publications were queued published on the next tick, the lookup left to a worker, no round, only the round of the listed head also when another spelling numbers its rounds higher, a listed head not yet decided, a protected file name holding a secret, and a retry whose protected paths changed.
 
-`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head, an ordinary head and a free build slot during the wait. `FinalAskReadsTest` covers the two GitHub reads behind it.
+`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, a later review that failed, stalled or ended with an objection, an outvoted and a missing reviewer, a dependency bot's head, an ordinary head and a free build slot during the wait. `FinalAskReadsTest` covers the two GitHub reads behind it.
 
 Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, an ask an earlier release left half posted, another account's copy of one, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
 
