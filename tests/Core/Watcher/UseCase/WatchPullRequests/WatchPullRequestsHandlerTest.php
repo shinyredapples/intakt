@@ -3499,6 +3499,27 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(['round-2', false], [$this->roundOfTheGreenHead()->roundId(), $this->roundOfTheGreenHead()->retryWasRequested()]);
     }
 
+    // Asked between the look at the round and its start, because the start would otherwise replace a round whose writes were kept as Intakt's own.
+    public function testARetryAskedWhileItsHeadIsBeingSettledStartsARoundOnlyOnTheNextTick(): void
+    {
+        $this->startRoundOnGreenHead();
+        $this->entities->getConnection()->transactional(fn () => $this->reviewSlots()->ended('round-1'));
+        $this->pushedHeads()->queue('alpha', new ChangeId('7'), new CommitId(str_repeat(self::GREEN, 40)));
+        new PendingHeads($this->entities, $this->clock)->enqueue('alpha', [RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z')]);
+        $this->network->whenAsked = function (): void {
+            $this->network->whenAsked = null;
+            $this->startedRounds()->requestRetry($this->roundOfTheGreenHead());
+        };
+
+        $this->tick();
+        self::assertNotInstanceOf(Closure::class, $this->network->whenAsked);
+        self::assertSame([1, true, 1], [count($this->commands->started), $this->roundOfTheGreenHead()->retryWasRequested(), $this->entities->getRepository(PendingHead::class)->count([])]);
+
+        $this->clock->modify('+61 seconds');
+        $this->tick();
+        self::assertSame([2, 'round-2'], [count($this->commands->started), $this->roundOfTheGreenHead()->roundId()]);
+    }
+
     public function testAHeadThatOwesAWithdrawalBootsWithoutAnAdmission(): void
     {
         $this->failToWithdrawOnARefusedHead();
