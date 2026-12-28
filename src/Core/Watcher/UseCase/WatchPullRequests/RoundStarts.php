@@ -73,13 +73,18 @@ final readonly class RoundStarts
             return;
         }
 
-        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn, or the proxy image go, between this tick's question and the round's own. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
+        // The command bus unwraps the handler's own exception, so a refusal by the review start arrives bare; it is a wait and no head failure, because the gate can turn between this tick's question and the round's own, and only the round knows whether its panel needs the proxy image. A pull request closed since the listing is no failure either: the start logged it, and the next listing no longer names it.
         try {
             $this->inAFreeSlot(fn () => $this->withCyclesLeft(fn () => $this->rounds
                 ->takingAfterStart(fn () => $this->take($project, $decision->change))
                 ->readingAgainAt($decision->readAgainAt)
                 ->startOnce($project->name, $decision->change, fn (): QueuedRound => $this->queueAdmitted($project, $decision->change, $start))));
-        } catch (StartRefused|ReviewProxyUnavailable|StaleReviewAdmission|PullRequestClosed|NoFreeReviewSlot) {
+        } catch (ReviewProxyUnavailable $refusal) {
+            // Again, because the rollback of the start took the build that the round's own check queued.
+            $this->proxy->queueBuildAfter($refusal);
+
+            return;
+        } catch (StartRefused|StaleReviewAdmission|PullRequestClosed|NoFreeReviewSlot) {
             return;
         }
 
@@ -149,8 +154,8 @@ final readonly class RoundStarts
             return false;
         }
 
-        // Before the reads, because a head that waits for the image needs none, and before the transaction, because one rolled back would take the queued build of the image with it.
-        $this->proxy->requireReadyFor($project->name);
+        // Before the reads, because a head that waits for the image needs none; the panel is known only once the change is read, so a project where some panel needs no image goes on to the round's own check.
+        $this->proxy->requireReadyForEveryPanelOf($project->name);
 
         new ReflectionClass(WatchedTask::class)->initializeLazyObject($task);
 

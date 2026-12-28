@@ -798,6 +798,25 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertCount(1, $this->results());
     }
 
+    // The panel reaches only the API tier now, and the catch-up still owes its review on the tier of its reviewer.
+    public function testOnlyACatchUpWhoseOwnTierRunsInAJobWaitsForTheProxyImage(): void
+    {
+        $this->engine = 'docker';
+        $mismatched = new MismatchedReviewProxy();
+        $this->proxy = $mismatched->check(MismatchedReviewProxy::tiersOfAnApiAndACli());
+        $this->due('older', Tier::Strong);
+        $this->due('newer');
+
+        $this->worker()();
+        $this->worker()();
+        self::assertSame(['Look at newer.'], $this->order());
+
+        $mismatched->runTheQueuedBuild();
+        $this->worker()();
+
+        self::assertSame(['Look at newer.', 'Look at older.'], $this->order());
+    }
+
     protected function setUp(): void
     {
         $this->git = new MergeScenario();

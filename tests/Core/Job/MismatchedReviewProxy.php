@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
 use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Infrastructure\DockerEngine;
 use Intakt\Core\Job\Infrastructure\EgressProxyImage;
 use Intakt\Core\Job\Infrastructure\JobInstall;
@@ -36,7 +37,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 
-// The shipped check over an engine that holds only an image of an earlier release, as an update leaves it, with a queue that keeps the build until the test plays its worker. Only the project alpha reviews in a job.
+// The shipped check over an engine that holds only an image of an earlier release, as an update leaves it, with a queue that keeps the build until the test plays its worker. Only the panels of the project alpha have reviewers.
 final class MismatchedReviewProxy implements CliCallSites, CodexLoginState, QueuedMessages, MessageBusInterface
 {
     public const string PROJECT_IN_JOBS = 'alpha';
@@ -49,6 +50,10 @@ final class MismatchedReviewProxy implements CliCallSites, CodexLoginState, Queu
 
     // Runs once after the queue was read and before the reader learns the answer, so a test forces another start in between.
     public ?Closure $afterTheNextLook = null;
+
+    // The tiers the panels of alpha reach now, so a test can take one away while a reviewer on it is still queued.
+    /** @var list<Tier> */
+    public array $reviewerTiers = [Tier::Standard];
 
     public bool $hasACodexLogin = true;
     public readonly AccountWindowsOnAClock $cooldowns;
@@ -69,11 +74,11 @@ final class MismatchedReviewProxy implements CliCallSites, CodexLoginState, Queu
         $this->image = new EgressProxyImage($this->dockerEngine(), $this->locks, $this->clock, 'intakt-egress-proxy', $sources);
     }
 
-    public function check(?TierResolver $tiers = null): ReviewProxyCheck
+    public function check(?TierResolver $tiers = null, ?string $engine = 'docker'): ReviewProxyCheck
     {
         $tiers ??= self::tiersOf(self::PROJECT_IN_JOBS, self::PROJECT_IN_PROCESS);
 
-        return new ReviewProxyCheck($tiers, $this->selectionOf($tiers), $this, $this->image, $this, $this, $this->locks);
+        return new ReviewProxyCheck($tiers, $this->selectionOf($tiers), $this, $this->image, $this, $this, $this->locks, new ContainerEngine($engine));
     }
 
     // The shipped selection, because the check must follow its rule and not a copy of it. Only Codex has a platform of its own, because only a Codex account can be listed without a login.
@@ -107,6 +112,15 @@ final class MismatchedReviewProxy implements CliCallSites, CodexLoginState, Queu
         return self::tiers([self::PROJECT_IN_JOBS], [$own, ...array_values($substitutes)]);
     }
 
+    // One tier in Intakt's own process beside one in a job, because a panel can reach both and a round use only the first.
+    public static function tiersOfAnApiAndACli(): TierResolver
+    {
+        return new ConfiguredTierResolver([self::PROJECT_IN_JOBS => ['tiers' => [
+            Tier::Standard->value => ['provider' => Provider::Anthropic->value, 'model' => 'model'],
+            Tier::Strong->value => ['provider' => Provider::Codex->value, 'model' => 'model'],
+        ]]], []);
+    }
+
     // The name a release's own sources give its image, asked of an engine that has every image, so nothing is built.
     public static function releaseImage(): string
     {
@@ -133,7 +147,7 @@ final class MismatchedReviewProxy implements CliCallSites, CodexLoginState, Queu
 
     public function sendsReviewersToAJob(string $project, Tier $tier): bool
     {
-        return Tier::Standard === $tier && self::PROJECT_IN_JOBS === $project;
+        return self::PROJECT_IN_JOBS === $project && in_array($tier, $this->reviewerTiers, true);
     }
 
     public function holdOneMentioning(string $text, Closure $names): bool

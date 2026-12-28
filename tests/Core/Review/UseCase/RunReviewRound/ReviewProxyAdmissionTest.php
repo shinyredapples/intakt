@@ -5,11 +5,18 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Job\UseCase\PrepareReviewProxy\PrepareReviewProxy;
 use Intakt\Core\Job\UseCase\PrepareReviewProxy\ReviewProxyCheck;
 use Intakt\Core\Review\Contract\Decision;
+use Intakt\Core\Review\Contract\Panel;
+use Intakt\Core\Review\Contract\PanelReviewer;
+use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\ReviewerModel;
+use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundState;
@@ -86,6 +93,46 @@ final class ReviewProxyAdmissionTest extends KernelTestCase
         self::assertSame([1, ReviewerState::Verdict], [$vendor->calls, $this->stateOf($round)]);
     }
 
+    // The project can still need the image, because a rule adds a reviewer on a CLI to other changes.
+    public function testARoundWhoseReviewersAllRunOnAnApiOpensAndReviewsWithoutTheImage(): void
+    {
+        $this->useAnApiAndACliTier();
+        $round = $this->startOn(Tier::Standard);
+        $vendor = new VerdictPerRole();
+
+        $this->fixture->deliver($this->fixture->bus->messages[0], $vendor);
+
+        self::assertSame([1, ReviewerState::Verdict, []], [$vendor->calls, $this->stateOf($round), $this->proxy->queued]);
+    }
+
+    public function testARoundWithAReviewerOnACliDoesNotOpenBesideAnApiReviewer(): void
+    {
+        $this->useAnApiAndACliTier();
+
+        try {
+            $this->startOn(Tier::Standard, Tier::Strong);
+            self::fail('The round opened though one of its reviewers needs the image.');
+        } catch (ReviewProxyUnavailable) {
+            self::assertSame([], $this->fixture->storedRounds());
+        }
+    }
+
+    // The panel changes while the reviewer is queued, and the reviewer keeps the tier it was stored with.
+    public function testAQueuedReviewerWaitsOnItsStoredCliTierAfterThePanelDroppedIt(): void
+    {
+        $this->useAnApiAndACliTier();
+        $this->proxy->engine->images->holdOnly(MismatchedReviewProxy::releaseImage());
+        $round = $this->startOn(Tier::Strong);
+        $this->proxy->engine->images->holdOnly('intakt-egress-proxy');
+        $this->proxy->reviewerTiers = [Tier::Standard];
+        $vendor = new VerdictPerRole();
+
+        $this->fixture->deliver($this->fixture->bus->messages[0], $vendor);
+
+        self::assertSame([0, ReviewerState::Queued], [$vendor->calls, $this->stateOf($round)]);
+        self::assertEquals([new PrepareReviewProxy()], $this->proxy->queued);
+    }
+
     // The worker stops between storing the last verdict and completing the round, so only the returned message can still complete it.
     public function testAReviewerThatFinishedBeforeItsWorkerStoppedCompletesTheRoundWithoutTheImage(): void
     {
@@ -114,6 +161,23 @@ final class ReviewProxyAdmissionTest extends KernelTestCase
             engine: new ContainerEngine('docker'),
             proxy: $this->proxy->check(),
         );
+    }
+
+    private function useAnApiAndACliTier(): void
+    {
+        $this->proxy->reviewerTiers = [Tier::Standard, Tier::Strong];
+        $this->fixture = new RoundFixture(
+            self::getContainer(),
+            engine: new ContainerEngine('docker'),
+            proxy: $this->proxy->check(MismatchedReviewProxy::tiersOfAnApiAndACli()),
+        );
+    }
+
+    private function startOn(Tier ...$tiers): string
+    {
+        $reviewers = array_map(static fn (Tier $tier): PanelReviewer => new PanelReviewer(new ReviewerRole('on-'.$tier->value, 'Review the change.'), new ReviewerModel($tier, Provider::Anthropic), 1), array_values($tiers));
+
+        return $this->fixture->startOnPanel(new Panel($reviewers, QuorumPolicy::All))->id()->toRfc4122();
     }
 
     private function refusalOfAStart(): string

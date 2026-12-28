@@ -9,6 +9,7 @@ use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Job\Contract\ReviewProxy;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
+use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -74,14 +75,14 @@ final readonly class RunCatchUpHandler
 
         $model = $this->room->freeModelFor($attempt);
 
-        return $model instanceof ResolvedModel && !$this->live->waitsFor($model) && $this->hasItsProxyImage($attempt->due->project);
+        return $model instanceof ResolvedModel && !$this->live->waitsFor($model) && $this->hasItsProxyImage($attempt->due);
     }
 
     // Asked before the review, because without the image its job fails, and a failed run uses up one of the catch-up's few attempts.
-    private function hasItsProxyImage(string $project): bool
+    private function hasItsProxyImage(CatchUpDue $due): bool
     {
         try {
-            $this->proxy->requireReadyFor($project);
+            $this->proxy->requireReadyFor($due->project, $due->tier);
         } catch (ReviewProxyUnavailable) {
             return false;
         }

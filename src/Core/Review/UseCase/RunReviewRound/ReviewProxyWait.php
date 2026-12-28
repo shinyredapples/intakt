@@ -22,14 +22,14 @@ final readonly class ReviewProxyWait
     // Queued again instead of thrown, as StartGateWait does, because Messenger's retry would block the reviewer after its last try. Never for a finished reviewer, because its delivery only completes a round whose worker stopped too early and needs no image.
     public function holdsBack(ReviewWithReviewer $command): bool
     {
-        $project = $this->panels->projectOfUnfinished($command->reviewerId);
+        $reviewer = $this->panels->unfinishedReviewer($command->reviewerId);
 
-        if (null === $project) {
+        if (null === $reviewer) {
             return false;
         }
 
         try {
-            $this->proxy->requireReadyFor($project);
+            $this->proxy->requireReadyFor($reviewer['project'], $reviewer['tier']);
         } catch (ReviewProxyUnavailable) {
             $this->commands->dispatch($command, [new DelayStamp(StartGateWait::START_WAIT_SECONDS * 1000)]);
 

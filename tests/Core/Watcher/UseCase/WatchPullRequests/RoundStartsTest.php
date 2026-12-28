@@ -193,9 +193,14 @@ final class RoundStartsTest extends KernelTestCase
         self::assertSame([false, false], $this->proxyAskedInTransaction);
     }
 
-    // The image can go between the watcher's question and the round's own, so the round's refusal is a wait too and no failure of the head.
-    public function testARoundThatFindsTheProxyImageGoneStoresNothingAndFailsNoHead(): void
+    // Only the round knows its panel, so its refusal is a wait too and no failure of the head, and the build it queued is rolled back with it.
+    public function testARoundRefusedForItsPanelStoresNothingAndQueuesTheBuildAfterTheRollback(): void
     {
+        $queuedInTransaction = [];
+        $this->proxy = self::createStub(ReviewProxy::class);
+        $this->proxy->method('queueBuildAfter')->willReturnCallback(static function () use (&$queuedInTransaction): void {
+            $queuedInTransaction[] = self::getContainer()->get(EntityManagerInterface::class)->getConnection()->isTransactionActive();
+        });
         $bus = new RecordingCommandBus();
         $bus->whileStarting = static fn (): never => throw ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
         $starts = $this->roundStarts($bus);
@@ -208,6 +213,7 @@ final class RoundStartsTest extends KernelTestCase
 
         self::assertCount(1, $bus->started);
         self::assertFalse($rounds->hasStartedAt('alpha', $open));
+        self::assertSame([false], $queuedInTransaction);
     }
 
     protected function setUp(): void
@@ -254,7 +260,7 @@ final class RoundStartsTest extends KernelTestCase
     private function proxyMissingWhenFirstAsked(): ReviewProxy
     {
         $proxy = self::createStub(ReviewProxy::class);
-        $proxy->method('requireReadyFor')->willReturnCallback(function (): void {
+        $proxy->method('requireReadyForEveryPanelOf')->willReturnCallback(function (): void {
             $this->proxyAskedInTransaction[] = self::getContainer()->get(EntityManagerInterface::class)->getConnection()->isTransactionActive();
 
             if (1 === count($this->proxyAskedInTransaction)) {

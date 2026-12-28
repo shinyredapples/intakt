@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierInvoker;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\ReviewProxy;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
@@ -31,33 +32,50 @@ final readonly class ReviewProxyCheck implements ReviewProxy
         private QueuedMessages $messages,
         private MessageBusInterface $commands,
         private LockFactory $locks,
+        private ContainerEngine $engine,
     ) {
     }
 
     public function problem(): ?ReviewProxyUnavailable
     {
-        return array_any([...$this->tiers->projects()], $this->reviewsInAJob(...)) ? $this->problemOfTheImage() : null;
+        return array_any([...$this->tiers->projects()], $this->canReviewInAJob(...)) ? $this->problemOfTheImage() : null;
     }
 
-    public function requireReadyFor(string $project): void
+    public function requireReadyFor(string $project, Tier ...$tiers): void
     {
-        $problem = $this->reviewsInAJob($project) ? $this->problemOfTheImage() : null;
-
-        if (!$problem instanceof ReviewProxyUnavailable) {
-            return;
+        if ($this->reviewsGoToJobs() && array_any($tiers, fn (Tier $tier): bool => $this->isAnsweredByACli($project, $tier))) {
+            $this->refuseWithoutTheImage();
         }
+    }
 
-        if (null !== $problem->command) {
+    public function requireReadyForEveryPanelOf(string $project): void
+    {
+        $tiers = $this->reviewerTiers($project);
+
+        if ([] !== $tiers && array_all($tiers, fn (Tier $tier): bool => $this->isAnsweredByACli($project, $tier))) {
+            $this->refuseWithoutTheImage();
+        }
+    }
+
+    public function queueBuildAfter(ReviewProxyUnavailable $refusal): void
+    {
+        if (null !== $refusal->command) {
             $this->queueTheBuild();
         }
-
-        throw $problem;
     }
 
     // Asked per tier, because reviewers on an API provider run in Intakt's own process also on an install with an engine, and must not wait for an image they never use.
-    private function reviewsInAJob(string $project): bool
+    private function canReviewInAJob(string $project): bool
     {
-        return array_any(Tier::cases(), fn (Tier $tier): bool => $this->callSites->sendsReviewersToAJob($project, $tier) && $this->isAnsweredByACli($project, $tier));
+        return array_any($this->reviewerTiers($project), fn (Tier $tier): bool => $this->isAnsweredByACli($project, $tier));
+    }
+
+    /**
+     * @return list<Tier>
+     */
+    private function reviewerTiers(string $project): array
+    {
+        return array_values(array_filter(Tier::cases(), fn (Tier $tier): bool => $this->callSites->sendsReviewersToAJob($project, $tier)));
     }
 
     // Asked of the model selection, because only it knows whether the tier's own provider or a substitute answers.
@@ -81,6 +99,26 @@ final readonly class ReviewProxyCheck implements ReviewProxy
         }
 
         return null === $missing ? null : ReviewProxyUnavailable::imageMissing($missing);
+    }
+
+    // Not a refused engine either, because its review fails on the setting itself and no image would help.
+    private function reviewsGoToJobs(): bool
+    {
+        return !$this->engine->isLeftEmpty() && !$this->engine->isRefused();
+    }
+
+    /**
+     * @throws ReviewProxyUnavailable
+     */
+    private function refuseWithoutTheImage(): void
+    {
+        $problem = $this->problemOfTheImage();
+
+        if ($problem instanceof ReviewProxyUnavailable) {
+            $this->queueBuildAfter($problem);
+
+            throw $problem;
+        }
     }
 
     // One in the queue at a time, waiting or run by a worker, because every head, reviewer and press that asks meanwhile would otherwise add a build of its own. Under a lock, because two starts that both find the queue empty would each add one, and not waited for, because whoever holds it is queueing the build.

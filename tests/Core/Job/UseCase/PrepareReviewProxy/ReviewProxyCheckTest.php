@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Job\UseCase\PrepareReviewProxy;
 
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
@@ -86,9 +87,82 @@ final class ReviewProxyCheckTest extends TestCase
         self::assertCount(1, $this->proxy->queued);
     }
 
-    public function testAProjectWhoseReviewersRunInNoJobIsNotRefused(): void
+    public function testAnInstallWithoutAnEngineRefusesNoReview(): void
     {
-        $this->check()->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_PROCESS);
+        $this->proxy->check(engine: null)->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard);
+
+        self::assertSame([[], []], [$this->proxy->queued, $this->proxy->engine->sockets()]);
+    }
+
+    public function testARoundIsNotRefusedForACliTierThatNoneOfItsReviewersRunsOn(): void
+    {
+        $check = $this->checkOfAnApiAndACliTier();
+
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard);
+
+        self::assertSame([], $this->proxy->queued);
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $check->problem());
+    }
+
+    public function testARoundWithOneReviewerOnACliTierIsRefused(): void
+    {
+        $check = $this->checkOfAnApiAndACliTier();
+
+        $this->expectException(ReviewProxyUnavailable::class);
+
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard, Tier::Strong);
+    }
+
+    public function testAReviewerIsRefusedOnACliTierThatNoPanelReachesAnyMore(): void
+    {
+        $check = $this->checkOfAnApiAndACliTier();
+        $this->proxy->reviewerTiers = [Tier::Standard];
+
+        $this->expectException(ReviewProxyUnavailable::class);
+
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Strong);
+    }
+
+    public function testAProjectIsRefusedBeforeItsPanelIsKnownOnlyWhenEveryPanelNeedsTheImage(): void
+    {
+        $this->checkOfAnApiAndACliTier()->requireReadyForEveryPanelOf(MismatchedReviewProxy::PROJECT_IN_JOBS);
+        self::assertSame([], $this->proxy->queued);
+        $this->proxy->reviewerTiers = [Tier::Strong];
+
+        try {
+            $this->proxy->check(MismatchedReviewProxy::tiersOfAnApiAndACli())->requireReadyForEveryPanelOf(MismatchedReviewProxy::PROJECT_IN_JOBS);
+            self::fail('A project whose every panel needs the image was not refused.');
+        } catch (ReviewProxyUnavailable) {
+            self::assertEquals([new PrepareReviewProxy()], $this->proxy->queued);
+        }
+    }
+
+    public function testAProjectWithoutReviewersInJobsIsNotRefusedBeforeItsPanelIsKnown(): void
+    {
+        $this->check()->requireReadyForEveryPanelOf(MismatchedReviewProxy::PROJECT_IN_PROCESS);
+
+        self::assertSame([], $this->proxy->queued);
+    }
+
+    public function testABuildThatARollbackTookIsQueuedAgainOnce(): void
+    {
+        $refusal = $this->refusal();
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $refusal);
+        $this->proxy->queued = [];
+
+        $this->check()->queueBuildAfter($refusal);
+        $this->check()->queueBuildAfter($refusal);
+
+        self::assertEquals([new PrepareReviewProxy()], $this->proxy->queued);
+    }
+
+    public function testNoBuildIsQueuedAfterARefusalThatNoBuildWouldEnd(): void
+    {
+        $this->proxy->engine->goDown();
+        $refusal = $this->refusal();
+        self::assertInstanceOf(ReviewProxyUnavailable::class, $refusal);
+
+        $this->check()->queueBuildAfter($refusal);
 
         self::assertSame([], $this->proxy->queued);
     }
@@ -116,7 +190,7 @@ final class ReviewProxyCheckTest extends TestCase
     {
         $check = $this->proxy->check(MismatchedReviewProxy::tiersAnsweredBy(Provider::Anthropic));
 
-        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard);
 
         self::assertNull($check->problem());
         self::assertSame([], $this->proxy->queued);
@@ -134,7 +208,7 @@ final class ReviewProxyCheckTest extends TestCase
         $this->proxy->hasACodexLogin = false;
         $check = $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::Codex, Provider::Anthropic));
 
-        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard);
 
         self::assertNull($check->problem());
         self::assertSame([[], []], [$this->proxy->queued, $this->proxy->log->cleanLogs()]);
@@ -180,7 +254,7 @@ final class ReviewProxyCheckTest extends TestCase
 
         $this->expectException(ReviewProxyUnavailable::class);
 
-        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard);
     }
 
     #[DataProvider('subscriptionClis')]
@@ -188,7 +262,7 @@ final class ReviewProxyCheckTest extends TestCase
     {
         $check = $this->proxy->check(MismatchedReviewProxy::tiersOn(Provider::Anthropic, $substitute));
 
-        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+        $check->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard);
 
         self::assertNull($check->problem());
         self::assertSame([], $this->proxy->queued);
@@ -218,10 +292,18 @@ final class ReviewProxyCheckTest extends TestCase
         return $this->proxy->check();
     }
 
+    // Both tiers are reachable, as when a panel rule adds the reviewer on the CLI only to a larger change.
+    private function checkOfAnApiAndACliTier(): ReviewProxyCheck
+    {
+        $this->proxy->reviewerTiers = [Tier::Standard, Tier::Strong];
+
+        return $this->proxy->check(MismatchedReviewProxy::tiersOfAnApiAndACli());
+    }
+
     private function refusal(): ?ReviewProxyUnavailable
     {
         try {
-            $this->check()->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS);
+            $this->check()->requireReadyFor(MismatchedReviewProxy::PROJECT_IN_JOBS, Tier::Standard);
         } catch (ReviewProxyUnavailable $refusal) {
             return $refusal;
         }

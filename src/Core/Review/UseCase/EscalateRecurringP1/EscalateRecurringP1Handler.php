@@ -146,8 +146,6 @@ final readonly class EscalateRecurringP1Handler
     private function startReReviewUnlessHandedOver(EscalateRecurringP1 $command): void
     {
         try {
-            // Before the transaction, because its rollback would take the queued build of the image with it.
-            $this->proxy->requireReadyFor($this->rounds->stored($command->round)->project());
             $this->admission->startWhileOpen(function () use ($command): void {
                 $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {
                     if (!$this->recorded->handedOver($locked)) {
@@ -155,7 +153,12 @@ final readonly class EscalateRecurringP1Handler
                     }
                 });
             });
-        } catch (ReviewAdmissionClosed|ReviewProxyUnavailable $refusal) {
+        } catch (ReviewAdmissionClosed $closed) {
+            throw ReReviewHeldBack::because($closed);
+        } catch (ReviewProxyUnavailable $refusal) {
+            // Again, because the rollback of the transaction above took the build that the round's own check queued.
+            $this->proxy->queueBuildAfter($refusal);
+
             throw ReReviewHeldBack::because($refusal);
         }
     }

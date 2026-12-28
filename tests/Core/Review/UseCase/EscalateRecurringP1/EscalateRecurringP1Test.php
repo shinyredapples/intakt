@@ -797,21 +797,23 @@ final class EscalateRecurringP1Test extends KernelTestCase
 
     public function testARejectionWithoutTheProxyImageStartsNoReReviewAndComesBackLater(): void
     {
-        // Missing only once the escalation is queued, because the two rounds before it must still open.
+        $connection = $this->fixture->entities->getConnection();
+        $outside = $connection->getTransactionNestingLevel();
+        $queuedAtLevel = [];
         $proxy = self::createStub(ReviewProxy::class);
-        $proxy->method('requireReadyFor')->willReturnCallback(function (): void {
-            if ([] !== $this->fixture->escalations->messages) {
-                throw ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
-            }
+        $proxy->method('queueBuildAfter')->willReturnCallback(static function () use ($connection, &$queuedAtLevel): void {
+            $queuedAtLevel[] = $connection->getTransactionNestingLevel();
         });
         $this->fixture = new RoundFixture(self::getContainer(), proxy: $proxy);
         $this->recurredFromARepository();
+        // Refused by the start itself, because only the start knows the panel of the re-review.
+        $this->fixture->reviewStarts->failure = ReviewProxyUnavailable::imageMissing('intakt-egress-proxy:sample');
 
         try {
             $this->escalateQueued($this->rejecting());
             self::fail('The re-review started without the proxy image.');
         } catch (ReReviewHeldBack $held) {
-            self::assertSame([true, []], [$held->forceRetry(), $this->fixture->reviewStarts->starts]);
+            self::assertSame([true, [], [$outside]], [$held->forceRetry(), $this->fixture->reviewStarts->starts, $queuedAtLevel]);
         }
     }
 
