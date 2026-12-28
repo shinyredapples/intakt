@@ -432,7 +432,7 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   A `merge` head goes to landing without a person, so a P1 whose tag or probe a steered reviewer left out can land once landing's own checks pass. The follow-up task lists what stayed open.
 
-  The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It gets no label, so it is built only once a person with write access labels it.
+  The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It is filed only in the repository whose pull request landed. It gets no label, so it is built only once a person with write access labels it.
 
   The open P2s are model text written into the pull request text, so each line is redacted and kept on one line with no comment opener, and the section is secret-scanned before it is written. It is written only while the pull request is at the approved head, and a later model reads that text only fenced, like any pull request text.
 
