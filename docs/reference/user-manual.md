@@ -1911,7 +1911,23 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Showing a catch-up on the dashboard is planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says.
+
+The dashboard's **Reviews** page (`/reviews`) lists them under **Catch-up reviews**. Those still to run come first, in the order they run, then the others with the newest merge first. Each row names the project, the merged pull request and the reviewer, when it merged, its state and how often it was tried.
+
+The states are:
+
+- waiting to run
+- failed, waiting for its retry
+- failed, waiting for the Maintainer
+- failed, one more run asked for
+- failed, given up
+- approved
+- changes asked, task not filed yet
+- changes asked, task filed (with its number)
+- closed, its result cannot be read
+
+A row also gives the reason of a failed try, or why a task was not filed, and an approval's follow-ups, which have no issue. A run in progress still shows the state before it.
 
 When the review asks for changes, or approves but still lists a P1, Intakt files one task in the repository the change landed in. It names the merged pull request and holds the whole review, marked as outside text. It has no label, so nothing is built from it until a person with write access adds one. The ledger gets a `catch_up_task_settled` event with the issue's number.
 

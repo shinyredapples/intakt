@@ -749,9 +749,15 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The `GET` routes include `dashboard_list_waiting` at `/waiting` (`UseCase/ListWaiting/ListWaitingController`, see Waiting on you page above), `dashboard_list_projects` at `/projects` (`UseCase/ListProjects/ListProjectsController`) and `dashboard_show_health` at `/projects/health` (`UseCase/ShowHealth/ShowHealthController`, see Health page above), and the routes of the review list, the review page, the board and the status below.
 
-  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round, budget merge and failing head stays on the page, so the filter can switch to any project it offers.
+  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round, budget merge, catch-up review and failing head stays on the page, so the filter can switch to any project it offers.
 
   `#budget-merges` ("Merged at the review budget") shows `Review\Contract\LandedBudgetMerges::newestFirst()`: project, change, the first 12 characters of the reviewed commit and the landing time, one table row each. The section is left out while the list is empty. What qualifies is on the [review flow page](review-flow.md#the-round-budget). Tests: `BudgetMergesPageTest`.
+
+  `#catch-ups` ("Catch-up reviews", #6036) shows `Review\Contract\CatchUpStates::queueFirst()`, implemented by `RunCatchUp\DueCatchUps`: one table row per due [catch-up review](review-rounds.md). Those with a run still to come stand first, in the order they run, then the others by the newest landing. A row has the project, the merged change (marked `sensitive paths`), the reviewer's role, the landing time, the state, the number of tries and notes.
+
+  `CatchUpHistory::state()` derives the state (`Contract\CatchUpStatus`) from the catch-up's ledger rows by the rules the runs follow. Nothing is stored for the page, so a run in progress still shows the state before it. The notes hold why the last try failed, or why the task was last not filed, and an approval's follow-ups. For a blocked run they hold Intakt's own sentence, never the reviewer's words.
+
+  The section is left out while no catch-up is due. The page reads the five catch-up kinds in one query, without `catch_up_owed`, so a head that has not landed shows nothing. Tests: `CatchUpsPageTest`, `SubstitutedRoundLandsTest`.
 
   The controller reads `LedgerFailingHeads::snapshot()` once, so `failing` and `cancelled` (`Domain/CancelledCiHead`) come from one ledger read and a pull request is never in both. The newest watcher line per project and pull request decides: a `head_red` line with cause `ci_cancelled` shows its recorded `reason` as a "CI cancelled" card in `#failing-heads`, and any later watcher line for that pull request clears it. `in()` and the board banners are unchanged. Tests: `LedgerFailingHeadsTest`, `ListReviewsControllerTest`.
 
@@ -949,7 +955,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It also adds the configured projects of `Infrastructure/ConfiguredProjects` (the watcher's and `TierResolver::projects()`), so a card's link finds its project before the first review. `PublishProjectFilter` pushes the same options to listening pages when a project's first round opens, see Project filter in [Live updates](live-updates.md).
 
-  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews`, the table row of each budget merge and the `article` around each failing-head card on `/reviews`.
+  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews`, the table row of each budget merge and catch-up review and the `article` around each failing-head card on `/reviews`.
 
   Beside the rounds and beside the failing-head cards, `reviews.html.twig` renders `_project_empty.html.twig`: a `div[data-project-empty]` with `hidden` around the `column_empty` line ("No review for this project yet", "No failed pull request for this project"). The filter shows it when it hides every row of its section (#1214; `ListReviewsControllerTest`, `shell.test.mjs`).
 
