@@ -64,7 +64,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     {
         $account = $this->pickAmong(Provider::Codex, $this->codexAccountsWithALogin(), $except);
 
-        return new AccountLogin($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOver($account->name)));
+        return $this->codexLoginOf($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOver($account->name)));
     }
 
     // The same account and no new pick, because the usage of the run that met the expiry is settled on it.
@@ -76,7 +76,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
             throw new InvalidArgumentException(sprintf('Only a Codex login is refreshed, not the login of %s.', $account->key()));
         }
 
-        return new AccountLogin($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOverAfterExpiry($account->name, $expired->token())));
+        return $this->codexLoginOf($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOverAfterExpiry($account->name, $expired->token())));
     }
 
     /**
@@ -91,6 +91,11 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         }
 
         return new LoginPick($provider, $allowed, $this->cooldowns, $this->ranking, $this->clock)->account();
+    }
+
+    private function codexLoginOf(Account $account, #[SensitiveParameter] string $file): AccountLogin
+    {
+        return new AccountLogin($account, $file, CodexLogin::fromJson($file)->signIn());
     }
 
     // Only the accounts a call in the app's own process could use, because an enabled account without its kept login has no credential (ConfiguredAccountCredentials).

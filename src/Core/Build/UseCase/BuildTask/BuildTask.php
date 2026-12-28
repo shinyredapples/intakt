@@ -5,15 +5,16 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Closure;
+use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Build\Contract\BuildBrief;
 use Intakt\Core\Build\Contract\BuildFacts;
 use Intakt\Core\Build\Contract\BuildRouting;
-use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Decisions;
 use Intakt\Core\Build\Contract\Rework;
@@ -21,11 +22,9 @@ use Intakt\Core\Build\Contract\TaskKind;
 use Intakt\Core\Build\Domain\BugReport;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\RegressionEvidence;
-use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
-use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
@@ -38,11 +37,13 @@ use Intakt\Core\Job\Contract\JobRefused;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Platform\Contract\ReportableFailure;
 use Intakt\Core\Review\Contract\Labels;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 use Intakt\Plugin\GitHubForge\Contract\ListedIssue;
 use LogicException;
 use NoDiscard;
+use Symfony\AI\Platform\Exception\AuthenticationException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
@@ -247,10 +248,11 @@ final readonly class BuildTask
 
         try {
             $outcome = $this->continued->outcomeOf($request, $run, $this->jobOf($request, $run, $task));
-        } catch (BuildRoutingNotConfigured|EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled|TierResolutionFailure|DeveloperNotOnClaudeCode|BuildCloneIsNoFolder|JobRefused|IOException $failure) {
-            return $failure->getMessage();
+            // First, because it is reportable too and its stop cause must reach the row.
         } catch (BuildJobEndFailed $failure) {
             return EndedStep::of(BuildStep::BuildJob, $failure->getMessage(), $failure->stopCause);
+        } catch (ReportableFailure|AuthenticationException|EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled|TierResolutionFailure|JobRefused|IOException $failure) {
+            return $failure->getMessage();
         }
 
         if ($outcome->question instanceof BuildQuestion) {
@@ -415,17 +417,22 @@ final readonly class BuildTask
         return [] === $missing ? null : BuildQuestion::forMissingBugParts($missing);
     }
 
-    // The earlier jobs read just before this one starts, so the per-task total counts every job the ledger holds for the task by then; the login of one Claude Code account, because the job runs only that CLI and may hold no other credential (docs/design/05-architecture/14-threat-model.md).
+    // The earlier jobs read just before this one starts, so the per-task total counts every job the ledger holds for the task by then; the login of one account of the tier's provider, because the job runs only that vendor's CLI and its proxy may hold no other credential (docs/design/05-architecture/14-threat-model.md).
     private function jobOf(BuildTaskRequest $request, BuildRun $run, ListedIssue $task): BuildJob
     {
         // No paths and no setback, because a build has no file forecast and the rework, the only earlier round it knows, goes into the brief.
         $labels = new Labels(...$task->labels);
         $choice = $this->routing->tierFor($request->project, BuildFacts::fromLabels($labels, new Paths()));
         // Before the login is picked, because the failure must name the tier's provider, not a missing account.
-        $this->builds->refuseAnotherProvider($request->project, $choice->tier);
+        $provider = $this->builds->providerFor($request->project, $choice->tier);
         $brief = new BuildBrief($task->title."\n\n".$task->body, new Decisions(), $run->rework, TaskKind::fromLabels($labels));
 
-        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run), $this->logins->claudeCode());
+        return new BuildJob($request->project, $request->directory, $request->branch, $brief, $choice->tier, $request->image, $this->earlierJobs->of($run), $this->loginFor($provider));
+    }
+
+    private function loginFor(Provider $provider): AccountLogin
+    {
+        return Provider::Codex === $provider ? $this->logins->codex() : $this->logins->claudeCode();
     }
 
     // Cleared once a later build job built, because the question an earlier one asked no longer says where the task stands.

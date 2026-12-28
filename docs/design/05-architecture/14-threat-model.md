@@ -102,6 +102,12 @@ The Developer (`developer`, formerly the builder).
 
 #### The login of a build
 Decided in #5984: the login never enters the container the model's commands run in.
+- **Codex** (#6218): the same rule, with the same gateway. The orchestrator keeps the login file; only the access token and the account id go to the proxy container. The CLI gets the gateway's address and the pass, in a `CODEX_HOME` of its own without a login file.
+- **What it signs in for Codex:** `POST /backend-api/codex/responses` alone, sent to `chatgpt.com`. The gateway sets the account itself and drops an account, organization, project or cookie the job names.
+- **No protection, no build:** `RunBuildJob` starts no job for a Codex tier without a login of that provider that names its account (`BuildLoginNotProtected`). The build script refuses `codex` without a gateway too.
+- **Not proven for Codex:** a session with the real vendor, and that this one request is enough for it. The tests use a made-up login and local stand-ins for the CLI and the vendor.
+
+The points below were written for Claude Code; where they name its host or requests, those above hold for Codex.
 - **Where it is:** `RunBuildJob` hands it to the job's egress proxy container, which runs nothing of the model. The gateway there (`docker/egress-proxy/login-gateway.mjs`) signs the CLI's requests in and sends them over TLS to `api.anthropic.com` alone. The CLI gets the gateway's address and a random pass that ends with the job.
 - **Why there:** a second user inside the job needs rights every job gives up, and Squid opens tunnels it cannot see into. The proxy container lives as long as its one job, and so does the gateway. It logs one line when it starts and, at most 20 times, that the vendor limits the account or rejects its login and answers it again, with the limit's end as a number; nothing else of a request.
 - **A hidden limit or rejection:** a job can hide its own, never write such a line itself: over 1000 refused requests after it push the line out of what is read.

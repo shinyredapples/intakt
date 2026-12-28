@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\NoAccountEnabled;
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\HandOffCause;
@@ -51,6 +52,11 @@ final readonly class NextBuildAccount
     // Null when no other account can take the build, because its commits are pushed by then and a later run of the task continues it.
     public function after(AccountLogin $limited): ?AccountLogin
     {
+        // A build moves between Claude Code accounts only, because no other vendor's session hands back its conversation yet.
+        if (Provider::ClaudeCode !== $limited->account->provider) {
+            return null;
+        }
+
         try {
             $next = $this->logins->claudeCode();
         } catch (EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled) {

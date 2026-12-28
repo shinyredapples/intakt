@@ -31,7 +31,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
@@ -93,7 +93,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(BuildJob::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BuildVerdict::class)]
-#[UsesClass(DeveloperNotOnClaudeCode::class)]
+#[UsesClass(UnsupportedBuildProvider::class)]
 #[UsesClass(BuildBrief::class)]
 #[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildQuestion::class)]
@@ -308,7 +308,7 @@ final class RunBuildJobCommandTest extends TestCase
         self::assertStringContainsString('Project "demo" maps no model to the "standard" tier.', $this->flat($tester));
     }
 
-    public function testATierOnAnotherProviderIsPrintedAndFails(): void
+    public function testACodexTierWithoutAProtectedLoginIsPrintedAndFails(): void
     {
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::Codex, 'gpt'));
@@ -316,7 +316,7 @@ final class RunBuildJobCommandTest extends TestCase
         $tester = $this->executed(OutputFiles::of([]), [], $tiers);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('needs provider "claude_code"', $this->flat($tester));
+        self::assertStringContainsString('No build job runs on "codex", because the login cannot be kept out of the job', $this->flat($tester));
     }
 
     public function testATaskFileThatCannotBeReadIsPrintedAndFails(): void

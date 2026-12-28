@@ -45,7 +45,7 @@ final readonly class MeasuredExpiringRoom implements ExpiringRoom
         return $room / $typicalBuild;
     }
 
-    // Claude Code only, because a build refuses a Developer on any other provider, so room elsewhere could never carry one.
+    // Claude Code only, because no other vendor's build records its use yet, so room elsewhere has no typical build to count.
     /**
      * @return list<Account>
      */

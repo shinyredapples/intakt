@@ -4,13 +4,13 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\ChooseBuildModel;
 
-use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolver;
 use Intakt\Core\Build\Contract\BuildFacts;
+use Intakt\Core\Build\Contract\BuildProviders;
 use Intakt\Core\Build\Contract\BuildRouting;
-use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -27,7 +27,7 @@ final readonly class ChooseBuildModel
     }
 
     /**
-     * @throws DeveloperNotOnClaudeCode
+     * @throws UnsupportedBuildProvider
      * @throws ModelChoiceNotRecorded
      */
     #[NoDiscard('the build runs on the model it returns')]
@@ -41,13 +41,13 @@ final readonly class ChooseBuildModel
         return $chosen;
     }
 
-    // A build runs the Claude Code CLI, so the ledger must never name a model no build can run on.
+    // A build runs a vendor's CLI, so the ledger must never name a model no build can run on.
     private function buildModelFor(string $project, Tier $tier): ResolvedModel
     {
         $resolved = $this->tiers->resolve($project, $tier);
 
-        if (Provider::ClaudeCode !== $resolved->provider) {
-            throw new DeveloperNotOnClaudeCode($project, $tier, $resolved->provider);
+        if (!in_array($resolved->provider, BuildProviders::ALL, true)) {
+            throw new UnsupportedBuildProvider($project, $tier, $resolved->provider);
         }
 
         return $resolved;

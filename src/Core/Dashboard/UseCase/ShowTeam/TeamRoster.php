@@ -17,6 +17,7 @@ use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\UsageWindow;
 use Intakt\Core\Budget\Contract\WindowUse;
 use Intakt\Core\Build\Contract\BuildFacts;
+use Intakt\Core\Build\Contract\BuildProviders;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Contract\BuildRoutingNotConfigured;
 use Intakt\Core\Git\Contract\Paths;
@@ -138,10 +139,10 @@ final readonly class TeamRoster
         return $tiers;
     }
 
-    // Only the Claude Code CLI, because the build job runs its builder through that CLI alone, as ChooseBuildModel refuses any other provider.
+    // Only a vendor whose CLI the build job runs, as ChooseBuildModel refuses any other provider.
     private function buildRuntimeFor(Provider $provider): BuildRuntime
     {
-        return Provider::ClaudeCode === $provider ? BuildRuntime::Runs : BuildRuntime::CannotRun;
+        return in_array($provider, BuildProviders::ALL, true) ? BuildRuntime::Runs : BuildRuntime::CannotRun;
     }
 
     /**

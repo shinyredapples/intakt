@@ -4017,7 +4017,11 @@ So the commands the model runs in the job cannot read the login. They can still 
 
 With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`, or `Every key of provider "claude_code" was rejected.` while each one is paused for a rejected login; `intakt:team` shows why each account was left out and until when.
 
-The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
+The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` or `codex` provider.
+
+A `codex` tier signs in with one of your Codex logins in the same protected way and never switches to a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job. A Codex build shows no usage or progress yet, and a usage limit ends it without a hand-off.
+
+The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
 A valid question without the job's login parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
 

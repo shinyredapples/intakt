@@ -95,7 +95,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
@@ -382,7 +382,7 @@ use Symfony\Component\Uid\Uuid;
 #[UsesClass(Account::class)]
 #[UsesClass(AccountLogin::class)]
 #[UsesClass(OneLogin::class)]
-#[UsesClass(DeveloperNotOnClaudeCode::class)]
+#[UsesClass(UnsupportedBuildProvider::class)]
 #[UsesClass(BuildJobEndFailed::class)]
 #[UsesClass(BuildLimits::class)]
 #[UsesClass(BuildJobObserver::class)]
@@ -1609,7 +1609,7 @@ final class BuildTaskTest extends TestCase
 
         $outcome = $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
 
-        $refusal = new DeveloperNotOnClaudeCode('alpha', Tier::Standard, Provider::Anthropic)->getMessage();
+        $refusal = new UnsupportedBuildProvider('alpha', Tier::Standard, Provider::Anthropic)->getMessage();
         self::assertSame([BuildStep::BuildJob, $refusal], [$outcome->last, $outcome->failure]);
         self::assertSame($refusal, $ledger->payloads()[3]['failure']);
     }

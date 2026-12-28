@@ -21,14 +21,16 @@ final readonly class EgressLogin
 
     private SensitiveParameterValue $held;
 
+    // An account only for a ChatGPT login, which the gateway then signs in as that account's Codex.
     public function __construct(
         public string $host,
         #[SensitiveParameter]
         string $token,
+        public ?string $chatGptAccount = null,
     ) {
         $token = trim($token);
 
-        if (1 !== preg_match(self::USABLE, $token)) {
+        if (1 !== preg_match(self::USABLE, $token) || (null !== $chatGptAccount && 1 !== preg_match(self::USABLE, $chatGptAccount))) {
             throw JobRefused::forLogin();
         }
 

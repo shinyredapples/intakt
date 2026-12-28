@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build;
 
+use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobInput;
@@ -22,7 +23,7 @@ use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Process\Process;
 
-// Runs the build job's own command on this machine with a scripted `claude` first on its path, and the job's own proxy beside it, so it needs no container engine.
+// Runs the build job's own command on this machine with a scripted `claude` or `codex` first on its path, and the job's own proxy beside it, so it needs no container engine.
 final readonly class ScriptedCliJobRunner implements JobRunner
 {
     private const string PROXY_IN_THE_JOB = 'http://egress-proxy:3128';
@@ -42,11 +43,13 @@ final readonly class ScriptedCliJobRunner implements JobRunner
             return $this->scripted->run($spec, $watcher);
         }
 
-        $claude = $this->cli.'/claude';
+        // The script names the CLI it starts in its last argument, and Claude Code's by none.
+        $name = Provider::Codex->value === array_last([...$spec->command]) ? 'codex' : 'claude';
+        $script = $this->cli.'/'.$name;
 
         // Because the path search passes over a CLI it cannot name or start, and an installed one runs outside any container.
-        if (!str_starts_with($claude, '/') || str_contains($claude, ':') || !is_file($claude) || !is_executable($claude) || !str_starts_with((string) file_get_contents($claude), "#!/bin/sh\n")) {
-            throw new LogicException('BUILD_JOB_CLI names no usable claude.');
+        if (!str_starts_with($script, '/') || str_contains($script, ':') || !is_file($script) || !is_executable($script) || !str_starts_with((string) file_get_contents($script), "#!/bin/sh\n")) {
+            throw new LogicException(sprintf('BUILD_JOB_CLI names no usable %s.', $name));
         }
 
         $files = new Filesystem();

@@ -41,7 +41,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
+use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
@@ -89,7 +89,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(RunBuildJob::class)]
 #[CoversClass(BuildJobOutcome::class)]
 #[CoversClass(BuildVerdict::class)]
-#[CoversClass(DeveloperNotOnClaudeCode::class)]
+#[CoversClass(UnsupportedBuildProvider::class)]
 #[CoversClass(BuildCloneIsNoFolder::class)]
 #[CoversClass(RecordedBuildStops::class)]
 #[CoversClass(BuildJobEndFailed::class)]
@@ -448,7 +448,7 @@ final class RunBuildJobTest extends TestCase
         $runner = $this->createMock(JobRunner::class);
         $runner->expects(self::never())->method('run');
 
-        $this->expectExceptionObject(new DeveloperNotOnClaudeCode('demo', Tier::Standard, Provider::Anthropic));
+        $this->expectExceptionObject(new UnsupportedBuildProvider('demo', Tier::Standard, Provider::Anthropic));
 
         (void) $this->useCase($runner, new ResolvedModel(Provider::Anthropic, 'claude-sonnet-5-5'))->run($this->job());
     }
