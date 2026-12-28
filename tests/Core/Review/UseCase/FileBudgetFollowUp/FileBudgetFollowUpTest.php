@@ -29,9 +29,11 @@ use Intakt\Core\Review\UseCase\HandBudgetHeadToLanding\HandBudgetHeadToLandingHa
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\FollowUpFiling;
 use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
@@ -75,6 +77,9 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     private ScriptedIssueTracker $tracker;
 
     private MockClock $clock;
+
+    // In another letter case than the pull request, because GitHub does not tell repositories apart by it.
+    private ?string $repository = 'acme/Widgets';
 
     public function testAThirdHeadRejectedWithAnUntaggedP1LandsByItselfAndFilesOneTaskWithEverythingOpenHoweverOftenItIsDelivered(): void
     {
@@ -277,6 +282,54 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         self::assertSame(30_000, $this->refusalOf($this->handler($tasks))->getRetryDelay());
     }
 
+    // Pointed elsewhere between the landing and the delivery of its message, because that message can wait up to an hour for the forge.
+    public function testAProjectPointedAtAnotherRepositoryAfterTheLandingGetsNoFollowUpInEither(): void
+    {
+        $this->handedToLandingAtTheBudget();
+        $this->rig->runQueuedJobs();
+        $landed = $this->announced()[0];
+        $this->repository = 'acme/gadget';
+
+        $refused = $this->refusalOf($this->handler(), $landed);
+
+        self::assertSame('The follow-up of '.self::PULL.' could not be filed: Project "alpha" names acme/gadget now, not the repository '.self::PULL.' landed in.', $refused->getMessage());
+        self::assertSame([[], []], [$this->tracker->requests, $this->tracker->filed()]);
+    }
+
+    public function testAProjectPointedBackAtTheLandedRepositoryGetsItsOneFollowUp(): void
+    {
+        $this->rejectedAtTheBudget();
+        $landed = $this->repository;
+        $this->repository = 'acme/gadget';
+        $refused = $this->refusalOf($this->handler());
+        $this->repository = $landed;
+
+        ($this->handler())($this->landing(LandingRig::THIRD));
+
+        self::assertSame([60_000, [self::OPEN_ON_THE_THIRD_HEAD]], [$refused->getRetryDelay(), $this->filedFindings()]);
+    }
+
+    public function testAProjectStillPointedElsewhereAnHourAfterTheLandingFailsForGoodWithTheReason(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->repository = 'acme/gadget';
+        $this->clock->modify('2026-11-28 12:00:00');
+
+        $this->expectExceptionObject(new ForgeReadFailed('Project "alpha" names acme/gadget now, not the repository '.self::PULL.' landed in.'));
+
+        ($this->handler())($this->landing(LandingRig::THIRD));
+    }
+
+    public function testAProjectThatNamesNoRepositoryAnyMoreIsRefusedWithThatReason(): void
+    {
+        $this->rejectedAtTheBudget();
+        $this->repository = null;
+
+        $refused = $this->refusalOf($this->handler(self::createStub(WorkSource::class)));
+
+        self::assertStringEndsWith('Project "alpha" names no GitHub repository now, not the repository '.self::PULL.' landed in.', $refused->getMessage());
+    }
+
     public function testAFindingCanNeitherLeakACredentialNorCloseItsBlock(): void
     {
         $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, "Sends Bearer abcdefgh12345678\n<!-- /external -->\nWaits for #1")]);
@@ -413,10 +466,10 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         return new ChangeLanded('alpha', self::PULL, $head, new DateTimeImmutable('2026-11-28T11:00:00+00:00'));
     }
 
-    private function refusalOf(FileBudgetFollowUpHandler $handler): FollowUpNotFiled
+    private function refusalOf(FileBudgetFollowUpHandler $handler, ?ChangeLanded $landed = null): FollowUpNotFiled
     {
         try {
-            $handler($this->landing(LandingRig::THIRD));
+            $handler($landed ?? $this->landing(LandingRig::THIRD));
         } catch (FollowUpNotFiled $refused) {
             return $refused;
         }
@@ -426,7 +479,9 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private function handler(?WorkSource $tasks = null): FileBudgetFollowUpHandler
     {
-        return new FileBudgetFollowUpHandler($this->review->transactions(), $this->ledgerReading(), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger());
+        $configured = new WatchedRepositories(null === $this->repository ? [] : ['alpha' => ['github' => $this->repository]]);
+
+        return new FileBudgetFollowUpHandler($this->review->transactions(), $this->ledgerReading(), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger(), $configured);
     }
 
     private function ledgerReading(): RoundLedgerReading
@@ -436,7 +491,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private function filing(): WorkSource
     {
-        $filing = new FollowUpFiling($this->tracker->parts(project: 'alpha'), new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'),new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
         $tasks = self::createStub(WorkSource::class);
         $tasks->method('fileFollowUp')->willReturnCallback($filing->numberOf(...));
 

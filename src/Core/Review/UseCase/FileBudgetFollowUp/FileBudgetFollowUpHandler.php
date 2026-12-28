@@ -7,6 +7,7 @@ namespace Intakt\Core\Review\UseCase\FileBudgetFollowUp;
 use Intakt\Core\Merge\Contract\ChangeLanded;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\BudgetOutcome;
+use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\VerdictStepDone;
 use Intakt\Core\Review\Domain\ReviewRound;
@@ -16,6 +17,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\StoredFindings;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\GitHubForge\Contract\ConfiguredRepositories;
 use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
@@ -34,6 +36,7 @@ final readonly class FileBudgetFollowUpHandler
         private WorkSource $tasks,
         private ClockInterface $clock,
         private LoggerInterface $logger,
+        private ConfiguredRepositories $repositories,
     ) {
     }
 
@@ -76,7 +79,8 @@ final readonly class FileBudgetFollowUpHandler
     private function file(ChangeLanded $landed, array $open): void
     {
         try {
-            $number = $this->tasks->fileFollowUp($landed->project, BudgetFollowUpText::of($landed, $open));
+            $this->confirmRepository($landed);
+            $number =$this->tasks->fileFollowUp($landed->project, BudgetFollowUpText::of($landed, $open));
         } catch (ForgeRateLimited $limit) {
             throw FollowUpNotFiled::untilReset($limit, $landed->change, $this->clock->now());
         } catch (ForgeReadFailed|ForgeWriteFailed $failed) {
@@ -84,5 +88,18 @@ final readonly class FileBudgetFollowUpHandler
         }
 
         $this->logger->info('The findings left open on {change} at its review budget are in follow-up task #{number}.', ['change' => $landed->change, 'number' => $number, 'project' => $landed->project]);
+    }
+
+    // On every delivery and before any forge call, because the filing writes to the repository the project names now, and one pointed elsewhere since the landing would show the findings of the first repository in the second.
+    /**
+     * @throws ForgeReadFailed
+     */
+    private function confirmRepository(ChangeLanded $landed): void
+    {
+        $named = $this->repositories->nameOf($landed->project);
+
+        if (null === $named || strtolower($named) !== ChangeAddress::repository($landed->change)) {
+            throw new ForgeReadFailed(sprintf('Project "%s" names %s now, not the repository %s landed in.', $landed->project, $named ?? 'no GitHub repository', $landed->change));
+        }
     }
 }

@@ -67,7 +67,7 @@ A finding that only says a PHP name, a file or a test is missing skips that chec
 
 ## What the owl may drop, and what it may not
 
-The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 finding stays on the list whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
+The owl marks each finding to fix now, to defer to a follow-up, or to reject. Its power has a limit: a P1 or P2 stays listed whatever the owl marks it. Only a P3 leaves the list when the owl defers or rejects it.
 
 A P3 finding a reviewer marks as a gap in a `bin/check` gate is never on the list: it goes to the follow-ups, even when the owl says to fix it now, and only a reject drops it. Those cards read **Dropped: deferred to a follow-up issue** or **Dropped: rejected or not marked by the Code reviewers' verdict step**.
 
@@ -91,9 +91,9 @@ From round two, a new P1 or P2 drops to P3, unless marked a regression or naming
 
 From the second reviewed commit, an approval beside a request for only P2 or P3 fixes approves, unless a finding is tagged security, data loss or concurrency; the open P2s are listed.
 
-A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged, proven P1 goes to the Maintainer. Otherwise Intakt merges it by itself, or sends it back if it can't. Approving it settles findings only you can. Once landed, **Reviews** lists it; that review's open findings become one follow-up.
+A change gets three reviewed commits, five while a tagged finding is open. If the last is rejected, a tagged, proven P1 goes to the Maintainer. Otherwise Intakt merges it automatically, or sends it back if it can't. Approving it settles findings only you can. Once landed, **Reviews** lists it; that review's open findings become one follow-up, unless your project then names another repository ([details](../reference/user-manual.md#reviewing-a-branch)).
 
-To stop it, comment `changes <sha>`; any comment or edit Intakt has not read stops it too.
+To stop it, comment `changes <sha>`; any unread comment or edit also does.
 
 ## The rest of the page
 
