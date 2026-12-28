@@ -223,7 +223,19 @@ Each wait raises Messenger's own retry count, so failures have one of their own.
 
 A head left out, or one that leaves the queue while its pull request stays open (refused, released, past the wait ceiling), is sent back as before. A rejected head without the `merge` outcome is sent back also while landing has it. Tests: `HandBudgetHeadToLandingTest` and `BudgetHeadInLandingTest`, on SQLite.
 
-Once such a head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
+**A later round on a queued head** (#6156). The newest judgment of a commit decides, also before its verdict is published. `Infrastructure\StoredHeadJudgments` implements `Contract\HeadJudgments::mergeWithdrawnAt()`. It takes the judged rounds of exactly that commit, newest first, in every spelling of the change, and returns the time of the newest `judge_done` row when that judgment:
+
+- is a `hand_over`, whoever handed the head to landing;
+- has any other outcome than `merge` (also an approval or a blocked round), and an earlier round of the commit had `merge`, or its judgment is lost or cannot be read;
+- cannot be decoded, because it may be the `hand_over`.
+
+When no `judge_done` row names the newest judged round (the row is lost, is not valid JSON or has no readable `round`), the judgment counts as made at the moment of asking. So it refuses the head also after a person hands it over again, until a later round of the commit can be read.
+
+A round whose recorded identity cannot be read is passed over, because it cannot show which commit it judged.
+
+Landing then [refuses the head](merge.md#a-head-a-newer-judgment-no-longer-merges) as `review_changed`. Tests: `NewerJudgmentTest`.
+
+Once a `merge` head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
 
 The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
 

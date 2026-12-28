@@ -27,6 +27,7 @@ final readonly class MainPush
         private LandingSlots $slots,
         private TurnPush $pushes,
         private TurnEnd $ends,
+        private NewerJudgment $newerJudgment,
     ) {
     }
 
@@ -54,7 +55,11 @@ final readonly class MainPush
     public function lands(Land $land, BranchMerge $landing): bool
     {
         return $this->pushes->during($land, function () use ($land, $landing): bool {
-            $isFirst = $this->slots->inTurnOf($land->project, fn (): bool => $this->records->open($land, $landing));
+            $isFirst = $this->slots->inTurnOf($land->project, fn (): ?bool => $this->opensUnlessJudgedAgain($land, $landing));
+            if (null === $isFirst) {
+                return true;
+            }
+
             $attempt = $this->attempts->of(new ChangeHead($land->project, $land->change, $landing->head), $landing->main);
             if (!$attempt instanceof LandingAttempt) {
                 return false;
@@ -64,6 +69,18 @@ final readonly class MainPush
 
             return $this->settles($land, $attempt, $standing);
         });
+    }
+
+    // Null once a newer judgment ended the turn. Asked in the transaction that records the attempt, because the reads before it take long enough for a review to end; one stored after the record counts as a judgment of a head already on its way to main.
+    private function opensUnlessJudgedAgain(Land $land, BranchMerge $landing): ?bool
+    {
+        if ($this->newerJudgment->withdraws($land)) {
+            $this->ends->giveTheSlotBack($land, LandingRefusal::ReviewChanged);
+
+            return null;
+        }
+
+        return $this->records->open($land, $landing);
     }
 
     private function settles(Land $land, LandingAttempt $attempt, MainStanding $standing): bool
