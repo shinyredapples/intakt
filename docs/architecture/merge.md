@@ -309,7 +309,7 @@ It also runs the protected-path check with real git on a mirror behind main, on 
 
 It also lands a marked blocker before an urgent head that was ready first, and lands the urgent head alone when the blocker has failed CI, moved to another head or a task a person took over. `LandingOrderTest` covers which marks count, and `HandReadyHeadTest` a blocker that waits for the holder and one that was replaced.
 
-`LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build. It also protects a path of a recorded merge between two deliveries of its job: the merge is refused, and main on the bare remote stays.
+`LandingOnAMigratedInstallTest` drives one landing through both jobs on the tables the migrations build. It also protects a path of a recorded merge between two deliveries of its job: the merge is refused, and main on the bare remote stays. A protected head the owner approved is refused the same way.
 
 The same test hands over a green head the owner sent back: main stays, and the head lands after a later approval. It also records a send-back while git prepares the merge, and one of the approved head or of its merge while CI runs, each with the edit the owner's comment makes.
 
