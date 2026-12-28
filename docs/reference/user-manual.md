@@ -2678,7 +2678,11 @@ Before its own command, every job checks that what it was told it can do works: 
 
 The proxy comes from its own image, which belongs to the release. Intakt builds it on the machine that runs Docker when the first job needs it, and again after an update that changes it ([how](../architecture/job-containers.md#the-proxy-image)). That job starts a few minutes later. You build nothing.
 
-The build downloads from Docker Hub and Debian's mirrors. When it fails, the job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
+The build downloads from Docker Hub and Debian's mirrors. When it fails, a build or check job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
+
+Reviews that run in a container wait instead. While the image is missing, no round with such a reviewer starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and such a queued reviewer is asked again after a minute. A round whose reviewers all run without a container starts as usual. A background worker builds the image meanwhile. Start a refused review again yourself.
+
+The board then shows **Reviews in containers wait** with the same command and a button that copies it. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed. The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command.
 
 Every image is named `intakt-egress-proxy:<digest>`. Images of earlier releases, and one you built by hand before as `intakt-egress-proxy`, stay on the engine unused; remove them with `docker rmi`.
 

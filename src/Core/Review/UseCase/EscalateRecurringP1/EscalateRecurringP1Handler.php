@@ -7,6 +7,8 @@ namespace Intakt\Core\Review\UseCase\EscalateRecurringP1;
 use Closure;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
+use Intakt\Core\Job\Contract\ReviewProxy;
+use Intakt\Core\Job\Contract\ReviewProxyUnavailable;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
 use Intakt\Core\Review\Contract\EscalationFailed;
 use Intakt\Core\Review\Contract\EscalationOutcome;
@@ -50,6 +52,7 @@ final readonly class EscalateRecurringP1Handler
         private LockFactory $locks,
         private RejectedFindings $rejected,
         private DeployReviewAdmission $admission,
+        private ReviewProxy $proxy,
     ) {
     }
 
@@ -143,15 +146,25 @@ final readonly class EscalateRecurringP1Handler
     private function startReReviewUnlessHandedOver(EscalateRecurringP1 $command): void
     {
         try {
-            $this->admission->startWhileOpen(function () use ($command): void {
-                $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {
-                    if (!$this->recorded->handedOver($locked)) {
-                        $this->reReviews->startAfterRejectionIn($command->round);
-                    }
-                });
-            });
+            $this->admission->startWhileOpen(fn () => $this->startReReviewUnderTheLocks($command));
         } catch (ReviewAdmissionClosed $closed) {
             throw ReReviewHeldBack::because($closed);
+        }
+    }
+
+    private function startReReviewUnderTheLocks(EscalateRecurringP1 $command): void
+    {
+        try {
+            $this->rounds->withLockedRoundAndChange(Uuid::fromString($command->round), function (ReviewRound $locked) use ($command): void {
+                if (!$this->recorded->handedOver($locked)) {
+                    $this->reReviews->startAfterRejectionIn($command->round);
+                }
+            });
+        } catch (ReviewProxyUnavailable $refusal) {
+            // Again, because the rollback of the transaction above took the build that the round's own check queued.
+            $this->proxy->queueBuildAfter($refusal);
+
+            throw ReReviewHeldBack::because($refusal);
         }
     }
 

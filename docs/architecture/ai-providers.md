@@ -272,7 +272,7 @@ Tests: `tests/Core/Budget/Domain/MeasuredRoomRankingTest.php`, `tests/Core/Ai/In
 
 **Recorded account pick (issues #4029 and #4125, T81).** `AccountFailoverPlatform` records the ranking a start runs on through `Budget\Contract\AccountRanking::record(RankedAccounts)`; `rank()` alone records nothing, because the waits above rank too. `invoke()` records once per ranked call, before any send and before it throws `EveryAccountCoolingDown`. `secondsUntilStart()` records only when it returns a wait above zero, because `TierPlatform::answering()` reads it right before a start and a start it refuses never reaches `invoke()`, while a free one is recorded there.
 
-`answering()` reads it once per provider and judges a further model of the own provider (each pin has its own window) with `secondsUntilFree()`, the same read without a record, which `AccountLimitedVendor` also makes after a started call failed, when no start is refused.
+`answering()` reads it once per provider and judges a further model of the own provider (each pin has its own window) with `secondsUntilFree()`, the same read without a record, which `AccountLimitedVendor` also makes after a started call failed, when no start is refused. `couldAnswer()` makes only this second read, because it starts nothing.
 
 So a call writes one row per provider it reaches, and two for the own provider when its own model is refused and another model there starts, a pinned fallback of the same model or a different model listed as a substitute (the refused pick, then the pick): when the tier's own provider is refused and a substitute starts, a row with no pick for the own provider and a row with the pick for the substitute.
 

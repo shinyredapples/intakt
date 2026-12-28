@@ -10,6 +10,7 @@ Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
+- While the engine lacks this release's egress proxy image, a round with a reviewer that would run in a container is refused before it opens, and such a queued reviewer waits ([The proxy image](job-containers.md#the-proxy-image)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
 - A finding whose `search_target` is set (kind `name`, `file` or `test`) skips the quote check, because its quote is the target it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
@@ -939,6 +940,8 @@ It asks `handedOver()` first without locks, then under the round's and the chang
 
 `EscalateRecurringP1Handler` runs that start, together with the round's and the change's locks and their transaction, inside `Budget\Contract\DeployReviewAdmission::startWhileOpen()`, so the round-start lock is given back only after the re-review has committed. While a deploy that found the install idle holds rounds back, or the round-start lock is busy, it starts nothing and throws `ReReviewHeldBack`, a recoverable failure, so the escalation comes back later and starts the re-review once the drain is lifted ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)).
 
+When the re-review's own panel needs the release's proxy image and the engine lacks it, the round's start refuses. `ReReviewHeldBack` then holds the re-review back the same way ([The proxy image](job-containers.md#the-proxy-image)).
+
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
 It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
 
@@ -1253,7 +1256,7 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 
 `GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write; for an answer that needs the current head, a moved head gets no write and a missing or malformed head fails as a write) and `EscalateRecurringP1Test`.
 
-`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
+`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again; a head waits unread while the proxy image that every panel needs is missing, and starts once it is there; a round refused for its own panel stores nothing, and the image's build is queued after the rollback.
 
 **An empty diff.** `LocalChangeReview::startAt()` reads the change at the pinned head. When `ChangeAddress::pullRequestNumber()` names a pull request and the trimmed patch is empty, it throws the reportable `Forge\Contract\ForgeReadFailed` before `panelFor()` and `keepSnapshotOf()`, so no snapshot or round is stored. The watcher records `head_failed` and backs the head off. A binary or mode-only change is not empty; a local branch keeps its path. Test: `WatchTickOverRecordedGitHubTest::testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding`.
 
