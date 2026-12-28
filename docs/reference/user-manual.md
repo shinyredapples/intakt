@@ -4047,6 +4047,8 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 
 The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
 
+The note and those words belong to one issue of one project. Projects whose names differ only in letter case, such as `App` and `app`, each keep their own, whichever database Intakt uses.
+
 With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.

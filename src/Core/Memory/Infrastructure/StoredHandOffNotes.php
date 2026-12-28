@@ -31,7 +31,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         try {
             $this->connection->insert(
                 HandOffNoteRecord::TABLE,
-                ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
+                ['project' => $note->project, 'task' => $note->task, 'project_key' => HandOffNoteRecord::projectKey($note->project), 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
                 ['note' => Types::JSON],
             );
         } catch (UniqueConstraintViolationException) {
@@ -43,8 +43,8 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     public function of(string $project, int $task): ?HandOffNote
     {
         $row = $this->connection->fetchAssociative(
-            sprintf('SELECT note, conversation, run_number FROM %s WHERE project = ? AND task = ?', HandOffNoteRecord::TABLE),
-            [$project, $task],
+            sprintf('SELECT note, conversation, run_number FROM %s WHERE project = ? AND task = ? AND project_key = ?', HandOffNoteRecord::TABLE),
+            [$project, $task, HandOffNoteRecord::projectKey($project)],
         );
 
         return false === $row ? null : $this->noteIn($project, $task, $row);
@@ -60,8 +60,8 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     private function replaced(HandOffNote $note): bool
     {
         return 0 < $this->connection->executeStatement(
-            sprintf('UPDATE %s SET note = ?, conversation = ?, run_number = ? WHERE project = ? AND task = ? AND run_number <= ?', HandOffNoteRecord::TABLE),
-            [$note->text, $note->conversation->toRfc4122(), $note->runNumber, $note->project, $note->task, $note->runNumber],
+            sprintf('UPDATE %s SET note = ?, conversation = ?, run_number = ? WHERE project = ? AND task = ? AND project_key = ? AND run_number <= ?', HandOffNoteRecord::TABLE),
+            [$note->text, $note->conversation->toRfc4122(), $note->runNumber, $note->project, $note->task, HandOffNoteRecord::projectKey($note->project), $note->runNumber],
             [Types::JSON],
         );
     }
@@ -70,8 +70,8 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     private function isHeldByALaterRun(HandOffNote $note): bool
     {
         return false !== $this->connection->fetchOne(
-            sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND run_number > ?', HandOffNoteRecord::TABLE),
-            [$note->project, $note->task, $note->runNumber],
+            sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND project_key = ? AND run_number > ?', HandOffNoteRecord::TABLE),
+            [$note->project, $note->task, HandOffNoteRecord::projectKey($note->project), $note->runNumber],
         );
     }
 

@@ -1,0 +1,92 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Memory\Infrastructure;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Intakt\Core\Memory\Contract\HandOffNote;
+use Intakt\Core\Memory\Domain\HandOffNoteRecord;
+use Intakt\Core\Memory\Infrastructure\StoredHandOffNotes;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Uid\UuidV7;
+
+// The project column compares without case here, as MySQL's default collation does: SQLite's table is rebuilt with NOCASE, MySQL and MariaDB already compare so, and PostgreSQL compares exactly anyway.
+#[Group('persistence')]
+#[CoversClass(StoredHandOffNotes::class)]
+#[CoversClass(HandOffNoteRecord::class)]
+#[UsesClass(HandOffNote::class)]
+final class StoredHandOffNotesTest extends KernelTestCase
+{
+    private Connection $connection;
+
+    private StoredHandOffNotes $notes;
+
+    public function testTwoProjectsThatDifferOnlyInCaseEachReadTheirOwnNoteAndConversation(): void
+    {
+        $upper = $this->noteOf('App');
+        $lower = $this->noteOf('app');
+
+        $this->notes->keep($upper);
+        $this->notes->keep($lower);
+
+        self::assertEquals([$upper, $lower], [$this->notes->of('App', 42), $this->notes->of('app', 42)]);
+    }
+
+    public function testANoteIsNotReadForAProjectThatDiffersOnlyInCase(): void
+    {
+        $this->notes->keep($this->noteOf('App'));
+
+        self::assertNull($this->notes->of('app', 42));
+    }
+
+    public function testALaterRunOfAProjectThatDiffersOnlyInCaseDoesNotRefuseTheNote(): void
+    {
+        $this->notes->keep($this->noteOf('App', 5));
+
+        $this->notes->keep($this->noteOf('app', 1));
+
+        self::assertSame('The note of app.', $this->notes->of('app', 42)?->text);
+    }
+
+    public function testDroppingANoteLeavesTheOneOfAProjectThatDiffersOnlyInCase(): void
+    {
+        $this->notes->keep($this->noteOf('app'));
+
+        $this->notes->drop('App', 42, 1);
+
+        self::assertSame('The note of app.', $this->notes->of('app', 42)?->text);
+    }
+
+    protected function setUp(): void
+    {
+        self::bootKernel();
+        EmptyDatabase::rowsIn(self::getContainer());
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(Connection::class, $connection);
+        $this->connection = $connection;
+        $this->notes = new StoredHandOffNotes($connection);
+        if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            $this->comparingProjectsWithoutCase();
+        }
+    }
+
+    private function comparingProjectsWithoutCase(): void
+    {
+        $definition = $this->connection->fetchOne("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [HandOffNoteRecord::TABLE]);
+        self::assertIsString($definition);
+        $this->connection->executeStatement('DROP TABLE '.HandOffNoteRecord::TABLE);
+        $this->connection->executeStatement(str_replace('project VARCHAR(255)', 'project VARCHAR(255) COLLATE NOCASE', $definition, $replaced));
+        self::assertSame(1, $replaced);
+    }
+
+    private function noteOf(string $project, int $runNumber = 1): HandOffNote
+    {
+        return new HandOffNote($project, 42, "The note of {$project}.", new UuidV7(), $runNumber);
+    }
+}

@@ -21,6 +21,10 @@ final readonly class HandOffNoteRecord
         #[ORM\Id]
         #[ORM\Column]
         public int $task,
+        // Part of the key, because the name's column inherits the engine's collation, and the MySQL and MariaDB default holds `App` and `app` for one name; empty in a row the release before wrote.
+        #[ORM\Id]
+        #[ORM\Column(length: 64, options: ['default' => ''])]
+        public string $projectKey,
         // JSON, because a finding in the note may hold a NUL character, which PostgreSQL's text cannot store and a JSON escape can.
         #[ORM\Column(type: Types::JSON)]
         public string $note,
@@ -29,5 +33,10 @@ final readonly class HandOffNoteRecord
         #[ORM\Column]
         public int $runNumber,
     ) {
+    }
+
+    public static function projectKey(string $project): string
+    {
+        return hash('sha256', $project);
     }
 }
