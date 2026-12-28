@@ -21,6 +21,7 @@ use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpOwed;
+use Intakt\Core\Review\Contract\CatchUpRunRequested;
 use Intakt\Core\Review\Contract\DecidedFindings;
 use Intakt\Core\Review\Contract\EscalationReviewFailed;
 use Intakt\Core\Review\Contract\EscalationVerdictKept;
@@ -186,6 +187,11 @@ final readonly class RoundLedger
             $ended->reason,
             $ended->account,
         ), $ended->round);
+    }
+
+    public function catchUpRunRequested(CatchUpRunRequested $requested): void
+    {
+        $this->append(LedgerEventKind::CatchUpRunRequested, $requested, $requested->round);
     }
 
     public function reviewerFailed(RoundReviewer $reviewer, string $failure): void
@@ -399,7 +405,7 @@ final readonly class RoundLedger
         return $reviewer->round()->id()->toRfc4122();
     }
 
-    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|CatchUpDue|CatchUpEnded|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished|BudgetHeadSettled $payload, ?string $subject = null): void
+    private function append(LedgerEventKind $kind, ReviewStarted|ReviewerStarted|VerdictReceived|CatchUpOwed|CatchUpDue|CatchUpEnded|CatchUpRunRequested|ReviewerFailed|ReviewerBlocked|ReviewerStopped|VerdictStepDone|VerdictStepFailed|ReviewerFindingsRecorded|RecurringP1Found|RecurringP1HandedOver|EscalationVerdictReused|EscalationVerdictKept|EscalationReviewFailed|OutageBegan|StepInterrupted|OwnerFindingsPublished|BudgetHeadSettled $payload, ?string $subject = null): void
     {
         $result = $this->ledger->append(new LedgerEvent($kind, $this->serializer->serialize($payload, JsonEncoder::FORMAT), $subject));
 

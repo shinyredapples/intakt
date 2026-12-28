@@ -62,13 +62,15 @@ Since #4609, `publishVerdict()` also takes `openFindings`, an optional non-blank
 
 It sends the body-only `PATCH` only when the text changes. The section is recognized only by its start marker `<!-- intakt-open-findings -->` and its end marker `<!-- /intakt-open-findings -->`, each on a line of its own and outside a fenced code block (backticks or tildes) and outside a multi-line HTML comment or `<pre>`, `<script>`, `<style>` or `<textarea>` block, with the end marker after the last start marker before it.
 
-Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`; only the [review cycle](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) and [boot](boot-step.md#the-published-boot-hand-over) hand-overs, further callers of `publishVerdict()`, use it. For such a verdict, `GitHubForge` asks `PublishedStatuses` under the verdict lock, after the comment markers and before the pull request's state, and skips the status `POST` when the head already shows it.
+Since #5291, a `PublishedVerdict` also carries `statusPublication` (`Plugin/Forge/Contract/StatusPublication`). `Always`, the default, posts the status on every delivery. `withoutRepeatingItsStatus()` returns a copy with `UnlessPublished`. The [review cycle](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) and [boot](boot-step.md#the-published-boot-hand-over) hand-overs, further callers of `publishVerdict()`, use it.
+
+Since #6087 `PublishVerdictHandler` uses it for two verdicts without a comment: the corrected status of [a head not asked about yet](handed-to-intakt.md#intakts-review-counts), and the `error` in place of a text that holds a secret. For such a verdict, `GitHubForge` asks `PublishedStatuses` under the verdict lock, after the comment markers and before the pull request's state, and skips the status `POST` when the head already shows it.
 
 Other verdicts' comments are found by their marker only. For an `UnlessPublished` verdict, `PostedComments::notYetShown()` also compares the text: only an own comment under the marker whose body, trailing whitespace aside, is the comment, a blank line and the marker counts (`VerdictComments::states()`). `VerdictComments::markedBody()` builds that text for both the post and this comparison.
 
 The comment counts with [other projects' references](#references-to-other-projects) in code, as it is posted now, or plain, as an earlier release posted it. A hand-over keeps its marker when a later claim of the same head changes its limit, so the new limit gets its own comment (#5293, [Lanes](lanes.md#the-published-hand-over)).
 
-Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`; the default `Any` keeps every other verdict as it was). `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
+Since #5294, a hand-over verdict also carries `headCondition` (`HeadCondition::MustBeCurrent`, set by `onlyWhileCurrent()`), and since #6087 so does a verdict that carries [a request to the owner](handed-to-intakt.md#intakts-review-counts). The default `Any` keeps every other verdict as it was. `VerdictsWhileOpen` then compares the head of the pull request, read in the same answer as its state just before the first write, with the verdict's head, and posts nothing for a head the change has moved from.
 
 An answer whose head is missing or no full commit hash is no sign of a move: it fails the delivery as `ForgeWriteFailed`, with no write, for Messenger to retry.
 
@@ -90,7 +92,13 @@ When the text holds more than one complete section, the last one is replaced; a 
 
 GitHub cannot update a body conditionally. So Intakt takes its installation token once, before the read, so no token refresh falls between the read and the write, reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This window is accepted by decision (see [Threat model](../design/05-architecture/14-threat-model.md)).
 
-On that second read, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
+Since #6155, Intakt reads the pull request twice before the `PATCH`. After the first read, `StoredOpenFindingsWrites` records under the round's token the description it found and a SHA-256 of the one about to be written (table `github_open_findings_write`, migration `Version20261227210000`). The second read, right before the `PATCH`, must show the same description and head. Otherwise nothing is written and the publication fails with `ForgeWriteFailed`, so its retry starts from a fresh read.
+
+The new record stays only when GitHub may have stored the text: after a success, a 5xx answer or a dropped connection. When the second read fails or shows a change, or GitHub refuses the `PATCH` (4xx or rate limit), the record from before this delivery comes back, or none. A person's own copy of the section then never counts as Intakt's. A worker that dies between the record and the `PATCH` does leave its record behind.
+
+Until the publication ends, nobody can count on the record, because it can still be taken back. So `descriptionBefore()` reads a matching record again under the round's verdict lock (`VerdictLocks::betweenPublications()`, tried without waiting) and throws `OpenFindingsStillBeingWritten` while a publication holds it, or when the record was taken back between the two reads. A description without a matching record is answered null at once: the record always comes before Intakt's own write, so such a text is an edit.
+
+On the read after the `PATCH`, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
 
 ### Owner decisions are never written
 
@@ -136,7 +144,8 @@ A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an
 |---|---|
 | a pull request's description, opened or updated | `GitHubChangeOpener` |
 | a review | `GitHubForge::postReview()` |
-| a verdict comment and each part of an owner ask | `PostedComments::bodiesNotYetPosted()` |
+| a verdict comment | `PostedComments::bodiesNotYetPosted()` |
+| each part of an owner ask | `PostedComments::asksNotYetPosted()` |
 | the open findings section of a pull request's text | `PullRequestOpenFindings` |
 | a comment on an issue or a pull request | `GitHubIssueComments::post()` |
 | the body of a split part or a review budget's follow-up, a slow-check alert or an advisory blocker | `GitHubTaskParts`, `GitHubMainCheckAlerts`, `GitHubAdvisoryBlockers` |
@@ -520,6 +529,8 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 `ChangeAuthorship::isCreatedByMaintainer(ChangeId)` (issue #6025) answers the same for the configured Maintainer App (`GITHUB_MAINTAINER_APP_SLUG`), fails the same way, and is `false` while none is configured. `intakt:maintainer:sent-back` asks it. Tests: `MaintainerSendBackOnSqliteTest`, `MaintainerSendBackOnMigratedInstallTest`.
 
+`ChangeAuthorship::isCreatedByDependencyBot(ChangeId)` (issue #6087) answers the same for GitHub's account `dependabot[bot]` and fails the same way. The publication of an approved handed-over head without protected paths asks it, because a bot's pull request needs the owner whatever it changes ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)). Tests: `FinalAskReadsTest`.
+
 ### Open pull request listing
 
 `Plugin/Forge/Contract/OpenChanges::listOpen(project, ?validator)` (plan task T38, part 1) lists the open changes of a project and returns an `OpenChangeListing`: either `unchanged` (the forge answered that the list is the one the validator came from, as GitHub does with a `304` to `If-None-Match`, which costs no rate limit) or the `changes` (`OpenChange`: `ChangeId`, head `CommitId` and `updatedAt`) with the new `validator`. A failed read is `ForgeReadFailed`; a listing the forge holds back for its rate limit is `ForgeRateLimited`. `LocalGitForge` does not implement it. `Plugin/GitHubForge/Infrastructure/GitHubWatchReads` does (plan task T18): it reads `GET /repos/{owner}/{name}/pulls?state=open&per_page=100` through `GitHubCalls::asInstallation()` with the installation token, and sends the earlier validator as `If-None-Match`; a `304` is `unchanged` and ends the read. Before the first page it asks `BudgetReserve`, which below the installation's reserve lets one listing per tick through and throws `ForgeRateLimited` for the others ([GitHub App identity](github-app-identity.md), "Reserve for essential calls"). Each pull request becomes an `OpenChange` of its `html_url` (the address `PullRequestAddress` accepts, so the forge's other reads take it), its `head.sha` and its `updated_at` in UTC. A listed pull request that cannot be built into an `OpenChange` is `ForgeReadFailed` with the cause chained, for exactly three causes: `ChangeNotFound` (an address that is not a `https://github.com` pull request: another host or scheme, credentials, a port, or another path), `ChangeIdEmpty` (a blank address) and `CommitIdMalformed` (a head that is no commit id); any other exception propagates. A full page of 100 triggers a read of the next pages (`page=2` and on, at most 10 pages, else `ForgeReadFailed`), and a listing whose first page is full returns no validator, also when the next page is empty, because the `ETag` of page one says nothing of the others (a reopened older pull request can fill page two without changing page one). Pages can shift between two reads, so a pull request that comes on two pages is listed once, at its first place (by its `ChangeId`). A refused or failed read (any status outside 2xx, a `404` too, an unreachable GitHub, an answer that is not JSON or not the expected shape, such as a listing page that is a JSON object instead of a list, `{}` included) is `ForgeReadFailed`, with `ForgeCredentialsRefused` as the cause for a `401`; the client's own exception is not chained, because its trace holds the bearer token. The GitHub repository of a project is the `github` key (`owner/name`, optional, validated by `WatchConfiguration`) of its `watch` section (which also takes the optional `eligibility_label`, `intakt` when left out, validated by `WatchConfiguration` and read by `CompleteListing` of the work source, see [Work intake](work-intake.md)), read by `WatchedRepositories` from the parameter `intakt.watcher.projects`; a project without one is `ForgeReadFailed`. Tests: `GitHubWatchReadsTest` (recorded answers in `tests/Plugin/GitHubForge/Fixtures/`); the tests of the watcher use `RecordedForge` (`tests/Core/Watcher/UseCase/FindChangedPullRequests/`), which answers like GitHub's conditional listing.
@@ -558,7 +569,13 @@ A head's stale check and round start share one read of the title and description
 
 An edit on the same head counts too (#5319). Before the moved-head check, `SettleHead` calls `StaleVerdicts::noteRewrittenText()`, which asks Review for the standing of the round started on the listed head with the task read in this settling.
 
-When `IdentityField::TaskRevision` is among the changed fields, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
+When `IdentityField::TaskRevision` is among the changed fields and the change is more than Intakt's own open findings section, `noteRewrittenText()` owes the round's withdrawal once with `WithdrawalCause::TextRewritten` and sends it (`withdrawOwed()`). A stale round, or one whose withdrawal was already asked for, is left alone, so the head's next settling starts a new round with the new text.
+
+To tell its own section from an edit (#6155), the watcher asks `Plugin/Forge/Contract/OpenFindingsWrites::descriptionBefore()` with the round's id and the present description. The answer is the description Intakt found before [its write](#forge-writes), and null unless the present one matches that write byte for byte. `noteRewrittenText()` then asks for the standing again with the present title and that earlier description, and keeps the round when the task revision is unchanged.
+
+When the forge answers `OpenFindingsStillBeingWritten`, the round is neither kept nor withdrawn yet. `FailedHeads` treats it as a wait: it logs `A head waits until Intakt has published its review.`, counts no failure and moves the head's next look 60 seconds on.
+
+So a person's edit of the title, outside the section or between its markers withdraws the approval, and so does a section without a record, such as one an earlier release wrote. A person who takes the section out and so restores the reviewed text withdraws nothing. The moved-head check does not ask for the record: once the head moves, the section counts as a change of the text.
 
 An edit from one empty or whitespace-only description to another leaves the task bytes, and so the task revision, unchanged, because `WatchedTaskText` drops such a description.
 
@@ -577,6 +594,8 @@ Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch ac
 `WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102): the boot gate asks to boot the App's recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
+
+`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
@@ -611,6 +630,8 @@ An answer about another `head.sha` than the one asked about fails with `GitHub h
 `Plugin/Forge/Contract/HeadConflicts::conflictsAtHead(project, ChangeId, CommitId)` (issue #5323, part 1 of #4421) asks the same question for the review lane, about a queued head instead of a listed pull request ([A head that conflicts with main](lanes.md#a-head-that-conflicts-with-main)). `GitHubPullRequestBranches` implements it with the same read and the same failures.
 
 It answers true only when the pull request's `base.ref` is its repository's `default_branch`, because `mergeable` speaks of the pull request's own base; an answer without either fails the read, and so does a `null` `mergeable` whatever the base. A change outside the project's repository is `ChangeNotFound`, with nothing sent.
+
+`HeadConflicts::mergesIntoMain()` (issue #6087) makes the same read before the owner is asked about a head. It answers true only for a pull request into the `default_branch` that GitHub says merges, so for another base both methods answer false.
 
 Like the branch listing it takes no `BudgetReserve` slot, so it never competes with the watcher's listing.
 

@@ -144,6 +144,8 @@ With no Codex login left at all, such a call is refused the same way instead of 
 
 `AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `TierInvoker::answering()` and `secondsUntilFree()` take the `except` key as well, so a model free only on that account is judged out and a pinned fallback another account can serve is chosen. Only a [catch-up review](review-rounds.md) sets it.
 
+`AccountLimitedVendor` passes the same key when it reads the wait after a started call failed. So a retry whose own account is limited or fails names that account's wait, also while the account it leaves out is free.
+
 For a review job, `AccountLogins::claudeCode()` and `codex()` take the same key, and `ReviewerInJob` writes `$used` only when it returns a `JobVerdict`. A review that throws leaves `$used` as it was, so an earlier job's account stays named. That is a failed clone, a job that never started, one that ended before its CLI, and a job runner that failed, even after the job started (for example when the engine could not stop the container).
 
 **Cooldowns and failover.** `AccountFailoverPlatform::invoke()` reads once per account when its cooldown ends: `Contract\AccountCooldowns::freeAt()`, and for a model id that pins a router provider the later of that and the pin's own end (see "Pinned provider cooldowns" below). It ranks every account once through `Budget\Contract\AccountRanking::rank()`, drops the ones with a cooldown and sends only to the rest, in the ranking's order.
@@ -372,7 +374,7 @@ A router provider policy (`:fastest`, `:cheapest`) is not used for the fallback,
 
 A 429 before a stream's first chunk continues on another account or ends with the typed wait, like any limit read from the answer; one after answer content has arrived ends the review as an incomplete stream (blocked, see [Vendor](vendor.md)).
 
-`AccountLimitedVendor` uses the wait an `EveryAccountCoolingDown` in the cause chain of a `ProviderRateLimited` carries, and reads `TierInvoker::secondsUntilFree()` for the tier's own model (the per-model read `TierPlatform` selects by) only when there is none. A wait while a running pinned limit outlasts its own account's stored hold, even if a hold or a ceiling still prevents a start, is marked (`EveryAccountCoolingDown::inNoStore()`, `isInAStore` false), so the vendor waits it out with substitutes too.
+`AccountLimitedVendor` uses the wait an `EveryAccountCoolingDown` in the cause chain of a `ProviderRateLimited` carries, and reads `TierInvoker::secondsUntilFree()` for the tier's own model (the per-model read `TierPlatform` selects by), without the account the call may not go to, only when there is none. A wait while a running pinned limit outlasts its own account's stored hold, even if a hold or a ceiling still prevents a start, is marked (`EveryAccountCoolingDown::inNoStore()`, `isInAStore` false), so the vendor waits it out with substitutes too.
 
 Such a wait also ends a pinned call whose accounts were each limited or rejected (`SendFailures::endedByLimits()`), and one whose key is rejected as the answer is read, when a limited account is startable again, because the next selection could rank that account first. A limit and a stored window are compared by their ends, because the reads take time; a later limit is such a wait.
 
@@ -384,7 +386,9 @@ Call tests: `PinnedProviderRetryAfterHeaderTest.php` (a real 429 through the gen
 
 Its forced orders within a call are a pin that ends between the reads of two accounts through `ClockMovingAfterARead`, the first free account's pin cooling during the scan through `PinCoolingAfterARead`, a fallback pin that cools while the first account is tried, and one that ends again while the last account is tried.
 
-Its forced failures are an account window or a zero reset's pin the cache refuses, a one-second pin that ends between its save and the read after sending, an untried account's pin that sets the wait while the limited account's is not saved, `RefusingPool` beside a rejected key or a freed account, and an account window the cache refuses for an unpinned model. `AccountLimitedVendorTest.php` also tests the model's own wait and a wait no store holds.
+Its forced failures are an account window or a zero reset's pin the cache refuses, a one-second pin that ends between its save and the read after sending, an untried account's pin that sets the wait while the limited account's is not saved, `RefusingPool` beside a rejected key or a freed account, and an account window the cache refuses for an unpinned model.
+
+`AccountLimitedVendorTest.php` also tests the model's own wait, a wait no store holds and, on two accounts, the wait of a retry that leaves one out.
 
 **Rejected keys.** `AccountPlatform` also cools its account down on a Platform `AuthenticationException` (a revoked or wrong key) through `AccountCooldowns::coolDownRejected()`: the same 60-second cooldown, plus a marker `account-cooldown-rejected-<account key>` in the same pool that expires with the running window, so `isRejected()` holds exactly while the account cools down after a rejection.
 

@@ -7,6 +7,7 @@ flowchart LR
   ho[HandOverTask] --> n[Notices::send]
   s[CheckBlockerStallsHandler] --> n
   a[AdvisoryAlertsOfMain] --> n
+  c[GivenUpCatchUps] --> n
   t[intakt:notifier:test] --> n
   n -- not owner --> x[nothing pushed]
   n -- earlier attempt for the key --> x
@@ -64,8 +65,9 @@ A failed delivery, never an exception, comes from:
 
   It calls `send()` on every check while the stall stands, so a check that died after it recorded the stall loses no notice; the key keeps it to one push. See [The Maintainer](maintainer.md#the-blocker-stall-check).
 - `AdvisoryAlertsOfMain` sends one `owner` notice per filed advisory blocker, item `#<issue>`, state `advisory_blocker`, with the message `Main of <project> has security advisories, and no build starts by itself. Blocker #<issue> waits for a repair: <address>`. See [The alert](maintainer.md#the-alert).
+- `GivenUpCatchUps` sends one `owner` notice per catch-up review that failed three times, item `#<pull request>`, state `catch_up_given_up <reviewer id>`, with the message `The catch-up review of merged pull request #<pull request> of <project> by <role> failed three times and is given up; the merge stands: <address>`. It calls `send()` on every `RunCatchUp` message, and the key keeps it to one push. See [Review rounds](review-rounds.md).
 - `intakt:notifier:test` sends a test `owner` notice (project `intakt`, item `test notice`, a random UUID as state, so every run is new, also two runs within the same second) and prints `delivered through <notifier>` (exit 0), `not delivered through <notifier>: <reason>` (exit 1), or, when nothing was pushed, `not sent: another test notice is being sent right now, or the ledger did not record the attempt (see the log)` (exit 1).
 
 Outage notices (`Core/Budget`) and the watchdog's notices are not sent through it yet.
 
-Tests: `LedgerNoticesTest`, `HomeAssistantNotifierTest`, `TestNoticeCommandTest`, `HandOverTaskTest`, `CheckBlockerStallsTest`, `AdvisoryAlertsOfMainTest`.
+Tests: `LedgerNoticesTest`, `HomeAssistantNotifierTest`, `TestNoticeCommandTest`, `HandOverTaskTest`, `CheckBlockerStallsTest`, `AdvisoryAlertsOfMainTest`, `RunCatchUpHandlerTest`.

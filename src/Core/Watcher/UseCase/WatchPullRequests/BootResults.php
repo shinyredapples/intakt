@@ -30,7 +30,7 @@ use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Stamp\HandledStamp;
 use Throwable;
 
-// Main boots once per commit and tool fingerprint, because every head of the project is judged against the same main result (a crash or a refused download only for its short back-off); nothing here throws but a head the clone cannot fetch yet, because a boot only gates the review and must never stop it.
+// Main boots once per commit and tool fingerprint, because every head of the project is judged against the same main result (a crash, a refused download or a first timeout with an empty log only for its short back-off); nothing here throws but a head the clone cannot fetch yet, because a boot only gates the review and must never stop it.
 final readonly class BootResults
 {
     public function __construct(
@@ -46,36 +46,35 @@ final readonly class BootResults
     ) {
     }
 
-    // Only when this worker stored main's fresh pass, so a pass read from the store runs no canary, and of two workers only one runs it.
+    // The step runs only when this worker stored main's fresh pass, so a pass read from the store runs no canary, and of two workers only one runs it. The record and not only its outcome, because the gate must tell main's first silent timeout from the second.
     /**
      * @param Closure(BootKey): void $afterFreshPass
      */
     public function ofMain(BootAt $main, string $toolFingerprint, Closure $afterFreshPass = static function (): void {
-    }): BootOutcome
+    }): BootRecord
     {
         $key = new BootKey($main->project, $main->commit, $toolFingerprint);
         $now = $this->clock->now();
         $stored = $this->latestStoredFor($key, $now);
 
         if ($stored instanceof BootRecord && $stored->answersAt($now)) {
-            $outcome = $stored->outcome();
-
             if ($stored->alertPending()) {
-                $this->alert($key, $outcome);
+                $this->alert($key, $stored->outcome());
                 // Forgotten, because the claim changed the row behind the entity manager, which would keep answering with the pending alert.
                 $this->entities->detach($stored);
             }
 
-            $this->recordChangeBackTo($key, $outcome);
+            $this->recordChangeBackTo($stored);
 
-            return $outcome;
+            return $stored;
         }
 
         $outcome = $this->safe($this->boot(new BootHarness($main)));
-        $kept = $this->remember($key, $outcome, $stored);
-        $this->record($key, $outcome);
+        $record = new BootRecord($key, $outcome, $this->clock->now(), $stored);
+        $kept = $this->remember($record, $stored);
+        $this->record($record);
 
-        if ($kept && BootState::Failed === $outcome->state && !$outcome->isTemporary()) {
+        if ($kept && $record->alertPending()) {
             $this->alert($key, $outcome);
         }
 
@@ -83,7 +82,7 @@ final readonly class BootResults
             $afterFreshPass($key);
         }
 
-        return $outcome;
+        return $record;
     }
 
     // Never cached, because a head is judged once before its round; booted with main's harness, so a head that changes the harness cannot certify itself.
@@ -118,7 +117,7 @@ final readonly class BootResults
         }
     }
 
-    // Claimed and recorded in one transaction, because the ledger writes through the same connection: a refused alert, or a worker that stops before the commit, leaves the row pending, so a later ask records it. A crash or a refused download is no alert, because it is not main's fault, and would repeat after every back-off.
+    // Claimed and recorded in one transaction, because the ledger writes through the same connection: a refused alert, or a worker that stops before the commit, leaves the row pending, so a later ask records it. A temporary result is no alert, because nothing says yet that it is main's fault.
     private function alert(BootKey $key, BootOutcome $outcome): void
     {
         try {
@@ -141,18 +140,19 @@ final readonly class BootResults
         return 1 === $claiming->update(BootRecord::TABLE, ['alert_pending' => false], BootRecord::keyRow($key) + ['alert_pending' => true], ['alert_pending' => 'boolean']);
     }
 
-    // Recorded only when the board shows otherwise, because the board reads it from the ledger, which a stored result never reaches when main or the tools go back to a pair already seen; a repeated hit of the same state, a crash or a refused download changes nothing the board shows.
-    private function recordChangeBackTo(BootKey $key, BootOutcome $outcome): void
+    // Recorded only when the board shows otherwise, because the board reads it from the ledger, which a stored result never reaches when main or the tools go back to a pair already seen; a repeated hit of the same state or a temporary result changes nothing the board shows.
+    private function recordChangeBackTo(BootRecord $stored): void
     {
-        if ($outcome->isTemporary()) {
+        if ($stored->isTemporary()) {
             return;
         }
 
+        $key = $stored->key();
         // Not released on destruction, because recordWhileHolding() gives it back itself.
         $lock = $this->locks->createLock('watcher-main-boot-'.hash('sha256', $key->project), autoRelease: false);
 
         try {
-            $this->recordWhileHolding($lock, $key, $outcome);
+            $this->recordWhileHolding($lock, $key, $stored->outcome());
             // Boundary: logs a stored result the ledger or the lock refused, because the next hit of the same stored result records it again and the review must go on.
         } catch (Throwable $unrecorded) {
             $this->logger->error("Main's stored boot result could not be recorded in the ledger.", ['exception' => $unrecorded]);
@@ -182,11 +182,9 @@ final readonly class BootResults
         return $outcome->withReason($this->redactor->redact(mb_scrub($outcome->reason, 'UTF-8')));
     }
 
-    // A crash or a refused download is kept only for its back-off, because it is not main's fault: an expired one is replaced by the new result, so neither a broken tool nor a busy registry is trusted for good.
-    private function remember(BootKey $key, BootOutcome $outcome, ?BootRecord $expired): bool
+    // A temporary result is kept only for its back-off, because it may not be main's fault: an expired one is replaced by the new result, so neither a broken tool, a busy registry nor one slow boot is trusted for good.
+    private function remember(BootRecord $record, ?BootRecord $expired): bool
     {
-        $record = new BootRecord($key, $outcome, $this->clock->now());
-
         if ($expired instanceof BootRecord) {
             // Detached, because the entity manager would answer every later read with the expired result.
             $this->entities->detach($expired);
@@ -208,20 +206,25 @@ final readonly class BootResults
         return true;
     }
 
-    // Only a crashed row and one of a refused download are deleted, because a worker that already replaced it with a booted or definitely failed result must keep that result for good.
+    // Only a temporary row is deleted, because a worker that already replaced it with a lasting result must keep that result for good. A row that remembers the first timeout stays unless the new result counted it, so the insert then fails and of two workers only one stores that timeout.
     private function replaceTemporaryAndInsert(Connection $inner, BootRecord $record): int|string
     {
         $key = BootRecord::keyRow($record->key());
-        $inner->delete(BootRecord::TABLE, $key + ['state' => BootState::Crashed->value]);
-        $inner->delete(BootRecord::TABLE, $key + [BootRecord::DOWNLOAD_REFUSED => true], [BootRecord::DOWNLOAD_REFUSED => 'boolean']);
+        $types = [BootRecord::DOWNLOAD_REFUSED => 'boolean', BootRecord::FIRST_TIMEOUT => 'boolean'];
+        $inner->delete(BootRecord::TABLE, $key + ['state' => BootState::Crashed->value, BootRecord::FIRST_TIMEOUT => false], $types);
+        $inner->delete(BootRecord::TABLE, $key + [BootRecord::DOWNLOAD_REFUSED => true, BootRecord::FIRST_TIMEOUT => false], $types);
+
+        if ($record->mayReplaceAFirstTimeout()) {
+            $inner->delete(BootRecord::TABLE, $key + [BootRecord::FIRST_TIMEOUT => true], $types);
+        }
 
         return $inner->insert(BootRecord::TABLE, $record->row(), BootRecord::rowTypes());
     }
 
-    private function record(BootKey $key, BootOutcome $outcome): void
+    private function record(BootRecord $record): void
     {
         try {
-            $this->ledger->bootResultComputed($key, $outcome);
+            $record->isFirstTimeout() ? $this->ledger->mainTimedOutOnce($record->key(), $record->outcome()) : $this->ledger->bootResultComputed($record->key(), $record->outcome());
             // Boundary: logs a ledger line that cannot be written, because the computed result still gates the review.
         } catch (Throwable $unrecorded) {
             $this->logger->error("Main's computed boot result could not be recorded in the ledger.", ['exception' => $unrecorded]);

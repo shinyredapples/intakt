@@ -1,8 +1,10 @@
 # The Maintainer's flow report, stall check and audit of main
 
-In short: `Core/Maintainer` does four things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
+In short: `Core/Maintainer` does five things in plain code, and no model reads or counts anything here. It counts three figures of the Maintainer's weekly flow review from the open tasks the work source returns. Every minute it checks each [blocker](#the-blocker-stall-check) for a stall and raises an owner action naming what holds it: a red check, an open finding or a missing approval.
 
-It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). And it prints the [pull requests the owner sent back](#the-owners-send-back). The part that runs the weekly session, files findings and opens its owner cards is not built yet.
+It also runs its own dependency audit of current main when CI fails the `audit` gate on main or on two open pull requests that leave the gate's inputs unchanged, records the result, files a blocker issue for what it found and raises an owner action with one notice ([below](#the-audit-of-current-main)). It prints the [pull requests the owner sent back](#the-owners-send-back), and it lists [failed catch-up reviews](#failed-catch-up-reviews) and asks for one more run.
+
+The part that runs the weekly session, files findings and opens its owner cards is not built yet.
 
 ## Where the data comes from
 
@@ -48,7 +50,7 @@ What the check reads:
 - `Lanes/Contract/MarkedBlockers::headsOfEachChange()`: the `blocker_marked` line of each marked head, grouped by pull request (project, issue, head and the moment the lane's look first saw the head green). The check takes the one of the listed head, because a slow confirmation can record an older head's line after its replacement's. `MarkConfirmedBlocker` appends the line once both labels are written, because the head's lane entry leaves when its review starts. A refused append is logged as an error and changes no admission.
 - `Review/Contract/HoldingFindings::mostSevereAt()`: the most severe finding that holds a head. A builder's finding counts while the published verdict asks for changes (not while [a budget head awaits landing](review-flow.md#the-round-budget)), an owner's P1 or P2 until the owner approves it. Both come from the published round, never from a newer unpublished one. It is null while a review runs (up to its wait ceiling), while the strong tier looks at a P1 again, and while CI is red on the head.
 - `HoldingFindings::isUnderReview()`: the same review and second look, asked on its own so a red check waits for them too.
-- `HoldingFindings::lacksApprovalAt()`: whether the newest published round of this exact head left it without an approval. A success status is one; a pending status (a protected head) is one only once `WatchedHeads::protectedAskAt()` reads the owner's recorded approval. It is false while a review runs.
+- `HoldingFindings::lacksApprovalAt()`: whether the newest published round of this exact head left it without an approval. A success status is one; a pending status (a head that needs the owner) is one only once `WatchedHeads::protectedAskStateAt()` reads the owner's recorded approval, also one given before any request. It is false while a review runs.
 - `WatchedHeads::newestCiOn()`: what the head's newest CI line says: pending (not a wait for the head's commit), red (a failed or a cancelled run, not a failed boot) or neither. The check reads it once for a blocker, so a rerun recorded meanwhile cannot leave a red head neither red nor running.
 - `Watcher/Contract/OwedReads::isOwedOn()` (`StoredOwedReads`): the watcher's `watcher_pending_head` row still holds the head, and its last CI read was not green. A pending or red line counts only while this holds, because a green read writes no CI line.
 - `Build/Contract/RunningTaskBuilds::isRunning()`: whether a build or a rework of a task works on this install. `BuildTask` shares one lock per task from the end of the task step until the run ends, so a killed run frees it. When that lock fails, or a probe holds it for more than half a second, the build goes on unmarked (`TaskRunMarker`).
@@ -83,6 +85,12 @@ Tests:
 - `MaintainerSendBackOnMigratedInstallTest` (#6071) runs the whole way on the migrated tables: `WatchPullRequestsHandler` lists recorded GitHub answers and records the owner's word while CI is pending, and the registered command prints the input. It covers both kinds of send-back, decisions that do not count (another account, another head, an edited comment), a task's pull request beside the Maintainer's, both kinds of later approval, and an approval a tick records during the command's last forge read.
 - `MaintainerSendBackOnSqliteTest` covers the command's failures, notes and heads that moved on.
 - `MaintainerPromptTest` covers the text.
+
+## Failed catch-up reviews
+
+Built in issue #6146 (design: [Reviews](../design/05-architecture/07-reviews.md)). `intakt:maintainer:catch-ups` (`RestartCatchUpCommand`) lists the catch-up reviews whose retry failed too, through `Review\Contract\FailedCatchUps`. With a failed run's id it asks for one more run and does not wait for it. No session calls it yet.
+
+The command exits with a failure and records nothing when that run's hand-over was answered already, when the id is not in the list, or when the ledger refuses the row. How the run is claimed and when the catch-up is given up: [Review rounds](review-rounds.md). Test: `RestartCatchUpCommandTest`.
 
 ## The audit of current main
 

@@ -4,14 +4,21 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Plugin\GitHubForge;
 
+use Closure;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
+use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\OpenFindingsStillBeingWritten;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
+use Intakt\Plugin\Forge\Contract\ReviewToken;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
 use Intakt\Plugin\GitHubForge\Domain\OpenFindingsSection;
+use Intakt\Plugin\GitHubForge\Domain\OpenFindingsWrite;
 use Intakt\Plugin\GitHubForge\Infrastructure\AppJwt;
 use Intakt\Plugin\GitHubForge\Infrastructure\CheckedInstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubCalls;
@@ -22,11 +29,22 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestOpenFindings;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
+use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
+use Intakt\Plugin\GitHubForge\Infrastructure\VerdictLocks;
+use Override;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Lock\Key;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
 
 #[CoversClass(PullRequestOpenFindings::class)]
+#[CoversClass(StoredOpenFindingsWrites::class)]
+#[CoversClass(VerdictLocks::class)]
+#[CoversClass(OpenFindingsStillBeingWritten::class)]
+#[UsesClass(OpenFindingsWrite::class)]
+#[UsesClass(ForgeRateLimited::class)]
 #[UsesClass(OpenFindingsSection::class)]
 #[UsesClass(ChangeId::class)]
 #[UsesClass(CommitId::class)]
@@ -109,6 +127,162 @@ final class PullRequestOpenFindingsTest extends TestCase
         self::assertStringContainsString('lost the open findings', $failure->getMessage());
     }
 
+    public function testARetryAfterAnOverwrittenTextRecordsTheTextItFoundInPlaceOfTheEarlierOne(): void
+    {
+        $this->github->afterPatch = $this->overwritten(...);
+        $this->failureOf(self::SECTION);
+        $this->github->afterPatch = null;
+
+        $this->write(self::SECTION);
+
+        self::assertNull($this->recordedBefore($this->github->writes[0][1]['body']));
+        self::assertSame('Adds the thing, edited from an older copy.', $this->recordedBefore($this->github->writes[1][1]['body']));
+    }
+
+    public function testAnEditBetweenTheTwoReadsIsNotOverwrittenAndARetryWritesTheSectionAroundIt(): void
+    {
+        $this->betweenTheReads(function (): void {
+            $this->github->pull['body'] = 'Adds the thing and drops the check.';
+        });
+
+        $failure = $this->failureOf(self::SECTION);
+        self::assertStringContainsString('changed right before', $failure->getMessage());
+        self::assertSame([], $this->github->writes);
+        $this->write(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame("Adds the thing and drops the check.\n\n".$this->marked(), $this->github->writes[0][1]['body']);
+        self::assertSame('Adds the thing and drops the check.', $this->recordedBefore($this->github->writes[0][1]['body']));
+    }
+
+    public function testAPushBetweenTheTwoReadsLeavesTheTextAloneAlsoOnTheRetry(): void
+    {
+        $this->betweenTheReads(function (): void {
+            $this->github->pull = $this->pushed($this->github->pull ?? []);
+        });
+
+        $this->failureOf(self::SECTION);
+        $this->write(self::SECTION);
+
+        self::assertSame([], $this->github->writes);
+        self::assertNull($this->recordedBefore("Adds the thing.\n\n".$this->marked()));
+    }
+
+    // The person's copy is byte for byte what Intakt was about to write, so only a record taken back tells the two apart.
+    public function testTheSectionAPersonInsertsBetweenTheTwoReadsIsNeverRecordedAsIntaktsOwn(): void
+    {
+        $inserted = "Adds the thing.\n\n".$this->marked();
+        $this->betweenTheReads(function () use ($inserted): void {
+            $this->github->pull['body'] = $inserted;
+        });
+
+        $this->failureOf(self::SECTION);
+        $this->write(self::SECTION);
+
+        self::assertSame([], $this->github->writes);
+        self::assertNull($this->recordedBefore($inserted));
+    }
+
+    // Asked during the read that follows the record, because Intakt can still take the record back then.
+    public function testTheRecordCannotBeReadUntilItsPublicationHasEnded(): void
+    {
+        $written = "Adds the thing.\n\n".$this->marked();
+        $wait = null;
+
+        $this->publishAsking(function () use ($written, &$wait): void {
+            $wait = $this->waitFor($written);
+        });
+
+        self::assertInstanceOf(OpenFindingsStillBeingWritten::class, $wait);
+        self::assertSame('Adds the thing.', $this->recordedBefore($written));
+    }
+
+    // The publication ends and takes its record back after the first look found it and before the lock is free, so the lock is taken on a record that is gone.
+    public function testARecordTakenBackRightBeforeItsLockIsFreeIsAskedForAgain(): void
+    {
+        $store = new class extends InMemoryStore {
+            /** @var ?Closure(): void */
+            public ?Closure $beforeTheLock = null;
+
+            #[Override]
+            public function save(Key $key): void
+            {
+                ($this->beforeTheLock ?? static fn (): null => null)();
+                parent::save($key);
+            }
+        };
+        $token = $this->verdict(self::SECTION)->token;
+        $writes = OpenFindingsWriteTable::inMemory(new LockFactory($store));
+        $writes->record($token, 'Adds the thing.', 'Adds the thing, with the section.');
+        $store->beforeTheLock = static fn () => $writes->putBack($token, null);
+
+        try {
+            $writes->descriptionBefore($token->value, 'Adds the thing, with the section.');
+            self::fail('The look was expected to wait.');
+        } catch (OpenFindingsStillBeingWritten) {
+            self::assertNull($writes->descriptionBefore($token->value, 'Adds the thing, with the section.'));
+        }
+    }
+
+    public function testAnotherTextThanTheRecordedOneIsAnEditAlsoWhileThePublicationRuns(): void
+    {
+        $answer = 'not asked';
+
+        $this->publishAsking(function () use (&$answer): void {
+            $answer = $this->recordedBefore('Adds the thing and drops the check.');
+        });
+
+        self::assertNull($answer);
+    }
+
+    public function testAFailedSecondReadLeavesNoRecord(): void
+    {
+        $this->betweenTheReads(function (): void {
+            $this->github->unreachable = true;
+        });
+
+        $this->failureOf(self::SECTION);
+
+        self::assertNull($this->recordedBefore("Adds the thing.\n\n".$this->marked()));
+    }
+
+    public function testAPatchGitHubRefusedLeavesNoRecord(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 422);
+
+        $this->failureOf(self::SECTION);
+
+        self::assertNull($this->recordedBefore($this->github->writes[0][1]['body']));
+    }
+
+    public function testARateLimitedPatchLeavesNoRecord(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 429);
+
+        try {
+            $this->write(self::SECTION);
+            self::fail('The write was expected to be rate limited.');
+        } catch (ForgeRateLimited) {
+            self::assertNull($this->recordedBefore($this->github->writes[0][1]['body']));
+        }
+    }
+
+    // A 502 proves nothing, because GitHub can still store the first delivery's PATCH, here between the reads of the retry.
+    public function testAnEarlierPatchThatLandsBetweenTheRetrysReadsStaysRecordedAsIntaktsOwn(): void
+    {
+        $this->github->refuseOnce('/pulls/7', 502);
+        $this->failureOf(self::SECTION);
+        $written = $this->github->writes[0][1]['body'];
+        $this->betweenTheReads(function () use ($written): void {
+            $this->github->pull['body'] = $written;
+        });
+
+        $this->failureOf(self::SECTION);
+
+        self::assertCount(1, $this->github->writes);
+        self::assertSame('Adds the thing.', $this->recordedBefore($written));
+    }
+
     public function testATokenThatExpiresDuringTheReadIsNotMintedAgainBeforeTheWrite(): void
     {
         $mintedBefore = null;
@@ -127,7 +301,7 @@ final class PullRequestOpenFindingsTest extends TestCase
     {
         $writer = $this->github->openFindings();
         $address = PullRequestAddress::of(new ChangeId(self::PULL));
-        $writer->write($address, new CommitId(self::HEAD), self::SECTION);
+        $writer->write($address, $this->verdict(self::SECTION));
         $mintedBefore = $this->github->identityRequests();
         $mintedAtRead = null;
         $this->github->duringPullRead = function () use (&$mintedAtRead): void {
@@ -136,7 +310,7 @@ final class PullRequestOpenFindingsTest extends TestCase
         };
         $this->github->passTime(7200);
 
-        $writer->write($address, new CommitId(self::HEAD), self::SECTION.' Again.');
+        $writer->write($address, $this->verdict(self::SECTION.' Again.'));
 
         self::assertGreaterThan($mintedBefore, $mintedAtRead);
         self::assertSame([2, $mintedAtRead], [count($this->github->writes), $this->github->identityRequests()]);
@@ -204,9 +378,65 @@ final class PullRequestOpenFindingsTest extends TestCase
         return [...$pull, 'body' => 'Adds the thing, edited from an older copy.'];
     }
 
+    // Run once the first read's answer is fixed, so only the read after the record sees the change.
+    /**
+     * @param Closure(): void $change
+     */
+    private function betweenTheReads(Closure $change): void
+    {
+        $this->github->duringPullRead = function () use ($change): void {
+            $this->github->duringPullRead = null;
+            $change();
+        };
+    }
+
+    private function marked(): string
+    {
+        return "<!-- intakt-open-findings -->\n".self::SECTION."\n<!-- /intakt-open-findings -->";
+    }
+
+    private function recordedBefore(mixed $written): ?string
+    {
+        self::assertIsString($written);
+
+        return $this->github->ownWrites->descriptionBefore($this->verdict(self::SECTION)->token->value, $written);
+    }
+
+    private function waitFor(string $written): ?OpenFindingsStillBeingWritten
+    {
+        try {
+            $this->recordedBefore($written);
+        } catch (OpenFindingsStillBeingWritten $wait) {
+            return $wait;
+        }
+
+        return null;
+    }
+
+    // Through the whole publication, because it holds the verdict lock around the write.
+    /**
+     * @param Closure(): void $ask
+     */
+    private function publishAsking(Closure $ask): void
+    {
+        $this->github->duringPullRead = function () use ($ask): void {
+            if ($this->github->ownWrites->of($this->verdict(self::SECTION)->token) instanceof OpenFindingsWrite) {
+                $this->github->duringPullRead = null;
+                $ask();
+            }
+        };
+
+        self::assertTrue($this->github->forge()->publishVerdict('widgets', new ChangeId(self::PULL), $this->verdict(self::SECTION)));
+    }
+
     private function write(?string $section): void
     {
-        $this->github->openFindings()->write(PullRequestAddress::of(new ChangeId(self::PULL)), new CommitId(self::HEAD), $section);
+        $this->github->openFindings()->write(PullRequestAddress::of(new ChangeId(self::PULL)), $this->verdict($section));
+    }
+
+    private function verdict(?string $section): PublishedVerdict
+    {
+        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Success, 'Intakt approves this head.', null, new ReviewToken('0190a5c2-7d4e-7c3a-9b1f-2e5d8c6a4f10'), openFindings: $section);
     }
 
     private function failureOf(string $section): ForgeWriteFailed

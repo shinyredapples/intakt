@@ -26,6 +26,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReadBack;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnerAskMarker;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
@@ -58,6 +59,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(ReviewToken::class)]
 #[UsesClass(ReviewTextHoldsSecret::class)]
 #[UsesClass(GitHubAppSetting::class)]
+#[UsesClass(OwnerAskMarker::class)]
 #[UsesClass(PostedComments::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(SecretScan::class)]
@@ -156,7 +158,7 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
         self::assertSame([
             "Same cause as `symfony/symfony#68358`, see acme/widgets#3.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->',
-            "Approve the change `symfony/ai#12` needs.\n\n".$this->askMarker(1, [$ask]),
+            "Approve the change `symfony/ai#12` needs.\n\n".$this->askMarker(1),
         ], array_slice($this->bodies, 0, 2));
     }
 
@@ -190,14 +192,36 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         self::assertSame("Ask, part 2.\n\n".$this->askMarker(2), $this->bodies[0]);
     }
 
-    public function testARetryWhoseProtectedPathsChangedSinceTheEarlierTryPostsTheAskItWillRecord(): void
+    public function testARetryWhoseAskReadsDifferentlyFindsThePartTheEarlierTryPosted(): void
     {
-        $forge = $this->forgeThatListsAlreadyPosted(["The verdict.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->', "Ask, part 1.\n\n".$this->askMarker(1, ['Ask, part 1.'])]);
+        $forge = $this->forgeThatListsAlreadyPosted(["The verdict.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->', "Another part 1.\n\n".$this->askMarker(1)]);
 
         self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->askingVerdict()));
 
+        self::assertSame([self::POST_COMMENT, self::POST_STATUS], $this->posts);
+        self::assertSame("Ask, part 2.\n\n".$this->askMarker(2), $this->bodies[0]);
+    }
+
+    public function testAnAskThatTheEarlierReleaseLeftHalfPostedInAnotherRoundGetsOnlyItsMissingPart(): void
+    {
+        $earlier = '**Waiting for the owner** (head '.self::HEAD.")\n\nProtected paths:\n- <code>bin/old</code>\n\n<!-- intakt-owner-ask: another-round ".hash('sha256', 'the earlier ask').' part 1 -->';
+        $forge = $this->forgeThatListsAlreadyPosted([$earlier]);
+
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->askingVerdict()));
+
+        self::assertSame(["The verdict.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->', "Ask, part 2.\n\n".$this->askMarker(2)], array_slice($this->bodies, 0, 2));
         self::assertSame([self::POST_COMMENT, self::POST_COMMENT, self::POST_STATUS], $this->posts);
-        self::assertSame(["Ask, part 1.\n\n".$this->askMarker(1), "Ask, part 2.\n\n".$this->askMarker(2)], array_slice($this->bodies, 0, 2));
+    }
+
+    public function testAnotherAccountsCopyOfAnEarlierReleasesAskDoesNotStopTheRequest(): void
+    {
+        $copy = '**Waiting for the owner** (head '.self::HEAD.")\n\n<!-- intakt-owner-ask: another-round part 1 -->";
+        $posted = json_encode([['body' => $copy, 'performed_via_github_app' => null], ['body' => $copy, 'performed_via_github_app' => ['id' => 54321]]], JSON_THROW_ON_ERROR);
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse($posted) : new MockResponse('{}', ['http_code' => 201]));
+
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->askingVerdict()));
+
+        self::assertSame("Ask, part 1.\n\n".$this->askMarker(1), $this->bodies[1]);
     }
 
     public function testAnOwnerAskWhoseSecretIsWrittenWithEntitiesPostsNothing(): void
@@ -399,12 +423,9 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'The description.', 'The verdict.', new ReviewToken(self::TOKEN), new CommentBodies('Ask, part 1.', 'Ask, part 2.'));
     }
 
-    /**
-     * @param list<string> $asks
-     */
-    private function askMarker(int $part, array $asks = ['Ask, part 1.', 'Ask, part 2.']): string
+    private function askMarker(int $part): string
     {
-        return '<!-- intakt-owner-ask: '.self::TOKEN.' '.hash('sha256', json_encode($asks, JSON_THROW_ON_ERROR)).' part '.$part.' -->';
+        return '<!-- intakt-owner-ask: '.self::HEAD.' part '.$part.' -->';
     }
 
     /**

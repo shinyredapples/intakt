@@ -37,7 +37,7 @@ Every model output is untrusted too: it is validated against its schema before u
 ### Developer
 The Developer (`developer`, formerly the builder).
 - **Reads:** the task (with its fenced external blocks), answers and steering comments, the act list of the Code reviewers' verdict step, the review in the external block of a task filed from a catch-up review (such a task is built only after a person labels it), the strong-tier plan when the Tech lead wrote one (fenced as another model's advice), CI log excerpts, and what the lines below name.
-  - The project memory briefing (after a vendor limit also the orchestrator's hand-off note and the kept conversation, fenced), and after a memory kill the orchestrator's note naming the step and the killed process (the process's command line is what an earlier Developer session ran, so it is fenced, and redacted and secret-scanned like other outbound text before the same note is posted as a comment).
+  - The project memory briefing (after a vendor limit also the orchestrator's hand-off note, fenced as `project memory`, and the kept conversation, redacted before it is stored and fenced as `kept conversation`), and after a memory kill the orchestrator's note naming the step and the killed process (the process's command line is what an earlier Developer session ran, so it is fenced, and redacted and secret-scanned like other outbound text before the same note is posted as a comment).
   - The docs report of its self-check (planned, [Overview](01-overview.md); plain code builds it, but each hit carries names taken from the change's removed and changed lines and a line quoted from the project's docs, text that earlier sessions and contributors wrote, so each hit goes to the Developer fenced through `Fence`, the names under the change as their source and the quoted line under its docs file, never as Intakt's own text).
   - The checkout including `vendor/`, and a split part's source ref. For a design variant (planned, [Designer scoring layers](15-designer-scoring.md#layer-3-taste-by-blind-pairwise-comparison)) it also reads the Designer's variant description, fenced as another model's advice.
   - After a hand-back or a take-over it also reads the list of commits pushed while a person drove (hash, author, subject, files) as work to build on, never to revert: commits by people with write access count as the task's own, commits by anyone else (and the subjects and diffs they carry) stay fenced as untrusted.
@@ -432,13 +432,15 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   A `merge` head goes to landing without a person, so a P1 whose tag or probe a steered reviewer left out can land once landing's own checks pass. The follow-up task lists what stayed open.
 
-  The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It gets no label, so it is built only once a person with write access labels it.
+  The follow-up task of a head merged at the budget carries reviewer text into a new issue. Each finding is redacted, kept on one line with no comment opener and put inside an `<!-- external -->` block, and the text is secret-scanned before it is filed; a hit files nothing. It is filed only in the repository whose pull request landed. It gets no label, so it is built only once a person with write access labels it.
 
   The open P2s are model text written into the pull request text, so each line is redacted and kept on one line with no comment opener, and the section is secret-scanned before it is written. It is written only while the pull request is at the approved head, and a later model reads that text only fenced, like any pull request text.
 
   **Accepted window:** GitHub cannot update a pull request body conditionally. Intakt takes its installation token before it reads the body, so no token refresh falls between the read and the write, reads the body immediately before its `PATCH` with nothing in between, then reads the pull request again. An edit a person makes in the gap between that one `GET` and the one `PATCH` can be lost. This remaining window is accepted by decision (#4609).
 
-  After a push, the second read leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
+  After a push, the read after the `PATCH` leaves the body alone, because the section names its own head; on the same head, a body without the section fails the publication, so a retry writes it again.
+
+  The section Intakt wrote does not withdraw the approval it belongs to (#6155). The markers prove nothing, since a person can write between them: the approval stays only when the whole description matches Intakt's own record of its write byte for byte. The watcher counts the record only once the publication has ended, so a copy a person inserts just before the write does not pass for Intakt's. Every other edit on the same head withdraws it.
 
 ## Writing project memory
 

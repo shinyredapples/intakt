@@ -71,6 +71,7 @@ use Intakt\Core\Review\Infrastructure\SettledCode;
 use Intakt\Core\Review\Infrastructure\StopRequests;
 use Intakt\Core\Review\Infrastructure\StoredChangeRequests;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\DecideRound\DecidedRounds;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
@@ -79,6 +80,7 @@ use Intakt\Core\Review\UseCase\DecideRound\PublishDecidedRound;
 use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStepHandler;
 use Intakt\Core\Review\UseCase\DecideRound\RecordRecurringP1s;
 use Intakt\Core\Review\UseCase\DecideRound\RecurringP1s;
+use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\BudgetHandOvers;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1;
 use Intakt\Core\Review\UseCase\EscalateRecurringP1\EscalateRecurringP1Handler;
@@ -97,6 +99,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\ReadVerdicts\StoredVerdicts;
 use Intakt\Core\Review\UseCase\ReadVerdicts\VerdictsOfRoundHandler;
 use Intakt\Core\Review\UseCase\ReviewChange\RoundLedgerReading;
+use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Core\Review\UseCase\RunReviewRound\BlockReviewerOfFailedMessage;
 use Intakt\Core\Review\UseCase\RunReviewRound\CertainRejection;
 use Intakt\Core\Review\UseCase\RunReviewRound\EndedRoundCheckouts;
@@ -614,7 +617,13 @@ final readonly class RoundFixture
 
     public function latestStatus(): StoredLatestRoundStatus
     {
-        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->landingBoards());
+        return new StoredLatestRoundStatus($this->transactions(), new WatchedHeads($this->ledger), new ListedHeads($this->entities), new StoredParkedQuestions($this->entities->getConnection()), $this->landingBoards(), $this->unjudgedRounds());
+    }
+
+    // On the fixture's clock, so a test ends a round's wait by moving it.
+    public function unjudgedRounds(): UnjudgedRounds
+    {
+        return new UnjudgedRounds($this->noFailedJudgings(), new StoredRoundStalls($this->entities, $this->clock, new UpperWait()));
     }
 
     // Over another ledger when a test hands one in, because a test of failing reads scripts them there.
@@ -646,11 +655,14 @@ final readonly class RoundFixture
     // A new handler on every delivery, because a restarted worker has one too, on the landing queue the test looks at.
     public function handOff(HandBudgetHeadToLanding $message, LandingQueue $landing): void
     {
-        $judged = new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([]));
-        $verdicts = new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), $judged, new ChangeDecision());
-        $exclusions = new LandingExclusions($this->modes, $this->transactions(), $verdicts, new WatchedHeads($this->ledger), $this->escalationsOfChange());
+        $exclusions = new LandingExclusions($this->modes, $this->transactions(), $this->verdictsForTheLoop(), new WatchedHeads($this->ledger), $this->escalationsOfChange());
 
         new HandBudgetHeadToLandingHandler($this->transactions(), new ChangePublications($this->locks), new PublishedReviews($this->modes, new HandedOverChanges($this->ledger)), new ListedHeads($this->entities), $exclusions, $this->budgetHandOffs(), $landing)($message);
+    }
+
+    public function verdictsForTheLoop(): VerdictForTheLoop
+    {
+        return new VerdictForTheLoop(new StoredVerdicts($this->serializer), $this->findingStore(), new RoundLedgerReading($this->ledger, $this->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
     }
 
     // One whole pass of the watcher, the listing and then the read of the owner's decision, because the hand-off waits for both.

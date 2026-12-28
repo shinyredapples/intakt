@@ -38,13 +38,13 @@ final readonly class AccountLimitedVendor implements Vendor
     #[Override]
     public function review(string $project, Tier $tier, ReviewRequest $request): VendorReview
     {
-        return $this->onTheNextAccount($project, $tier, fn (): VendorReview => $this->vendor->review($project, $tier, $request));
+        return $this->onTheNextAccount(new StartedCall($project, $tier, $request->accounts?->except), fn (): VendorReview => $this->vendor->review($project, $tier, $request));
     }
 
     #[Override]
     public function verdictStep(string $project, VerdictStepRequest $request): VerdictStepCall
     {
-        return $this->onTheNextAccount($project, self::VERDICT_STEP_TIER, fn (): VerdictStepCall => $this->vendor->verdictStep($project, $request));
+        return $this->onTheNextAccount(new StartedCall($project, self::VERDICT_STEP_TIER), fn (): VerdictStepCall => $this->vendor->verdictStep($project, $request));
     }
 
     #[Override]
@@ -60,28 +60,28 @@ final readonly class AccountLimitedVendor implements Vendor
      *
      * @return T
      */
-    private function onTheNextAccount(string $project, Tier $tier, Closure $call): object
+    private function onTheNextAccount(StartedCall $started, Closure $call): object
     {
         try {
             return $call();
         } catch (ProviderRateLimited|ProviderFailedTransiently $out) {
-            throw $this->nextAccountOrWait($project, $tier, $out);
+            throw $this->nextAccountOrWait($started, $out);
         } catch (ProviderRejectedTheKey $rejected) {
-            throw $this->nextAccountOrSubstituteOrFailure($project, $tier, $rejected);
+            throw $this->nextAccountOrSubstituteOrFailure($started, $rejected);
         }
     }
 
-    // The account that failed is cooling down by now, so the wait is until any account of the vendor is free, not until that account's own reset; a transient failure waits too, because its account cools down like a limited one. A tier with substitutes starts again at once instead, in a new conversation on whichever provider is free then, or ends blocked when none is.
-    private function nextAccountOrWait(string $project, Tier $tier, ProviderRateLimited|ProviderFailedTransiently $out): VendorAccountOut|ProviderRateLimited
+    // The account that failed is cooling down by now, so the wait is until any account the call may go to is free, not until that account's own reset; a transient failure waits too, because its account cools down like a limited one. A tier with substitutes starts again at once instead, in a new conversation on whichever provider is free then, or ends blocked when none is.
+    private function nextAccountOrWait(StartedCall $started, ProviderRateLimited|ProviderFailedTransiently $out): VendorAccountOut|ProviderRateLimited
     {
         $carried = $this->carriedWait($out);
         // A wait no store holds is waited for with substitutes too, because the next selection reads the stores and would send to the limited model again at once.
-        if (($carried->isInAStore ?? true) && $this->resolver->hasSubstitutes($project, $tier)) {
+        if (($carried->isInAStore ?? true) && $this->resolver->hasSubstitutes($started->project, $started->tier)) {
             return new VendorAccountOut($out);
         }
 
         // The model's own windows, because a limit read from a stream carries no wait.
-        $wait = $carried->secondsUntilAnAccountIsFree ?? $this->tiers->secondsUntilFree($this->resolver->resolve($project, $tier));
+        $wait = $carried->secondsUntilAnAccountIsFree ?? $this->tiers->secondsUntilFree($this->resolver->resolve($started->project, $started->tier), $started->except);
 
         return 0 === $wait ? new VendorAccountOut($out) : new ProviderRateLimited($wait, $out);
     }
@@ -99,9 +99,9 @@ final readonly class AccountLimitedVendor implements Vendor
     }
 
     // A rejected key ends the reviewer unless there is another account or a substitute to try, because it is the only failure that no wait overcomes. Only KeyRejected, which the account failover throws while another account is free, proves that another account of the provider is free; a cooldown reading is not that proof, so the rejected key is never called again at once.
-    private function nextAccountOrSubstituteOrFailure(string $project, Tier $tier, ProviderRejectedTheKey $rejected): VendorAccountOut|ProviderRejectedTheKey
+    private function nextAccountOrSubstituteOrFailure(StartedCall $started, ProviderRejectedTheKey $rejected): VendorAccountOut|ProviderRejectedTheKey
     {
-        if ($this->resolver->hasSubstitutes($project, $tier) || $rejected->getPrevious() instanceof KeyRejected) {
+        if ($this->resolver->hasSubstitutes($started->project, $started->tier) || $rejected->getPrevious() instanceof KeyRejected) {
             return new VendorAccountOut($rejected);
         }
 

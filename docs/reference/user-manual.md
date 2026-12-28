@@ -767,7 +767,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker or a filed advisory blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times. Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -1059,7 +1059,13 @@ The result is booted, failed or crashed. Failed carries the reason `bin/instance
 
 Crashed means the boot step itself could not run, for example because the commit is missing; a crash never stops the review, except on a retry (below). Main's result is kept per project, main commit and tool fingerprint, so main is booted again only when its commit or the tools change.
 
-Two results of main are kept for 5 minutes only: a crash, and an install that failed because a package registry or GitHub refused a download, cut it off or could not be reached. Within them main is not booted again; the next time its result is needed after them, it is. A refused download that a release before this rule stored stays until main gets a new commit.
+Three results of main are kept for 5 minutes only. Within them main is not booted again; the next time its result is needed after them, it is:
+
+- a crash;
+- an install that failed because a package registry or GitHub refused a download, cut it off or could not be reached;
+- the first boot of a main commit and tool fingerprint that ended with exactly `no answer within 30 seconds: the server log is empty`.
+
+When main then times out with an empty log a second time, that result is kept, also when a crash or a refused download came in between. A server that exited, or a timeout with log output, is kept at once. A refused download or a timeout that a release before these rules stored stays until main gets a new commit.
 
 The ledger records `boot_result_computed` each time main's result is computed, and once more, marked `read_from: store`, when a kept booted or failed result is answered and differs from what the board shows for the project.
 
@@ -1078,7 +1084,9 @@ Two failures of a head with green CI are tried again first, without a push and o
 
 If a retry boots, the review starts. If it crashes, cannot run or fails for another reason, or no retry is left, the head goes to the Maintainer with the reason before the last retry and what that retry said. A download that keeps being refused is named there.
 
-When main's own download was refused, a head that waits for a retry keeps it and uses none up. Its retry runs once main boots; if main then crashes or fails for another reason, the head goes to the Maintainer. While it waits only for main, the head does not count against the review cap, so new builds still start, and it keeps its place in the review line.
+When main's own download was refused, or main timed out with an empty log for the first time, main is booted again after 5 minutes (above). A head that waits for a retry keeps it meanwhile and uses none up. Its retry runs once main boots. If main then crashes, times out with an empty log a second time or fails for another reason, the head goes to the Maintainer.
+
+While a head waits only for main, the head does not count against the review cap, so new builds still start, and it keeps its place in the review line.
 
 Any other head that fails to boot goes to the Maintainer at once, also when a review of it had already started (that review's approval is withdrawn at the same time): `php bin/console intakt:lanes:handed-over` lists it with its project, change, full head and the boot's reason, and says to push a fix, or to run `intakt:review:retry` when the change was not the cause.
 
@@ -1092,11 +1100,11 @@ A later passing `instance/boot` status, or the old review finishing, brings back
 
 The review lane leaves a listed head for a year; a push replaces it and its reason. When the change was not the cause, after a refused download for example, `php bin/console intakt:review:retry <change>` boots the same head again ([Retrying a review](#retrying-a-review)). Putting it back with `intakt:lanes:handed-over <project> <change>` is refused.
 
-When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot, and not for a refused download, the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
+When main does not boot (also when the project has no `bin/instance`) or the step crashes, the review goes ahead without the boot check, and a check that breaks never stops a review, except on a retry (above). When main itself fails to boot with a result that is kept (above), the ledger records one `main_boot_failed` alert for that main commit and tool fingerprint, so a tool change can raise another alert for the same commit.
 
 When the ledger cannot write the alert, or Intakt stops before it is written, it tries again the next time main's result is asked for, before a green head is reviewed. A main whose failure was already kept before the alert existed gets it the next time main's result is asked for after `doctrine:migrations:migrate`.
 
-The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash or a refused download raises no alert and no banner, because it is not main's fault and main is booted again after it.
+The board shows a banner `Main of <project> does not boot` until a new main commit, or main after a tool change, boots. A crash, a refused download or a first timeout with an empty log raises no alert and no banner, because main is booted again after it.
 
 The banner follows the current main: when main or the tools go back to a commit and tool pair whose result is already kept, the banner shows again if that pair failed and clears if it booted, while the alert stays one per pair (a pair whose alert was recorded raises none again).
 
@@ -1903,7 +1911,7 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, so a retried catch-up has two. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
 
 An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
 
@@ -1911,7 +1919,9 @@ While no Codex account has a login file Intakt can read, a catch-up review on Co
 
 A run that failed before it asked any account, for example because its review job never started, names no `account`. Neither does one whose container engine failed while the job ran. Its retry may use any account, also your only one.
 
-The retry also waits while the reviewer's tier is mapped to another provider than the one that failed, until you map it back. After a second failure Intakt starts no further try. Handing it to the Maintainer is planned.
+The retry also waits while the reviewer's tier is mapped to another provider than the one that failed, until you map it back. After a second failure Intakt starts no further try by itself: the catch-up waits for the Maintainer, who can [ask for one more run](#running-a-failed-catch-up-review-again).
+
+After three failed runs the catch-up is given up. With Home Assistant set up, you get one [notice on your phone](#notices-on-your-phone) that names the merged pull request. The merge stands.
 
 A catch-up review keeps one queue worker busy while it runs, and uses the reviewer's accounts like any review. On an install from a clone, keep `php bin/console messenger:consume scheduler_catch_up` and `php bin/console messenger:consume async` running; the container image does it for you.
 
@@ -1923,7 +1933,17 @@ Intakt sends it with every call of a reviewer or the Code reviewers' verdict ste
 
 When a provider stops a reviewer's answer at the limit, Intakt runs that reviewer once more with twice the limit (twice the default above when the tier sets none). When the answer is stopped again, the reviewer ends `failed`, and its `reviewer_failed` event names `MaxOutputTokensException`. Each of the two calls has its own usage row. The verdict step is not run again.
 
-**Listing the team.** `php bin/console intakt:team` prints each account once, one line each: its key (`provider.account`), its state (`ready`, `cooling-down`, `rejected` or `no-key`) and the roles it serves, or `no role`. An account serves **Developer** when a project's build routing can pick its provider: for the default tier, for the strong tier that a sensitive path, a confirmed escalation or a setback routes to, and for each tier a `model:` label can name. A tier the project maps no model to adds no role, and the project's other tiers keep theirs. It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` is marked `(the build runtime cannot run it)`, because the build runs on the Claude Code CLI alone. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts. After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end. After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`. The ledger keeps each hand-off as an `account_handed_off` event. Today only a model call that moves off its picked account because of a limit records one, so the cause shown is `limit`. It prints the providers its routing or panel picks, and nothing from a provider key.
+**Listing the team.** `php bin/console intakt:team` prints each account once, one line each: its key (`provider.account`), its state (`ready`, `cooling-down`, `rejected` or `no-key`) and the roles it serves, or `no role`.
+
+An account serves **Developer** when a project's build routing can pick its provider: for the default tier, for the strong tier that a sensitive path, a confirmed escalation or a setback routes to, and for each tier a `model:` label can name. A tier the project maps no model to adds no role, and the project's other tiers keep theirs.
+
+It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` is marked `(the build runtime cannot run it)`, because the build runs on the Claude Code CLI alone. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
+
+After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
+
+After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
+
+The ledger keeps each hand-off as an `account_handed_off` event. Today a model call that moves off its picked account because of a limit records one, and so does a [build](#a-build-at-a-limit), so the cause shown is `limit`. It prints the providers its routing or panel picks, and nothing from a provider key.
 
 ### A reviewer on a Claude subscription
 
@@ -2071,9 +2091,13 @@ To get an approval, shorten the description: the next watcher pass withdraws the
 
 Reviewers read it all as untrusted text, like any task. When the title and description cannot be read, no round starts and the head is tried again later.
 
-An edited title or description counts as a new task, so the verdicts of the earlier round no longer count, once the pull request gets a new head and also on the same head.
+An edited title or description counts as a new task, so the verdicts of the earlier round no longer count, once the pull request gets a new head and also on the same head. On the same head, the section Intakt writes itself is no such edit (see below).
 
 On the same head, the next watcher pass withdraws the round's review (`Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.`), and the head is reviewed again with the new text. An edit from one empty or whitespace-only description to another is the exception: such a description is left out of the task either way, so the task stays the same.
+
+The "Open P2 findings" section that Intakt itself writes into the description ([reviewer-for-loop mode](#reviewer-for-loop-mode)) does not cause a new review of the same head: the approval stays. This holds while the description is exactly as Intakt left it. If you edit the title, the text around the section or the text between its markers, the approval is withdrawn as above. Taking the whole section out again, so that the text is the one the reviewers read, withdraws nothing.
+
+When the watcher finds this section while Intakt is still publishing the review, it decides nothing yet and looks again about a minute later.
 
 Several projects can map the tiers differently; a tier you leave out is reported as not mapped. A model name the provider's built-in list does not know is added to it, so newer models work too. An invalid file stops Intakt from starting and names the bad key. `php bin/console intakt:ai:tiers` lists every project with the provider and model of each tier; a tier whose provider is switched off (see above) shows the reason instead of a model.
 
@@ -2140,7 +2164,7 @@ Once a round is judged, or its verdict step has failed for good (after the worke
 
   The pauses are 5 minutes after the judging, then 15, 45 and 60 minutes, and hourly from then on, each counted from the moment the previous attempt was queued (not from when it failed, so a worker that picks an attempt up late leaves less of the pause before the next one). A retry reuses the round's own comment and writes only the status that is missing, so no second comment appears.
 
-  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project or a project in `live` mode. A round judged by an earlier release has no stored time and is retried on the next pass.
+  Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project, and in `live` mode only for a pull request [handed to Intakt](#pull-requests-handed-to-intakt). A round judged by an earlier release has no stored time and is retried on the next pass.
 
   A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again, a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good, or one still waiting in the queue, is not queued again, and a round of an older head, or an older round of the same head, is left alone.
 
@@ -2334,6 +2358,10 @@ Only removing that question (a later run of the issue whose build job passes) or
 
 A protected head waits on you until your decision on it is read: the watcher pass that reads your approval moves the label and the card on, on the same version, to `status:in-review` and Done, and a send-back moves the card to In review. A newer version listed ends the wait too.
 
+Until Intakt asks, because CI, a running review or a conflict with main still holds the protected head, the label stays `status:in-review` and the card is not in Waiting on you.
+
+A later review of a version you were asked about moves it back to `status:in-review` only while that review can still give a verdict. Once it failed for good or ran out of time, the version waits on you again, or shows the answer you gave. This holds only while neither the review you were asked about nor the later one has been withdrawn (the version failed to start or CI failed, for example): then the label stays `status:in-review`.
+
 Such a finding waits on you only while the pull request's newest listing is at the reviewed version. Your approval of that version, given before or after the review, settles it: the watcher pass that reads it records it before it writes the label, so the label and the card move on in that pass, on the same version. A newer version listed ends the wait; a listing back at the reviewed version brings it back.
 
 While a pull request lands, the merge of main Intakt pushes to it is no newer version: the label and the card stay as they were.
@@ -2490,6 +2518,12 @@ A pull request is the Maintainer's when the App named in `GITHUB_MAINTAINER_APP_
 
 Standard output holds the input only, with a note's control characters, other than line breaks and tabs, written as `\x1B` or `\u{9B}`. With nothing to print, `No open pull request of the Maintainer is sent back.` goes to standard error and the command succeeds. For a project that is not configured, or when a GitHub read fails or is rate limited, it prints the reason to standard error, no input, and fails.
 
+### Running a failed catch-up review again
+
+Run `php bin/console intakt:maintainer:catch-ups` to list the [catch-up reviews](#substitutes) that failed twice, on every project: the merged pull request, the reviewer, the id of the failed run and the reason. With none, it prints `No catch-up review is handed over.`
+
+To ask for one more run, add the failed run's id: `php bin/console intakt:maintainer:catch-ups <run>`. A queue worker starts it once the reviewer has room, on any of its accounts. Each failed run can be answered once; an id that is not in the list is refused, and the command fails.
+
 ### Closing finished umbrellas
 
 The task a split leaves open as the umbrella of its parts ([Sizing a new task](#sizing-a-new-task)) closes once every part is closed. A worker does this when it picks a task for a free build slot ([Running a build](#running-a-build)). To do it yourself, run `php bin/console intakt:umbrellas:close <project>`.
@@ -2582,9 +2616,33 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 - the status is `pending` with the description "Intakt approves this head; it touches protected paths and waits for the owner.", never `success`;
 - the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
 
-A publication that is tried again posts only the comments that are not on the pull request yet; when the protected paths it finds differ from the earlier try's, it posts the new list as an ask of its own (the earlier ask stays), and that new list is the one the `owner_asked` event records. A protected file name that would show a secret is never posted: Intakt then posts no comment at all and the status is `error` with "Intakt could not publish its review of this head.". A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade. When several rounds judged the same head, the verdict published is the one of the round with the highest number of the pull request, not the one judged last by the clock, so a clock that went back does not pick an older round. The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published. A head Intakt asks changes for, or could not review, asks nothing. Merging a handed-over pull request, and reading your approval, are not built yet.
+Intakt asks only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
-The `owner_asked` event also records the cause `protected_paths`.
+A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
+
+The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you.
+
+A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it.
+
+Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
+
+When a review approves the head on a split vote, possible from the second reviewed head on (see [Reading a verdict](#reading-a-verdict)), the reviewer that asked for changes counts as approving, so it does not hold the request and you are asked, even while its P2 findings are still open.
+
+You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
+
+A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
+
+A protected file name that would show a secret is never posted. Intakt notices it when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
+
+A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade.
+
+When several rounds judged the same head, the verdict published is the one of the round with the highest number of the pull request, not the one judged last by the clock, so a clock that went back does not pick an older round.
+
+The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published.
+
+A head Intakt asks changes for, or could not review, asks nothing. Intakt reads your approval, but does not merge a protected head yet.
+
+The `owner_asked` event also records the cause: `protected_paths`, or `dependency_bot` for a dependency bot's head without protected paths.
 
 ## Job containers
 
@@ -2967,7 +3025,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers and filed advisory blockers are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers and given-up catch-up reviews are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
@@ -3267,7 +3325,17 @@ When the hand-over itself fails, for example because the landing queue could not
 
 The review does not send the head back while the hand-over is pending (at most an hour after the publication), while it waits for the landing slot and while it holds it. Landing makes all its usual checks, and refuses the head as `review_changed` when a newer review of the same commit ends with anything but `merge`, also an approval. A head that is left out or refused, or leaves the queue without landing, is sent back as before.
 
-Once such a head lands, Intakt files one follow-up task with every finding still open on it. The task has no label, so nothing is built from it until you add one. The dashboard's `/reviews` lists the merge under "Merged at the review budget".
+Once such a head lands, Intakt files one follow-up task with every finding still open in the review that sent it to landing. A review of the same commit that ends after the landing changes nothing about the task, also when it approves.
+
+When the head is reviewed again while it waits to land and that review also ends with `merge`, the task still lists the findings of the first of the two. Read the newer review for anything only it found.
+
+For a head you handed over yourself, Intakt reads the newest review of it instead. The task has no label, so nothing is built from it until you add one.
+
+Intakt files the task only in the repository whose pull request landed. When the project's `github` key names another repository by then, or none, it files nothing in either. The worker's log gives the reason, such as `Project "alpha" names acme/gadget now, not the repository https://github.com/acme/widgets/pull/7 landed in.`
+
+It tries again every minute for an hour after the landing. Then the message ends in the failed messages with that reason (`php bin/console messenger:failed:show`). To get the task after all, name the landed repository again, restart the workers and run `php bin/console messenger:failed:retry`.
+
+The dashboard's `/reviews` lists the merge under "Merged at the review budget", as long as the newest review of that commit still ends with `merge`.
 
 Exit codes: `0` approve, `10` changes, `11` blocked (also a round with no outcome at the command's upper wait, with the reason "no outcome in time", and a round whose judging failed for good, with the reason "the judging failed"), `1` wrong input or configuration (a missing `--project` or `--task`, a `--round` below 1, a `--repository` that is not a directory, an empty branch or `--base`, an unknown project, a branch the repository does not have, a repository git cannot read, a `--round` that is not the change's next round, or a project that maps no model to a tier the round needs, such as `Project "intakt" maps no model to the "light" tier, which this round needs: ...`, see [Capability tiers per project](#capability-tiers-per-project)), with the reason printed. Any other error is a bug in Intakt: the command does not print it as a reason, so it reaches the console, which shows it as an error block naming the exception's file and line, adds the trace only with `-v`, and exits with the exception's code, or `1` when that code is 0 or negative; a code above 255 is capped at 255. An exit code of `1` alone therefore does not tell a wrong input from a bug; the printed message does. `--round` is optional: the next round of a change is numbered by Intakt (1, then 2, and so on), and `--round=N` makes the command refuse to start when the next round would not be N, so a script can tell that another round started meanwhile; the number is checked as the round is opened, so a round started by someone else a moment earlier is caught too.
 
@@ -3578,7 +3646,13 @@ retention:
     conversation_days: 30
 ```
 
-`conversation_days` is a whole number of days from 1 to 36500 (default 30) or `forever`, which deletes nothing. A task that runs every ten minutes deletes each conversation whose last message is older than that. A conversation of a review round that is still open (collecting verdicts, or complete and waiting for its judging) is kept whatever its age, and so is every conversation started after the oldest open round began, which covers an earlier attempt of a retried reviewer. A round stays open only until the upper wait of its panel (one hour for each reviewer plus one for the judge) runs out, when the review ends it as `no outcome in time`, so a round left behind by a crashed worker keeps nothing for longer than that. A round whose judging failed for good counts as finished at once, so its conversations expire. The task runs in the scheduler worker: the container starts it, and on an install from a clone run `php bin/console messenger:consume scheduler_retention`. Only conversations are deleted: the ledger, which records what happened, is never touched. Developer conversations will follow the same setting once they are stored. A value that is not a whole number from 1 to 36500 or `forever` stops the application at start with a message naming the key.
+`conversation_days` is a whole number of days from 1 to 36500 (default 30) or `forever`, which deletes nothing. A task that runs every ten minutes deletes each conversation whose last message is older than that. What a Developer said before a [usage limit](#a-build-at-a-limit) stopped it follows the same setting.
+
+A conversation of a review round that is still open (collecting verdicts, or complete and waiting for its judging) is kept whatever its age, and so is every conversation started after the oldest open round began, which covers an earlier attempt of a retried reviewer.
+
+A round stays open only until the upper wait of its panel (one hour for each reviewer plus one for the judge) runs out, when the review ends it as `no outcome in time`, so a round left behind by a crashed worker keeps nothing for longer than that. A round whose judging failed for good counts as finished at once, so its conversations expire.
+
+The task runs in the scheduler worker: the container starts it, and on an install from a clone run `php bin/console messenger:consume scheduler_retention`. Only conversations are deleted: the ledger, which records what happened, is never touched. A value that is not a whole number from 1 to 36500 or `forever` stops the application at start with a message naming the key.
 
 Besides conversations, the same task deletes the session files that Claude Code and Codex save for a review round's reviewer so it can resume after a network outage (under `var/claude-code*/.claude/projects/` and `var/codex/homes/*/sessions/`), once they last changed longer ago than `conversation_days`. A resume after a longer wait starts the review over.
 
@@ -3933,7 +4007,11 @@ A question that breaks the question rule fails the step. So does one that holds 
 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
-When the account the build ran on reached its usage limit before the Developer finished, the step fails with `the build stopped at a usage limit of the account it ran on`. Nothing of that build is pushed. Carrying it on with another account is planned.
+<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. `intakt:team` shows the hand-off.
+
+The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost.
+
+With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
 
@@ -4380,6 +4458,8 @@ Intakt pushes an accepted build's branch itself: [`intakt:build:task`](#building
 The push signs every new commit with Intakt's own SSH key (the file `/app/var/data/keys/signing_key`, on the volume you mount at `/app/var/data`, which `ssh-keygen` from OpenSSH reads; a build never sees it; it must be an ed25519 key, any other type stops the push) and checks that every commit of the branch carries a signature of that key alone, so a commit signed by another key, or not signed, stops the push.
 
 Before anything is pushed, main is merged into the branch in the repository's object store only; a real conflict pushes nothing. `intakt:build:task` records the push as failed with the number of conflicting files (never their names, which the Developer chose) and ends the run; it does not send the branch back to the Developer yet.
+
+Unfinished work that a [usage limit](#a-build-at-a-limit) stopped is pushed also when it conflicts with main, so none of its commits is lost.
 
 The push and the pull request go only against the remote's current default branch: when the remote names another default branch than the mirror's main (or none), nothing is pushed and the push fails with `the remote's default branch is not the main of the repository ...`. Run `intakt:mirror:update`, or the build again, which updates the mirror first.
 

@@ -1,0 +1,241 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
+
+use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\DriverManager;
+use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
+use Intakt\Core\Build\Contract\BuildStep;
+use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
+use Intakt\Core\Build\UseCase\BuildTask\EndedStep;
+use Intakt\Core\Build\UseCase\BuildTask\KeptHandOffs;
+use Intakt\Core\Build\UseCase\RunBuildJob\AccountLimit;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Memory\Contract\HandOffNote;
+use Intakt\Core\Memory\Domain\HandOffNoteRecord;
+use Intakt\Core\Memory\Infrastructure\StoredHandOffNotes;
+use Intakt\Core\Platform\Contract\Redaction;
+use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\Severity;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
+use Intakt\Tests\Support\KernelTestCase;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
+use RuntimeException;
+use Symfony\AI\Agent\Bridge\Doctrine\DoctrineDbalMessageStore;
+use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
+use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
+use Symfony\Component\ErrorHandler\BufferingLogger;
+use Symfony\Component\Uid\UuidV7;
+
+#[Group('persistence')]
+#[CoversClass(KeptHandOffs::class)]
+#[CoversClass(StoredHandOffNotes::class)]
+#[CoversClass(HandOffNote::class)]
+#[CoversClass(HandOffNoteRecord::class)]
+#[UsesClass(BuildRun::class)]
+#[UsesClass(BuildJobOutcome::class)]
+final class KeptHandOffsOnSqliteTest extends KernelTestCase
+{
+    private const string HEAD = 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa';
+
+    private InMemoryMessageStore $conversations;
+
+    private Connection $connection;
+
+    private InMemoryLedger $ledger;
+
+    private KeptHandOffs $handOffs;
+
+    public function testANoteIsNotReadForAnotherProjectOrTask(): void
+    {
+        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
+
+        self::assertNull($this->handOffs->of($this->buildRun(task: 43)));
+        self::assertNull($this->handOffs->of($this->buildRun('other')));
+    }
+
+    public function testTheNoteOfAReworkNamesItsOpenFindingsAndThePushedHead(): void
+    {
+        $finding = new Finding('F1', Severity::P1, 'src/A.php', 3, null, "The NUL \0 is lost.", FixableBy::Developer, false, null, null);
+        $run = new BuildRun('acme', 42, 'a run', new Rework([$finding], null, ''));
+
+        $this->handOffs->keep($run, 'feat/42', $this->stopped('')->pushedAt(self::HEAD));
+
+        $kept = $this->handOffs->of($run);
+        self::assertSame("The build of issue 42 stopped at a usage limit of the account it ran on.\nDone: its commits are pushed, the branch feat/42 is at ".self::HEAD.".\nLeft: what the task asks and the branch does not hold yet, and the pull request text.\nOpen findings: \n\n".$finding->listEntry(), $kept?->note);
+        self::assertSame('', $kept->conversation);
+    }
+
+    public function testAConversationIsStoredWithoutTheSecretsItRepeats(): void
+    {
+        $this->handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('The key is ghp_'.str_repeat('a', 24).'.'));
+
+        self::assertSame('The key is '.Redaction::MARKER.'.', $this->handOffs->of($this->buildRun())?->conversation);
+    }
+
+    public function testARowOfAnotherShapeIsNoNote(): void
+    {
+        $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"A note."', 'conversation' => 'no id', 'run_number' => 0]);
+
+        self::assertNull($this->handOffs->of($this->buildRun()));
+    }
+
+    public function testAStoreThatFailsIsLoggedAndTheHandOffStillGoesToTheNextSession(): void
+    {
+        $this->connection->executeStatement('DROP TABLE '.HandOffNoteRecord::TABLE);
+        $logger = new BufferingLogger();
+        $handOffs = $this->loggingTo($logger);
+
+        $kept = $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.')->pushedAt(self::HEAD));
+        $handOffs->drop($this->buildRun());
+
+        self::assertSame('Next: the test.', $kept->conversation);
+        self::assertStringContainsString('the branch feat/42 is at '.self::HEAD, $kept->note);
+        self::assertNull($handOffs->of($this->buildRun()));
+        self::assertSame(['error', 'error', 'error'], array_column($logger->cleanLogs(), 0));
+    }
+
+    public function testTheHandOffAndTheOutcomeOutliveAStoreAndALoggerThatFailTogether(): void
+    {
+        $this->connection->executeStatement('DROP TABLE '.HandOffNoteRecord::TABLE);
+        $logger = self::createStub(LoggerInterface::class);
+        $logger->method('error')->willThrowException(new RuntimeException('no space left on device'));
+        $handOffs = $this->loggingTo($logger);
+        $this->expectErrorLog();
+
+        $kept = $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
+        $handOffs->drop($this->buildRun());
+
+        self::assertSame('Next: the test.', $kept->conversation);
+    }
+
+    public function testARunThatStartedEarlierNeitherReplacesNorDropsTheNoteOfALaterOne(): void
+    {
+        [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
+        $this->handOffs->keep($newer, 'feat/42', $this->stopped('Newer.'));
+
+        $this->handOffs->keep($older, 'old/42', $this->stopped('Older.'));
+        $this->handOffs->drop($older);
+
+        self::assertSame('Newer.', $this->handOffs->of($newer)?->conversation);
+    }
+
+    public function testARunReplacesAndDropsTheNoteOfAnEarlierRunAndItsOwn(): void
+    {
+        [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
+
+        foreach ([$older, $newer, $newer] as $at => $run) {
+            $this->handOffs->keep($run, 'feat/42', $this->stopped("Stop {$at}."));
+            self::assertSame("Stop {$at}.", $this->handOffs->of($run)?->conversation);
+        }
+
+        $this->handOffs->drop($newer);
+        self::assertNull($this->handOffs->of($newer));
+
+        $this->handOffs->keep($older, 'feat/42', $this->stopped(''));
+        $this->handOffs->drop($newer);
+        self::assertNull($this->handOffs->of($newer));
+    }
+
+    #[TestWith([1, 1, 'mine'], 'its note stays')]
+    #[TestWith([0, 2, 'mine'], 'its note is dropped before the last try')]
+    #[TestWith([0, 3, null], 'its note is dropped before every try')]
+    #[TestWith([2, 1, 'other'], 'it started later')]
+    public function testTheLaterRunsNoteIsLeftWhenAnotherRunWritesBetweenTheUpdateAndTheInsert(int $otherRun, int $conflicts, ?string $left): void
+    {
+        $notes = new StoredHandOffNotes($this->connection);
+        $racing = self::createStub(Connection::class);
+        $racing->method('executeStatement')->willReturnCallback($this->connection->executeStatement(...));
+        $racing->method('fetchAssociative')->willReturnCallback($this->connection->fetchAssociative(...));
+        $racing->method('insert')->willReturnCallback(function () use ($notes, $otherRun, &$conflicts): int|string {
+            if (0 <= --$conflicts) {
+                $notes->keep(new HandOffNote('acme', 42, 'other', new UuidV7(), $otherRun));
+            }
+
+            try {
+                return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
+            } finally {
+                $notes->drop('acme', 42, 0);
+            }
+        });
+
+        if (null === $left) {
+            $this->expectException(UniqueConstraintViolationException::class);
+        }
+
+        new StoredHandOffNotes($racing)->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
+
+        self::assertSame($left, $notes->of('acme', 42)?->text);
+    }
+
+    public function testAConversationTheRealStoreCannotReadIsLoggedAndOneItNoLongerHoldsLeavesTheNote(): void
+    {
+        $logger = new BufferingLogger();
+        $database = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $store = new DoctrineDbalMessageStore('conversation', $database);
+        $store->setup();
+        $handOffs = $this->loggingTo($logger, $store);
+        $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
+
+        foreach (["REPLACE(messages, id, 'bad')", "'no JSON'", "'[]'"] as $malformed) {
+            self::assertSame(1, $database->executeStatement("UPDATE conversation SET messages = {$malformed}"));
+            self::assertNull($handOffs->of($this->buildRun()));
+        }
+
+        self::assertCount(3, $logger->cleanLogs());
+        $database->executeStatement('DELETE FROM conversation');
+        self::assertSame('', $handOffs->of($this->buildRun())?->conversation);
+    }
+
+    protected function setUp(): void
+    {
+        self::bootKernel();
+        EmptyDatabase::rowsIn(self::getContainer());
+        $connection = self::getContainer()->get('doctrine.dbal.default_connection');
+        self::assertInstanceOf(Connection::class, $connection);
+        $this->connection = $connection;
+        $this->conversations = new InMemoryMessageStore();
+        $this->ledger = new InMemoryLedger();
+        $this->handOffs = $this->loggingTo(new NullLogger());
+    }
+
+    private function loggingTo(LoggerInterface $logger, ?MessageStoreInterface $conversations = null): KeptHandOffs
+    {
+        $redactor = self::createStub(Redactor::class);
+        $redactor->method('redact')->willReturnCallback(static fn (string $text): string => new Redaction()->redact($text));
+
+        return new KeptHandOffs(new StoredHandOffNotes($this->connection), $conversations ?? $this->conversations, $redactor, $this->ledger, $logger);
+    }
+
+    private function startedRun(string $id): BuildRun
+    {
+        $run = new BuildRun('acme', 42, $id);
+        self::assertTrue($this->ledger->append(new LedgerEvent(LedgerEventKind::BuildStepEnded, $run->stepPayload(EndedStep::of(BuildStep::Task, null))))->succeeded());
+
+        return $run;
+    }
+
+    private function buildRun(string $project = 'acme', int $task = 42): BuildRun
+    {
+        return new BuildRun($project, $task, 'a run');
+    }
+
+    private function stopped(string $said): BuildJobOutcome
+    {
+        return new BuildJobOutcome(BuildVerdict::NoCommits)->limitedBy(new AccountLimit(null, $said));
+    }
+}

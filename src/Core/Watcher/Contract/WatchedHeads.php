@@ -89,6 +89,12 @@ final readonly class WatchedHeads
         return $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked)->ask();
     }
 
+    // Null while the owner was neither asked about this head nor decided on it, because an approval given before the request answers it as well as one given after.
+    public function protectedAskStateAt(string $project, string $change, string $head): ?ProtectedAskState
+    {
+        return $this->ownerLinesOf(new ListedHead($project, $change, $head), LedgerEventKind::OwnerAsked)->askState();
+    }
+
     // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because an ask and an approval write the pull request's address with different escaping, and only few lines name one head.
     private function ownerLinesOf(ListedHead $listed, LedgerEventKind ...$others): OwnerDecisionLines
     {

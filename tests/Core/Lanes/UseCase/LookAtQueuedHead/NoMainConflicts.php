@@ -35,6 +35,11 @@ final class NoMainConflicts
             {
                 return false;
             }
+
+            public function mergesIntoMain(string $project, ChangeId $change, CommitId $head): bool
+            {
+                throw new LogicException('No lane asks whether a head is ready for the owner.');
+            }
         };
     }
 

@@ -53,6 +53,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\HeadMove;
 use Intakt\Plugin\Forge\Contract\HeadMoveKind;
 use Intakt\Plugin\Forge\Contract\OpenChange;
+use Intakt\Plugin\Forge\Contract\OpenFindingsWrites;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Tests\Core\Review\SampleIdentity;
@@ -513,7 +514,7 @@ final class ReplacedHeadTest extends KernelTestCase
         $queries->move = new HeadMove($kind, new Paths('src/Thing.php'));
         $project = new WatchedProject('alpha', new ChangeSource('repo', 'main'), RoundFixture::TASK, new RecordedTitle(), new TrustedAuthors());
 
-        new StaleVerdicts($queries, $this->service(MessageBusInterface::class), $this->watched, $this->service(WatcherLedger::class))->noteMovedHead($project, $this->open(SampleIdentity::NEW_HEAD), new WatchedTask(RoundFixture::TASK));
+        new StaleVerdicts($queries, $this->service(MessageBusInterface::class), $this->watched, $this->service(WatcherLedger::class), self::createStub(OpenFindingsWrites::class))->noteMovedHead($project, $this->open(SampleIdentity::NEW_HEAD), new WatchedTask(RoundFixture::TASK));
     }
 
     private function open(string $head): OpenChange
