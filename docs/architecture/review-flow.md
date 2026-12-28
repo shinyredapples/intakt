@@ -245,7 +245,9 @@ The handler reads the latest decided round of the reviewed head when the landing
 
 The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
 
-A rate limit brings the filing back at the reset, and a failed call every minute for an hour after the landing; then it reaches the failure transport. Tests: `FileBudgetFollowUpTest`.
+The task goes only to the repository whose pull request landed (#6158). On every delivery, before any forge call, the handler compares `ConfiguredRepositories::nameOf()` with the pull request's `ChangeAddress::repository()`, case aside. When the project names another repository by then, or none, it files nothing and fails with `Project "alpha" names acme/gadget now, not the repository <pull request> landed in.` A repository renamed since the landing counts as another one.
+
+A rate limit brings the filing back at the reset. Any other failed call and a repository that does not match bring it back every minute for an hour after the landing, with the reason in the worker's log; then the message reaches the failure transport with that reason. Tests: `FileBudgetFollowUpTest`.
 
 The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and picks their landings from `Merge\Contract\CompletedLandings::in()`: the project's `landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw. A landing is listed when the latest judged round of that commit is one of those rounds. So a later round that approves the landed head takes it off the list, although its follow-up task is filed.
 

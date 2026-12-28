@@ -8,8 +8,16 @@ final readonly class Workspace
 {
     private const array DEFAULT_BASES = ['origin/main', 'main'];
     public const array GATE_DEFINITIONS = ['config/gates/', 'bin/check', 'composer.json', 'composer.lock', 'phpunit.dist.xml', 'phpunit.gates.xml'];
-    // Because the gate tests also read these: the CI image and workflows, the showcase script, the forge's copy of the hardened git call and only the executables the gate tests or gates read or run, so an edit to another script skips the pass (WorkspaceTest fails when gate code names a script missing here).
-    public const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/check-result', 'bin/console', 'bin/highlights', 'bin/instance', 'bin/probe', 'src/Core/Git/'];
+    private const array HARDENED_GIT = [
+        'src/Core/Git/Contract/GitCall.php',
+        'src/Core/Git/Contract/GitCommand.php',
+        'src/Core/Git/Contract/GitEnvironment.php',
+        'src/Core/Git/Contract/HardenedGit.php',
+        'src/Core/Git/Contract/RepositoryAttributesRefused.php',
+        'src/Core/Git/Contract/WorkTreeInBareRepository.php',
+    ];
+    // Because the gate tests also read these: the CI image and workflows, the showcase script, the forge's copy of the hardened git call with the classes it uses (not all of src/Core/Git/, because the second pass takes minutes and WorkspaceTest finds a class missing here) and only the executables the gate tests or gates read or run, so an edit to another script skips the pass (WorkspaceTest fails when gate code names a script missing here).
+    public const array GATE_TEST_INPUTS = ['tests/Gates/', '.github/', 'docs/showcase/', 'bin/check-result', 'bin/console', 'bin/highlights', 'bin/instance', 'bin/probe', ...self::HARDENED_GIT];
     // Because a service removed in configuration alone leaves its callers unchanged, a change to what builds the container analyses every PHP file: the kernel, `config/` and the `services.yaml` files it imports from `tests/`.
     private const array CONTAINER_CONFIGURATION = ['config/', 'src/Kernel.php'];
     private const string IMPORTED_SERVICES = '/services.yaml';
