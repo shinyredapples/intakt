@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Ai\Infrastructure;
 
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\CodexLoginState;
 use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
@@ -36,6 +37,7 @@ use Symfony\Component\DependencyInjection\ServiceLocator;
 #[CoversClass(TierPlatform::class)]
 #[CoversClass(AccountFailoverPlatform::class)]
 #[UsesClass(Account::class)]
+#[UsesClass(AccountChoice::class)]
 #[UsesClass(AccountPlatform::class)]
 #[UsesClass(AccountWaits::class)]
 #[UsesClass(ConfiguredTierResolver::class)]
@@ -134,6 +136,29 @@ final class TierPlatformCodexLoginTest extends TestCase
     public function testATierWithoutSubstitutesKeepsItsOwnModelWhenNoAccountHasALogin(): void
     {
         self::assertSame(Provider::Codex, $this->tierPlatform()->answering('alone', Tier::Strong)->provider);
+    }
+
+    public function testACallThatMustAvoidAnAccountIsRefusedAsAWaitWhenNoAccountHasALogin(): void
+    {
+        $this->expectExceptionObject(EveryAccountCoolingDown::besideTheRefusedOne(Provider::Codex));
+
+        $this->tierPlatform()->answering('alone', Tier::Strong, 'codex.default');
+    }
+
+    public function testACallThatMustAvoidAnAccountIsNotSentWhenTheLastLoginDisappearsAfterTheSelection(): void
+    {
+        $this->withALogin = ['team'];
+        $tiers = $this->tierPlatform();
+        $choice = new AccountChoice('codex.default');
+        $model = $tiers->answering('alone', Tier::Strong, $choice->except);
+        $this->withALogin = [];
+
+        try {
+            $answer = $tiers->invoke($model, TierRequest::of('review')->withDefaults(...$choice->asOption()))->asText();
+            self::fail('A call was sent though no account has a login: '.$answer);
+        } catch (EveryAccountCoolingDown) {
+            self::assertNull($choice->used);
+        }
     }
 
     public function testACallSkipsTheAccountWithoutALogin(): void

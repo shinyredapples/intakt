@@ -39,7 +39,7 @@ final readonly class FileBudgetFollowUpHandler
 
     public function __invoke(ChangeLanded $landed): void
     {
-        $round = $this->rounds->latestJudgedAt($landed->project, $landed->change, $landed->reviewedHead);
+        $round = $this->roundThatSent($landed);
         $judged = $round instanceof ReviewRound ? $this->ledger->judgeDoneOf($round->id()->toRfc4122()) : null;
 
         if (!$round instanceof ReviewRound || BudgetOutcome::Merge !== $judged?->budget) {
@@ -47,6 +47,15 @@ final readonly class FileBudgetFollowUpHandler
         }
 
         $this->file($landed, $this->openFindingsOf($round, $judged));
+    }
+
+    // The latest round only for a landing that names none (a person handed the head over, or the release before queued it or started its attempt again) or names a round of another head, because the queue tells a head that release replaced after a rollback only by its ready time in whole seconds. Read through ??, because a message of that release comes back without the property.
+    private function roundThatSent(ChangeLanded $landed): ?ReviewRound
+    {
+        $named = $landed->sentByRound ?? null;
+        $round = null === $named ? null : $this->rounds->stored($named);
+
+        return $round?->headHash() === $landed->reviewedHead ? $round : $this->rounds->latestJudgedAt($landed->project, $landed->change, $landed->reviewedHead);
     }
 
     // The findings as reported and not the merged act list, because an entry that merged two of them shows the text of one; what the verdict step rejected or left unmarked is open for nobody.

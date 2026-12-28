@@ -7,7 +7,9 @@ A project's `review` section may also hold `rules`, a list (not a map) of rules 
 
 For each enabled provider, `Infrastructure\ProjectModelCatalog` adds to the AI Bundle's `model_catalog.models` every model a project maps to it that the bridge's own catalog does not list, with the bridge's model class (`Claude`, `Gpt`, or the generic `CompletionsModel`) and the capabilities `input-messages`, `output-text`, `output-structured` and `tool-calling`; a listed model keeps the bridge's entry. `config/packages/ai.php` registers the service locator `intakt.ai.provider_platforms`, which holds the account failover platform of each enabled provider (`intakt.ai.accounts.<provider>`, see [AI providers](ai-providers.md)) under its `Provider` value.
 
-The service `Infrastructure\TierPlatform` implements the contract `Contract\TierInvoker`, which other modules use instead of the class, with three methods: `answering()`, `invoke()` and `secondsUntilFree(ResolvedModel)`, the plain read of a model's wait (`AccountFailoverPlatform::secondsUntilFree()`, which records nothing) that `AccountLimitedVendor` uses after a started call. `answering(project, tier)` chooses the `ResolvedModel` a call runs on (a resolution failure throws its `TierResolutionFailure`).
+The service `Infrastructure\TierPlatform` implements the contract `Contract\TierInvoker`, which other modules use instead of the class, with four methods: `answering()`, `invoke()`, `hasUsableAccount()` (below) and `secondsUntilFree()`, the plain read of a model's wait (`AccountFailoverPlatform::secondsUntilFree()`, which records nothing). `AccountLimitedVendor` uses it after a started call, and `ReviewerRoom` before a catch-up review, for a retry with the key of the account to leave out ([AI providers](ai-providers.md)).
+
+`answering(project, tier, except)` chooses the `ResolvedModel` a call runs on (a resolution failure throws its `TierResolutionFailure`); the optional `except` is that same key, and a provider with no other account is out for the longest cooldown.
 
 A tier without substitutes (`TierResolver::hasSubstitutes()` false) resolves its own model through `resolve()`, so a disabled provider throws `TierProviderDisabled`; when every account of its provider cools down from a rejected key (`AccountFailoverPlatform::isEveryAccountRejected()`) it throws `Contract\EveryKeyRejected`, an `AuthenticationException` naming only the provider, and when its provider is otherwise out it throws `EveryAccountCoolingDown`.
 
@@ -18,6 +20,8 @@ For an `AccountFailoverPlatform` that means neither the account's window nor its
 **Only accounts a review job could use count** (#6105). For `codex` each of these reads goes over the listed accounts with a kept login (`AccountFailoverPlatform::withUsableAccounts()`, which asks `CodexLoginState::hasLogin()`), the same accounts `EnvironmentAccountLogins::codex()` picks among. A selection reads the logins once for each model it judges, so a login that goes away meanwhile never brings in an account without one.
 
 So a listed account without a login, which never cools down, neither keeps a substitute out while the others are spent nor turns a rejection of every login into a wait. A provider none of whose accounts has a login counts as `disabled` for a tier with substitutes. A tier without substitutes keeps its own model then, and its call or review job fails.
+
+A catch-up review waits for a login instead of failing without one (#6145). `ReviewerRoom` asks `hasUsableAccount(provider)`, which is false while no listed account has a login, before it starts any run. A call with an `except` counts a provider without a login as out for the longest cooldown, also without substitutes.
 
 Tests: `tests/Core/Ai/Infrastructure/TierPlatformCodexLoginTest.php`, and `ProjectTiersTest.php` for the wiring in `config/packages/ai.php`.
 
