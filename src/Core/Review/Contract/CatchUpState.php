@@ -16,7 +16,7 @@ final readonly class CatchUpState
         public CatchUpDue $due,
         public CatchUpStatus $status,
         public int $tries,
-        // Why the last try or the filing of its task failed, never in the reviewer's words, because the owner's page takes none of those for a failure.
+        // Why the last try or the filing of its task failed, as recorded; a blocked run's is Intakt's own sentence, because only a verdict Intakt gave is recorded as blocked.
         public ?string $problem = null,
         public ?int $task = null,
         // Of an approval only, because a rejection's task holds its own.

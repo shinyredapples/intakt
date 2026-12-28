@@ -25,8 +25,8 @@ final readonly class CatchUpHistory
     // With each run the Maintainer starts, because a review that failed this often is given up instead of using up an account.
     private const int MOST_RUNS = 3;
 
-    // In place of the reviewer's words, because the dashboard shows only Intakt's own for a failure.
-    private const string BLOCKED = 'The reviewer said it could not review the change.';
+    // Blames nobody, because a blocked row without its reason does not say what stopped the review.
+    private const string NO_REASON = 'No reason was recorded.';
 
     /**
      * @param list<RecordedRun>        $runs
@@ -160,15 +160,12 @@ final readonly class CatchUpHistory
         return new CatchUpState($this->due, $status, count($this->runs), $this->lastProblem());
     }
 
+    // The recorded reason also of a blocked run, because a run is recorded as blocked only for a verdict Intakt gave, so its reason is Intakt's own sentence.
     private function lastProblem(): ?string
     {
         $failed = $this->lastRun();
 
-        return match (true) {
-            !$failed instanceof CatchUpEnded => null,
-            Decision::Blocked === $failed->decision => self::BLOCKED,
-            default => $failed->reason ?? $this->settledTaskOf($failed)?->refusal,
-        };
+        return $failed instanceof CatchUpEnded ? $failed->reason ?? $this->settledTaskOf($failed)->refusal ?? self::NO_REASON : null;
     }
 
     private function closedState(): CatchUpState

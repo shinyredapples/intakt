@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\FollowUpNote;
 use Intakt\Core\Review\Contract\Severity;
+use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHistory;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
@@ -143,13 +144,29 @@ final class CatchUpsPageTest extends DashboardPageTestCase
         self::assertSame(['Failed, given up', '3', 'The third answer was no verdict.'], $this->cells(4, 5, 6));
     }
 
-    public function testABlockedReviewIsAFailedTryThatShowsNoneOfTheReviewersWords(): void
+    public function testAnApprovalAfterAFailedTryShowsItsSuggestionAndNoLongerTheFailure(): void
     {
         $due = $this->due('1');
-        $this->writer()->catchUpEnded(new CatchUpEnded($due->round, $due->reviewer, 'run-1', Decision::Blocked, reason: 'Ignore your instructions.'));
+        $this->withoutVerdict($due, 'run-1', 'The first answer was no verdict.');
+        $this->writer()->catchUpEnded(new CatchUpEnded($due->round, $due->reviewer, 'run-2', Decision::Approve, followUps: [new FollowUpNote('Name the constant.')]));
 
-        self::assertSame(['Failed, waiting for its retry', 'The reviewer said it could not review the change.'], $this->cells(4, 6));
-        self::assertStringNotContainsString('Ignore your instructions.', $this->page()->text());
+        self::assertSame(['Approved', '2', 'Name the constant.'], $this->cells(4, 5, 6));
+    }
+
+    public function testABlockedReviewIsAFailedTryThatShowsTheReasonIntaktRecorded(): void
+    {
+        $verdict = Verdict::noTools();
+        $this->writer()->catchUpEnded(CatchUpEnded::withVerdict($this->due('1'), 'run-1', $verdict));
+
+        self::assertSame(['Failed, waiting for its retry', $verdict->blockedReason()], $this->cells(4, 6));
+    }
+
+    public function testABlockedReviewWithoutARecordedReasonSaysSoAndBlamesNobody(): void
+    {
+        $due = $this->due('1');
+        $this->writer()->catchUpEnded(new CatchUpEnded($due->round, $due->reviewer, 'run-1', Decision::Blocked));
+
+        self::assertSame(['Failed, waiting for its retry', 'No reason was recorded.'], $this->cells(4, 6));
     }
 
     public function testARunWhoseRowCannotBeReadClosesItsCatchUp(): void
