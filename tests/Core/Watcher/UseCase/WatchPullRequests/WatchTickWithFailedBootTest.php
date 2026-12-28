@@ -715,6 +715,34 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertStringNotContainsString($this->head, $this->handedOverHeads());
     }
 
+    // Issue #6167: main moves and times out while the head waits, and the head would boot from then on, because only main's back-off may hold it. The last look before the back-off ends comes a second early.
+    public function testAHeadKeepsItsOwedRetryWhileMainWaitsForItsSecondBootAndGetsItsRoundOnceBothBoot(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->repository->commitFile('README.md', 'Main moved.');
+        $this->exportMain('owed-timeout-1-before.txt');
+        $promised = $this->payloadsOf(LedgerEventKind::HeadRed);
+        $this->mainFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->headBoots = true;
+        $this->tickAfter(120);
+        $this->mainFailure = null;
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(1);
+        $this->tickAfter(298);
+        $whileMainWaits = [$this->carriedBreakage, $this->storedTimeout(), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head), $this->isWithinAReviewCapOfOne()];
+        $this->exportMain('owed-timeout-2-during.txt');
+
+        $this->tickAfter(60);
+
+        $this->exportMain('owed-timeout-3-after.txt');
+        self::assertSame([[false, true, false], ['failed', 1, 0], [], false, true], $whileMainWaits);
+        self::assertSame([[false, true, false, false, true], ['booted', 0, 0]], [$this->carriedBreakage, $this->storedTimeout()]);
+        self::assertSame($promised, $this->payloadsOf(LedgerEventKind::HeadRed), 'The one promise is neither counted again nor ended.');
+        self::assertSame([$this->head], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+        self::assertSame([[], []], [$this->payloadsOf(LedgerEventKind::MainBootFailed), $this->bannersOnTheBoard()]);
+        self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+    }
+
     // Filled once before main's refusal too, because the head's own retry must hold the cap of one, so the later start can only come from the wait for main (issue #6133).
     public function testANormalBuildStartsWhileMainWaitsLongerThanAnHourAndTheHeadGetsItsRoundOnceBothBoot(): void
     {

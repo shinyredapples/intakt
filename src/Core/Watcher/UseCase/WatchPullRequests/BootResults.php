@@ -46,29 +46,27 @@ final readonly class BootResults
     ) {
     }
 
-    // Only when this worker stored main's fresh pass, so a pass read from the store runs no canary, and of two workers only one runs it.
+    // The step runs only when this worker stored main's fresh pass, so a pass read from the store runs no canary, and of two workers only one runs it. The record and not only its outcome, because the gate must tell main's first silent timeout from the second.
     /**
      * @param Closure(BootKey): void $afterFreshPass
      */
     public function ofMain(BootAt $main, string $toolFingerprint, Closure $afterFreshPass = static function (): void {
-    }): BootOutcome
+    }): BootRecord
     {
         $key = new BootKey($main->project, $main->commit, $toolFingerprint);
         $now = $this->clock->now();
         $stored = $this->latestStoredFor($key, $now);
 
         if ($stored instanceof BootRecord && $stored->answersAt($now)) {
-            $outcome = $stored->outcome();
-
             if ($stored->alertPending()) {
-                $this->alert($key, $outcome);
+                $this->alert($key, $stored->outcome());
                 // Forgotten, because the claim changed the row behind the entity manager, which would keep answering with the pending alert.
                 $this->entities->detach($stored);
             }
 
             $this->recordChangeBackTo($stored);
 
-            return $outcome;
+            return $stored;
         }
 
         $outcome = $this->safe($this->boot(new BootHarness($main)));
@@ -84,7 +82,7 @@ final readonly class BootResults
             $afterFreshPass($key);
         }
 
-        return $outcome;
+        return $record;
     }
 
     // Never cached, because a head is judged once before its round; booted with main's harness, so a head that changes the harness cannot certify itself.
