@@ -6,7 +6,7 @@ namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
 use Intakt\Plugin\Forge\Contract\ChangeText;
 
-// One per settling of a head, shared by the stale check and the round start, because the verdict identity holds the task: two title reads could straddle an edit and keep verdicts the started task no longer matches.
+// Shared by the moved-head check and the round start of one settling, because the verdict identity holds the task: two title reads could straddle an edit and keep verdicts the started task no longer matches.
 final readonly class WatchedTask
 {
     public function __construct(

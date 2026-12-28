@@ -34,10 +34,12 @@ use Intakt\Tests\Core\Budget\ReadingsInMemory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\AI\Platform\Test\MockPlatformFactory;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 
 #[CoversClass(TierPlatform::class)]
 #[UsesClass(AccountFailoverPlatform::class)]
@@ -103,6 +105,17 @@ final class TierPlatformRankingTest extends TestCase
         ], $this->picks->recorded);
     }
 
+    public function testALookAheadFindsTheSubstituteButRecordsNoRefusedPickAndLogsNoSwitch(): void
+    {
+        $this->atWeeklyCeiling(Provider::ClaudeCode);
+        $log = new BufferingLogger();
+
+        $couldAnswer = $this->tierPlatform(true, $log)->couldAnswer('project', Tier::Strong);
+
+        self::assertSame([Provider::Codex], array_column($couldAnswer, 'provider'));
+        self::assertSame([[], []], [$this->picks->recorded, $log->cleanLogs()]);
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-03-02 10:00:00 UTC');
@@ -115,7 +128,7 @@ final class TierPlatformRankingTest extends TestCase
         $this->readings->record(new WindowReading(new Account($provider, Account::DEFAULT), UsageWindow::Weekly, new Usage(95.0, $this->clock->now()->modify('+2 hours'))));
     }
 
-    private function tierPlatform(bool $withSubstitute): TierPlatform
+    private function tierPlatform(bool $withSubstitute, LoggerInterface $log = new NullLogger()): TierPlatform
     {
         $own = new ResolvedModel(Provider::ClaudeCode, 'big');
         $substitute = new ResolvedModel(Provider::Codex, 'big');
@@ -129,7 +142,7 @@ final class TierPlatformRankingTest extends TestCase
             Provider::Codex->value => fn (): AccountFailoverPlatform => $this->accounts(Provider::Codex),
         ]);
 
-        return new TierPlatform($resolver, $platforms, new NoCooldowns(), new NullLogger(), $this->clock);
+        return new TierPlatform($resolver, $platforms, new NoCooldowns(), $log, $this->clock);
     }
 
     private function accounts(Provider $provider): AccountFailoverPlatform

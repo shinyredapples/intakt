@@ -11,4 +11,7 @@ interface CliCallSites
      * @return list<CliCallSite>
      */
     public function of(string $project, Tier $tier): array;
+
+    // Whether the tier's reviewers go to a review job once a subscription CLI answers them; read from the configuration alone too, but true also for a tier on an API provider, because a substitute can be that CLI.
+    public function sendsReviewersToAJob(string $project, Tier $tier): bool;
 }

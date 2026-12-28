@@ -52,7 +52,7 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
     {
         $lines = array_slice(explode("\n", rtrim($output)), -self::BUILD_OUTPUT_LINES);
 
-        return new self(rtrim(sprintf("The egress proxy image %s could not be built. The next job tries again; to build it by hand on the engine's host, run \"docker build -t %1\$s docker/egress-proxy\" in a checkout of this release. The reason: %s\n%s", $image, $reason, implode("\n", $lines))));
+        return new self(rtrim(sprintf("The egress proxy image %s could not be built. The next job tries again; to build it by hand on the engine's host, run \"%s\" in a checkout of this release. The reason: %s\n%s", $image, ReviewProxyUnavailable::buildCommandOf($image), $reason, implode("\n", $lines))));
     }
 
     public static function installUnknown(string $file, string $reason): self

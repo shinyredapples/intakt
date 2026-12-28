@@ -96,6 +96,8 @@ Since #6155, Intakt reads the pull request twice before the `PATCH`. After the f
 
 The new record stays only when GitHub may have stored the text: after a success, a 5xx answer or a dropped connection. When the second read fails or shows a change, or GitHub refuses the `PATCH` (4xx or rate limit), the record from before this delivery comes back, or none. A person's own copy of the section then never counts as Intakt's. A worker that dies between the record and the `PATCH` does leave its record behind.
 
+Before a fresh round of a head starts, the watcher reads the text and deletes the records of all the head's rounds (`forget()`, under the same lock as the read below; see [Open pull request listing](#open-pull-request-listing)).
+
 Until the publication ends, nobody can count on the record, because it can still be taken back. So `descriptionBefore()` reads a matching record again under the round's verdict lock (`VerdictLocks::betweenPublications()`, tried without waiting) and throws `OpenFindingsStillBeingWritten` while a publication holds it, or when the record was taken back between the two reads. A description without a matching record is answered null at once: the record always comes before Intakt's own write, so such a text is an edit.
 
 On the read after the `PATCH`, when a push moved the head meanwhile, Intakt leaves the body alone, because the section names its own head. When the head is unchanged but the body no longer holds the section as written (a write from an older copy), the publication fails with `ForgeWriteFailed`, so its retry writes the section again from a fresh read.
@@ -515,11 +517,13 @@ For the mark's owner, the same file tests: a person's mark, another App's, a per
 
 ### Pull request author trust
 
-`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)): a person with write access, or a GitHub App that pushed the head into the repository itself (Intakt's own and the maintainer's identity included).
+`Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(ChangeId, CommitId)` (issue #1974, part 1 of #1828, decision 1; `#[NoDiscard]`) answers whether the author of a change is trusted at the head the caller admits (#5102), because booting a head runs its code, in a job container that still reaches the package registries ([Threat model](../design/05-architecture/14-threat-model.md)).
+
+Trusted is a person with write access, or a GitHub App (Intakt's own and the maintainer's identity included) that pushed the head or an earlier one to its branch in the repository itself, when the head was pushed by that App, by a person with write access or by another App (#6210).
 
 A check that fails or cannot answer is `false`, never `true`, and the method throws nothing.
 
-`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the branch activity that shows its own account pushed the head (issues #4967 and #5102), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
+`GitHubForge`'s `Infrastructure/GitHubAuthorTrust` implements it by the author's `user.type`: a `User` by the classification of the steering trust check, a `Bot` (a GitHub App) by the branch activity that shows its own push and who pushed the head (issues #4967, #5102 and #6210), any other type untrusted (see [GitHub App identity](github-app-identity.md), "Pull request author trust"), and only for a head whose `head.repo.full_name` in the same pull request answer is the base repository.
 
 A head in a fork (also a deleted one, whose `head.repo` is null) is untrusted without a permission or activity lookup, because the fork's owner can push under the author's name, and an answer without `head.repo` is invalid and counts as untrusted.
 
@@ -541,9 +545,9 @@ The watcher's `BootGate` asks it before it boots a head (issue #1975, see [Boot 
 
 #### The task of a watched round
 
-The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` once per settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
+The project's task that the tick above gives `StartReview`, and asks the identity with, is a `WatchedTask` that `WatchedProject::taskAt()` gives `SettleHead` for each settling of a head. It is the pull request's title, a blank line, its description (the body), a blank line, then the project's `watch.task`; an empty or whitespace-only description (Unicode whitespace too, such as non-breaking or ideographic spaces) leaves the title, a blank line and the `watch.task`. `Watcher/Domain/WatchedTaskText` composes it.
 
-The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change, head)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author: a person with write access or an App that pushed the head itself (Intakt's own App and the maintainer's App included), with a head in the base repository; otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
+The title and description count only when `Plugin/Forge/Contract/AuthorTrust::isAuthorTrusted(change, head)` (on an install `GitHubAuthorTrust`, the boot gate's check) trusts the author at that head ([above](#pull-request-author-trust)), so an App's pull request keeps them when a person with write access or another App pushes a later head to its branch (#6210). Otherwise, and when that check cannot answer, the task is the `watch.task` alone and nothing is read.
 
 Both come from one read through `Plugin/Forge/Contract/ChangeTexts::publishedOf(project, change)` (on an install `GitHubChangeReads`); `WatchedProjects` hands both contracts to each `WatchedProject`.
 
@@ -559,15 +563,17 @@ A trust check that throws anyway counts as untrusted too: `WatchedProject` logs 
 
 The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title and description on its first use, so a head with no earlier round and no start asks and reads nothing.
 
-`RoundStarts` initializes it (`ReflectionClass::initializeLazyObject()`) once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy. It reads the pull request's state at the same point, for the same reason ([A closed pull request](review-flow.md#a-closed-pull-request)).
+For an admitted head whose round would start, `StaleVerdicts::readForAFreshRound()` initializes it (`ReflectionClass::initializeLazyObject()`) before the moved-head check, and reads the text a second time when an [own section write](#open-pull-request-listing) may have crossed the first read (#6179).
+
+`RoundStarts` initializes it too, once the start guard admits the round and before `StartedRounds::startOnce()` opens its transaction, because on SQLite that transaction holds the write lock and a forge read inside it would keep every other writer busy. It reads the pull request's state at the same point, for the same reason ([A closed pull request](review-flow.md#a-closed-pull-request)).
 
 It skips that read when `StartedRounds::hasStartedAt()` finds the head's round already standing (a round not stale, or a stale one still owing its queued line), and when the review lane has not admitted the head. Such a start queues nothing, so a failed read cannot back off a head that only has to settle. The start still decides from its own read inside the transaction.
 
 A failed read of the title and description fails the start like any other forge read: the head backs off, and no round starts with the configured text alone. Review fences the whole task as untrusted text (`UntrustedSource::Task`), for the reviewers and the verdict step alike.
 
-`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` with the one `WatchedTask` of that settling, so the same title, description and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
+`RoundStarts` and `StaleVerdicts` both build their `StartReview` through `WatchedProject::startAt()` from a `WatchedTask`, so the same title, description and configuration give the same task bytes and the same task revision in the [verdict identity](#verdict-identity).
 
-A head's stale check and round start share one read of the title and description, so an edit during the settling cannot make the stale check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision, also an edit in the part of a long description the reviewers are not shown, so the earlier round's verdicts are `stale` once the head moves.
+A head's moved-head check and round start share one read of the title and description, so an edit during the settling cannot make that check judge a task other than the one the new round starts with. A title or description a person edits between two heads changes the task revision, also an edit in the part of a long description the reviewers are not shown, so the earlier round's verdicts are `stale` once the head moves.
 
 An edit on the same head counts too (#5319). Before the moved-head check, `SettleHead` calls `StaleVerdicts::noteRewrittenText()`, which asks Review for the standing of the round started on the listed head with the task read in this settling.
 
@@ -575,7 +581,17 @@ When `IdentityField::TaskRevision` is among the changed fields and the change is
 
 To tell its own section from an edit (#6155), the watcher asks `Plugin/Forge/Contract/OpenFindingsWrites::descriptionBefore()` with the round's id and the present description. The answer is the description Intakt found before [its write](#forge-writes), and null unless the present one matches that write byte for byte. `noteRewrittenText()` then asks for the standing again with the present title and that earlier description, and keeps the round when the task revision is unchanged.
 
-When the forge answers `OpenFindingsStillBeingWritten`, the round is neither kept nor withdrawn yet. `FailedHeads` treats it as a wait: it logs `A head waits until Intakt has published its review.`, counts no failure and moves the head's next look 60 seconds on.
+A section an earlier round of the same head wrote is Intakt's own too (#6179). It happens when a head returns after another head replaced its section: the newest round starts on that text and ends unjudged, then the earlier round [asks the owner](handed-to-intakt.md#intakts-review-counts) and writes its section again.
+
+So when the newest round's own write does not explain the text, the watcher asks `Review/Contract/RoundsOnHead(project, change, head)` on `query.bus`. `RoundsOnHeadHandler` answers `ReviewTokensOnHead`: the tokens of all rounds of that change and head, newest first, whatever became of them. Each token `earlierThan()` the newest round's gets the same two checks, and the first that passes keeps the newest round. A write for another head is never asked about.
+
+Only a write from after the newest round's text was read may count: a person can restore the text an older write replaced, let it be reviewed and then paste that section back. So `SettleHead` calls `StaleVerdicts::readForAFreshRound()` when the lane admitted the head and `StartedRounds::startsAfresh()` says a round would start. It reads the text and then deletes the record of every round of the head through `OpenFindingsWrites::forget()`.
+
+`forget()` answers whether a write was recorded. If one was, it may be older or newer than the read, so the text is read again. The round starts only on a read after which no record was found: every write recorded later is then newer than the reviewed text, also one between that read and the start. If the second read finds a record too, the head waits as described below.
+
+A round that stays keeps its records, and `SettleHead` then starts the head without its admission. So a retry asked for after that look starts no round before the next settling. When a start is refused after the records were deleted, an ended round that waits for its retry can be withdrawn for Intakt's own section; a fresh review was already asked for.
+
+When the forge answers `OpenFindingsStillBeingWritten` for any of these rounds, the newest round is neither kept nor withdrawn yet, and no fresh round starts. `FailedHeads` treats it as a wait: it logs `A head waits until Intakt has published its review.`, counts no failure and moves the head's next look 60 seconds on.
 
 So a person's edit of the title, outside the section or between its markers withdraws the approval, and so does a section without a record, such as one an earlier release wrote. A person who takes the section out and so restores the reviewed text withdraws nothing. The moved-head check does not ask for the record: once the head moves, the section counts as a change of the text.
 
@@ -589,17 +605,21 @@ Tests: `WatchedTaskTextTest` covers the empty side: an empty or whitespace-only 
 
 It also covers the ceiling: the title, description and instruction in order, a description that fills the ceiling exactly and one a byte over it, a long description kept whole around the instruction, the prompt cut of such a task with the whole instruction inside the fence and the notice outside, a split at a multibyte character, an instruction that fits after the title alone and still fits with a description, and an instruction that leaves no room).
 
-Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author without write access or a trust check that throws).
+Also `WatchedProjectTest` (the title, description and instruction of a trusted author, an empty description, a long description kept whole with the instruction inside the first 100000 bytes, no read and no trust check for an unused task, one read for two uses, the instruction alone and no read for an author who is not trusted or a trust check that throws).
 
 Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch activity read fails is untrusted, so its watched task is the instruction alone, with no title and no description; one whose head the App pushed itself gets its title and description before the instruction, though its recorded collaborator permission is `none`; a pull request by Intakt's own App, judged by the real `GitHubAuthorTrust` over recorded GitHub answers, gets its title and description in its task).
 
-`WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102): the boot gate asks to boot the App's recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
+`WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102, #6210), once each for a head the App, a person with write access and another App pushed: the boot gate asks to boot the recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
 `OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
 
-Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
+The same test forces the return of a head whose earlier round writes its section again (#6179): the newest round stands and the status goes on waiting for the owner, while an edit after that write withdraws the round.
+
+It also pastes back a section written before the newest round, or right before that round's read of the text, which withdraws it. An earlier round's write between the read and the start does not, and a write before each read keeps the head waiting. `WatchPullRequestsHandlerTest` forces a retry asked for during the settling. `RoundsOnHeadTest` covers which rounds count as earlier, `StartedRoundsTest` when a head starts afresh.
+
+Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its moved-head check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 
 Also `RoundStartsOnSqliteTest` (`persistence` group: a second SQLite connection can take the write lock while the title is read; it runs only on a file-backed SQLite database and skips on MySQL, MariaDB and PostgreSQL) and `RoundStartsTest` (a head that already has its round settles without reading the title again, and a head the lane has not admitted reads none; the pull request's state is read outside the transaction).
 

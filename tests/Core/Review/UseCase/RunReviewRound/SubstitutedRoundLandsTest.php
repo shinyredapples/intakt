@@ -124,6 +124,7 @@ use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
+use Intakt\Tests\Core\Job\ReadyReviewProxy;
 use Intakt\Tests\Core\Merge\LandedForge;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
@@ -1516,6 +1517,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
             new DueCatchUps($ledger, $payloads),
             new ReviewerRoom($resolver, $tiers),
             new LiveReviewDemand($entities, new StoredRoundStalls($entities, $this->fixture->clock, new UpperWait()), new ReviewLaneHeads($entities), self::createStub(Panels::class), $resolver),
+            new ReadyReviewProxy(),
             new CatchUpReview($rounds, new LandedChanges($mirrors, self::getContainer()->get(HeadClones::class), $this->fixture->log), new JobReviews(new ContainerEngine(null), self::createStub(JobReviewer::class), $ledger, $payloads, self::createStub(AuthorTrust::class)), $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
             $rounds,
             $records,

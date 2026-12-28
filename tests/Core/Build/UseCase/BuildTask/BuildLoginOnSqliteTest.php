@@ -34,6 +34,7 @@ use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkPullRequestCommand;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkRuns;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\RunningReworks;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\AccountState;
 use Intakt\Core\Dashboard\UseCase\ShowTeam\TeamAccount;
@@ -56,6 +57,8 @@ use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Memory\Contract\HandOffNote;
+use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Memory\Infrastructure\StoredHandOffNotes;
 use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -101,6 +104,7 @@ use UnexpectedValueException;
 #[CoversClass(NextBuildAccount::class)]
 #[CoversClass(AskedQuestion::class)]
 #[CoversClass(RunBuildJob::class)]
+#[CoversClass(BuildJobOutcome::class)]
 #[CoversClass(EgressLogin::class)]
 #[CoversClass(EgressProxyDefinition::class)]
 #[CoversClass(HandBackCheck::class)]
@@ -354,6 +358,41 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
         self::assertSame(Command::SUCCESS, $later->getStatusCode(), $later->getDisplay());
         self::assertStringContainsString('The test is next.', $this->given('received/prompt.md'));
+    }
+
+    public function testALaterRunLimitedBeforeItsFirstCommitKeepsTheStoredNoteAndConversation(): void
+    {
+        $this->limit(self::LOGIN);
+        $this->storeWeeklyUse('team', 95.0, $this->in('+3 days'));
+        $this->scriptAStoppedSessionAndThen('exit 1');
+        $this->build();
+        $stored = $this->storedNote();
+
+        $this->storeWeeklyUse('team', 10.0, $this->in('+3 days'));
+        new Filesystem()->remove($this->folder.'/clone-42');
+        $this->limit(self::TEAM_LOGIN);
+        $this->scriptTheCli($this->saying('Reading the branch.', tokens: 5), $this->askTheVendor(), 'exit 1');
+        $later = $this->build();
+
+        self::assertStringContainsString('build_job failed: the build stopped at a usage limit of the account it ran on', $this->oneLine($later->getDisplay()));
+        self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH).'.', $this->storedNote()->text);
+        self::assertEquals($stored, $this->storedNote());
+    }
+
+    public function testARejectedLoginAfterALimitReportsTheWorkAlreadyPushedAndEndsTheRun(): void
+    {
+        $this->answerLogins([self::LOGIN => ['retry-after' => '3600'], self::TEAM_LOGIN => [':status' => '401']]);
+        $this->scriptAStoppedSessionAndThen('exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT." and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch", $this->oneLine($tester->getDisplay()));
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertSame([Account::DEFAULT, 'team'], array_column($this->recordedPicks(), 'picked'), 'no further account is tried');
+        self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
+        self::assertStringContainsString($this->onTheRemote('rev-parse', self::BRANCH), $this->storedNote()->text);
     }
 
     public function testASecondReworkOfTheHandOffHeadIsRefusedWithoutCountingAnotherRun(): void
@@ -663,7 +702,24 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
     private function limit(string $login): void
     {
-        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.$login => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
+        $this->answerLogins([$login => ['retry-after' => '3600']]);
+    }
+
+    /**
+     * @param array<string, array<string, string>> $answers
+     */
+    private function answerLogins(array $answers): void
+    {
+        $bearers = array_map(static fn (string $login): string => 'Bearer '.$login, array_keys($answers));
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(array_combine($bearers, $answers), JSON_THROW_ON_ERROR));
+    }
+
+    private function storedNote(): HandOffNote
+    {
+        $notes = self::getContainer()->get(HandOffNotes::class);
+        self::assertInstanceOf(HandOffNotes::class, $notes);
+
+        return $notes->of('acme', 42) ?? self::fail('The task has no hand-off note.');
     }
 
     // Only the hand-off's ledger and logger fail, because the picks, the cooldown and the usage of the same build must still reach SQLite.
@@ -951,7 +1007,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
 
     private function rejectTheLoginOfTheFirstAccount(): void
     {
-        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.self::LOGIN => [':status' => '401']], JSON_THROW_ON_ERROR));
+        $this->answerLogins([self::LOGIN => [':status' => '401']]);
     }
 
     // What the team page draws from, so a rejection of a build shows where every rejected login shows.
