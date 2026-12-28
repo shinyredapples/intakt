@@ -154,15 +154,17 @@ The ranking is `Budget\Domain\MeasuredRoomRanking`, wired as the alias in `confi
 
 When no account is left, `invoke()` throws `Contract\EveryAccountCoolingDown` before any call (or the rejection, see "Rejected keys" below). Its `secondsUntilAnAccountIsFree` is the shortest wait by those same ends and the ends of the accounts the ranking left out, so at least one second. The ends are never read a second time for it.
 
-`invoke()` logs at info level when the first listed account is not the first ranked one. It hands the call to a Symfony AI `FailoverPlatform` built for this call over the free accounts, each wrapped in `AccountPlatform`.
+`invoke()` logs at info level when the first listed account is not the first ranked one. It then asks the free accounts in the ranked order, each wrapped in `AccountPlatform`, in a loop of its own (`firstAnswer()`): any failure while sending moves on to the next account, and the first answer is returned.
 
 Before each free account sends, the first one too, its `AccountPlatform` reads that account's wait again through the same `ModelWaits::ofAccount()`, because the scan that found it free went on to read the accounts after it, and another worker can cool it or its pin during that scan or while an earlier account is tried.
 
 A wait above zero sends nothing, records no cooldown and throws a `RateLimitExceededException` with that wait, so the failover moves on and, when no account is left, the `EveryAccountCoolingDown` carries the right wait. That read and the request are not atomic: a cooldown another worker writes between them is accepted, because closing that gap would need a lock held across the HTTP call.
 
-That `FailoverPlatform` gets a `NullLogger`, because it logs the provider's exception message, which can echo a key. `AccountPlatform` logs each account error of its account (one it cools the account down for, below) at warning level instead, with the account key and the exception (`Account {account} failed.`), whose message the log redacts like every record.
+When every account fails while sending, the loop's own error is a Symfony AI `RuntimeException` with the message `All platforms failed.`. It neither quotes nor chains a provider's exception, because that one's message can echo a key.
 
-Each call gets a new `FailoverPlatform`, because it keys its rate limiter by platform class, which every account of a provider shares, and calls a platform that failed again on the next call (`upstream/ai-failover-platform-retries-a-failed-platform/`). Its own limiter is a `no_limit` one, since the cooldowns decide.
+The loop logs nothing. `AccountPlatform` logs each account error of its account (one it cools the account down for, below) at warning level, with the account key and the exception (`Account {account} failed.`), whose message the log redacts like every record.
+
+The loop has no rate limiter, since the cooldowns decide. It replaced Symfony AI's `FailoverPlatform` (#6202), which `symfony/ai#3282` removed after 1.0.0-BETA1. Why its successor `FailoverProvider` does not fit is in `upstream/ai-failover-platform-deferred-rate-limit/REPORT.md`. The package `symfony/ai-failover-platform` is a dev dependency, only for the two reproductions in `upstream/` that test it.
 
 `AccountPlatform` cools its account down on a `RateLimitExceededException` or another `RetryableExceptionInterface` (no reset). A limit cools it until `getRetryAfter()`. When that is null, it lasts until the `Retry-After` header of the raw HTTP answer, pinned model or not, read as described under "Pinned provider cooldowns" below with the 60-second fallback and the one-day cap, or a subscription plan's measured reset when neither gives a wait (below).
 
@@ -174,9 +176,9 @@ Any other exception, such as the refusal of an answer Intakt cannot read (`Stric
 
 `tests/Plugin/SymfonyAiVendor/ClaudeCodeReviewerTest.php` replays the unreadable `claude_code` recordings through an `AccountFailoverPlatform`, and `AccountFailoverPlatformTest.php` a failure read from the answer.
 
-A call that fails when it is sent with such an exception (the CLI crashing, a non-retryable bad request) is logged at warning level as `Account {account} could not send the call.` with the exception, redacted like the other record, because the `FailoverPlatform` logs nothing and chains no cause. `AccountPlatform` also puts the account key in the result's metadata (`Account::METADATA`).
+A call that fails when it is sent with such an exception (the CLI crashing, a non-retryable bad request) is logged at warning level as `Account {account} could not send the call.` with the exception, redacted like the other record, because the loop logs nothing and its error chains no cause. `AccountPlatform` also puts the account key in the result's metadata (`Account::METADATA`).
 
-When `FailoverPlatform` fails with every account and all of them now cool down, the error becomes `EveryAccountCoolingDown`, marked `rateLimited()` when every account carries the limit mark at the instant noted before that wait read (issue #4438; a limit no store saved stays `inNoStore()` and unmarked).
+When every account the loop asked failed and all of the provider's accounts now cool down, the error becomes `EveryAccountCoolingDown`, marked `rateLimited()` when every account carries the limit mark at the instant noted before that wait read (issue #4438; a limit no store saved stays `inNoStore()` and unmarked).
 
 When an account is free again and limits ended the call (`SendFailures::endedByLimits()`: each account it was sent to was limited, or for a pinned call at least one was and the others were rejected), the outcome depends on which account is free (`AccountFailoverPlatform::typed()`).
 
@@ -288,9 +290,9 @@ When the ranking also holds that account for something that ends later than the 
 
 `MeasuredRoomRanking::record()` hands the pick to `Budget\Contract\AccountPicks`, whose ledger row, read and failed-append handling (logged, the call still starts) are in [Measured use](measured-use.md#account-picks). Tests: `tests/Core/Ai/Infrastructure/AccountFailoverPlatformPickTest.php` (with `ResetMovingRanking.php`, a ranking whose answer moves after `record()`), `CooldownReadTimeTest.php` (a slow ranking), `RejectedBeforeInvokeTest.php`, `TierPlatformRankingTest.php` (one row per provider) and `RankedReviewOnStoredReadingsTest` (the rows on SQLite after a started and a refused review on recorded readings, with no `record()` call of the test's own).
 
-**Limit read from the answer (issue #4181, part 2 of #4030, T81).** A provider reports most limits when the answer is read, not when the call is sent, so `FailoverPlatform` has already returned the first account's `DeferredResult`. `AccountFailoverPlatform` returns its own `DeferredResult` over `Infrastructure\TypedRejectionConverter`.
+**Limit read from the answer (issue #4181, part 2 of #4030, T81).** A provider reports most limits when the answer is read, not when the call is sent, so the loop has already ended with the first account's `DeferredResult`. `AccountFailoverPlatform` returns its own `DeferredResult` over `Infrastructure\TypedRejectionConverter`.
 
-When reading the account's answer throws a `RateLimitExceededException` (the account has cooled down through `onError()` or its stream listener by then), the converter sends the same call (`Infrastructure\AccountCall`: model, input, options, the call's `SendFailures` and its pinned router provider) to a new `FailoverPlatform` over the free accounts of the same provider that the call was not sent to (`SendFailures::wasTried()`), in ranked order, each read again right before it sends, and returns that account's answer.
+When reading the account's answer throws a `RateLimitExceededException` (the account has cooled down through `onError()` or its stream listener by then), the converter sends the same call (`Infrastructure\AccountCall`: model, input, options, the call's `SendFailures` and its pinned router provider) through the same loop to the free accounts of the same provider that the call was not sent to (`SendFailures::wasTried()`), in ranked order, each read again right before it sends, and returns that account's answer.
 
 For a streamed answer the converter reads the stream up to its first chunk before it returns, because a subscription CLI can report its limit only in the stream; a limit there is continued the same way, and the stream it returns starts with that chunk and takes over the account stream's metadata and, once it ended, its structured-output listener (`Infrastructure\StartedStreamMetadata`), which the agent reads the assembled answer from.
 
@@ -414,7 +416,7 @@ The same rule holds before the call: when no account is free and every one cools
 
 For a key rejected as the answer is read, `AccountFailoverPlatform` returns a new `DeferredResult` whose `Infrastructure\TypedRejectionConverter` turns the `AuthenticationException` into `EveryKeyRejected` or `EveryAccountCoolingDown` by the same rule; with a free account left it becomes `Contract\KeyRejected`, an `AuthenticationException` that names only the account key and chains nothing, and the review starts again on it.
 
-A key rejected as the call is sent never surfaces at all: `FailoverPlatform` moves on to the next account, and its own error when every free account fails (`All platforms failed.`) chains no cause.
+A key rejected as the call is sent never surfaces at all: the loop moves on to the next account, and its own error when every free account fails (`All platforms failed.`) chains no cause.
 
 With Symfony's HTTP client a failed name lookup, a refused connection or a timeout surfaces only when the answer is read, not when the call is sent, so no other account is tried: the `TransportExceptionInterface` reaches the vendor through the answer, which types it as `ProviderUnreachable` and asks the reviewer once more (see [Vendor](vendor.md); `tests/Plugin/SymfonyAiVendor/AnthropicUnreachableRetryTest.php` builds the Anthropic bridge with its own factory over a `MockHttpClient` whose response fails the lookup).
 
