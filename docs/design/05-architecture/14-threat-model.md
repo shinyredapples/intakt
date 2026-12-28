@@ -241,7 +241,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 #### The login of a review job
 The rule is the build job's: the commands the model runs cannot read the login of the account the job runs on (#5975).
 - **Claude Code:** closed with [the build's gateway](#the-login-of-a-build). `ReviewJob` hands the login to the job's proxy container, and the CLI gets the gateway's address and a pass that ends with the job. The model has no command that could send a request with it.
-- **Codex:** not closed by a boundary. The CLI needs its `auth.json`, which holds the refresh token too, so the login is in the job, readable by the CLI's user. The gateway signs in to Claude Code's vendor alone.
+- **Codex:** not closed by a boundary. The CLI needs its `auth.json`, which holds the refresh token too, so the login is in the job, readable by the CLI's user. A review job does not use the gateway that signs in a [Codex build](#the-login-of-a-build).
 - **What keeps a Codex model from it:** the CLI's shell and every tool that shows a file are switched off, and its two MCP servers, the diff reader and the probe tool, take no path to read. A CLI that ignored a switch, or a new tool that is on by default, would open it.
 - **`apply_patch`** is one the pinned Codex still offers. It opens the file a patch names, refuses every change in a review job and returns no content. Its error tells whether a whole line the model guessed is in the file, and a token is too long to guess.
 - **Probes:** a probe runs in Intakt's sandbox and not in the job. The sandbox gets no variable that holds a login, sees no other process and has the install's folder covered.
