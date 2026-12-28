@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\BuildTask;
 
 use Closure;
-use Doctrine\DBAL\Exception;
 use Intakt\Core\Build\Contract\HandOff;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildErrorLog;
@@ -19,14 +18,12 @@ use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\Finding;
 use Psr\Log\LoggerInterface;
-use Symfony\AI\Agent\Exception\ExceptionInterface as ConversationFailure;
 use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
-use Symfony\AI\Platform\Exception\ExceptionInterface as MessageFailure;
 use Symfony\AI\Platform\Message\AssistantMessage;
 use Symfony\AI\Platform\Message\Content\Text;
 use Symfony\AI\Platform\Message\MessageBag;
-use Symfony\Component\Serializer\Exception\ExceptionInterface as SerializerFailure;
 use Symfony\Component\Uid\UuidV7;
+use Throwable;
 
 // Stored and not only handed on, because a build that finds no other free account ends here and a later run of the task continues it.
 final readonly class KeptHandOffs
@@ -97,7 +94,8 @@ final readonly class KeptHandOffs
     {
         try {
             return $step();
-        } catch (Exception|ConversationFailure|MessageFailure|SerializerFailure $failure) {
+            // Boundary: the build, which must start and end whatever the hand-off store throws.
+        } catch (Throwable $failure) {
             new BuildErrorLog($this->logger)->report('The hand-off note of task {task} of project {project} could not be read or written, so its build goes on without it.', ['task' => (string) $run->task, 'project' => $run->project], $failure);
 
             return null;

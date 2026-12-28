@@ -191,12 +191,12 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         $handOffs = $this->loggingTo($logger, $store);
         $handOffs->keep($this->buildRun(), 'feat/42', $this->stopped('Next: the test.'));
 
-        foreach (['no JSON', '[]'] as $malformed) {
-            self::assertSame(1, $database->executeStatement('UPDATE conversation SET messages = ?', [$malformed]));
+        foreach (["REPLACE(messages, id, 'bad')", "'no JSON'", "'[]'"] as $malformed) {
+            self::assertSame(1, $database->executeStatement("UPDATE conversation SET messages = {$malformed}"));
             self::assertNull($handOffs->of($this->buildRun()));
         }
 
-        self::assertCount(2, $logger->cleanLogs());
+        self::assertCount(3, $logger->cleanLogs());
         $database->executeStatement('DELETE FROM conversation');
         self::assertSame('', $handOffs->of($this->buildRun())?->conversation);
     }
