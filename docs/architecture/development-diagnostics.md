@@ -13,7 +13,7 @@ FrameworkBundle's profiler (`framework.profiler` in `config/packages/framework.y
 
   Two tests in the `persistence` group measure a request this way, on the SQLite ledger and the container's own buses. Both reset the `profiler` service before the measured request, because a client that does not reboot its kernel would otherwise also count what the test's setup ran.
 
-  `tests/Core/Dashboard/UseCase/ReviewsPageQueriesTest.php` writes three rounds and asserts that `/reviews` runs 15 queries, the same as for one round.
+  `tests/Core/Dashboard/UseCase/ReviewsPageQueriesTest.php` writes three rounds and asserts that `/reviews` runs 15 queries, the same as for one round. It finds 15 as well with one catch-up review and with four, three of them with a finished run.
 
   `BudgetMergesPageTest` beside it counts the page's queries with one and with three merges at the review budget, which are the same number, and finds none that reads a diff.
 
