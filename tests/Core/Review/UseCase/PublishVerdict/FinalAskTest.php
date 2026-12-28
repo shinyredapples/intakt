@@ -60,6 +60,8 @@ use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
 use Intakt\Plugin\Forge\Contract\OwnerHeadDecision;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Tests\Core\Dashboard\UseCase\AppendRefusingLedger;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
+use Intakt\Tests\Core\Lanes\UseCase\ReleaseBuildSlot\BuildOnASlot;
 use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
@@ -104,6 +106,8 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(WatcherLedger::class)]
 final class FinalAskTest extends KernelTestCase
 {
+    use BuildOnASlot;
+
     private const string PULL = 'https://github.com/acme/widgets/pull/7';
     private const string START = '2026-12-20T10:00:00+00:00';
     private const string DEFERRED = 'Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
@@ -119,7 +123,6 @@ final class FinalAskTest extends KernelTestCase
     private ProtectedChanges $protectedChanges;
     private PinnableClock $clock;
     private DateTimeImmutable $start;
-    private LockFactory $locks;
     private QueuedVerdictPublications $queue;
     private int $delivered = 0;
 
@@ -177,16 +180,22 @@ final class FinalAskTest extends KernelTestCase
     public function testAHeadThatWaitsForTheOwnerTakesNoBuildSlot(): void
     {
         $slots = self::getContainer()->get(BuildSlots::class);
-        $slots->open(1);
+        $builds = new QueuedBuilds($this->entities()->getConnection());
+        $build = $this->claimTheSlot($builds);
+        $whileBuilding = [$slots->holding('alpha', 7), $slots->isFree(1)];
+        $this->endTheBuild($build, $builds);
 
         $this->readiness->merges = false;
         $this->publish($this->approvedRound());
-        $free = [$slots->isFree(1)];
+        $whileDeferred = [$slots->holding('alpha', 7), $slots->isFree(1), $this->shownStatus()];
         $this->readiness->merges = true;
         $this->passAfterMinutes(5);
-        $free[] = $slots->isFree(1);
+        $whileWaiting = [$slots->holding('alpha', 7), $slots->isFree(1), $this->shownStatus()];
 
-        self::assertSame([[true, true], 1, ReviewStatus::WaitingOnYou], [$free, $this->askComments(), $this->shownStatus()]);
+        self::assertSame([1, false], $whileBuilding);
+        self::assertSame([null, true, ReviewStatus::InReview], $whileDeferred);
+        self::assertSame([null, true, ReviewStatus::WaitingOnYou], $whileWaiting);
+        self::assertSame(1, $this->askComments());
     }
 
     public function testAHeadThatStaysUnreadyIsLookedAtEveryFiveMinutesAndWrittenToOnce(): void
