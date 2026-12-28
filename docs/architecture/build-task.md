@@ -46,9 +46,9 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`). A job that ended unfinished at its account's limit goes on with another account first ([A build at its account's limit](#a-build-at-its-accounts-limit)).
 
-   A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or is not on `claude_code` (`TierResolutionFailure`, `DeveloperNotOnClaudeCode`), no Claude Code account to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
+   A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or runs on no build CLI (`TierResolutionFailure`, `UnsupportedBuildProvider`), no account of the tier's provider to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a Codex login that cannot be refreshed or [used through the proxy](build-job.md#a-codex-build), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
 
-   The tier's provider is checked before a login is picked, so a tier on another provider fails with `DeveloperNotOnClaudeCode` also without a Claude Code account.
+   The tier's provider is checked before a login is picked, so a tier on another provider fails with `UnsupportedBuildProvider` also without an account.
 
    Then the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)). The login goes to the job's proxy alone, so the commands the model runs cannot read it, but they can use the account until the job ends ([The login gateway](job-containers.md#the-login-gateway)).
 
@@ -59,7 +59,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
    The bundle goes on to the hand-back check and the pre-push check, the pull request text to both and to the push step, and the log nowhere.
 5. **Hand-back check:** `UseCase/BuildTask/HandBackCheck` has `UseCase/BuildTask/HandBackFile` write the bundle to a file of its own (`Filesystem::tempnam()` in `var/hand-backs`, made with mode `0700`), calls `HandBackChecks::check(HandBack)`, the HandBack module's contract for the check of [`intakt:hand-back:check`](hand-back.md) (implemented by `CheckHandBack`), and `HandBackFile` removes the file after the check, whatever its result, also when writing the bundle into it failed.
 
-   The `HandBack` names the project's mirror (`BuildCheckout::mirrorOf(<project>)`), because the check needs a bare repository whose `HEAD` names main and the clone's `HEAD` names the task's branch; `<branch>`; the file; a merge of main asked only when `BuildTaskRequest::$mergeMain` is set, which only a rework [asked to merge main first](build-rework.md#red-ci-behind-main) sets; and a `JobCredentials` with the token of the login the job signed in with (`BuildJobOutcome::$login`).
+   The `HandBack` names the project's mirror (`BuildCheckout::mirrorOf(<project>)`), because the check needs a bare repository whose `HEAD` names main and the clone's `HEAD` names the task's branch; `<branch>`; the file; a merge of main asked only when `BuildTaskRequest::$mergeMain` is set, which only a rework [asked to merge main first](build-rework.md#red-ci-behind-main) sets; and a `JobCredentials` with every secret of the login the job signed in with (`AccountLogin::secrets()` of `BuildJobOutcome::$login`: for Codex the login file and each token and key in it).
 
    So the login's value in a commit message is redacted, and in a file or file name it refuses the bundle. For a bundle it accepts, `HandBackChecks::refusalOfText()` reads the pull request text, and the login or a secret in it fails the step with `failed_checks`. The pre-push check gets the same login, because it checks the original bundle again.
 
@@ -171,7 +171,7 @@ A failed hand-back check or pre-push check records an [outcome cause](outcome-ca
 
 ## The account of a build start
 
-Issue #5181. `BuildTask::jobOf()` asks `AccountLogins::claudeCode()` for the login, for a first build and a rework alike. It answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
+Issue #5181. `BuildTask::jobOf()` asks `AccountLogins::claudeCode()`, or `codex()` for a `codex` tier, for the login, for a first build and a rework alike. Both answer through `Ai\Infrastructure\LoginPick`: the accounts of that provider ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
 
 The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stays behind the Ai module's contract; Build never calls it.
 
@@ -215,7 +215,7 @@ A run records one `build_job` row, with the last session's verdict and the usage
 
 A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
-A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
+A build continues on Claude Code accounts only, so its model never changes: a [Codex build](build-job.md#a-codex-build) hands back no conversation yet, so at a limit it cools its account down, pushes its commits and ends. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
 Tests: `BuildLoginOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
 

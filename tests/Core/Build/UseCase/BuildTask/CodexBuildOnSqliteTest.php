@@ -14,6 +14,7 @@ use Intakt\Core\Ai\Infrastructure\CodexLogins;
 use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
+use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
@@ -55,6 +56,7 @@ use Symfony\Component\Process\Process;
 // The whole command with SQLite, the real build script and the real login gateway, so a Codex login is followed from its kept file to the vendor and back through the checks.
 #[Group('persistence')]
 #[CoversClass(BuildTask::class)]
+#[CoversClass(BuildLogin::class)]
 #[CoversClass(RunBuildJob::class)]
 #[CoversClass(BuildCli::class)]
 #[CoversClass(HandBackFile::class)]

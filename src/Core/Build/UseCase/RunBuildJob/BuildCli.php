@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Ai\Contract\AccountLogin;
-use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\EgressLogin;
@@ -21,12 +20,6 @@ final readonly class BuildCli
         public ?EgressLogin $login,
         private Provider $provider,
     ) {
-    }
-
-    // Here too, because the login a job is given must be the one signedIn() accepts.
-    public static function loginFrom(AccountLogins $logins, Provider $provider): AccountLogin
-    {
-        return Provider::Codex === $provider ? $logins->codex() : $logins->claudeCode();
     }
 
     /**
