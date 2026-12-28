@@ -85,7 +85,9 @@ A `Bot` author whose pull request answer has no integer `user.id` (a numeric str
 
 Any failure is untrusted: an address that is no GitHub pull request (`ChangeNotFound`, before any request), a refused or unreachable read of the pull request, the permission or the activity (a `404` too), an answer without the author's login or type or without a `head.repo` key, a permission answer about another login, a malformed activity answer, a failed token mint, a refused installation check, a read the rate-limit pause refuses (`ForgeRateLimited`) and anything else thrown. Each logs one warning.
 
-A malformed activity answer is one that is not a list, or that holds an entry without a string `after` or `activity_type`, without an `actor` key, or with an `actor` that is neither null nor an object with an integer `id` (a bare number such as `207` too). So is one whose entry for the head names another account than the author without a string `actor.type` or a non-empty string `actor.login`; on any other entry a missing type or login changes nothing.
+A malformed activity answer is one that is not a list, or that holds an entry without a string `after` or `activity_type`, without an `actor` key, or with an `actor` that is neither null nor an object with an integer `id` (a bare number such as `207` too).
+
+The answer is malformed too when its push of the head names another account than the author without a string `actor.type` or a non-empty string `actor.login`; on any other entry a missing type or login changes nothing.
 
 The author trust's activity read goes through `TrustAnswers::ofInstallation()` and `GitHubCalls::asInstallation()` like its pull request read, so the rate-limit pause holds it, and it is an essential call the reserve never holds (see **Rate limits** and **Reserve for essential calls** below).
 
