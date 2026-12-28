@@ -70,6 +70,8 @@ Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-l
 
 The reviewers of a watched pull request read its title and description first, when its author has write access and its branch is in the project's own repository, then the instruction you set in the project's `watch` section.
 
+When Intakt leaves them out because it cannot confirm that trust, the pull request's card on the board says why, and so does that pass in the Full record.
+
 Edit the title or description later, and Intakt reviews that version again. The open P2 list Intakt writes there is no edit, even from that version's earlier review.
 
 A GitHub App's pull request counts the same way when GitHub shows that the App itself pushed to its branch, and that it, another App or a person who has write access now pushed the latest commit.

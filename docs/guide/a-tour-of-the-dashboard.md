@@ -213,6 +213,8 @@ Each change under review is one card: **In review** while its latest round runs,
 
 Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
 
+Intakt leaves a pull request's title and description out of a review when it cannot confirm that they come from someone it trusts. The card then says why in one sentence, and so does that review pass in the full record.
+
 Each round of a demo project, a recording played back rather than a real review (the [demo walkthrough](demo-walkthrough.md) shows how to play one), is marked on its own, because one change can have a real round and then a replayed one.
 
 A card carries a **Replay** label when the round it shows (its latest) is a replay, and on the review page each replayed round carries the label beside its heading: those verdicts were never given on the change, and Intakt never counts them as one. Only when every round of a review is a replay does the review page also say so under its title.
