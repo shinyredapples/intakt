@@ -137,7 +137,7 @@ Only one process builds an image: the others wait on the lock `intakt-image-<ima
 
 `UseCase/PrepareReviewProxy/ReviewProxyCheck` asks only for a project with a reviewer whose tier maps to `claude_code` or `codex` on an install with an engine (`CliCallSites`).
 
-When that provider is disabled, only a tier with an enabled `claude_code` or `codex` substitute counts. A tier on an API provider that can reach such a provider only through a substitute is not asked about. A `codex` tier whose accounts all lack a login still counts, although an API substitute answers it, so its reviews wait for the image too. An engine that does not answer, or sources that cannot be read, refuse too, with the reason and no command.
+When that provider is disabled, only a tier with an enabled `claude_code` or `codex` substitute counts. A tier on an API provider that can reach such a provider only through a substitute is not asked about. A `codex` tier whose accounts all lack a login still counts, although an API substitute answers it. An engine that does not answer, or sources that cannot be read, refuse too, with the reason and no command.
 
 Five places ask: `RunReviewRoundHandler` before it stores a round, the watcher's `RoundStarts` before it reads the pull request (the head stays due), `ReviewProxyWait` before an unfinished reviewer is taken (queued again after 60 seconds, no attempt counted), the escalation's re-review (`ReReviewHeldBack`), and `RunCatchUpHandler` before a catch-up review (it stays due). The board shows `ReviewProxy::problem()`, which queues nothing ([Dashboard](dashboard.md)). Tests: `ReviewProxyCheckTest`, `ReviewProxyAdmissionTest`, `RoundStartsTest`, `RunCatchUpHandlerTest`.
 
