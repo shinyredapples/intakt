@@ -49,7 +49,7 @@ final readonly class DueCatchUps
 
         $histories = [];
         foreach (array_filter($due) as $catchUp => $landed) {
-            $histories[] = new CatchUpHistory($landed, $runs[$catchUp] ?? [], array_values(array_filter($answered[$catchUp] ?? [])));
+            $histories[] = new CatchUpHistory($landed, $runs[$catchUp] ?? [], array_values(array_filter($answered[$catchUp] ?? [], is_string(...))));
         }
 
         usort($histories, static fn (CatchUpHistory $one, CatchUpHistory $other): int => [$other->due->sensitive, $one->due->landedAt] <=> [$one->due->sensitive, $other->due->landedAt]);

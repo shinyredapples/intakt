@@ -26,7 +26,7 @@ final readonly class CatchUpHistory
     public function __construct(
         public CatchUpDue $due,
         private array $runs,
-        // The failed runs the Maintainer asked for another run after.
+        // Named by the failed run each request answers, because a request must not count for a later failure.
         private array $answeredRuns,
     ) {
     }

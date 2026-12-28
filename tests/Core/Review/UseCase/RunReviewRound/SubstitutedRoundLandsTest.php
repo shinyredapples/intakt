@@ -517,7 +517,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
         $runs = $this->catchUpRuns();
         self::assertSame([[$round, $decision], [$round, $decision], [$round, $decision]], array_map(static fn (array $run): array => [$run[0], $run[1]], $runs));
-        self::assertCount(3, array_unique(array_column($this->payloads(LedgerEventKind::CatchUpEnded), 'run')));
+        self::assertCount(3, array_unique(array_column($this->payloads(LedgerEventKind::CatchUpEnded), 'run'), SORT_REGULAR));
         self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended', 'catch_up_ended', 'catch_up_run_requested', 'catch_up_ended'], $this->catchUpHistory());
         self::assertSame(['The catch-up review of merged pull request #7 of '.MergeScenario::PROJECT.' by role-1 failed three times and is given up; the merge stands: '.self::PULL], array_column($this->phone->pushed, 'message'));
         self::assertSame([['project' => MergeScenario::PROJECT, 'item' => '#7', 'kind' => 'owner', 'notifier' => 'scripted']], $this->payloads(LedgerEventKind::NoticeDelivered));
@@ -757,7 +757,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private function maintainersCatchUps(?string $failedRun = null): CommandTester
     {
         $tester = new CommandTester(new Application(self::$kernel ?? self::fail('The kernel is booted in setUp().'))->find('intakt:maintainer:catch-ups'));
-        $tester->execute(array_filter(['run' => $failedRun]));
+        $tester->execute(null === $failedRun ? [] : ['run' => $failedRun]);
 
         return $tester;
     }

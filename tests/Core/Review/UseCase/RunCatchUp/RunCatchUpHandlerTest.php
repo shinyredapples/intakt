@@ -372,7 +372,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         $this->worker()();
         $this->worker()();
 
-        self::assertCount(3, array_unique(array_column($this->results(), 'run')));
+        self::assertCount(3, array_unique(array_column($this->results(), 'run'), SORT_REGULAR));
         self::assertSame(array_fill(0, 3, [$decision, $reason]), array_map(static fn (array $row): array => [$row['decision'] ?? null, $row['reason'] ?? null], $this->results()));
         self::assertSame([], $this->handOvers()->handedOver());
         self::assertFalse($this->handOvers()->requestRunAfter($this->lastRun()));

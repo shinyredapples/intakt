@@ -16,7 +16,7 @@ final readonly class FailedCatchUp
         public string $role,
         // Names the hand-over, because two reviewers can owe a catch-up of one pull request and each hand-over ends with its next run.
         public string $failedRun,
-        // In Intakt's own words, never the reviewer's; null when the reviewer said it was blocked and named no reason.
+        // Null when the reviewer said it was blocked, because Intakt then has no words of its own for the failure and never shows the reviewer's.
         public ?string $reason,
     ) {
     }
