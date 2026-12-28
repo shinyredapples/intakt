@@ -31,11 +31,11 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
+use Intakt\Plugin\Forge\Contract\HeadChecks;
+use Intakt\Plugin\Forge\Contract\HeadConflicts;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewComment;
 use Intakt\Plugin\Language\Contract\DependencyDecision;
-use Intakt\Plugin\Forge\Contract\HeadChecks;
-use Intakt\Plugin\Forge\Contract\HeadConflicts;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
@@ -74,7 +74,7 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
     }
 
     // A head that shows no decision, so these tests see the request at the end alone.
-    public function of(string $project, string $head): ?HeadDecisionContent
+    public function of(string $project, string $head): HeadDecisionContent
     {
         return new HeadDecisionContent(new ProtectedDiff(new Paths(), 'none'), DependencyDecision::of([], [], 'none'));
     }

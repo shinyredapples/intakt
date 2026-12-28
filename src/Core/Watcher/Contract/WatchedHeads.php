@@ -108,7 +108,7 @@ final readonly class WatchedHeads
         return $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->askState() ?? $this->carriedStateOf($listed);
     }
 
-    // True once nothing is left to ask: the head was read, and the owner decided it or every decision it shows has its question.
+    // Because a settled head needs no second reading: it was read, and the owner decided it or every decision it shows has its question.
     public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
     {
         $decisions = $this->decisionLinesOf($listed);
@@ -118,7 +118,7 @@ final readonly class WatchedHeads
             [] === $shown
             || $decisions->areAllAsked($shown)
             || $this->ownerDecisionOn($listed) instanceof OwnerHeadDecision
-            || null !== $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask()
+            || $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask() instanceof ProtectedAsk
         );
     }
 

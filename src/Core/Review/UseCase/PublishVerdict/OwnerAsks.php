@@ -163,7 +163,7 @@ final readonly class OwnerAsks
         $state = $this->heads->protectedAskStateAt($round->project(), $round->change(), $head->hash);
 
         return match (true) {
-            // A request at the end named this head, and its answer is shown by the label.
+            // Only a request at the end names a round, because a question about a decision judges none.
             null !== $ask?->round => OwnerAskStep::Asked,
             ProtectedAskState::Approved === $state, ProtectedAskState::SentBack === $state => OwnerAskStep::Answered,
             $ask instanceof ProtectedAsk => OwnerAskStep::Asked,

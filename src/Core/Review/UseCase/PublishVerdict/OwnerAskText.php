@@ -41,7 +41,9 @@ final readonly class OwnerAskText
             $lines = [...$lines, '', self::UNREADABLE];
         }
 
-        return $this->listing($head, $lines, self::LISTED, array_map($this->pathLineOf(...), [...$changes->paths]));
+        $paths = array_map($this->pathLineOf(...), [...$changes->paths]);
+
+        return $this->listing($head, [] === $paths ? $lines : [...$lines, '', self::LISTED], $paths);
     }
 
     // Apart from the request at the end, because a question names one decision and carries to later heads.
@@ -50,26 +52,28 @@ final readonly class OwnerAskText
         $isDependency = OutcomeCause::DependencyChange === $decision->cause;
         $lines = [sprintf(self::HEADING, $head->hash), '', $isDependency ? self::DEPENDENCY : self::PROTECTED, '', self::EARLY];
 
-        return $this->listing(
-            $head,
-            $lines,
-            $isDependency ? self::FOUND : self::LISTED,
-            $isDependency ? array_map($this->findingLineOf(...), $decision->findings) : array_map($this->pathLineOf(...), [...$decision->paths]),
-        );
+        $entries = $isDependency ? array_map($this->findingLineOf(...), $decision->findings) : array_map($this->pathLineOf(...), [...$decision->paths]);
+
+        return $this->listing($head, [...$lines, '', $isDependency ? self::FOUND : self::LISTED], $entries);
+    }
+
+    private function pathLineOf(string $path): string
+    {
+        return '- '.$this->spelled($path);
     }
 
     /**
      * @param list<string> $lines
      * @param list<string> $entries
      */
-    private function listing(CommitId $head, array $lines, string $title, array $entries): CommentBodies
+    private function listing(CommitId $head, array $lines, array $entries): CommentBodies
     {
         if ([] === $entries) {
             return new CommentBodies(implode("\n", $lines));
         }
 
         $parts = [];
-        $part = implode("\n", [...$lines, '', $title]);
+        $part = implode("\n", $lines);
         $listed = 0;
         foreach ($entries as $line) {
             // A part ends only after an entry, so no part is posted that lists none.
@@ -84,11 +88,6 @@ final readonly class OwnerAskText
         }
 
         return new CommentBodies(...[...$parts, $part]);
-    }
-
-    private function pathLineOf(string $path): string
-    {
-        return '- '.$this->spelled($path);
     }
 
     // Only up to the first colon of the reason, because what follows it is a tool's own message, which may name folders of the machine Intakt runs on.

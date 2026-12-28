@@ -376,6 +376,11 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         ];
     }
 
+    private static function lockFrom(string $artifact): string
+    {
+        return json_encode(['packages' => [['name' => 'acme/tool', 'version' => '1.0.0', 'dist' => ['type' => 'zip', 'url' => $artifact]]], 'packages-dev' => []], JSON_THROW_ON_ERROR);
+    }
+
     private function push(string $path, string $content): void
     {
         $this->head = $this->scenario->commitOn('intakt/task', $path, $content);
@@ -386,11 +391,6 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     private function answerAtTheHead(): ?ProtectedAskState
     {
         return new WatchedHeads($this->fixture->ledger())->protectedAskStateAt('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
-    }
-
-    private static function lockFrom(string $artifact): string
-    {
-        return json_encode(['packages' => [['name' => 'acme/tool', 'version' => '1.0.0', 'dist' => ['type' => 'zip', 'url' => $artifact]]], 'packages-dev' => []], JSON_THROW_ON_ERROR);
     }
 
     private function openPullOf(string $path, string $content = "changed\n"): void

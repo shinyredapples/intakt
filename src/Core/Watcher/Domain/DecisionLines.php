@@ -19,7 +19,7 @@ final readonly class DecisionLines
     ) {
     }
 
-    // Null while the head was never read; the newest reading counts.
+    // Null while the head was never read, because that differs from a head that shows nothing; the newest reading counts.
     /**
      * @return ?list<string>
      */

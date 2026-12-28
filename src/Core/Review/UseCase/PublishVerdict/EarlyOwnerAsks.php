@@ -134,7 +134,17 @@ final readonly class EarlyOwnerAsks implements EarlyOwnerAskRecovery
         // Encoded as a list, so no project or change name can end where another begins.
         $token = new ReviewToken('ask-'.hash('sha256', json_encode([$listed->project, strtolower(ChangeAddress::canonical($listed->change)), $decision->identity], JSON_THROW_ON_ERROR)));
         // No status and no review comment, because it judges no head; only while the head is current, because it names that head as the one to answer on.
-        $question = new PublishedVerdict($head, HeadStatus::Pending, 'Waiting for the owner.', null, $token, $this->text->question($head, $decision), statusPublication: StatusPublication::Never, headCondition: HeadCondition::MustBeCurrent, askedDecision: $decision->identity);
+        $question = new PublishedVerdict(
+            $head,
+            HeadStatus::Pending,
+            'Waiting for the owner.',
+            null,
+            $token,
+            $this->text->question($head, $decision),
+            statusPublication: StatusPublication::Never,
+            headCondition: HeadCondition::MustBeCurrent,
+            askedDecision: $decision->identity,
+        );
 
         if (!$this->forge->publishVerdict($listed->project, new ChangeId($listed->change), $question)) {
             return;

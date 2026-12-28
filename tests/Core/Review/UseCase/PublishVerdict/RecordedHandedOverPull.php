@@ -67,7 +67,7 @@ final class RecordedHandedOverPull
         };
     }
 
-    // As a push of the branch leaves the pull request: its head and the branch's record move on.
+    // Both move, because a push changes the pull request's head and the branch's record.
     public function pushed(string $head): void
     {
         $this->head = $head;

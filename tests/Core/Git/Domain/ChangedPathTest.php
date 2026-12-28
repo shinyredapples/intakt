@@ -27,7 +27,15 @@ final class ChangedPathTest extends TestCase
     {
         $raw = ':100644 100644 '.self::BLOB.' '.self::BLOB." M\0bin/check\0:000000 100755 ".self::NONE.' '.self::BLOB." A\0a b\nc\0";
 
-        self::assertEquals([new ChangedPath('bin/check', submodule: false, record: ':100644 100644 '.self::BLOB.' '.self::BLOB.' M'), new ChangedPath("a b\nc", submodule: false, record: ':000000 100755 '.self::NONE.' '.self::BLOB.' A')], ChangedPath::listFrom($raw));
+        self::assertEquals([new ChangedPath(
+            'bin/check',
+            submodule: false,
+            record: ':100644 100644 '.self::BLOB.' '.self::BLOB.' M',
+        ), new ChangedPath(
+            "a b\nc",
+            submodule: false,
+            record: ':000000 100755 '.self::NONE.' '.self::BLOB.' A',
+        )], ChangedPath::listFrom($raw));
     }
 
     #[DataProvider('submoduleModes')]
@@ -35,7 +43,11 @@ final class ChangedPathTest extends TestCase
     {
         $raw = ':'.$modes.' '.self::BLOB.' '.self::BLOB." T\0lib\0";
 
-        self::assertEquals([new ChangedPath('lib', submodule: true, record: ':'.$modes.' '.self::BLOB.' '.self::BLOB.' T')], ChangedPath::listFrom($raw));
+        self::assertEquals([new ChangedPath(
+            'lib',
+            submodule: true,
+            record: ':'.$modes.' '.self::BLOB.' '.self::BLOB.' T',
+        )], ChangedPath::listFrom($raw));
     }
 
     /**

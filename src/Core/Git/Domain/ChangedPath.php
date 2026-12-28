@@ -18,7 +18,7 @@ final readonly class ChangedPath
     public function __construct(
         public string $path,
         public bool $submodule,
-        // Git's own record of the change (modes, objects, status), which tells two changes of one path apart.
+        // Git's own record of the change (modes, objects, status), because the path alone does not tell two changes apart.
         public string $record,
     ) {
     }
