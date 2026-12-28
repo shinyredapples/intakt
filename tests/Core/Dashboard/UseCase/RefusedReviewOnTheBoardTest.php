@@ -61,7 +61,11 @@ final class RefusedReviewOnTheBoardTest extends WebTestCase
         $this->browser = self::createClient(server: ['HTTP_HOST' => 'localhost:7780']);
         $this->proxy = new MismatchedReviewProxy();
         $check = $this->proxy->check();
-        $this->fixture = new RoundFixture(self::getContainer(), engine: new ContainerEngine('docker'), proxy: $check);
+        $this->fixture = new RoundFixture(
+            self::getContainer(),
+            engine: new ContainerEngine('docker'),
+            proxy: $check,
+        );
         self::getContainer()->set(ReviewProxy::class, $check);
         // Recorded answers, because the board reads the server status on every load and no test may reach a live admin API.
         self::getContainer()->set(ServerStatus::class, new RecordedAdminApi()->status());
@@ -86,6 +90,6 @@ final class RefusedReviewOnTheBoardTest extends WebTestCase
         $page = $this->browser->request('GET', '/?board=1');
         self::assertResponseIsSuccessful();
 
-        return array_values($page->filter('.banner.broken button[data-copy]')->each(static fn (Crawler $button): ?string => $button->attr('data-copy')));
+        return $page->filter('.banner.broken button[data-copy]')->each(static fn (Crawler $button): ?string => $button->attr('data-copy'));
     }
 }
