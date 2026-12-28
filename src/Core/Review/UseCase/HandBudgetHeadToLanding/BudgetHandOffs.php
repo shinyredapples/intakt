@@ -21,6 +21,9 @@ final readonly class BudgetHandOffs
     // Short of WAITED_FOR, so no head is queued around the moment its review starts to send it back.
     private const string HANDED_OVER_WITHIN = '+55 minutes';
 
+    // Counted from the judging alone, because every new change of the pull request restarts WAITED_FOR.
+    private const string READ_WITHIN = '+3 hours';
+
     public function __construct(
         private Ledger $ledger,
         private RoundLedger $rows,
@@ -46,6 +49,12 @@ final readonly class BudgetHandOffs
     public function isOverdue(DateTimeImmutable $since): bool
     {
         return $since->modify(self::WAITED_FOR) <= $this->clock->now();
+    }
+
+    // The hour counts from the newest change if that is later than the judging, because one listed a moment ago is read by one of the next passes.
+    public function isUnreadTooLong(DateTimeImmutable $decidedAt, DateTimeImmutable $changedAt): bool
+    {
+        return $this->isOverdue(max($decidedAt, $changedAt)) || $decidedAt->modify(self::READ_WITHIN) <= $this->clock->now();
     }
 
     public function isPastItsDeadline(ReviewRound $round): bool

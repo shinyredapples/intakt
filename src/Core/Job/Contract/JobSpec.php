@@ -24,6 +24,8 @@ final readonly class JobSpec
         public ?JobKeptFolder $kept = null,
         // Never handed to the job, which gets its login as an input or, for a build, only the use of it through its proxy; the runner needs the value to keep it out of the ledger.
         public ?HeldLogin $heldLogin = null,
+        // Named by the caller, because only it knows which output file its result can do without; the runner leaves that file out rather than refuse an output that fits only without it.
+        public ?string $optionalOutput = null,
     ) {
     }
 }

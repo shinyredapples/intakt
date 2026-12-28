@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Core\Watcher\UseCase\FindChangedPullRequests;
 
 use Closure;
+use DateTimeImmutable;
 use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Watcher\Contract\ListingInProgress;
@@ -103,10 +104,31 @@ final readonly class SeenListings
         // One transaction, because another worker that saw the new head before its moment was cleared could store a first green read that the clearing then erases, and a failure in between would leave the old head's moment on the new one.
         $this->entities->getConnection()->transactional(function () use ($project, $moved): void {
             $this->entities->flush();
-            $this->forgetGreenMoments($project, $moved);
+            $this->forgetMomentsOfTheOldHeads($project, $moved);
         });
 
         return $closed;
+    }
+
+    // Every open pull request, also after an unchanged listing, because that one confirms each of them as it was seen.
+    /**
+     * @throws Exception
+     */
+    public function markListed(string $project, DateTimeImmutable $began): void
+    {
+        $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET listed_at = ? WHERE project = ?', [SeenChange::textOf($began), $project]);
+    }
+
+    // Only while the head and the update time read are the listed ones, because a decision belongs to one head and an older pass that ends last must not undo what a newer one read.
+    /**
+     * @throws Exception
+     */
+    public function markOwnerRead(string $project, OpenChange $read): void
+    {
+        $this->entities->getConnection()->executeStatement(
+            'UPDATE watcher_seen_change SET owner_read_updated_at = updated_at WHERE project = ? AND change_ref = ? AND head = ? AND updated_at = ?',
+            [$project, $read->id->value, $read->head->hash, SeenChange::textOf($read->updatedAt)],
+        );
     }
 
     /**
@@ -243,14 +265,14 @@ final readonly class SeenListings
         $stored->replace($validator);
     }
 
-    // A plain statement after the flush, because an observation of the old head may have landed since the row was read, and the flush writes no column that still reads as null.
+    // A plain statement after the flush, because an observation of the old head may have landed since the row was read, and the flush writes no column that still reads as null. The owner's read goes too, because a push can share the update time of the head before it.
     /**
      * @param list<OpenChange> $moved
      */
-    private function forgetGreenMoments(string $project, array $moved): void
+    private function forgetMomentsOfTheOldHeads(string $project, array $moved): void
     {
         foreach ($moved as $change) {
-            $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET green_since = NULL WHERE project = ? AND change_ref = ?', [$project, $change->id->value]);
+            $this->entities->getConnection()->executeStatement('UPDATE watcher_seen_change SET green_since = NULL, owner_read_updated_at = NULL WHERE project = ? AND change_ref = ?', [$project, $change->id->value]);
         }
     }
 }

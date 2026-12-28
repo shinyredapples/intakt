@@ -117,7 +117,7 @@ final class StartedRound
         return $this->needsReplacement() && !$this->queuedRecorded;
     }
 
-    // Also on a stale round, because the retry takes it as over too; no approval stands meanwhile, because a retry is refused while a published verdict does.
+    // Also on a stale round, because the retry takes it as over too; no approval of this round stands meanwhile, because a retry is refused while a published verdict does.
     public function waitsToBeRetried(): bool
     {
         return $this->retryRequested && $this->needsReplacement();

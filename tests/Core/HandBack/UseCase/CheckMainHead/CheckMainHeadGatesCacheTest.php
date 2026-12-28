@@ -38,6 +38,7 @@ use PHPUnit\Framework\TestCase;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Process\Process;
 use Throwable;
@@ -419,6 +420,116 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         $lock->release();
     }
 
+    public function testACheckOfAnotherCommitRemovesTheFolderAKilledCheckLeft(): void
+    {
+        $this->givenMainLocks();
+        $abandoned = $this->givenARunFolderOf(str_repeat('a', 40));
+
+        self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
+
+        self::assertDirectoryDoesNotExist($abandoned);
+        self::assertSame([], $this->warnings());
+    }
+
+    public function testACheckRemovesAKilledChecksFolderAndLeavesARunningOnesAlone(): void
+    {
+        $this->givenMainLocks();
+        $abandoned = $this->givenARunFolderOf(str_repeat('a', 40));
+        $running = $this->givenARunFolderOf(str_repeat('b', 40));
+        $lock = $this->givenARunningCheckOf(str_repeat('b', 40));
+
+        $this->whenMainIsChecked($this->passingRunner());
+
+        self::assertDirectoryDoesNotExist($abandoned);
+        self::assertStringEqualsFile($running.'/rector/cache', "half written\n");
+        self::assertSame([], $this->warnings());
+        $lock->release();
+    }
+
+    public function testAFolderLeftAloneWhileItsCheckRanGoesWithTheFirstCheckAfterItWasKilled(): void
+    {
+        $this->givenMainLocks();
+        $folder = $this->givenARunFolderOf(str_repeat('b', 40));
+        $lock = $this->givenARunningCheckOf(str_repeat('b', 40));
+        $this->whenMainIsChecked($this->passingRunner());
+        self::assertDirectoryExists($folder);
+
+        // As the kernel does when the worker dies, because a file lock ends with its process and the folder does not.
+        $lock->release();
+        $this->whenMainIsChecked($this->passingRunner());
+
+        self::assertDirectoryDoesNotExist($folder);
+    }
+
+    public function testACheckThatGetsNoGatesCacheRemovesTheFolderOfAKilledCheckToo(): void
+    {
+        $this->givenMainLocks();
+        $abandoned = $this->givenARunFolderOf(str_repeat('a', 40));
+
+        $this->whenMainIsChecked($this->passingRunner(), 'make check');
+
+        self::assertNull($this->ranCheck()->kept);
+        self::assertDirectoryDoesNotExist($abandoned);
+    }
+
+    public function testOnlyFoldersNamedAfterAWholeCommitAreRemoved(): void
+    {
+        $this->givenMainLocks();
+        $abandoned = $this->givenARunFolderOf(str_repeat('a', 64));
+        $others = array_map($this->givenARunFolderOf(...), ['lost+found', str_repeat('a', 39), str_repeat('a', 41), str_repeat('A', 40)]);
+
+        $this->whenMainIsChecked($this->passingRunner());
+
+        self::assertDirectoryDoesNotExist($abandoned);
+        foreach ($others as $other) {
+            self::assertDirectoryExists($other);
+        }
+    }
+
+    public function testAKilledChecksFolderThatCannotBeRemovedIsLoggedAndCostsNeitherTheOthersNorTheCheckItsCache(): void
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('Root reads a folder whatever its mode.');
+        }
+
+        $this->givenMainLocks();
+        $removable = [$this->givenARunFolderOf(str_repeat('a', 40)), $this->givenARunFolderOf(str_repeat('c', 40))];
+        mkdir($this->givenARunFolderOf(str_repeat('b', 40)).'/closed', 0o000);
+
+        self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
+
+        self::assertSame(['A check could not remove the gates cache folder of another commit.'], $this->warnings());
+        self::assertCount(1, $this->entries());
+        self::assertDirectoryDoesNotExist($removable[0]);
+        self::assertDirectoryDoesNotExist($removable[1]);
+        self::assertTrue(new CheckJobsFor($this->history->folder)->locks()->createLock('intakt-gates-cache-run-'.str_repeat('b', 40), ttl: null)->acquire());
+    }
+
+    public function testALockStoreThatIsDownKeepsTheFolderOfAnotherCommitAndIsLogged(): void
+    {
+        $this->givenMainLocks();
+        $folder = $this->givenARunFolderOf(str_repeat('a', 40));
+
+        self::assertSame(CheckVerdict::Passed, $this->verdictWithRunLocksOn(new FailingLockStore()));
+
+        self::assertDirectoryExists($folder);
+        self::assertSame(['A check could not remove the gates cache folder of another commit.', 'A check runs without a gates cache.'], $this->warnings());
+    }
+
+    public function testRunFoldersThatCannotBeListedLeaveTheVerdictAndAreLogged(): void
+    {
+        if (0 === posix_geteuid()) {
+            self::markTestSkipped('Root reads a folder whatever its mode.');
+        }
+
+        $this->givenMainLocks();
+        $this->givenARunFolderOf(str_repeat('a', 40));
+        new Filesystem()->chmod($this->history->folder.'/gates-cache-runs', 0o000);
+
+        self::assertSame(CheckVerdict::Passed, $this->whenMainIsChecked($this->passingRunner()));
+        self::assertContains('The gates cache folders of earlier checks could not be listed.', $this->warnings());
+    }
+
     public function testTheRunFolderIsGoneAndTheCommitUnlockedWhenTheRunnerThrows(): void
     {
         $main = $this->givenMainLocks();
@@ -494,6 +605,22 @@ final class CheckMainHeadGatesCacheTest extends TestCase
         $this->history->push('main');
 
         return $main;
+    }
+
+    private function givenARunFolderOf(string $commit): string
+    {
+        $folder = $this->history->folder.'/gates-cache-runs/'.$commit;
+        new Filesystem()->dumpFile($folder.'/rector/cache', "half written\n");
+
+        return $folder;
+    }
+
+    private function givenARunningCheckOf(string $commit): LockInterface
+    {
+        $lock = new CheckJobsFor($this->history->folder)->locks()->createLock('intakt-gates-cache-run-'.$commit, ttl: null);
+        self::assertTrue($lock->acquire());
+
+        return $lock;
     }
 
     /**

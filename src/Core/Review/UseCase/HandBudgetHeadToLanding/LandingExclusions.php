@@ -40,7 +40,7 @@ final readonly class LandingExclusions
             $round->hasStaleVerdicts() => BudgetHeadOutcome::VerdictsWithdrawn,
             !$listed instanceof ListedHead, $listed->head !== $round->headHash(), !$this->isTheNewestOfItsChange($round) => BudgetHeadOutcome::Replaced,
             OwnerDecisionKind::Changes === $this->heads->ownerDecisionOn($listed)?->kind => BudgetHeadOutcome::SentBackByTheOwner,
-            $this->hasAnOpenOwnerFinding($round) => BudgetHeadOutcome::OwnerFindingOpen,
+            $this->hasAnOpenOwnerFinding($round, $listed) => BudgetHeadOutcome::OwnerFindingOpen,
             $this->isWithTheMaintainer($round) => BudgetHeadOutcome::WithTheMaintainer,
             default => null,
         };
@@ -51,9 +51,13 @@ final readonly class LandingExclusions
         return true === array_first($this->rounds->ofEverySpelling($round->project(), $round->change()))?->id()->equals($round->id());
     }
 
-    // From the round's own act list too, because a verdict that is not published writes no line of its owner findings.
-    private function hasAnOpenOwnerFinding(ReviewRound $round): bool
+    // From the round's own act list too, because a verdict that is not published writes no line of its owner findings. That list knows no approval, so the owner's standing one is asked for first: it settles every owner finding of the head.
+    private function hasAnOpenOwnerFinding(ReviewRound $round, ListedHead $listed): bool
     {
+        if (OwnerDecisionKind::Approval === $this->heads->ownerDecisionOn($listed)?->kind) {
+            return false;
+        }
+
         return OwnerFindings::Open === $this->verdicts->publicationOf($round)->ownerFindings
             || null !== $this->heads->ownerFindingsOpenAt($round->project(), $round->change(), (string) $round->headHash());
     }

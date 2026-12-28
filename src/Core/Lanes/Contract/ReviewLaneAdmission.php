@@ -31,6 +31,18 @@ interface ReviewLaneAdmission
      */
     public function startWithCyclesLeft(AdmittedReviewHead $admitted, Closure $start): void;
 
+    // For an admitted head that waits only because main could not be booted: its entry stops holding the install-wide review cap, because no reviewer can move it, and keeps its finished mark and due time, so it keeps its place. Writes nothing once a push replaced the entry (also by the same commit pushed again) or a later look at it started, because that entry and that look decide for themselves. It lasts until endWaitForMain(), a later look that does not admit the head, a push or a round start. Only an object admit() returned is accepted.
+    /**
+     * @throws Exception
+     */
+    public function startWaitForMain(AdmittedReviewHead $admitted): void;
+
+    // For an admitted head whose boot ended in any other way, so a wait that is over never keeps a head out of the review cap; guarded like startWaitForMain(). A head admit() looked at and left out needs no call, because admit() ends its wait.
+    /**
+     * @throws Exception
+     */
+    public function endWaitForMain(AdmittedReviewHead $admitted): void;
+
     // True only while the entry of exactly this commit is handed over, because admit() never admits it then and a caller that reads its CI for a round would read it in vain until a push, a close or the Maintainer's return.
     /**
      * @throws Exception

@@ -6,7 +6,7 @@ namespace Intakt\Tests\Application;
 
 use Doctrine\DBAL\ArrayParameterType;
 use Doctrine\DBAL\Connection;
-use Doctrine\DBAL\Platforms\AbstractMySQLPlatform;
+use Doctrine\DBAL\Platforms\PostgreSQLPlatform;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
 use Doctrine\ORM\Tools\SchemaTool;
@@ -29,45 +29,34 @@ final class EmptyDatabase
         self::dropUnmappedTables($connection);
     }
 
-    // Recreating the schema per test costs a synced transaction per DDL statement on SQLite and took half the time of a MySQL run; PostgreSQL keeps the rebuild.
+    // Kept between tests, because recreating the schema costs a synced transaction per DDL statement on SQLite and took half the time of a MySQL run and more than a quarter of a PostgreSQL run.
     public static function rowsIn(ContainerInterface $container): void
     {
         $manager = $container->get('doctrine')->getManager();
         assert($manager instanceof EntityManagerInterface);
         $manager->clear();
-        $metadata = $manager->getMetadataFactory()->getAllMetadata();
         $connection = $container->get('doctrine.dbal.default_connection');
-        $platform = $connection->getDatabasePlatform();
-        if ($platform instanceof AbstractMySQLPlatform) {
-            self::rowsInMysql($container, $manager);
+        if (!$connection->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::rowsOnAServer($container, $manager);
 
             return;
         }
 
-        $sqlite = $platform instanceof SQLitePlatform;
-        $stored = $sqlite ? $connection->fetchOne('PRAGMA user_version') : null;
+        $metadata = $manager->getMetadataFactory()->getAllMetadata();
+        $stored = $connection->fetchOne('PRAGMA user_version');
         $tool = new SchemaTool($manager);
-        $mapping = $sqlite ? $tool->getCreateSchemaSql($metadata) : [];
+        $mapping = $tool->getCreateSchemaSql($metadata);
 
         // Comparing the schema with the mapping costs about as much as rebuilding it, so the file header keeps a fingerprint of the mapping's create statements and of the definitions the tool wrote: a changed mapping and a test that altered the schema both force a rebuild.
         if (!is_numeric($stored) || self::fingerprint($mapping, $connection) !== (int) $stored) {
-            $rebuild = static function () use ($container, $tool, $metadata): void {
-                self::in($container);
-                $tool->createSchema($metadata);
-            };
-            if ($sqlite) {
-                $rebuild();
-                $connection->executeStatement(sprintf('PRAGMA user_version = %d', self::fingerprint($mapping, $connection)));
-
-                return;
-            }
-
-            // Measured, because PostgreSQL, the only engine that reaches this line, still rebuilds for every test.
-            SchemaRebuildTime::ofThisRun()->measure($rebuild);
+            self::in($container);
+            $tool->createSchema($metadata);
+            $connection->executeStatement(sprintf('PRAGMA user_version = %d', self::fingerprint($mapping, $connection)));
 
             return;
         }
 
+        $platform = $connection->getDatabasePlatform();
         // A migration test leaves the append-only triggers of the ledger behind; a schema the tool creates has none, so they go to make this reset equal to one; temp-schema objects stay because they end with their connection.
         foreach (self::names($connection, 'trigger') as $trigger) {
             $connection->executeStatement(sprintf('DROP TRIGGER %s', $platform->quoteSingleIdentifier($trigger)));
@@ -77,12 +66,15 @@ final class EmptyDatabase
         self::dropUnmappedTables($connection);
     }
 
-    private static function rowsInMysql(ContainerInterface $container, EntityManagerInterface $manager): void
+    public static function keptSchema(Connection $connection): KeptSchema
     {
-        $metadata = $manager->getMetadataFactory()->getAllMetadata();
-        $tool = new SchemaTool($manager);
+        return $connection->getDatabasePlatform() instanceof PostgreSQLPlatform ? new KeptPostgresqlSchema($connection) : new KeptMysqlSchema($connection);
+    }
+
+    private static function rowsOnAServer(ContainerInterface $container, EntityManagerInterface $manager): void
+    {
         $connection = $manager->getConnection();
-        $schema = new KeptMysqlSchema($connection, $tool->getCreateSchemaSql($metadata));
+        $schema = self::keptSchema($connection);
         $definitions = $schema->definitions();
         if ($schema->isTheOneLastBuilt($definitions)) {
             $schema->emptyTables($definitions);
@@ -91,9 +83,9 @@ final class EmptyDatabase
             return;
         }
 
-        SchemaRebuildTime::ofThisRun()->measure(static function () use ($container, $tool, $metadata): void {
+        SchemaRebuildTime::ofThisRun()->measure(static function () use ($container, $manager): void {
             self::in($container);
-            $tool->createSchema($metadata);
+            new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
         });
         $schema->remember();
     }

@@ -193,29 +193,59 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handReadyHead()` with the address the forge lists. Landing then makes every check it makes of an approved head.
+A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handListedHead()` with the pull request as `ListedHeads::lastReadOf()` gives it: the address the forge lists, the head and the update time. Landing then makes every check it makes of an approved head.
 
 It leaves a head out when:
 
 - the project is reviewer-for-loop, or the round's verdicts were withdrawn;
 - the listing holds another head or none, or a newer round exists;
-- an owner P1 or P2 is open, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
+- an owner P1 or P2 is open and no approval of the owner stands on the head, the owner sent the head back ([Owner approvals](#owner-approvals)), or the change is with the Maintainer;
 - an escalation still has no outcome an hour after the judging;
-- the message is handled 55 minutes or more after the publication, because the send-back may be about to start.
+- the message is handled 55 minutes or more after the publication, because the send-back may be about to start;
+- nothing was published, and the owner's decision on the newest listed change is still unread (asked last, so any other reason is the one recorded). The limit is an hour after the judging and after that change, and at the latest three hours after the judging, however often the pull request changes.
 
-Landing refuses a pull request edited after the hand-over, and a published verdict's comment and label are edits. So where verdicts are published, the handler waits until one minute after the publication, coming back every minute (`HandOffNotDue`). When nothing is published an hour after the judging, it stops waiting for a publication. A verdict published shortly before that hour, or later, still gets its full minute.
+Owner findings come from two places: the head's `owner_findings_published` line and the round's own act list, because a verdict that is not published writes no line. A standing approval settles both, so `LandingExclusions` reads it first. An approval the forge voided settles neither, and no approval lifts another exclusion.
+
+The head is ready as of the watcher's last read of the pull request, not as of the hand-over (#6113), so landing refuses every change that read did not see ([The landing step](merge.md#the-landing-step)). `Watcher\Contract\LastRead` holds that read. The message comes back every minute (`HandOffNotDue`) until the read is far enough:
+
+- **The verdict is in it.** A published verdict's comment and label are changes too. So where verdicts are published, the watcher's listing must begin a minute or more after the publication (`LastRead::beganAtOrAfter()`). When nothing is published an hour after the judging, the handler stops waiting for a publication. A later one counts as an edit.
+- **The owner's decision is in it.** A listing shows that something changed, not what. So the status pass must have read the owner's decision at exactly the listed update time (`LastRead::coversTheOwnersDecision()`), in a read that began two minutes or more after it: a send-back can share the listed second. One it finds leaves the head out.
+
+An edit of the text that this read did see does not stop the landing. The watcher stores both times with its [listing](forge-contract.md#what-the-watcher-last-read).
 
 One `budget_head_settled` ledger line per round records `handed_to_landing` or why the head was left out, so a repeated delivery does nothing, also after landing refused the head. A queue that refuses the hand-over writes no line, and Messenger retries the message.
+
+Each wait raises Messenger's own retry count, so failures have one of their own. `RetryFailedHandOff`, a `command.bus` middleware, counts them in a `FailedHandOffs` stamp and asks `CountedRetries` for the `async` transport's next delay ([Review rounds](review-rounds.md)). However long a hand-over waited, a failure (a refusal of the landing queue, a database lock) gets all of `max_retries`; then the message is parked in `failed` with its own cause.
+
+`HandOffRetried` carries that count too, and `KeepFailedHandOffsForRetry` puts it back on the message, because a parallel worker process (`--concurrency`) loses the stamp. Tests: `HandOffRetryInParallelWorkerTest` and `RetryFailedHandOffTest`.
 
 `StoredChangeRequests::areAskedOn()` answers no for a `merge` head in two cases: its hand-off has no line yet, for at most an hour after the publication, or landing has it, waiting or holding the slot. It reads the `budget` of the head's newest published round and the project's board (`Merge\Contract\LandingBoards`, [Merge](merge.md)). The pull request matches by `ChangeAddress::sameChange()`, the commit exactly.
 
 A head left out, or one that leaves the queue while its pull request stays open (refused, released, past the wait ceiling), is sent back as before. A rejected head without the `merge` outcome is sent back also while landing has it. Tests: `HandBudgetHeadToLandingTest` and `BudgetHeadInLandingTest`, on SQLite.
 
-Once such a head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
+**A later round on a queued head** (#6156). The newest judgment of a commit decides, also before its verdict is published. `Infrastructure\StoredHeadJudgments` implements `Contract\HeadJudgments::mergeWithdrawnAt()`. It takes the judged rounds of exactly that commit, newest first, in every spelling of the change, and returns the time of the newest `judge_done` row when that judgment:
+
+- is a `hand_over`, whoever handed the head to landing;
+- has any other outcome than `merge` (also an approval or a blocked round), and an earlier round of the commit had `merge`, or its judgment is lost or cannot be read;
+- cannot be decoded, because it may be the `hand_over`.
+
+When no `judge_done` row names the newest judged round (the row is lost, is not valid JSON or has no readable `round`), the judgment counts as made at the moment of asking. So it refuses the head also after a person hands it over again, until a later round of the commit can be read.
+
+A round whose recorded identity cannot be read is passed over, because it cannot show which commit it judged.
+
+Landing then [refuses the head](merge.md#a-head-a-newer-judgment-no-longer-merges) as `review_changed`. Tests: `NewerJudgmentTest`.
+
+Once a `merge` head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
 
 The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
 
 A rate limit brings the filing back at the reset, and a failed call every minute for an hour after the landing; then it reaches the failure transport. Tests: `FileBudgetFollowUpTest`.
+
+The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and picks their landings from `Merge\Contract\CompletedLandings::in()`: the project's `landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw. A landing is listed when the latest judged round of that commit is one of those rounds, as the follow-up filing reads it.
+
+The list has no limit, because the owner sees every such merge. So each project's landings, merges of main and judged rounds are read once, however many merges it has. `LatestJudgedRounds::idsAt()` picks the latest rounds from columns, in the order of `ReviewRounds::latestJudgedAt()`, and loads no diff (`LatestDecidedRoundTest`).
+
+The listing does not wait for the follow-up task, and it writes nothing. Tests: `BudgetMergesPageTest`.
 
 Tests: `ReviewedHeadBudgetTest` covers both boundaries (3 and 5), a tagged deferred P3 (a rejected or unmarked one does not extend), the `security` kind, a tag and evidence on two different P1s, and blank probe output or file.
 
@@ -445,6 +475,8 @@ A reviewer's later review of a change is shown only the delta from the head it l
 - any git call fails, a lost commit included, or the round's identity cannot be read.
 
 `ReReviewScope::of()` also keeps the whole diff when the lane's part of the delta is empty, because an approval must cite a changed line, or not shorter than the whole diff. The Technical writer's docs part is cut from the delta the same way as from the whole diff.
+
+The options git writes the delta with are `Plugin/Forge/Contract/GitDiffFormat::PATCH`, the ones the local forge writes the whole diff with and a [catch-up review](review-rounds.md) reads the landed change with, so a reviewer reads one form.
 
 A delta shorter than the whole diff stays scoped, even when it is close in size. The delta has no size limit of its own: `ReviewerPrompt` cuts whichever diff the reviewer is shown with the same `PromptCut`.
 
@@ -1151,7 +1183,7 @@ One transaction stores the reason on the lane entry, clears its finished mark an
 
 It runs only while the head is still the pending one, so a pull request closed or moved to a newer head during the boot gets no hand-back of the old head. `intakt:lanes:handed-over` lists the head, its full commit and the reason ([Lanes](lanes.md#the-review-lanes-queue)). A push replaces the head, and `intakt:review:retry` [boots the same head again](boot-step.md#a-boot-someone-asks-for).
 
-Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a refused package download up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
+Two failures of a green head are retried first: a boot without an answer within 30 seconds and with an empty server log once (issue #5401), and an install that ended on a [refused package download](boot-step.md#a-refused-download), one that was cut off included, up to three times (issue #5968). Such a head is withdrawn at once, but boots again after its wait, once a review slot is free.
 
 Only a boot that passes lets a fresh round start. When no retry is left, or a retry ends in anything else, the head is handed back with the reason before the last retry and what that retry said ([The boot retries](boot-step.md#the-boot-retries)).
 
@@ -1177,13 +1209,15 @@ A red-CI send-back counts toward the review cycle limit only when the head held 
 
 ## Retrying a head
 
-`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::publicationAt()`, which reads from the database on every call. It selects each round's change address, recorded identity and publication as columns, never its diff.
+`Review/Contract/ReviewRetries::verdictAt(project, change, head)` answers a `HeadVerdict` for one exact head. `Infrastructure/StoredReviewRetries` asks `ReviewRounds::verdictAt()`, which reads from the database on every call. It selects each round's change address, recorded identity, stale mark and publication as columns, never its diff.
 
 The first published round of exactly that head decides, in the order of `ofEverySpelling()`: every spelling of the address, newest first. So a later round of another head or an unpublished round of the same head hides nothing. The identities of older rounds are not decoded once it is found. A recorded identity without its five parts matches no head. With no such round the head is unpublished; otherwise the round's kept status is the status.
 
 `HeadVerdict::allowsRetry()` is true only for an unpublished head or the status `error`. A publication without a kept status (before migration `Version20261212110000`, or written again by the release before) counts as published and is refused, because it may have been an approval.
 
-The watcher's `intakt:review:retry` asks this before it marks the head's round, and `StartedRounds` asks again inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
+`HeadVerdict::leavesAnAskedRetryOpen()` is also true when the deciding round's verdicts were withdrawn (`verdicts_stale`). It serves a retry asked before that withdrawal (issue #6132). The mark alone decides, whatever withdrew the round and whether or not the withdrawal's `failure` is published yet: the mark is never taken back, and the round publishes nothing but the withdrawal after it. A verdict a later round publishes is not withdrawn, so it ends the ask.
+
+The watcher's `intakt:review:retry` asks `allowsRetry()` before it marks the head's round. `StartedRounds` asks `leavesAnAskedRetryOpen()` inside the start, which for an admitted head runs while the change's publications are held ([Retrying a review](forge-contract.md#retrying-a-review)). The command asks it too: before its tick for a request already on the row, and after the tick to say that a verdict stopped the round. Tests: `tests/Core/Review/Infrastructure/StoredReviewRetriesTest.php` (`persistence` group), including that the read selects no stored diff.
 
 ## A closed pull request
 
