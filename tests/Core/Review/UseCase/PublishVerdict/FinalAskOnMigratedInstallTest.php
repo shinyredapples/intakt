@@ -214,10 +214,13 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->reviewed(new VerdictPerRole());
 
         $this->passAt('+0 minutes');
+        $conflicting = [$this->shown(), $this->statuses()];
+        $this->pull->mergeable = true;
+        $this->passAt('+5 minutes');
         $this->passAt('+7 days');
 
-        self::assertSame([0, []], $this->shown());
-        self::assertSame(['success'], array_map(static fn (array $status): string => $status['state'], $this->pull->statuses));
+        $approvedAtOnce = [[0, []], ['success: Intakt approves this head.']];
+        self::assertSame([$approvedAtOnce, $approvedAtOnce], [$conflicting, [$this->shown(), $this->statuses()]]);
     }
 
     /**
