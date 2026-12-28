@@ -12,7 +12,7 @@ Four groups produce causes:
 
 1. **Build steps** (built).
 2. **The rework run limit** (built): the review cycles cause, with `task_needs_person`, then the hand-over of the task ([Hand-overs](hand-overs.md)). A rework refused with `review_budget_reached` (#4610) hands the task over with the review budget cause instead, and one refused with `past_split_tier` with the split tier cause; their `rework_refused` rows record none.
-3. **The owner ask** (built): the protected paths cause, or the dependency bot cause for a bot's head without protected paths, with `owner_asked`.
+3. **The owner ask** (built): the protected paths or the dependency change cause, or the dependency bot cause for a bot's head without protected paths, with `owner_asked`.
 4. **The review lane's cycle limit** (built, issue #4590): the review cycles cause, with `review_cycles_handed_over`, when admission, or the round start's second count (issue #4650), hands a head over instead of starting another cycle ([The review cycle limit](lanes.md#the-review-cycle-limit)).
 
 ## Build steps
