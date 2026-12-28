@@ -6,6 +6,8 @@ namespace Intakt\Core\Review\Contract;
 
 final readonly class RequestedRound
 {
+    public const string UNCONFIRMED_TRUST = 'unconfirmed_trust';
+
     public function __construct(
         // Named by the caller, for example by the branch under review, because rounds of the same change share one finding ledger.
         public string $change,
@@ -15,6 +17,8 @@ final readonly class RequestedRound
         public ?ChangeSource $source = null,
         // Recorded with the start, because the labels steer the panel, and a round Intakt starts again on the same head must not get a weaker one.
         public Labels $labels = new Labels(),
+        // Why the task lacks the pull request title and description, null when it was not left out, kept apart from the task because the verdict identity holds that text.
+        public ?string $publishedTextLeftOut = null,
     ) {
     }
 }
