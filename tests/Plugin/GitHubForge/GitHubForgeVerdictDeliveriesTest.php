@@ -8,13 +8,13 @@ use Closure;
 use Fiber;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommentBodies;
-use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
@@ -219,7 +219,16 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
     public function testAQuestionIsPostedOncePerDecisionWhateverHeadItNamesAndSetsNoStatus(): void
     {
         $forge = $this->forgeThatListsAlreadyPosted(["Asked on an older head.\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->"]);
-        $question = static fn (string $decision): PublishedVerdict => new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'Waiting for the owner.', null, new ReviewToken(self::TOKEN), new CommentBodies('Question.'), statusPublication: StatusPublication::Never, askedDecision: $decision);
+        $question = static fn (string $decision): PublishedVerdict => new PublishedVerdict(
+            new CommitId(self::HEAD),
+            HeadStatus::Pending,
+            'Waiting for the owner.',
+            null,
+            new ReviewToken(self::TOKEN),
+            new CommentBodies('Question.'),
+            statusPublication: StatusPublication::Never,
+            askedDecision: $decision,
+        );
 
         self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $question('protected_paths:abc')));
         self::assertSame([], $this->posts);
