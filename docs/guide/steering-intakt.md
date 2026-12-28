@@ -83,9 +83,9 @@ A question from a rework of a sent-back pull request is stored with that pull re
 
 ## Approving
 
-When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked once, about a version that passed review and CI and merges cleanly; one sent back reaches you again once its fix has passed.
+When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked once, about a version that passed review and CI and merges cleanly; one sent back returns once its fix has passed.
 
-A decision only you can make, such as a new outside package, is asked once it first shows up. Answer on the version the pull request shows now: Intakt doesn't read a new answer on an older one. An answer it has read counts for later versions while that part stays unchanged. The approvals are:
+A decision only you can make, such as a new outside package, is asked once it first shows up. Answer on the pull request's current version; Intakt reads no new answer on older ones. An answer it has read carries over while that part stays unchanged. Approvals:
 
 | What | How |
 |---|---|
@@ -94,7 +94,7 @@ A decision only you can make, such as a new outside package, is asked once it fi
 | a plan, when plan approval is on | approve the plan comment on the issue |
 | a CI change that could reach more than a throwaway machine | on the task's issue, where Intakt shows the whole change (a PNG, JPEG or GIF image whose contents match its format appears by its size and the ids of its two versions, not by its contents): a comment `approve <sha>` naming that exact version, before it is pushed (the command that asks you, `intakt:forge:push-approval`, is built, but `intakt:build:task`, which already pushes, does not call it yet) |
 
-An approval names one exact version. If the change is pushed again, Intakt asks again, except about an unchanged package or protected file it already asked you about (planned: after a merge you approved past a limit such as secrets, a fix hitting the same limits in the same files does not ask again).
+An approval names one exact version. After a new push, Intakt asks again, except about an unchanged part it already asked about (planned: after a merge you approved past a limit such as secrets, a fix hitting the same limits in those files asks nothing).
 
 For a merge, a clean update from main that leaves the change identical keeps your approval; for a CI change before its push, every new commit (an update from main too) needs a new approval, and allowing the push never approves the merge.
 

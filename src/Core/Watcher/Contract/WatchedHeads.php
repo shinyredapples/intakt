@@ -14,6 +14,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\RedCiCause;
+use Intakt\Core\Watcher\Domain\DecisionAnswers;
 use Intakt\Core\Watcher\Domain\DecisionLines;
 use Intakt\Core\Watcher\Domain\OwnerDecisionLines;
 use Intakt\Plugin\Forge\Contract\OwnerDecisionKind;
@@ -105,8 +106,8 @@ final readonly class WatchedHeads
         $state = $lines->askState();
 
         return match ($state) {
-            ProtectedAskState::Approved => $this->isSentBackSince($listed, $lines->standing()) ? ProtectedAskState::Open : $state,
-            null => $this->carriedStateOf($listed),
+            ProtectedAskState::Approved => $this->answersFor($listed)->sendBackSince($head, $lines->standing()) ? ProtectedAskState::Open : $state,
+            null => $this->answersFor($listed)->carriedTo($head),
             default => $state,
         };
     }
@@ -163,45 +164,9 @@ final readonly class WatchedHeads
         return new OwnerDecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head'))));
     }
 
-    // Any head that keeps the decision, also one read before the question, because a send-back needs no question to count. False for an older release's approval, because it names no time to compare.
-    private function isSentBackSince(ListedHead $listed, ?OwnerHeadDecision $approval): bool
+    private function answersFor(ListedHead $listed): DecisionAnswers
     {
-        $decisions = $this->decisionLinesOf($listed);
-        $keeping = array_merge(...array_map($decisions->headsKeeping(...), $decisions->shownAt($listed->head) ?? []));
-
-        return $approval instanceof OwnerHeadDecision && array_any($keeping, function (string $head) use ($listed, $approval): bool {
-            $standing = $this->ownerDecisionOn(new ListedHead($listed->project, $listed->change, $head));
-
-            return OwnerDecisionKind::Changes === $standing?->kind && $standing->overrides($approval);
-        });
-    }
-
-    // Null for a head that shows no decision Intakt asked about. Approved only while the newest answer on every one of them is an approval; a send-back carries nowhere, so the head then waits.
-    private function carriedStateOf(ListedHead $listed): ?ProtectedAskState
-    {
-        $decisions = $this->decisionLinesOf($listed);
-        $shown = $decisions->shownAt($listed->head) ?? [];
-
-        if (!array_any($shown, $decisions->isAsked(...))) {
-            return null;
-        }
-
-        return array_all($shown, fn (string $decision): bool => $this->isApproved($decisions, $listed, $decision)) ? ProtectedAskState::Approved : ProtectedAskState::Open;
-    }
-
-    private function isApproved(DecisionLines $decisions, ListedHead $listed, string $decision): bool
-    {
-        $newest = null;
-
-        foreach ($decisions->answeringHeadsOf($decision) as $head) {
-            $standing = $this->ownerDecisionOn(new ListedHead($listed->project, $listed->change, $head));
-
-            if ($standing instanceof OwnerHeadDecision && (!$newest instanceof OwnerHeadDecision || $standing->overrides($newest))) {
-                $newest = $standing;
-            }
-        }
-
-        return OwnerDecisionKind::Approval === $newest?->kind;
+        return new DecisionAnswers($this->decisionLinesOf($listed), fn (string $head): ?OwnerHeadDecision => $this->ownerDecisionOn(new ListedHead($listed->project, $listed->change, $head)));
     }
 
     private function decisionLinesOf(ListedHead $listed): DecisionLines

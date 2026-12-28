@@ -88,7 +88,7 @@ final readonly class PostedComments
         return $bodies;
     }
 
-    // The text of the oldest comment of this App that matches, or null.
+    // The text and not only whether there is one, because a posted question is the only place that names its head once its record failed.
     /**
      * @param Closure(string): bool $matches
      */

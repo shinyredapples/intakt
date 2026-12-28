@@ -10,6 +10,7 @@ use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\NewestCi;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\DecisionAnswers;
 use Intakt\Tests\Core\Dashboard\UseCase\DashboardLedger;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -17,6 +18,7 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 
 #[CoversClass(WatchedHeads::class)]
+#[CoversClass(DecisionAnswers::class)]
 #[UsesClass(ListedHead::class)]
 final class WatchedHeadsTest extends TestCase
 {
@@ -74,7 +76,7 @@ final class WatchedHeadsTest extends TestCase
         yield 'a queued round after the red line' => [[$red, [LedgerEventKind::RoundQueued, []]], false];
     }
 
-    // The branch moved from head a to head b and back to a, whose own answer is then not always the newest one on what it shows.
+    // On head a after the branch moved to b and back, because its own answer is then not always the newest one on what it shows.
     /**
      * @param list<array{LedgerEventKind, array<string, mixed>}> $answers
      */
