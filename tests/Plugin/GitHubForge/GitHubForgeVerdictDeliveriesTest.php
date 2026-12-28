@@ -8,6 +8,7 @@ use Closure;
 use Fiber;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommentBodies;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
@@ -27,6 +28,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\OwnerAskMarker;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnerDecisionMarker;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
@@ -60,6 +62,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(ReviewTextHoldsSecret::class)]
 #[UsesClass(GitHubAppSetting::class)]
 #[UsesClass(OwnerAskMarker::class)]
+#[UsesClass(OwnerDecisionMarker::class)]
 #[UsesClass(PostedComments::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(SecretScan::class)]
@@ -211,6 +214,19 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
         self::assertSame(["The verdict.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->', "Ask, part 2.\n\n".$this->askMarker(2)], array_slice($this->bodies, 0, 2));
         self::assertSame([self::POST_COMMENT, self::POST_COMMENT, self::POST_STATUS], $this->posts);
+    }
+
+    public function testAQuestionIsPostedOncePerDecisionWhateverHeadItNamesAndSetsNoStatus(): void
+    {
+        $forge = $this->forgeThatListsAlreadyPosted(["Asked on an older head.\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->"]);
+        $question = static fn (string $decision): PublishedVerdict => new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'Waiting for the owner.', null, new ReviewToken(self::TOKEN), new CommentBodies('Question.'), statusPublication: StatusPublication::Never, askedDecision: $decision);
+
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $question('protected_paths:abc')));
+        self::assertSame([], $this->posts);
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $question('protected_paths:def')));
+
+        self::assertSame([self::POST_COMMENT], $this->posts);
+        self::assertSame("Question.\n\n<!-- intakt-owner-decision: protected_paths:def part 1 -->", $this->bodies[0]);
     }
 
     public function testAnotherAccountsCopyOfAnEarlierReleasesAskDoesNotStopTheRequest(): void

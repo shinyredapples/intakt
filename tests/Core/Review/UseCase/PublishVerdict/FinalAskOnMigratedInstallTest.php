@@ -260,6 +260,29 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame([1, 1, 2], $asked);
     }
 
+    public function testASendBackAfterAnApprovalIsNotOverruledByThatApprovalOnALaterHead(): void
+    {
+        $this->openPullOf('bin/check');
+        // Conflicting, so no pass starts a review of a head.
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('APPROVED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head]);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->passAt('+20 minutes');
+        $answers = [$this->answerAtTheHead()];
+        // A review and not a comment, because the recorded conversation lists only Intakt's own comments.
+        $this->pull->owner->reviewed('CHANGES_REQUESTED', '2026-11-25T10:24:00Z', ['commit_id' => $this->head, 'body' => 'Stop.']);
+        $this->passAt('+30 minutes');
+        $answers[] = $this->answerAtTheHead();
+        $this->push('src/Other.php', "again\n");
+        $this->passAt('+40 minutes');
+        $answers[] = $this->answerAtTheHead();
+
+        self::assertSame([ProtectedAskState::Approved, ProtectedAskState::SentBack, ProtectedAskState::Open], $answers);
+        self::assertSame(1, $this->shown()[0]);
+    }
+
     public function testAnOrdinaryHeadNeverWaitsForTheOwner(): void
     {
         $this->openPullOf('src/Thing.php');

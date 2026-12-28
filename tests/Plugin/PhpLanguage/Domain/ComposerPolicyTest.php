@@ -770,6 +770,49 @@ final class ComposerPolicyTest extends TestCase
         self::assertSame(['acme/tool', 'symfony/uid'], $this->packagesOf($decision));
     }
 
+    public function testADependencyChangeKeepsItsIdentityWhenOnlyTheRestOfTheFilesChanges(): void
+    {
+        $before = ComposerFiles::sample();
+        $after = $before->locking($this->toolFrom('https://example.com/tool.git', 'https://example.com/tool.zip'));
+        $mainMoved = static fn (ComposerFiles $files): ComposerFiles => $files->withManifestKey('description', 'Another text')->withLockKey('content-hash', 'ddd');
+
+        self::assertSame($this->decide($before, $after)->identity, $this->decide($mainMoved($before), $mainMoved($after))->identity);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function otherPlacesOfTheSameVersion(): iterable
+    {
+        yield 'another source' => ['https://example.com/other.git', 'https://example.com/tool.zip'];
+        yield 'another artifact' => ['https://example.com/tool.git', 'https://example.com/other.zip'];
+    }
+
+    #[DataProvider('otherPlacesOfTheSameVersion')]
+    public function testAnotherPlaceOfTheSameVersionIsAnotherDependencyChange(string $source, string $artifact): void
+    {
+        $first = ComposerFiles::sample()->locking($this->toolFrom('https://example.com/tool.git', 'https://example.com/tool.zip'));
+        $second = ComposerFiles::sample()->locking($this->toolFrom($source, $artifact));
+
+        self::assertNotSame($this->decide(ComposerFiles::sample(), $first)->identity, $this->decide(ComposerFiles::sample(), $second)->identity);
+    }
+
+    public function testAnotherComposerSettingIsAnotherDependencyChange(): void
+    {
+        $after = ComposerFiles::sample()->locking($this->toolFrom('https://example.com/tool.git', 'https://example.com/tool.zip'));
+        $withSetting = $after->withManifestKey('config', ['sort-packages' => true, 'secure-http' => false]);
+
+        self::assertNotSame($this->decide(ComposerFiles::sample(), $after)->identity, $this->decide(ComposerFiles::sample(), $withSetting)->identity);
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function toolFrom(string $source, string $artifact): array
+    {
+        return ['name' => 'acme/tool', 'version' => '1.0.0', 'type' => 'library', 'source' => ['type' => 'git', 'url' => $source, 'reference' => 'bbb'], 'dist' => ['type' => 'zip', 'url' => $artifact]];
+    }
+
     private function decide(ComposerFiles $before, ComposerFiles $after, ?RecordedUpstreamTags $tags = null): DependencyDecision
     {
         return new ComposerPolicy($this->trusted(), $tags ?? LockedCommits::upstream())->decide($before->files(), $after->files());
