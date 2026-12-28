@@ -340,6 +340,18 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([1, [[$roundId, 'protected_paths']]], [$this->askComments(), $this->ownerAsks()]);
     }
 
+    // Only the comment stands, as after a status write or a ledger line that failed, because the retry then has nothing else to go by.
+    public function testARequestTheEarlierReleasePostedAndCouldNotRecordIsOnlyRecordedAfterTheUpgrade(): void
+    {
+        $roundId = $this->approvedRound();
+        $ask = '**Waiting for the owner** (head '.SampleIdentity::HEAD.")\n\nThis head touches protected paths, so it merges only once the owner has approved this head.\n\nProtected paths:\n- <code>bin/check</code>";
+        $this->github->commentedBefore($ask."\n\n<!-- intakt-owner-ask: ".$roundId.' '.hash('sha256', json_encode([$ask], JSON_THROW_ON_ERROR)).' part 1 -->');
+
+        $this->publish($roundId);
+
+        self::assertSame([0, [[$roundId, 'protected_paths']], [self::WAITS]], [$this->askComments(), $this->ownerAsks(), $this->descriptions()]);
+    }
+
     public function testAnApprovalWithdrawnAfterTheRequestWaitsAgainWithoutASecondRequest(): void
     {
         $this->publish($this->approvedRound());

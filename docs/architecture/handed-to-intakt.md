@@ -90,6 +90,8 @@ Since #4609, the open P2 section of a split approval (`PublishedVerdict::$openFi
 
 The marker names the head, not the round or the text. So a later round, or a retry that reads other protected paths, finds a request whose ledger line failed and does not ask again. The posted comments then stay, only missing further parts are added, and the ledger line records the paths of the try that wrote it. The owner approves the whole head, so neither list limits what the approval covers.
 
+Earlier releases wrote the round into the marker instead (`<round> part <n>`, later `<round> <digest> part <n>`). A comment of this App with such a marker counts as that part when its first line is the request's heading for this head (`OwnerAskMarker::marks()`). So a request an earlier release posted but could not record is only recorded after an upgrade, not posted again. Tests: `OwnerAskMarkerTest`, `FinalAskTest`.
+
 The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules; a hit is `ReviewTextHoldsSecret`, so nothing is posted and the handler publishes only the `error` status.
 
 A retry whose review comment is already on the pull request still posts an ask the earlier try did not carry (its protected answer changed in between) and a part an earlier try did not reach. When the protected paths read differently between the tries, the posted parts stay and the `owner_asked` line records the paths of the try that wrote it. `ForgeWrites::publishVerdict()` returns whether the forge wrote: `false` when no GitHub App is configured.

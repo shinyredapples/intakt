@@ -44,7 +44,6 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private const string TOKEN_MARKER = '<!-- intakt-review-token: %s -->';
     // Public, because GitHubPublishedAnswers finds a posted verdict comment by the same marker.
     public const string VERDICT_MARKER = '<!-- intakt-verdict: %s -->';
-    private const string OWNER_ASK_MARKER = '<!-- intakt-owner-ask: %s part %d -->';
     private const string JSON = 'application/vnd.github+json';
     private const string DIFF = 'application/vnd.github.diff';
     private const string RAW = 'application/vnd.github.raw+json';
@@ -177,22 +176,10 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
         OwnerOnlyWrites::refuseTexts(...$comments, ...$verdict->ownerAsks);
 
         // The comment before the status, so a head never shows Intakt's status without the comment that explains it; a retry finds the comment by its marker and posts it once.
-        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments, ...$this->askPartsOf($verdict)];
+        $marked = [sprintf(self::VERDICT_MARKER, $verdict->token->value) => $comments];
 
         // Held from the read of the comments, the statuses and the pull request to the last post, because those reads decide whether anything is posted.
         return $this->verdictLocks->whileHeld($verdict->token, fn (): bool => $this->publishWhileOpen($change, $verdict, $marked));
-    }
-
-    // Each part of the ask by a marker of its own, so a retry posts the part an earlier try did not reach, and an ask the review comment did not carry; it names the head and not the round, so a later round of the head finds an ask whose record failed instead of asking again. It names nothing of the text, because a retry can read other protected paths than the earlier try (an unreadable mirror that recovered), and the owner is still asked once.
-    /**
-     * @return array<string, list<string>>
-     */
-    private function askPartsOf(PublishedVerdict $verdict): array
-    {
-        $asks = [...$verdict->ownerAsks];
-        $markers = array_map(static fn (int $part): string => sprintf(self::OWNER_ASK_MARKER, $verdict->head->hash, $part + 1), array_keys($asks));
-
-        return array_combine($markers, array_map(static fn (string $ask): array => [$ask], $asks));
     }
 
     // The comments and the statuses are read before the pull request's state, so the state is the last read before the first post, and a merge during the slower read of the comments still stops the verdict.
@@ -202,7 +189,7 @@ final readonly class GitHubForge implements Forge, ForgeWrites, ChangedFilesBetw
     private function publishWhileOpen(ChangeId $change, PublishedVerdict $verdict, array $marked): bool
     {
         $address = PullRequestAddress::of($change);
-        $bodies = $this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication);
+        $bodies = [...$this->comments->bodiesNotYetPosted($address, $marked, $verdict->statusPublication), ...$this->comments->asksNotYetPosted($address, $verdict)];
         // Decided apart from the comments, so a delivery cut off between the comment and the status posts only the status, and one that finds the status but not the comment posts only the comment.
         $statuses = $this->statuses->notYetPublished($address, $verdict);
 

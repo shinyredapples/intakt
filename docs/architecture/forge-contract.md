@@ -136,7 +136,8 @@ A refused read, or an answer that cannot be read, is `ForgeReadFailed`, never an
 |---|---|
 | a pull request's description, opened or updated | `GitHubChangeOpener` |
 | a review | `GitHubForge::postReview()` |
-| a verdict comment and each part of an owner ask | `PostedComments::bodiesNotYetPosted()` |
+| a verdict comment | `PostedComments::bodiesNotYetPosted()` |
+| each part of an owner ask | `PostedComments::asksNotYetPosted()` |
 | the open findings section of a pull request's text | `PullRequestOpenFindings` |
 | a comment on an issue or a pull request | `GitHubIssueComments::post()` |
 | the body of a split part or a review budget's follow-up, a slow-check alert or an advisory blocker | `GitHubTaskParts`, `GitHubMainCheckAlerts`, `GitHubAdvisoryBlockers` |
