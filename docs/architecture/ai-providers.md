@@ -138,7 +138,7 @@ Both exceptions are caught.
 
 `TierPlatform` asks `withUsableAccounts()` once for each model a selection judges, and again for each call and each `secondsUntilFree()`. It returns the platform over the accounts with a kept login alone, so the others are never ranked, waited for, called or recorded in a pick. With no login at all it returns null: the provider counts as `disabled` beside substitutes, and otherwise the call goes over every listed account and fails ([Capability tiers](capability-tiers.md)).
 
-**An account a call may not go to** (#6145). A call whose options hold a `Contract\AccountChoice` never goes to its `except`, an account key. `AccountFailoverPlatform::invoke()` runs such a call over `without(except)`, so the ranking, the waits and the failover leave that account out. With no other account it throws `EveryAccountCoolingDown` with the longest wait before anything is sent, and records no pick, because nothing was ranked.
+**An account a call may not go to** (#6145). A call whose options hold a `Contract\AccountChoice` never goes to its `except`, an account key. `AccountFailoverPlatform::invoke()` runs such a call over `usableBeside(except)`, so the ranking, the waits and the failover leave that account out. With no other account it throws `EveryAccountCoolingDown` with the longest wait before anything is sent, and records no pick, because nothing was ranked.
 
 With no Codex login left at all, such a call is refused the same way instead of going over every listed account: by `TierPlatform`, by `invoke()` when the last login goes away after the selection, and by `EnvironmentAccountLogins` for a review job, which throws `NoAccountEnabled` only without an `except`.
 

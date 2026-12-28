@@ -73,7 +73,7 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
         $choice = $options[AccountChoice::OPTION] ?? null;
         $except = $choice instanceof AccountChoice ? $choice->except : null;
         // The logins are read again, because the last one can go away after the selection and TierPlatform::invoke() then hands on every account.
-        $allowed = null === $except ? $this : $this->withUsableAccounts()?->without($except) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($this->provider);
+        $allowed = null === $except ? $this : $this->usableBeside($except);
 
         // Handed on whole, because the ranking, the waits and the failover of the call must then all leave the refused account out.
         return $allowed->sentToTheFirstFree($model, $input, $options);
@@ -94,6 +94,15 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     public function without(?string $accountKey): ?self
     {
         return $this->over(array_filter($this->platforms, fn (string $name): bool => new Account($this->provider, $name)->key() !== $accountKey, ARRAY_FILTER_USE_KEY));
+    }
+
+    // Never an account without a login, because a retry would be spent on one that cannot sign in; it waits until the owner copies a login in.
+    /**
+     * @throws EveryAccountCoolingDown
+     */
+    public function usableBeside(string $accountKey): self
+    {
+        return $this->withUsableAccounts()?->without($accountKey) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($this->provider);
     }
 
     public function isEveryAccountRejected(): bool
