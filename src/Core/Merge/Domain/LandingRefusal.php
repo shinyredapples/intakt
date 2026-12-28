@@ -26,6 +26,8 @@ enum LandingRefusal: string
     case PullRequestHandsOff = 'pull_request_hands_off';
     // Apart from an edit, because only the owner's later approval lifts it (docs/design/05-architecture/08-merge.md).
     case OwnerSentBack = 'owner_sent_back';
+    // Apart from an edit, because a later review decided it, also before its verdict reaches the pull request.
+    case ReviewChanged = 'review_changed';
     case PullRequestEdited = 'pull_request_edited';
     case HeadMoved = 'head_moved';
     case BaseNotMain = 'base_not_main';

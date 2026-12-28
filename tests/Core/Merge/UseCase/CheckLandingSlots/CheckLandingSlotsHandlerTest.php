@@ -21,6 +21,7 @@ use Intakt\Core\Merge\UseCase\CheckLandingSlots\CheckLandingSlotsHandler;
 use Intakt\Core\Merge\UseCase\CheckLandingSlots\LandingSchedule;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
 use Intakt\Core\Merge\UseCase\Land\Land;
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Merge\LockStoreWithAnInterlude;
@@ -29,6 +30,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\PersistingStoreInterface;
@@ -48,6 +50,7 @@ use Symfony\Component\Messenger\Exception\TransportException;
 #[UsesClass(ReadyHead::class)]
 #[UsesClass(LandingRelease::class)]
 #[UsesClass(LandingNotRecorded::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class CheckLandingSlotsHandlerTest extends KernelTestCase
 {
     private LandingRig $rig;
@@ -204,7 +207,7 @@ final class CheckLandingSlotsHandlerTest extends KernelTestCase
     public function testTheCheckRunsEveryMinute(): void
     {
         self::assertSame('1 minute', LandingSchedule::INTERVAL);
-        self::assertCount(1, new LandingSchedule()->getSchedule()->getRecurringMessages());
+        self::assertCount(1, new LandingSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages());
     }
 
     protected function setUp(): void

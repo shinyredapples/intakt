@@ -33,6 +33,7 @@ final readonly class LandingReadiness
         private HeadChecks $checks,
         private LandingSlots $slots,
         private SentBackWork $sentBackWork,
+        private NewerJudgment $newerJudgment,
     ) {
     }
 
@@ -107,7 +108,7 @@ final readonly class LandingReadiness
         };
     }
 
-    // The send-back is asked before the edit, because the owner's comment also counts as an edit and would hide why the head was refused. The merge names the branch and both commits exactly as read, because the merge of main refuses a remote that holds anything else.
+    // The send-back and the newer judgment are asked before the edit, because the owner's comment and the later verdict also count as edits and would hide why the head was refused. The merge names the branch and both commits exactly as read, because the merge of main refuses a remote that holds anything else.
     private function pullRequestMerge(Land $land, DateTimeImmutable $readyAt, BranchTip $main): BranchMerge|LandingRefusal
     {
         $pull = $this->forge->pullRequestOf($land->project, new ChangeId($land->change));
@@ -117,6 +118,7 @@ final readonly class LandingReadiness
         return match (true) {
             $refusal instanceof LandingRefusal => $refusal,
             $this->sentBackWork->isIn($land, $land->head) => LandingRefusal::OwnerSentBack,
+            $this->newerJudgment->withdraws($land) => LandingRefusal::ReviewChanged,
             $pull->updatedAt > $readyAt => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => $this->mainRefusal($land, $main) ?? new BranchMerge($land->project, $branch, $land->head, $main->name, $main->head->hash),
@@ -154,6 +156,7 @@ final readonly class LandingReadiness
         return match (true) {
             $refusal instanceof LandingRefusal => $refusal,
             $this->sentBackWork->isIn($land, $merged) => LandingRefusal::OwnerSentBack,
+            $this->newerJudgment->withdraws($land) => LandingRefusal::ReviewChanged,
             $this->isEdited($land, $readyAt, $pull) => LandingRefusal::PullRequestEdited,
             null === $branch => LandingRefusal::BranchUnavailable,
             default => new BranchMerge($land->project, $branch, $pull->head->hash, $main->name, $main->head->hash),

@@ -164,6 +164,7 @@ That failure is a refused download when it names a URL on one of the job's regis
 
 - HTTP 429 or 5xx, for a file or a clone;
 - a curl or git failure to resolve or reach the host, a timeout or a lost connection;
+- curl error 18: the transfer of a file ended before all announced bytes arrived (issue #6138);
 - a proxy tunnel that failed with 429 or 5xx. Any other tunnel status, such as the egress proxy's 403, is a host the job may not reach.
 
 The head's code can write that log too, because its Composer plugins run during the install. So the log can only mark a failure for a retry: the outcome stays `failed`, and only a later boot that is `booted` starts a round.

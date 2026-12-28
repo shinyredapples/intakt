@@ -4,11 +4,11 @@
 
 Each project lands one head at a time (#344, decision 4), while reviews, CI and other projects go on. `Core/Merge` re-reads the forge, merges main into the branch and waits for CI on that merge.
 
-Then it records the attempt and moves main to exactly that signed commit by a push that is never forced (#5316). A push to main in between fails the landing.
+Then it records the attempt and moves main to exactly that signed commit, never forced (#5316). A push to main in between fails the landing.
 
 A second job closes the task, and deletes the branch once the forge reports the pull request merged.
 
-A head the owner sent back is refused. Two kinds of head do not land yet: one that touches a protected path (T64), and one of a pull request Intakt did not open (T65).
+A head the owner sent back, or one a newer review no longer merges, is refused. Two kinds of head do not land yet: one that touches a protected path (T64), and one of a pull request Intakt did not open (T65).
 
 ## The owner's rule
 
@@ -75,7 +75,7 @@ A blocker waits for a head that already holds the slot. The landing step below n
 
 `UseCase\Land\LandHandler` receives the project, change, head and turn through `async`. It takes the Symfony lock keyed by the project hash via `Infrastructure\LandingJobLocks`. A busy lock raises `LandingJobBusy` for retry in five seconds.
 
-`UseCase\Land\LandingReadiness::mergeOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, the owner's recorded decision on the head, and main again. CI comes first so a task or pull request edit made while it is read is still seen.
+`UseCase\Land\LandingReadiness::mergeOf()` reads, in this order, main, CI on the head (`HeadChecks`, which must be `Succeeded` by `CiState::decidingState()` on exactly the handed commit), the task (via Build's `IssueOfChange`, never the pull request text; skipped when no build opened the change), the pull request, the owner's recorded decision on the head, [the head's newest judgment](#a-head-a-newer-judgment-no-longer-merges), and main again. CI comes first so a task or pull request edit made while it is read is still seen.
 
 The task and the pull request must not have an update time after the head's `ready_at`: a later one is `task_edited` or `pull_request_edited`. A comment, a label and a rewritten text all move the pull request's time.
 
@@ -103,7 +103,7 @@ The third part acts on a send-back of a task's head: `intakt:build:rework` accep
 
 The fourth prints the Maintainer's input for its own sent-back pull requests ([The owner's send-back](maintainer.md#the-owners-send-back), issues #6025 and #6071), from the send-back the watcher recorded. No session starts from it yet.
 
-A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off`, an edit or an owner's send-back in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
+A head that already holds main has its task, its pull request and main read once more (`LandingReadiness::landingOf()`), because the fetches and the protected-path check take a while. A `hands-off`, an edit, an owner's send-back or a newer judgment in between refuses it before an attempt is recorded. Then it goes on to [the push to main](#moving-main-to-a-head).
 
 A `PreparedMerge` with `isNeeded()` keeps the turn. In one transaction, `LandingSlots::keepPreparedMerge()` writes `merged` with `merged_turn` only for this turn and only once, `keepMergedMain()` adds the main commit, and the step records `landing_merge_prepared` with the change, the head, the merged commit and the turn. Only then does the same job go on to `UseCase\Land\MergedHead`.
 
@@ -142,6 +142,18 @@ The check comes before the one for an edit, because the owner's comment also mov
 Only the owner's later approval lifts the refusal: of the head sent back, or of a merge Intakt made of it. The watcher records decisions on the listed commit only, so once the merge is listed, the owner decides on the merge. An approval of the approved head never lifts a send-back of its merge, and no approval lifts anything else: a protected head stays `protected_paths`.
 
 The head has left the queue by then, so a person hands it over again with `intakt:lanes:land`: the hand-over at the round budget settles each round once and does not repeat. That hand-over asks about the listed commit only, so it can queue a merge of a sent-back head, which landing then refuses.
+
+### A head a newer judgment no longer merges
+
+A queued head can be reviewed again on the same commit. The newest judgment decides (#6156): when it took the head's `merge` back, landing refuses the head as `review_changed` and main stays.
+
+`UseCase\Land\NewerJudgment` asks `Review\Contract\HeadJudgments::mergeWithdrawnAt()` for the time of that judgment ([The round budget](review-flow.md#the-round-budget)). It counts when it is not earlier than the head's `ready_at`. So a person who hands the head over again after the judgment decides over it. Only a judgment whose ledger row is lost or does not name its round refuses that hand-over too, until the commit is reviewed again.
+
+`LandingReadiness` asks at every read of the pull request, before the check for an edit, because the later verdict edits the pull request too. So a head judged again while it waited gets no merge of main, and one judged again while CI runs on its merge does not land.
+
+`MainPush` asks once more in the transaction that records the attempt, because a review can end during the last reads. A judgment stored after that record does not stop the push. A push whose answer was lost earlier can still arrive, and [the finishing job](#after-main-moved) then records it.
+
+Tests: `NewerJudgmentTest`, with the judgment forced while the head waits, while CI runs on its merge and during the last read before the push.
 
 ### While the merge is pushed
 
@@ -183,7 +195,7 @@ The GitHub plugin's `GitHubLandingBranches` implements `Forge\Contract\LandingBr
 
 `UseCase\Land\MainPush` lands the head, under the lock of the push:
 
-1. It stores the attempt and records `landing_attempted` (the change, the head, the main commit it leaves, the identity), and queues the job that [finishes the landing](#after-main-moved), all in one transaction before the push.
+1. It checks [the newest judgment](#a-head-a-newer-judgment-no-longer-merges), stores the attempt, records `landing_attempted` (the change, the head, the main commit it leaves, the identity), and queues the job that [finishes the landing](#after-main-moved), all in one transaction before the push. A `merge` that was taken back ends the turn here.
 2. It calls `LandingBranches::moveMain()`, which pushes once and reads main back.
 3. It settles the attempt, records `head_landed` with each [due catch-up review](#a-due-catch-up-review), and gives the slot back, all in one transaction.
 

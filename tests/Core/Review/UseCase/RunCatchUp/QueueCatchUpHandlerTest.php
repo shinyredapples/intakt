@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Review\UseCase\RunCatchUp;
 
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Platform\Infrastructure\AsyncQueuedMessages;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpSchedule;
@@ -17,6 +18,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Scheduler\RecurringMessage;
@@ -27,6 +29,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[UsesClass(QueueCatchUp::class)]
 #[UsesClass(RunCatchUp::class)]
 #[UsesClass(AsyncQueuedMessages::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class QueueCatchUpHandlerTest extends KernelTestCase
 {
     use DoctrineAsyncQueue;
@@ -62,10 +65,10 @@ final class QueueCatchUpHandlerTest extends KernelTestCase
 
     public function testTheCatchUpIsQueuedEveryMinuteByTheImagesSchedulerProcess(): void
     {
-        $messages = new CatchUpSchedule()->getSchedule()->getRecurringMessages();
+        $messages = new CatchUpSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages();
 
         self::assertEquals([RecurringMessage::every('1 minute', new QueueCatchUp())->getTrigger()], array_map(static fn (RecurringMessage $message): object => $message->getTrigger(), $messages));
-        self::assertMatchesRegularExpression('/messenger:consume scheduler_watcher [^\n]*\bscheduler_catch_up\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
+        self::assertMatchesRegularExpression('/messenger:consume [^\n]*\bscheduler_catch_up\b[^\n]* scheduler_watcher\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
     }
 
     protected function setUp(): void

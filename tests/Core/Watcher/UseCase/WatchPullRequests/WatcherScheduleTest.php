@@ -4,7 +4,9 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Watcher\UseCase\WatchPullRequests;
 
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProjectNotWatched;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\ProjectTurns;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherSchedule;
@@ -14,17 +16,20 @@ use Intakt\Tests\Core\Watcher\TrustedAuthors;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 
 #[CoversClass(WatcherSchedule::class)]
 #[CoversClass(WatchedProjects::class)]
 #[CoversClass(ProjectNotWatched::class)]
+#[UsesClass(ProjectTurns::class)]
 #[UsesClass(WatchedProject::class)]
 #[UsesClass(WatchPullRequests::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class WatcherScheduleTest extends TestCase
 {
     public function testTheScheduleHoldsOneRecurringWatchPerProject(): void
     {
-        $schedule = new WatcherSchedule($this->projects())->getSchedule();
+        $schedule = new WatcherSchedule($this->projects(), new ProjectTurns($this->projects(), new ArrayAdapter()), new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule();
 
         self::assertCount(2, $schedule->getRecurringMessages());
     }
