@@ -34,6 +34,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
             $this->retire($named, $note);
         }
     }
+
     // None when the release before wrote about the task during a rollback, because this note is then outdated and the row under the name can be about another spelling's project; the migration's copy has the conversation of the row it was made from.
     #[Override]
     public function of(string $project, int $task): ?HandOffNote
