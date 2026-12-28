@@ -174,6 +174,12 @@ final readonly class WatcherLedger
         $this->append(LedgerEventKind::BootResultComputed, $this->bootResultOf($key, $outcome));
     }
 
+    // Marked, because main is booted once more before its failure counts, so the board must neither show it nor take it for the pair's result.
+    public function mainTimedOutOnce(BootKey $key, BootOutcome $outcome): void
+    {
+        $this->append(LedgerEventKind::BootResultComputed, $this->bootResultOf($key, $outcome) + [FailingMains::FIRST_TIMEOUT => true]);
+    }
+
     // Marked, because the board trusts a result read from the store even for a pair it has seen, while a computed line of a seen pair may be a worker that finished late.
     public function bootResultReadFromStore(BootKey $key, BootOutcome $outcome): void
     {
