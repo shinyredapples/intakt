@@ -30,7 +30,7 @@ final readonly class AccountLogin
         return $this->held->getValue();
     }
 
-    // Every value a job must never hand back.
+    // The whole login and each secret in it, because a job could hand back one token alone, which a search for the whole Codex file would miss.
     /**
      * @return Traversable<int, string>
      */
