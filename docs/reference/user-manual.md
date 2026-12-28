@@ -4123,7 +4123,7 @@ The review lane's queue hands a change at its review cycle limit to the Maintain
 
 It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `past_split_tier`, `nothing_to_rework`, `review_budget_reached`, `held`, `run_limit_reached` or `already_running`, and exits with 1 for a refusal.
 
-`already_running` means an accepted rework of the same head is still going, so no second build starts. The refusal counts no run and hands nothing over, also during the third run. Ask again once that run ended.
+`already_running` means an accepted rework of the same head, or one that pushed this head, is still going, so no second build starts. A rework pushes a new head while it goes on when an account reaches its limit. The refusal counts no run and hands nothing over, also during the third run. Ask again once that run ended.
 
 A run whose process was killed no longer blocks its head, so the next request is checked at once like any other. The killed run still counts toward the run limit, unless it was the merge of main after a blocker, which counts as no run. After a killed third run, a request that would start a fourth gets `run_limit_reached`, and the task goes to a person.
 

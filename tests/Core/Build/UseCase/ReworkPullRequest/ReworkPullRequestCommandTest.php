@@ -63,6 +63,7 @@ use Intakt\Core\Build\UseCase\ReworkPullRequest\MainHead;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\OpenedByThisInstall;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\RedHeadBehindMain;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkDecision;
+use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkHeadLocks;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInput;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkInputNotAssembled;
 use Intakt\Core\Build\UseCase\ReworkPullRequest\ReworkNotDecided;
@@ -192,7 +193,6 @@ use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\Exception\LockStorageException;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\PersistingStoreInterface;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Messenger\Envelope;
@@ -1574,7 +1574,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
     {
         $this->openedHere();
         $older = new RunningReworks($this->runStore)->start(new ReworkRequest('acme', 7), $this->change(self::PULL, self::OTHER_HEAD));
-        self::assertInstanceOf(LockInterface::class, $older);
+        self::assertInstanceOf(ReworkHeadLocks::class, $older);
 
         self::assertSame("rework accepted: run 1 of 3\n", $this->decisionOf($this->rework()));
     }
