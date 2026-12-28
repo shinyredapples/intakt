@@ -39,6 +39,7 @@ use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpNotRecorded;
 use Intakt\Core\Review\Contract\CatchUpTaskSettled;
+use Intakt\Core\Review\Contract\CatchUpTaskUnfiled;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -72,11 +73,14 @@ use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpTaskText;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\GivenUpCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
+use Intakt\Core\Review\UseCase\RunCatchUp\OwedTask;
 use Intakt\Core\Review\UseCase\RunCatchUp\QueueCatchUp;
 use Intakt\Core\Review\UseCase\RunCatchUp\QueueCatchUpHandler;
+use Intakt\Core\Review\UseCase\RunCatchUp\RecordedRun;
 use Intakt\Core\Review\UseCase\RunCatchUp\ReviewerRoom;
 use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUp;
 use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUpHandler;
+use Intakt\Core\Review\UseCase\RunCatchUp\UnfiledCatchUpTasks;
 use Intakt\Core\Review\UseCase\RunReviewRound\AwaitingReviewerAnswers;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewEventNotRecorded;
@@ -91,6 +95,7 @@ use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
+use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
@@ -108,6 +113,9 @@ use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\FollowUpFiling;
 use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
+use Intakt\Plugin\Notifier\Contract\Delivery;
+use Intakt\Plugin\Notifier\Contract\Notice;
+use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
@@ -164,6 +172,10 @@ use Throwable;
 #[CoversClass(CatchUpTasks::class)]
 #[CoversClass(CatchUpTaskText::class)]
 #[CoversClass(CatchUpTaskSettled::class)]
+#[CoversClass(CatchUpTaskUnfiled::class)]
+#[CoversClass(OwedTask::class)]
+#[CoversClass(RecordedRun::class)]
+#[CoversClass(UnfiledCatchUpTasks::class)]
 #[CoversClass(LandedRepository::class)]
 #[CoversClass(FollowUpFiling::class)]
 #[CoversClass(CreatedParts::class)]
@@ -200,6 +212,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     // Named by the project when a task is filed, because it can point elsewhere by then.
     private string $repository = 'acme/widgets';
     private ?Closure $beforeAFiling = null;
+    private ?Closure $beforeANotice = null;
     // The ledger the workers' own records go to, because a test refuses one there.
     private ?KindRefusingLedger $catchUpLedger = null;
 
@@ -848,6 +861,151 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame([$first, $second], array_column($this->tracker->filed(), 'title'));
     }
 
+    public function testACreateRefusedForGoodIsTriedWithEveryMessageForAnHourAndThenHourlyAndTellsTheOwnerOnce(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->tracker->answerToAnUnstoredCreate = 403;
+
+        $this->aMinutePasses();
+        $this->aMessageComesAfter('30 minutes');
+        $this->aMessageComesAfter('29 minutes 59 seconds');
+        self::assertSame(3, $this->creates());
+        self::assertSame([], $this->phone->pushed);
+        self::assertSame([], $this->payloads(LedgerEventKind::CatchUpTaskUnfiled));
+
+        $this->aMessageComesAfter('1 second');
+        self::assertSame(4, $this->creates());
+        self::assertSame(['The task of the catch-up review of merged pull request #7 of '.MergeScenario::PROJECT.' by role-1 was still not filed an hour or more after the review asked for changes; the merge stands: '.self::PULL.' Reason: GitHub answered 403 to a write.'], array_column($this->phone->pushed, 'message'));
+        self::assertSame([['project' => MergeScenario::PROJECT, 'item' => '#7', 'kind' => 'owner', 'notifier' => 'scripted']], $this->payloads(LedgerEventKind::NoticeDelivered));
+
+        $this->aMessageComesAfter('1 minute');
+        $this->aMessageComesAfter('58 minutes 59 seconds');
+        self::assertSame(4, $this->creates());
+        $this->aMessageComesAfter('1 second');
+        self::assertSame(5, $this->creates());
+        $this->aMessageComesAfter('59 minutes 59 seconds');
+        self::assertSame(5, $this->creates());
+        $this->aMessageComesAfter('1 second');
+
+        self::assertSame(6, $this->creates());
+        self::assertCount(3, $this->payloads(LedgerEventKind::CatchUpTaskUnfiled));
+        self::assertCount(1, $this->phone->pushed);
+        self::assertCount(1, $this->caughtUp);
+        self::assertSame([], $this->payloads(LedgerEventKind::CatchUpTaskSettled));
+        self::assertStringContainsString('No catch-up review is handed over.', $this->maintainersCatchUps()->getDisplay());
+    }
+
+    public function testACreateWithNoKnownOutcomeTellsTheOwnerOnceAndIsNeverSentAgain(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->tracker->answerToAnUnstoredCreate = 502;
+        $this->aMinutePasses();
+        $this->tracker->answerToAnUnstoredCreate = null;
+
+        $this->aMessageComesAfter('59 minutes');
+        self::assertSame([], $this->phone->pushed);
+        $this->aMessageComesAfter('1 minute');
+        $this->aMessageComesAfter('1 hour');
+        $this->aMessageComesAfter('1 hour');
+
+        self::assertSame(1, $this->creates());
+        self::assertSame([], $this->tracker->filed());
+        self::assertCount(1, $this->phone->pushed);
+        self::assertStringContainsString(self::PULL.' Reason: An earlier create of this part has no known outcome', $this->phone->pushed[0]->message);
+        self::assertStringContainsString('check the repository\'s issues for the part.', $this->phone->pushed[0]->message);
+        self::assertCount(1, $this->caughtUp);
+    }
+
+    public function testARefusalThatEndsAfterTheNoticeFilesOneTaskAndSendsNoSecondNotice(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->tracker->answerToAnUnstoredCreate = 403;
+        $this->aMinutePasses();
+        $this->aMessageComesAfter('1 hour');
+        self::assertCount(1, $this->phone->pushed);
+
+        $this->tracker->answerToAnUnstoredCreate = null;
+        $this->aMessageComesAfter('59 minutes');
+        self::assertSame([], $this->tracker->filed());
+        $this->aMessageComesAfter('1 minute');
+        $this->aMessageComesAfter('1 hour');
+        $this->aMessageComesAfter('1 hour');
+
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+        self::assertCount(1, $this->phone->pushed);
+        self::assertCount(1, $this->caughtUp);
+    }
+
+    public function testAWorkerKilledBetweenTheRecordOfAnUnfiledTaskAndItsNoticeLeavesTheNoticeToTheNextMessage(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->tracker->answerToAnUnstoredCreate = 403;
+        $this->aMinutePasses();
+        $this->beforeANotice = static fn (): never => throw new RuntimeException('the worker was killed');
+        $this->fixture->clock->modify('+1 hour');
+        $this->aMinuteKillsTheWorker();
+        self::assertSame([], $this->payloads(LedgerEventKind::NoticeSending));
+        $tried = $this->creates();
+
+        $this->beforeANotice = null;
+        $this->aMessageComesAfter('1 minute');
+        $this->aMessageComesAfter('1 minute');
+
+        self::assertSame($tried, $this->creates());
+        self::assertCount(1, $this->phone->pushed);
+    }
+
+    public function testANoticeAKilledWorkerLeftUnsentIsStillSentWhenTheNextTryFilesTheTask(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->tracker->answerToAnUnstoredCreate = 403;
+        $this->aMinutePasses();
+        $this->beforeANotice = static fn (): never => throw new RuntimeException('the worker was killed');
+        $this->fixture->clock->modify('+1 hour');
+        $this->aMinuteKillsTheWorker();
+        self::assertSame([], $this->payloads(LedgerEventKind::NoticeSending));
+
+        $this->beforeANotice = null;
+        $this->tracker->answerToAnUnstoredCreate = null;
+        $this->aMessageComesAfter('1 hour');
+        $this->aMessageComesAfter('1 minute');
+
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+        self::assertCount(1, $this->phone->pushed);
+        self::assertStringEndsWith(' Reason: GitHub answered 403 to a write.', $this->phone->pushed[0]->message);
+    }
+
+    // The worker was down for the hour, so the first try after it is what decides whether the owner is needed.
+    public function testARejectionLeftUnfiledForHoursThatIsFiledByItsNextTryTellsNobody(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->beforeAFiling = static fn (): never => throw new RuntimeException('the worker was killed');
+        $this->aMinuteKillsTheWorker();
+        $this->beforeAFiling = null;
+
+        $this->aMessageComesAfter('3 hours');
+
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([], $this->phone->pushed);
+        self::assertSame([], $this->payloads(LedgerEventKind::CatchUpTaskUnfiled));
+    }
+
+    public function testTheReasonOfAnUnfiledTaskIsRedactedInItsRecordAndItsNotice(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->beforeAFiling = static fn (): never => throw new ForgeWriteFailed('GitHub quoted Bearer abcdefgh12345678.');
+        $this->aMinutePasses();
+        $this->aMessageComesAfter('1 hour');
+
+        [$unfiled] = $this->payloads(LedgerEventKind::CatchUpTaskUnfiled);
+        self::assertIsString($unfiled['reason']);
+        self::assertStringStartsWith('GitHub quoted ', $unfiled['reason']);
+        self::assertStringNotContainsString('abcdefgh12345678', $unfiled['reason']);
+        self::assertStringEndsWith(' Reason: '.$unfiled['reason'], $this->phone->pushed[0]->message);
+    }
+
     /**
      * @return iterable<string, array{string|Throwable, ?string}>
      */
@@ -1196,6 +1354,17 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         }
     }
 
+    private function aMessageComesAfter(string $wait): void
+    {
+        $this->fixture->clock->modify('+'.$wait);
+        $this->aMinutePasses();
+    }
+
+    private function creates(): int
+    {
+        return count(array_filter($this->tracker->requests, static fn (string $request): bool => str_starts_with($request, 'POST ')));
+    }
+
     // The message stays in the queue, as a killed worker leaves it, so the next minute delivers it again.
     /**
      * @param class-string<Throwable> $kill
@@ -1291,6 +1460,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
             $rounds,
             $records,
             new CatchUpTasks(new DueCatchUps($ledger, $payloads), new LandedRepository($this->repositories()), $this->taskSource(), $records, $this->fixture->clock, $this->fixture->log),
+            new UnfiledCatchUpTasks(new DueCatchUps($ledger, $payloads), $this->notices()),
             new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($ledger, $this->phone, $this->catchUpLocks, $this->fixture->log)),
         );
     }
@@ -1318,6 +1488,20 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private function secretScan(): SecretScan
     {
         return new SecretScan(dirname(__DIR__, 5), 'gitleaks');
+    }
+
+    // The real claim of a notice over the ledger, so a test can kill the worker right before it.
+    private function notices(): Notices
+    {
+        $claimed = new LedgerNotices($this->fixture->ledger(), $this->phone, $this->catchUpLocks, $this->fixture->log);
+        $notices = self::createStub(Notices::class);
+        $notices->method('send')->willReturnCallback(function (Notice $notice) use ($claimed): ?Delivery {
+            ($this->beforeANotice ?? static fn (): null => null)();
+
+            return $claimed->send($notice);
+        });
+
+        return $notices;
     }
 
     /**

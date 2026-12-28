@@ -82,6 +82,6 @@ A failure that is not the code's fault, such as a package registry out of reach 
 
 A head of a pull request into main that GitHub reports in conflict leaves the review queue without waiting for CI, because GitHub runs no pull request checks on it. A pull request Intakt built goes back to its builder to merge main. Any other pull request gets one comment naming the files both it and main changed, and is reviewed again once a new head is pushed.
 
-When a task is handed to you, a fix for main stalls, Intakt files a security issue or a catch-up review fails three times, it notifies your phone once through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once set up. `php bin/console intakt:notifier:test` sends a test, or prints why it failed. None is resent; check **You** or GitHub.
+When a task is handed to you, a fix for main stalls, Intakt files a security issue or a catch-up review gets stuck, it notifies your phone once through [Home Assistant](../reference/user-manual.md#notices-on-your-phone), once set up. `php bin/console intakt:notifier:test` sends a test, or prints why it failed. None is resent; check **You** or GitHub.
 
 Next: [The first five minutes](02-the-first-five-minutes.md)
