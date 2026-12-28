@@ -1427,7 +1427,7 @@ The same test covers parked questions (#5178): one on the listed head waits befo
 
 The same test covers a protected ask at the listed head (waiting on you, with the builder once the owner sent the head back and approved once they approve it later, an earlier release's approval that settles only its own round and head, in review for a replacement head or a pending round with no ask, and still waiting while owner findings stay open).
 
-It also covers a later round that stalled on the head: red CI and open owner findings of an asked head, and in review for a head not asked about, a replacement head, and a head published as `success` or `failure`. `FinalAskTest` covers the label and the status of an asked and an approved head behind a failed, a stalled and a still open later round.
+It also covers a later round that stalled on the head: red CI and open owner findings of an asked head, and in review for a head not asked about, a replacement head, a head published as `success` or `failure`, and one whose later round's withdrawal was published. `FinalAskTest` covers the label and the status of an asked and an approved head behind a failed, a stalled and a still open later round.
 
 The same test covers open owner findings at the listed head (issue #5128): waiting on you under an approval or a request for changes, moved on by the owner's approval at the same head, ended by a replacement head listed before any CI line, and back after a relisting even when the head between had a pending line, red CI or an approved round of its own.
 
