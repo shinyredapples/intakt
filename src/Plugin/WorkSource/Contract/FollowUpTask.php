@@ -14,6 +14,8 @@ final readonly class FollowUpTask
     public function __construct(
         public string $title,
         public string $body,
+        // The outside text of the body before it was shortened, for the secret scan alone and never filed, because a cut can take the end a secret is recognized by.
+        public string $unshortened,
         public string $key,
         public DateTimeImmutable $since,
     ) {
