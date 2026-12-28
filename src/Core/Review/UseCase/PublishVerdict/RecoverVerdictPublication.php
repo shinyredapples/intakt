@@ -49,6 +49,18 @@ final readonly class RecoverVerdictPublication implements VerdictPublicationReco
         }
     }
 
+    // Only a recorded publication counts, because a refused write leaves the forge as it was; one that put the owner's request off owes it still, because no event tells that the head became ready.
+    private function owesItsVerdict(ReviewRound $round): bool
+    {
+        return $this->isDue($round) && (!$round->publishedAt() instanceof DateTimeImmutable || $this->ownerAsks->isStillOwedFor($round));
+    }
+
+    // Never for a replay, because it publishes no review and so has none to retry.
+    private function isDue(ReviewRound $round): bool
+    {
+        return ReplayMark::Live === $round->replayMark() && $round->publicationRetryIsDue($this->clock->now());
+    }
+
     // Checked again under the lock, because another pass may have claimed it, or a publication recorded, since the read.
     /**
      * @param Closure(ReviewRound): bool $isOwed
@@ -65,18 +77,6 @@ final readonly class RecoverVerdictPublication implements VerdictPublicationReco
                 $this->commands->dispatch(new PublishVerdict($locked->id()->toRfc4122(), $retry));
             }
         });
-    }
-
-    // Only a recorded publication counts, because a refused write leaves the forge as it was; one that put the owner's request off owes it still, because no event tells that the head became ready.
-    private function owesItsVerdict(ReviewRound $round): bool
-    {
-        return $this->isDue($round) && (!$round->publishedAt() instanceof DateTimeImmutable || $this->ownerAsks->isStillOwedFor($round));
-    }
-
-    // A replay never publishes.
-    private function isDue(ReviewRound $round): bool
-    {
-        return ReplayMark::Live === $round->replayMark() && $round->publicationRetryIsDue($this->clock->now());
     }
 
     // The newest round of the head that ended with a judgment or a withdrawal, because an older one says nothing the head's status should still show.

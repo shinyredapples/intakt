@@ -1091,6 +1091,16 @@ The same file builds the application's Doctrine transport (`doctrine://default`)
 
 Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`.
 
+**Retrying a lost withdrawal** (issue #6176, part 1 of #6173). A round that ended without a judgment is never the newest judged round, so `RecoverVerdictPublication` looks for its withdrawal apart, after the verdict. A withdrawal the forge refused on every delivery is retried on the same schedule, by the same claim. Without it, a `pending` status of an earlier approval would go on saying that the owner will be asked.
+
+It takes the newest round of the listed head (`ofEverySpelling()`) that was judged or whose withdrawal is final. Final means marked stale, and either recorded as published or given up on (`UnjudgedRounds::endedUnjudged()`: the judging's failure is recorded, or the wait ceiling passed). It queues `PublishVerdict` only when that round is unjudged, its withdrawal is not recorded, it is no replay and its deadline has passed. All of this is checked again under the row lock.
+
+So a newer judgment, or a newer recorded withdrawal, leaves an older lost one alone. A newer round that still runs does not, because it has not changed the status yet. When the verdict before the withdrawal is due in the same pass, it is queued first, so the withdrawal's `failure` is meant to stay.
+
+A stale round that can still be reviewed or judged is left out, and its deadline is not claimed. `RecoverReviewRound` below shares that deadline and would otherwise find it taken. Such a round's judging queues the withdrawal again; a round that never gets there is taken here once its wait ceiling passed. A round past its ceiling is claimed here first, and goes back to `RecoverReviewRound` once the withdrawal is recorded.
+
+Tests: `RecoverVerdictPublicationTest` (two passes and an earlier one, live mode, a round one second before its ceiling, a round not withdrawn, a replay, a newer judgment, a newer recorded withdrawal, a newer running round, another head, a withdrawal recorded between the read and the claim) and `FinalAskTest` ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+
 **Recovering a round stranded before judgment** (issue #5352, part 2 of #5193). `ReviewRounds::open()` arms the same deadline (`armPublicationRetry()`) when the round opens, and the judging arms it again, so one deadline and one counter serve a round until its verdict is published. Every watcher pass also calls `Review/Contract/ReviewRoundRecovery::recoverFor()` for each open change (`StatusMirrors`, a failure of its own).
 
 `RecoverReviewRound` acts only in `reviewer-for-loop` mode. It takes the newest round of the listed head (`ofEverySpelling()`), skips a replay and a judged round (the publication recovery's), and when the deadline has passed claims it under the round's row lock and its change's lock (`withLockedRoundAndChange()`, a judging's order), checks again that it is due and still the newest round of the head, and queues in the same transaction.
@@ -1184,6 +1194,8 @@ So the last status written for a commit is the one of its latest decided round w
 An approval of a head that needs the owner also gives way to a later round marked stale before it was decided ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 A later decided round of another head does not drop it, so in the order A, B, A the returning A's withdrawal still replaces A's old `success`. The watcher's `SettleHead` sends `MarkVerdictsStale` for the round already started on a head that `BootGate` refuses (the head fails to boot while main boots), on every refusal; `BootGate` boots, and so refuses, only a head whose pull request author is trusted ([Boot step](boot-step.md#in-the-watcher)).
+
+When the forge refuses the withdrawal of a round that ended without a judgment on every delivery, the watcher's pass queues it again ([A verdict step that failed for good](#a-verdict-step-that-failed-for-good), Retrying a lost withdrawal).
 
 Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` and `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group; a stale round of a replay project keeps the replay `error`, the A, B, A order, a later round of the same head, and the forced order where a later round of the same head is decided, marked stale and withdrawn while the first approval is on the way).
 

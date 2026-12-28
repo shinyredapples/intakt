@@ -125,7 +125,7 @@ final class FinalAskTest extends KernelTestCase
     private const string WITHDRAWN = 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).';
     private const string UNPUBLISHABLE = 'Intakt could not publish its review of this head.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
-    // The withdrawal's status once per delivery of the async queue, which GitHub refuses each time.
+    // Three times, because the async queue delivers a publication once and retries it twice.
     private const array REFUSED = ['failure', 'failure', 'failure'];
 
     private RoundFixture $fixture;
@@ -431,7 +431,6 @@ final class FinalAskTest extends KernelTestCase
         $retried = $this->github->writes;
         $this->passManyTimesAfterMinutes(6);
 
-        // The judging's own publication alone, before the deadline.
         self::assertSame(1, $early);
         self::assertSame(['pending', 'error', ...self::REFUSED, 'failure'], $this->states());
         self::assertSame(self::WITHDRAWN, array_last($this->descriptions()));

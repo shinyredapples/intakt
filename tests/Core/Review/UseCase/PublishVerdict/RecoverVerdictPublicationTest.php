@@ -99,7 +99,7 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     private const string STATUS = 'POST '.self::API.'/statuses/'.SampleIdentity::HEAD;
     private const string REPLACEMENT = 'abcdef0123456789abcdef0123456789abcdef01';
     private const string START = '2026-12-20T10:00:00+00:00';
-    // An hour for each of the two reviewers and one for the judge, after which a round without a judgment is given up on.
+    // Three hours, because each of the two reviewers and the judge has one before a round without a judgment is given up on.
     private const int CEILING = 3 * 3600;
     private RoundFixture $fixture;
     private ?DoctrineTransport $doctrineQueue = null;
