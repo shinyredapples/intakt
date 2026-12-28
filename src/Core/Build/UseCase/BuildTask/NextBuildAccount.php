@@ -21,7 +21,7 @@ use Psr\Log\LoggerInterface;
 use Symfony\Component\Clock\ClockInterface;
 use Throwable;
 
-// The pick of a build start again, because the limited account cools down first and the ranking then leaves it out by itself.
+// The pick of a build start again without the limited account, because its cooldown may not have been stored or may end before the pick.
 final readonly class NextBuildAccount
 {
     public function __construct(
@@ -52,7 +52,7 @@ final readonly class NextBuildAccount
     public function after(AccountLogin $limited): ?AccountLogin
     {
         try {
-            $next = $this->logins->claudeCode();
+            $next = $this->logins->claudeCode($limited->account->key());
         } catch (EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled) {
             return null;
             // Boundary: the stopped sessions' usage, which must be recorded also when the store the pick reads is down.
