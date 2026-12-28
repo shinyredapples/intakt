@@ -24,10 +24,12 @@ final readonly class BudgetFollowUpText
     public static function of(ChangeLanded $landed, array $open): FollowUpTask
     {
         $name = ChangeAddress::shortName($landed->change);
+        $listed = self::listed($open);
 
         return new FollowUpTask(
             sprintf('Follow-up of %s: findings left open at the review budget', $name),
-            self::body($name, $landed->reviewedHead, $open),
+            self::body($name, $landed->reviewedHead, $listed),
+            implode("\n", $listed),
             self::keyOf($landed),
             $landed->landedAt,
         );
@@ -50,22 +52,6 @@ final readonly class BudgetFollowUpText
         return array_map(static fn (string $line): string => mb_strlen($line) <= $share ? $line : mb_substr($line, 0, $share).'…', $lines);
     }
 
-    /**
-     * @param list<Finding> $open
-     */
-    private static function body(string $name, string $head, array $open): string
-    {
-        return implode("\n", [
-            sprintf('%s landed at the end of its review budget. These findings were still open on its last reviewed head `%s`:', $name, substr($head, 0, self::SHORT_HEAD)),
-            '',
-            '<!-- external -->',
-            ...self::fitted(self::listed($open)),
-            '<!-- /external -->',
-            '',
-            'This is the only task filed for them. It carries no label, so nothing is built from it until a person with write access labels it.',
-        ]);
-    }
-
     // The most severe first, so a reader meets what matters most; once per wording, because two reviewers can report a finding in the same words.
     /**
      * @param list<Finding> $open
@@ -77,6 +63,22 @@ final readonly class BudgetFollowUpText
         usort($open, static fn (Finding $one, Finding $other): int => $one->severity->value <=> $other->severity->value);
 
         return array_values(array_unique(array_map(static fn (Finding $finding): string => '- '.LoopReviewComment::lineOf($finding), $open)));
+    }
+
+    /**
+     * @param list<string> $listed
+     */
+    private static function body(string $name, string $head, array $listed): string
+    {
+        return implode("\n", [
+            sprintf('%s landed at the end of its review budget. These findings were still open on its last reviewed head `%s`:', $name, substr($head, 0, self::SHORT_HEAD)),
+            '',
+            '<!-- external -->',
+            ...self::fitted($listed),
+            '<!-- /external -->',
+            '',
+            'This is the only task filed for them. It carries no label, so nothing is built from it until a person with write access labels it.',
+        ]);
     }
 
     // The pull request in its one canonical form and the reviewed head, encoded as a list so no part can end where another begins; never the message, because a second delivery of the outcome must find the first one's task.

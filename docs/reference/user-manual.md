@@ -1919,7 +1919,7 @@ When GitHub cannot take the task, or the project's `github` key names another re
 
 If GitHub never said whether it stored the task and Intakt finds none, it files no second one, and the warning in the log repeats every minute. Look for the task in the repository then; the findings are in the `catch_up_ended` event.
 
-Intakt removes credentials it recognizes and then scans the text for secrets. When the scan still finds one, nothing is filed. The `catch_up_task_settled` event then holds the `refusal` instead of a number, and the run counts as failed.
+Intakt removes credentials it recognizes and then scans the text for secrets. A very long review is shortened to fit one issue, and the scan reads the parts left out too. When the scan still finds a secret, nothing is filed. The `catch_up_task_settled` event then holds the `refusal` instead of a number, and the run counts as failed.
 
 An approval closes the catch-up, and its follow-ups stay in the `catch_up_ended` event. A failed run, one that ends `blocked`, without a verdict or with such a refusal, is tried once more, on another account of the same provider; that event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
 

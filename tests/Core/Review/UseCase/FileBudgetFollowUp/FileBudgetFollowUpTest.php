@@ -350,10 +350,27 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     public function testATextThatStillHoldsASecretAfterRedactionIsNotFiled(): void
     {
         try {
-            (void) $this->filing()->fileFollowUp('alpha', new FollowUpTask('Title', AppKey::generate()->private, 'key', $this->clock->now()));
+            (void) $this->filing()->fileFollowUp('alpha', new FollowUpTask('Title', AppKey::generate()->private, '', 'key', $this->clock->now()));
             self::fail('A text the scan refuses must not be filed.');
         } catch (ReviewTextHoldsSecret) {
             self::assertSame([], $this->tracker->filed());
+        }
+    }
+
+    // The shortened body passes the scan by itself, because only then does the test show that the whole text was scanned.
+    public function testAFindingWhoseKeyBlockLosesItsEndToTheShorteningIsNotFiled(): void
+    {
+        $key = AppKey::generate()->body();
+        $block = sprintf('-----%s PGP PRIVATE KEY BLOCK-----%s-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN', str_repeat($key, (int) ceil(BudgetFollowUpText::LISTED_CHARACTERS / strlen($key))), 'END');
+        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, $block)]);
+        self::assertStringContainsString('BEGIN PGP PRIVATE KEY BLOCK', $task->body);
+        self::assertFalse($this->secretScan()->findsSecretIn($task->body));
+
+        try {
+            (void) $this->filing()->fileFollowUp('alpha', $task);
+            self::fail('A text the scan refuses must not be filed.');
+        } catch (ReviewTextHoldsSecret) {
+            self::assertSame([], $this->tracker->requests);
         }
     }
 
@@ -493,10 +510,15 @@ final class FileBudgetFollowUpTest extends KernelTestCase
 
     private function filing(): WorkSource
     {
-        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'), new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $filing = new FollowUpFiling($this->tracker->parts((string) $this->repository, 'alpha'), $this->secretScan());
         $tasks = self::createStub(WorkSource::class);
         $tasks->method('fileFollowUp')->willReturnCallback($filing->numberOf(...));
 
         return $tasks;
+    }
+
+    private function secretScan(): SecretScan
+    {
+        return new SecretScan(dirname(__DIR__, 5), 'gitleaks');
     }
 }

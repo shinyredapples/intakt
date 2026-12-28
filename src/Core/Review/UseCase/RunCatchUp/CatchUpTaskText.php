@@ -24,25 +24,15 @@ final readonly class CatchUpTaskText
     // The moment of this filing and not the landing's, because a catch-up can wait for days, the forge searches a limited number of issues since that moment, and it keeps the moment of the first try for a retry.
     public static function of(CatchUpDue $due, CatchUpEnded $rejection, DateTimeImmutable $now): FollowUpTask
     {
+        $review = self::reviewOf($rejection);
+
         return new FollowUpTask(
             sprintf('Follow-up of %s: changes its catch-up review asked for', ChangeAddress::shortName($due->change)),
-            self::body($due, $rejection),
+            self::body($due, $review),
+            implode("\n", $review),
             self::keyOf($due),
             $now,
         );
-    }
-
-    private static function body(CatchUpDue $due, CatchUpEnded $rejection): string
-    {
-        return implode("\n", [
-            sprintf('The catch-up review of merged pull request %s by the reviewer `%s` asked for changes. This is its review of the merged commit `%s`:', ChangeAddress::shortName($due->change), $due->role, substr($due->landed, 0, self::SHORT_COMMIT)),
-            '',
-            '<!-- external -->',
-            ...BudgetFollowUpText::fitted(self::reviewOf($rejection)),
-            '<!-- /external -->',
-            '',
-            'This is the only task filed for this review. It carries no label, so nothing is built from it until a person with write access labels it.',
-        ]);
     }
 
     /**
@@ -86,6 +76,22 @@ final readonly class CatchUpTaskText
     private static function searchOf(?SearchTarget $target): ?string
     {
         return $target instanceof SearchTarget ? sprintf('%s %s', $target->kind->value, $target->value) : null;
+    }
+
+    /**
+     * @param list<string> $review
+     */
+    private static function body(CatchUpDue $due, array $review): string
+    {
+        return implode("\n", [
+            sprintf('The catch-up review of merged pull request %s by the reviewer `%s` asked for changes. This is its review of the merged commit `%s`:', ChangeAddress::shortName($due->change), $due->role, substr($due->landed, 0, self::SHORT_COMMIT)),
+            '',
+            '<!-- external -->',
+            ...BudgetFollowUpText::fitted($review),
+            '<!-- /external -->',
+            '',
+            'This is the only task filed for this review. It carries no label, so nothing is built from it until a person with write access labels it.',
+        ]);
     }
 
     // The catch-up and not its run, because one catch-up gets one task however many of its runs there were.

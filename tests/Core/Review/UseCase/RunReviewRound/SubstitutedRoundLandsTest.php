@@ -564,6 +564,48 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame($this->head, $this->git->tipOf('main'));
     }
 
+    // The shortened body passes the scan by itself, because only then does the test show that the whole review was scanned.
+    public function testARejectionWhoseKeyBlockLosesItsEndToTheShorteningFilesNothingAndIsAFailedRun(): void
+    {
+        $round = $this->landedWithACatchUpOn($this->rejectionQuoting($this->secretTheRedactionMisses(60_000)), $this->approvalWith([]));
+        $bodies = [];
+        $this->beforeAFiling = static function (FollowUpTask $task) use (&$bodies): void {
+            $bodies[] = $task->body;
+        };
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $bodies);
+        self::assertStringContainsString('BEGIN PGP PRIVATE KEY BLOCK', $bodies[0]);
+        self::assertFalse($this->secretScan()->findsSecretIn($bodies[0]));
+        self::assertSame([], $this->tracker->requests);
+        self::assertSame([ReviewTextHoldsSecret::afterRedaction()->getMessage()], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'refusal'));
+        self::assertSame([[$round, 'changes', 'anthropic.default'], [$round, 'approve', 'anthropic.team']], $this->catchUpRuns());
+    }
+
+    public function testARetryThatRejectsWithoutTheSecretOfTheFirstRunFilesOneTaskWithItsOwnReview(): void
+    {
+        $round = $this->landedWithACatchUpOn($this->rejectionQuoting($this->secretTheRedactionMisses()), $this->rejectionQuoting('The second review misses the guard.'));
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertSame([[$round, 'changes', 'anthropic.default'], [$round, 'changes', 'anthropic.team']], $this->catchUpRuns());
+        self::assertCount(1, $this->tracker->filed());
+        $body = $this->bodyOf($this->tracker->filed()[0]);
+        self::assertStringContainsString('src/Thing.php:3: The second review misses the guard.', $body);
+        self::assertStringNotContainsString('PRIVATE KEY', $body);
+        [$first, $second] = array_column($this->payloads(LedgerEventKind::CatchUpEnded), 'run');
+        self::assertNotSame($first, $second);
+        self::assertSame([
+            [$first, null, ReviewTextHoldsSecret::afterRedaction()->getMessage()],
+            [$second, 1, null],
+        ], array_map(static fn (array $settled): array => [$settled['run'], $settled['task'] ?? null, $settled['refusal'] ?? null], $this->payloads(LedgerEventKind::CatchUpTaskSettled)));
+    }
+
     public function testARejectionThatHoldsASecretOnEveryRunIsHandedOverAndThenGivenUpWithOneNotice(): void
     {
         $rejection = $this->rejectionQuoting($this->secretTheRedactionMisses());
@@ -1102,9 +1144,11 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         return $tester;
     }
 
-    private function secretTheRedactionMisses(): string
+    private function secretTheRedactionMisses(int $atLeast = 1): string
     {
-        return sprintf('-----%s PGP PRIVATE KEY BLOCK-----%s-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN', AppKey::generate()->body(), 'END');
+        $key = AppKey::generate()->body();
+
+        return sprintf('-----%s PGP PRIVATE KEY BLOCK-----%s-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN', str_repeat($key, (int) ceil($atLeast / strlen($key))), 'END');
     }
 
     private function rejectionQuoting(string $text): string
@@ -1245,7 +1289,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private function taskSource(): WorkSource
     {
         $parts = new GitHubTaskParts($this->tracker->calls(), $this->repositories(), new CreatedParts($this->fixture->ledger(), $this->catchUpLocks), ScriptedIssueTracker::own());
-        $filing = new FollowUpFiling($parts, new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $filing = new FollowUpFiling($parts, $this->secretScan());
         $tasks = self::createStub(WorkSource::class);
         $tasks->method('fileFollowUp')->willReturnCallback(function (string $project, FollowUpTask $task) use ($filing): int {
             ($this->beforeAFiling ?? static fn (): null => null)($task);
@@ -1254,6 +1298,11 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         });
 
         return $tasks;
+    }
+
+    private function secretScan(): SecretScan
+    {
+        return new SecretScan(dirname(__DIR__, 5), 'gitleaks');
     }
 
     /**

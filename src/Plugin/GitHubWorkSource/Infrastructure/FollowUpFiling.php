@@ -32,7 +32,7 @@ final readonly class FollowUpFiling
      */
     public function numberOf(string $project, FollowUpTask $task): int
     {
-        if ($this->secrets->findsSecretIn($task->title."\n".$task->body)) {
+        if ($this->secrets->findsSecretIn(implode("\n", [$task->title, $task->body, $task->unshortened]))) {
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
