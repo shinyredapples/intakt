@@ -767,7 +767,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker or a filed advisory blocker ([The blocker label](#the-blocker-label)). Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times. Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -1903,7 +1903,7 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, so a retried catch-up has two. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
 
 An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
 
@@ -1911,7 +1911,9 @@ While no Codex account has a login file Intakt can read, a catch-up review on Co
 
 A run that failed before it asked any account, for example because its review job never started, names no `account`. Neither does one whose container engine failed while the job ran. Its retry may use any account, also your only one.
 
-The retry also waits while the reviewer's tier is mapped to another provider than the one that failed, until you map it back. After a second failure Intakt starts no further try. Handing it to the Maintainer is planned.
+The retry also waits while the reviewer's tier is mapped to another provider than the one that failed, until you map it back. After a second failure Intakt starts no further try by itself: the catch-up waits for the Maintainer, who can [ask for one more run](#running-a-failed-catch-up-review-again).
+
+After three failed runs the catch-up is given up. With Home Assistant set up, you get one [notice on your phone](#notices-on-your-phone) that names the merged pull request. The merge stands.
 
 A catch-up review keeps one queue worker busy while it runs, and uses the reviewer's accounts like any review. On an install from a clone, keep `php bin/console messenger:consume scheduler_catch_up` and `php bin/console messenger:consume async` running; the container image does it for you.
 
@@ -2494,6 +2496,12 @@ A pull request is the Maintainer's when the App named in `GITHUB_MAINTAINER_APP_
 
 Standard output holds the input only, with a note's control characters, other than line breaks and tabs, written as `\x1B` or `\u{9B}`. With nothing to print, `No open pull request of the Maintainer is sent back.` goes to standard error and the command succeeds. For a project that is not configured, or when a GitHub read fails or is rate limited, it prints the reason to standard error, no input, and fails.
 
+### Running a failed catch-up review again
+
+Run `php bin/console intakt:maintainer:catch-ups` to list the [catch-up reviews](#substitutes) that failed twice, on every project: the merged pull request, the reviewer, the id of the failed run and the reason. With none, it prints `No catch-up review is handed over.`
+
+To ask for one more run, add the failed run's id: `php bin/console intakt:maintainer:catch-ups <run>`. A queue worker starts it once the reviewer has room, on any of its accounts. Each failed run can be answered once; an id that is not in the list is refused, and the command fails.
+
 ### Closing finished umbrellas
 
 The task a split leaves open as the umbrella of its parts ([Sizing a new task](#sizing-a-new-task)) closes once every part is closed. A worker does this when it picks a task for a free build slot ([Running a build](#running-a-build)). To do it yourself, run `php bin/console intakt:umbrellas:close <project>`.
@@ -2967,7 +2975,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers and filed advisory blockers are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers and given-up catch-up reviews are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
