@@ -9,6 +9,7 @@ use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\HandOffCause;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
 use Intakt\Core\Build\UseCase\RunBuildJob\AccountLimit;
@@ -105,6 +106,30 @@ final class NextBuildAccountTest extends TestCase
         }
 
         self::assertSame(2, substr_count($logged, "Build's logger failed (UnexpectedValueException) while reporting: Cooling claude_code.default down"));
+        self::assertStringNotContainsString('PLANT', $logged);
+    }
+
+    public function testTheNextLoginIsGivenWhenNeitherTheHandOffNorItsFailureCanBeRecorded(): void
+    {
+        $down = new RuntimeException('PLANT-text');
+        $picks = self::createStub(AccountPicks::class);
+        $picks->method('recordHandOff')->willThrowException($down);
+        $logger = $this->createMock(LoggerInterface::class);
+        $logger->expects(self::once())->method('error')->with(self::stringStartsWith('Recording that a build moved from {account} to {next} failed'), ['account' => 'claude_code.default', 'next' => 'claude_code.team', 'exception' => $down])->willThrowException(new UnexpectedValueException('PLANT-text'));
+        $accounts = new NextBuildAccount($this->loginsGiving('team'), self::createStub(AccountCooldowns::class), $picks, $this->clock, $logger);
+        $file = (string) tempnam(sys_get_temp_dir(), 'build-error-log');
+        $before = ini_set('error_log', $file);
+
+        try {
+            $next = $accounts->after($this->login('default'));
+            $logged = (string) file_get_contents($file);
+        } finally {
+            ini_set('error_log', (string) $before);
+            unlink($file);
+        }
+
+        self::assertSame('PLANT-team', $next?->token());
+        self::assertStringContainsString("Build's logger failed (UnexpectedValueException) while reporting: Recording that a build moved from claude_code.default to claude_code.team failed", $logged);
         self::assertStringNotContainsString('PLANT', $logged);
     }
 
