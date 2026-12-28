@@ -153,7 +153,7 @@ The `project` argument was for the project mode guard, removed with the shadow m
 
 `GitHubForge::publishVerdict()` posts a reviewer-for-loop round's comment and commit status `intakt/review` through the same `post()`, under the lock `intakt.verdict.<round id>`, skipping the comment when `PostedComments` finds a comment of this App (`performed_via_github_app.id` equal to `GITHUB_APP_ID`) ending with the round's marker `<!-- intakt-verdict: <round id> -->` on the pull request already (see [Reviewer-for-loop mode](capability-tiers.md#reviewer-for-loop-mode)).
 
-An owner ask's parts follow the comment, each skipped the same way by its own marker `<!-- intakt-owner-ask: <head> part <n> -->` or by the one an earlier release wrote ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+An owner ask's parts follow the comment, each skipped the same way by its own marker `<!-- intakt-owner-ask: <head> part <n> -->` or by the one an earlier release wrote; a question about one decision is marked by the decision instead ([Pull requests handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 Without an App (`GITHUB_APP_ID` empty, as in the demo) it publishes nothing, makes no request and returns `false`, and logs one info record per process start, at a Messenger worker's start or at the first skipped publication, whichever comes first (`Infrastructure\GitHubAppSetting`, issue #2162).
 
