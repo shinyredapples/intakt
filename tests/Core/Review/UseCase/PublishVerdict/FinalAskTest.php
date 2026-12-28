@@ -16,6 +16,7 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -25,6 +26,7 @@ use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\CountedVotes;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
 use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
@@ -93,6 +95,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OwnerAskText::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(LaterRounds::class)]
+#[CoversClass(CountedVotes::class)]
 #[CoversClass(HeadVerdict::class)]
 #[CoversClass(UnjudgedRounds::class)]
 #[CoversClass(PublishVerdictHandler::class)]
@@ -898,6 +901,25 @@ final class FinalAskTest extends KernelTestCase
         $this->publish($this->approvedRound());
 
         self::assertSame(1, $this->askComments());
+    }
+
+    // An earlier head judged first, because a split vote approves only from the second reviewed head on; the P2 cites a requirement, because a later head's new P2 would otherwise count as a P3.
+    public function testAHeadApprovedOnASplitVoteIsAskedAboutOnce(): void
+    {
+        $p2 = new Finding('N1', Severity::P2, 'src/Thing.php', 3, null, 'The total ignores the discount.', FixableBy::Developer, false, 'The task asks for the discount.', null);
+        $oneAsksForChanges = new VerdictPerRole(['Look at part 2.' => new Verdict(Decision::Changes, [$p2], [], [])->provedBy(ApprovalProof::CheckoutRead)]);
+        $this->github->pull = ['title' => 'Add the thing', 'body' => 'Adds the thing.', 'head' => ['sha' => SampleIdentity::HEAD]];
+        $this->judged($this->fixture->startAtHead(self::PULL, SampleIdentity::NEW_HEAD), $oneAsksForChanges);
+        $roundId = $this->judged($this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD), $oneAsksForChanges);
+
+        $this->publish($roundId);
+        $this->publish($roundId);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([1, [[$roundId, 'protected_paths']], ReviewStatus::WaitingOnYou], [$this->askComments(), $this->ownerAsks(), $this->shownStatus()]);
+        self::assertSame([self::WAITS, self::WAITS], $this->descriptions());
+        // The section only a split approval writes, so a plain approval cannot pass for one here.
+        self::assertStringContainsString('**Open P2 findings** (head '.substr(SampleIdentity::HEAD, 0, 12).')', json_encode($this->github->pull, JSON_THROW_ON_ERROR));
     }
 
     protected function setUp(): void

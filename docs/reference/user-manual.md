@@ -2630,6 +2630,8 @@ A later review that was withdrawn, for example because the head did not start, e
 
 Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
 
+When a review approves the head on a split vote, possible from the second reviewed head on (see [Reading a verdict](#reading-a-verdict)), the reviewer that asked for changes counts as approving, so it does not hold the request and you are asked, even while its P2 findings are still open.
+
 You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
 
 A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
