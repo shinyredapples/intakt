@@ -875,7 +875,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
         $this->aMessageComesAfter('1 second');
         self::assertSame(4, $this->creates());
-        self::assertSame(['The task of the catch-up review of merged pull request #7 of '.MergeScenario::PROJECT.' by role-1 is still not filed an hour or more after the review asked for changes; the merge stands: '.self::PULL.' Reason: GitHub answered 403 to a write.'], array_column($this->phone->pushed, 'message'));
+        self::assertSame(['The task of the catch-up review of merged pull request #7 of '.MergeScenario::PROJECT.' by role-1 was still not filed an hour or more after the review asked for changes; the merge stands: '.self::PULL.' Reason: GitHub answered 403 to a write.'], array_column($this->phone->pushed, 'message'));
         self::assertSame([['project' => MergeScenario::PROJECT, 'item' => '#7', 'kind' => 'owner', 'notifier' => 'scripted']], $this->payloads(LedgerEventKind::NoticeDelivered));
 
         $this->aMessageComesAfter('1 minute');
@@ -954,6 +954,27 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
         self::assertSame($tried, $this->creates());
         self::assertCount(1, $this->phone->pushed);
+    }
+
+    public function testANoticeAKilledWorkerLeftUnsentIsStillSentWhenTheNextTryFilesTheTask(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->tracker->answerToAnUnstoredCreate = 403;
+        $this->aMinutePasses();
+        $this->beforeANotice = static fn (): never => throw new RuntimeException('the worker was killed');
+        $this->fixture->clock->modify('+1 hour');
+        $this->aMinuteKillsTheWorker();
+        self::assertSame([], $this->payloads(LedgerEventKind::NoticeSending));
+
+        $this->beforeANotice = null;
+        $this->tracker->answerToAnUnstoredCreate = null;
+        $this->aMessageComesAfter('1 hour');
+        $this->aMessageComesAfter('1 minute');
+
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+        self::assertCount(1, $this->phone->pushed);
+        self::assertStringEndsWith(' Reason: GitHub answered 403 to a write.', $this->phone->pushed[0]->message);
     }
 
     // The worker was down for the hour, so the first try after it is what decides whether the owner is needed.

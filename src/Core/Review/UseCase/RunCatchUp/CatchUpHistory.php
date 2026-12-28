@@ -54,6 +54,15 @@ final readonly class CatchUpHistory
         return null;
     }
 
+    // Also of a rejection settled since, because a worker may have died before the notice and the next try filed the task.
+    /**
+     * @return array<CatchUpTaskUnfiled> the newest of each run
+     */
+    public function recordedFailuresToFile(): array
+    {
+        return array_column($this->unfiledTasks, null, 'run');
+    }
+
     // Null while there is nothing Intakt may start. A run the Maintainer asked for may use any account, because a person looked at the failure and only the retry must prove that no account was at fault.
     public function nextAttempt(): ?CatchUpAttempt
     {

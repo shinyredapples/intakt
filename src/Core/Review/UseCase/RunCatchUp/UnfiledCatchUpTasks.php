@@ -26,9 +26,7 @@ final readonly class UnfiledCatchUpTasks
     public function tellTheOwner(): void
     {
         foreach ($this->due->histories() as $catchUp) {
-            $failure = $catchUp->owedTask()?->lastFailure;
-
-            if ($failure instanceof CatchUpTaskUnfiled) {
+            foreach ($catchUp->recordedFailuresToFile() as $failure) {
                 $this->notices->send($this->noticeOf($catchUp->due, $failure));
             }
         }
@@ -37,7 +35,7 @@ final readonly class UnfiledCatchUpTasks
     private function noticeOf(CatchUpDue $due, CatchUpTaskUnfiled $failure): Notice
     {
         $name = ChangeAddress::shortName($due->change);
-        $message = sprintf('The task of the catch-up review of merged pull request %s of %s by %s is still not filed an hour or more after the review asked for changes; the merge stands: %s Reason: %s', $name, $due->project, $due->role, $due->change, $failure->reason);
+        $message = sprintf('The task of the catch-up review of merged pull request %s of %s by %s was still not filed an hour or more after the review asked for changes; the merge stands: %s Reason: %s', $name, $due->project, $due->role, $due->change, $failure->reason);
 
         return new Notice(NoticeKind::Owner, $due->project, $name, self::STATE.$failure->run, $message);
     }
