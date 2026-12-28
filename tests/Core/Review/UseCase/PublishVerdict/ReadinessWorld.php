@@ -55,7 +55,7 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $ledger = $fixture->ledger();
         $later = new LaterRounds($fixture->transactions(), $fixture->unjudgedRounds(), $fixture->verdictsForTheLoop());
 
-        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), new OwnerAskText(), $askLedger ?? $ledger);
+        return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, new OwnerAskText(), $askLedger ?? $ledger);
     }
 
     public function ciStateOf(string $project, CommitId $head): CiState

@@ -100,7 +100,15 @@ final readonly class PublishVerdictHandler
     private function publishReviewOf(ReviewRound $round): void
     {
         $publication = $this->verdicts->publicationOf($round);
-        $ask = $this->ownerAsks->askFor($round, $publication);
+
+        // Only the label, because this round's error would replace the waiting status of an asked head, which no later look writes again; a withdrawal is no error and is still written.
+        if (HeadStatus::Error === $publication->verdict->status && $this->ownerAsks->outlastFailureOf($round)) {
+            $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
+
+            return;
+        }
+
+        $ask =$this->ownerAsks->askFor($round, $publication);
 
         if (true === $ask?->step->isLookedAtAgain() && HeadStatus::Pending === $round->publishedStatus()) {
             $this->correctStatusOf($round, $ask);

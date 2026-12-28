@@ -40,6 +40,7 @@ final readonly class OwnerAsks
         private ChangeAuthorship $authorship,
         private WatchedHeads $heads,
         private FinalAskReadiness $readiness,
+        private LaterRounds $later,
         private OwnerAskText $text,
         private Ledger $ledger,
     ) {
@@ -78,7 +79,13 @@ final readonly class OwnerAsks
     {
         return HeadStatus::Pending === $round->publishedStatus()
             && !$round->hasStaleVerdicts()
-            && !$this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash) instanceof ProtectedAsk;
+            && !$this->isRecordedFor($round);
+    }
+
+    // Whether the head's request stands although this later round ended unjudged, because such a round says nothing of the head unless one of its reviewers asked for changes. Read under the change's publication lock, where the request is recorded too.
+    public function outlastFailureOf(ReviewRound $round): bool
+    {
+        return $this->later->endedWithoutObjection($round) && $this->isRecordedFor($round);
     }
 
     /**
@@ -140,6 +147,11 @@ final readonly class OwnerAsks
             OwnerAskStep::Answered => self::ANSWERED,
             OwnerAskStep::Asking, OwnerAskStep::Asked => OutcomeCause::DependencyBot === $cause ? self::BOT : self::PROTECTED,
         };
+    }
+
+    private function isRecordedFor(ReviewRound $round): bool
+    {
+        return $this->heads->protectedAskAt($round->project(), $round->change(), $round->headHash()) instanceof ProtectedAsk;
     }
 
     // Invalid UTF-8 substituted, because git allows any bytes in a file name and the line must still be written.

@@ -80,6 +80,7 @@ use Symfony\Component\Clock\MockClock;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Uid\Uuid;
 
 // The one request to the owner for a head that needs nothing else, in a live project that publishes only what is handed to Intakt, over the stored rounds, the ledger and a scripted GitHub.
 #[Group('persistence')]
@@ -122,6 +123,7 @@ final class FinalAskTest extends KernelTestCase
 
     private RoundFixture $fixture;
     private ScriptedGitHub $github;
+    private RecordingStatusLabels $labels;
     private ReadinessWorld $readiness;
     private ProtectedChanges $protectedChanges;
     private PinnableClock $clock;
@@ -304,6 +306,42 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame(ReviewStatus::Approved, $this->shownStatus());
     }
 
+    // Stalled first, so the head is asked about before the failure is recorded.
+    public function testALaterReviewThatFailsAfterTheRequestLeavesTheWaitingStatus(): void
+    {
+        $first = $this->approvedRound();
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->publish($first);
+        $this->fixture->clock->sleep(3 * 3600);
+        $this->passAfterMinutes(5);
+
+        $this->failJudgingOf($second);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([[self::DEFERRED, self::WAITS], ReviewStatus::WaitingOnYou], [$this->descriptions(), $this->shownStatus()]);
+        self::assertSame([1, [[$first, 'protected_paths']]], [$this->askComments(), $this->ownerAsks()]);
+    }
+
+    public function testALaterReviewWithAnObjectionThatFailsAfterTheRequestStillShowsItsError(): void
+    {
+        $this->publish($this->approvedRound());
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole(['Look at part 2.' => $this->changes()])));
+
+        self::assertSame([self::WAITS, self::UNREVIEWED], $this->descriptions());
+    }
+
+    public function testAWithdrawalOfALaterFailedReviewIsStillWrittenAfterTheRequest(): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->fixture->transactions()->withLockedRound(Uuid::fromString($second), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        $this->failJudgingOf($second);
+
+        self::assertSame(['pending', 'failure'], $this->states());
+    }
+
     public function testAnAskedHeadIsInReviewWhileALaterReviewCanStillBeJudged(): void
     {
         $this->publish($this->approvedRound());
@@ -311,10 +349,12 @@ final class FinalAskTest extends KernelTestCase
         $third = $this->reviewedRound(new VerdictPerRole());
 
         $this->failJudgingOf($third);
-        $whileTheSecondWaits = $this->shownStatus();
+        $whileTheSecondWaits = [$this->shownStatus(), $this->labels->labels];
         $this->failJudgingOf($second);
 
-        self::assertSame([ReviewStatus::InReview, ReviewStatus::WaitingOnYou], [$whileTheSecondWaits, $this->shownStatus()]);
+        self::assertSame([ReviewStatus::InReview, ['status:in-review']], $whileTheSecondWaits);
+        self::assertSame([ReviewStatus::WaitingOnYou, ['status:waiting-on-you']], [$this->shownStatus(), $this->labels->labels]);
+        self::assertSame([self::WAITS], $this->descriptions());
     }
 
     public function testALaterReviewThatEndedWithAReviewerAskingForChangesLeavesTheHeadOutvoted(): void
@@ -613,6 +653,7 @@ final class FinalAskTest extends KernelTestCase
         $this->fixture = new RoundFixture(self::getContainer(), new ConfiguredProjectModes([]));
         $this->github = new ScriptedGitHub();
         $this->github->pullHead = SampleIdentity::HEAD;
+        $this->labels = new RecordingStatusLabels(['status:in-review']);
         $this->readiness = new ReadinessWorld();
         $this->protectedChanges = ProtectedChanges::touching(new Paths('bin/check'));
         $this->locks = new LockFactory(new InMemoryStore());
@@ -777,7 +818,7 @@ final class FinalAskTest extends KernelTestCase
     {
         $ledger = $this->fixture->ledger();
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $this->fixture->findingStore(), new RoundLedgerReading($ledger, $this->fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
-        $mirror = new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), new RecordingStatusLabels(['status:in-review']));
+        $mirror = new RoundStatusMirror($this->fixture->latestStatus(), $this->locks, new NullLogger(), $this->labels);
 
         // On the pinned clock, because the handler stores when the head is looked at again.
         new PublishVerdictHandler($this->fixture->transactionsAt($this->clock), $this->published(), $verdicts, $this->asks($askLedger), $this->github->forge(), new ChangePublications($this->locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities()))($publication);

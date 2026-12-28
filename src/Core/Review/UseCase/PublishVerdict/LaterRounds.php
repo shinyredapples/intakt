@@ -34,6 +34,11 @@ final readonly class LaterRounds
         };
     }
 
+    public function endedWithoutObjection(ReviewRound $round): bool
+    {
+        return $this->endedUnjudged($round) && !$this->verdicts->asksForChanges($round);
+    }
+
     /**
      * @return list<ReviewRound>
      */
