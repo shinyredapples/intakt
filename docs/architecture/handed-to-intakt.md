@@ -180,7 +180,7 @@ It also covers a later review that failed (before or after the request, or after
 
 It covers the question on the first head (red CI, a conflict, an unchanged rework, a changed artifact or protected file), the build slot free during the wait, a publication delivered again, an approval withdrawn by a dismissed review, before and after the status says `answered`, and a send-back after an approval. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
 
-`EarlyOwnerAsksTest` covers the passes that go wrong half-way: a busy publication lock, a refused post, an unread author, a dependency bot, a refused ledger line followed by an approval and a rework, and a head that becomes readable after its request. `WatchedHeadsTest` covers a branch moved back to an approved head.
+`EarlyOwnerAsksTest` covers the passes that go wrong half-way: a busy publication lock, a refused post, an unread author, a dependency bot, a refused ledger line followed by an approval and a rework, a send-back of a head read before the question, and a head that becomes readable after its request. `WatchedHeadsTest` covers a branch moved back to an approved head, also after a newer approval of another head.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 

@@ -2652,13 +2652,15 @@ Intakt's review of a pull request handed to it counts, in any project mode (also
 
 - after the review comment, Intakt posts a second comment with `**Waiting for the owner** (head <full head>)`, the line "This head touches protected paths, so it merges only once the owner has approved this head.", and either "Protected paths:" with one `- <code>path</code>` line for every path (a line break, a backtick, HTML or markdown in a file name is shown escaped) or, when the paths cannot be read, "Intakt could not read which paths this head changes, so it counts as protected." without the reason; when the list is too long for one GitHub comment, it goes on in further comments headed `**Waiting for the owner** (head <full head>), continued`;
 - the status is `pending` with the description "Intakt approves this head; it touches protected paths and waits for the owner.", never `success`;
-- the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
+- for this request, the ledger gets one `owner_asked` event per head (project, pull request, head, round, the paths and the unreadable reason), also when the publication is tried again or a later round reviews the same head, and only once the ask is on the pull request: without a GitHub App nothing is posted and nothing is recorded.
 
 For a change to protected paths, or a dependency change the policy sends to you, Intakt asks on the first pushed head that shows it, while CI and the reviews still run. The comment says what was found. Answer on the head the pull request shows then, with an approving review or an `approve <full commit id>` comment.
 
+Each early question gets its own `owner_asked` event, with the change it asks about and without a round. A head that shows both kinds of change gets two.
+
 An answer Intakt has read carries to later heads that keep that change as it is. A head that changes it is asked about again. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
 
-A send-back counts over an approval you gave before it. When the branch moves back to a head you approved earlier, and that head shows the same change, it waits for you again.
+A send-back counts over an approval you gave before it. When the branch moves back to a head you approved earlier, and that head shows the same change, it waits for you again. A newer approval that carries to that change ends the wait, except on the head you sent back: approve that one itself.
 
 The request below is for what no early question covers. Intakt asks it only when nothing but your approval is missing: CI is green on that head, no review of it is still running, and it merges cleanly with main. Until then the status is `pending` with "Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.", and Intakt looks again every five minutes.
 
@@ -2674,7 +2676,7 @@ A reviewer that gave no verdict, for example because its AI vendor rejected your
 
 When a review approves the head on a split vote, possible from the second reviewed head on (see [Reading a verdict](#reading-a-verdict)), the reviewer that asked for changes counts as approving, so it does not hold the request and you are asked, even while its P2 findings are still open.
 
-You are asked once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
+This request comes once per head. A later review of the same head asks nothing new, and neither does an approval you withdraw: the head waits for you again. A head you approved or sent back before the request is not asked about; the status then says that you have already answered. The wait holds no build slot, and nothing approves on a timer.
 
 A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
 
@@ -2686,7 +2688,7 @@ When several rounds judged the same head, the verdict published is the one of th
 
 The one exception is a pull request whose only judged round of that head was kept under another letter case of its address by an older version of Intakt: when no round of the pull request's one numbering judged that head, that round's verdict is published.
 
-A head Intakt asks changes for, or could not review, asks nothing. Intakt reads your approval, but does not merge a protected head yet.
+A head Intakt asks changes for, or could not review, gets no request at the end; an early question may have been asked about it before. Intakt reads your approval, but does not merge a protected head yet.
 
 The `owner_asked` event also records the cause: `protected_paths`, `dependency_change`, or `dependency_bot` for a dependency bot's head without protected paths.
 
