@@ -156,7 +156,7 @@ The Code reviewers (`code_reviewer`, formerly the review panel): each reviewer o
 
   Watched pull request title (#4762): for a round the watcher starts, the task text opens with the pull request's title as the forge shows it at the start and ends with the project's configured `watch.task`, a blank line between them; since #4763 the description sits between the two (below).
 
-  The title counts only when the pull request's author has write access, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head; like the steering rule, that check also trusts Intakt's own App and the Maintainer's App, so their pull requests get their title and description in the task.
+  The title counts only when the pull request's author is trusted, checked through the forge (`AuthorTrust`, the check the boot gate uses) on each settling of a head: a person with write access, or an App (Intakt's own and the Maintainer's included) that pushed to the branch itself while a trusted account pushed the head (#6210).
 
   Any other round, and one whose check cannot answer, gets the configured instruction alone and reads no title. The whole task stays under the one task fence, the configured instruction included, and no code decides anything on the title.
 
@@ -298,7 +298,7 @@ The Security engineer (#864; team names in #862) covers the security of the prod
 The model call of the Code reviewers' verdict step (formerly the judge), which marks the findings of a round.
 - **Reads:** the reviewers' findings, the task's acceptance criteria and non-goals, and the list of files the change touches (the paths of the round's diff, fenced as data, read by plain code from the diff headers, so the verdict step can tell a file the change touches from one outside it). The review inside the external block of a task filed from a catch-up review is never read as an acceptance criterion.
 
-  For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author has write access (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
+  For a round the watcher starts, the task opens with the pull request's title and description (a description too long for the reviewers' ceiling is split around the instruction, and the verdict step reads it all) only when its author is trusted (`AuthorTrust`), fenced with the rest of the task ([Code reviewers](#code-reviewers-every-reviewer-of-the-panel-specialists-included)); otherwise the verdict step reads the configured `watch.task` alone as the task.
 - **Can:** mark each P3 finding act, defer or reject; no tools. A P3 finding that is a local edit in a file the change already touches and needs no new design is act, and defer is only for a finding that needs its own design or tests, or files outside the change.
 
   A steered verdict step can therefore widen the act list of a planned polish round with P3 edits, which stays harmless: the polish round works only on that list and in the files the approved change already changes, blocks on nothing but a P1, and when it fails the approved head merges without it.
@@ -592,11 +592,19 @@ A project's Dockerfile or devcontainer runs its `RUN` steps on the engine's host
 
 On a clean hosted runner a CI log excerpt still holds what the job printed, and redaction knows only credentials of known shapes ([CI log excerpts](#ci-log-excerpts)).
 
-Booting a pull request head runs its code, so it runs in a job container, never in Intakt's own process. The watcher's boot gate boots a head only when its pull request author is trusted: a person with write access, or a GitHub App (Intakt's own and the Maintainer's included) that pushed the head into that repository itself, read from the forge on each check and bound to the author's account id, not only its login (#4967, #5102).
+Booting a pull request head runs its code, so it runs in a job container, never in Intakt's own process. The watcher's boot gate boots a head only when its pull request author is trusted: a person with write access, or a GitHub App (Intakt's own and the Maintainer's included) that pushed to the head's branch in that repository itself while a trusted account pushed the head. Both are read from the forge on each check (#4967, #5102, #6210).
 
-GitHub answers the collaborator permission of an App's bot account with `none` even when its installation can write, so that read never shows an App's access. The proof is the repository's activity for the head's branch (`GET /repos/{owner}/{repo}/activity?ref=refs/heads/<branch>`): the newest entry that set the branch to the head must be a push, force push or branch creation by the author's own account.
+GitHub answers the collaborator permission of an App's bot account with `none` even when its installation can write, so that read never shows an App's access. The proof is the repository's activity for the head's branch (`GET /repos/{owner}/{repo}/activity?ref=refs/heads/<branch>`, the newest 100 entries), and it has two parts.
 
-GitHub accepts a push to a branch of the repository only from an account that can write its contents, and requiring the author as the actor makes it the author's own write, not only some other writer's. It shows the access at the moment of that push; any other answer or a failed read is untrusted.
+First, one entry must be a push, force push or branch creation by the author's own account id, not only its login. GitHub accepts a push to a branch of the repository only from an account that can write its contents, so this is the author's own write. An App that cannot write may still open a pull request for a branch a writer pushed, and that writer never vouches for the App's text.
+
+Second, the newest entry that set the branch to the head must be such a push too, by one of three: the author itself, a person whose label or comment would steer (write access, asked on each check), or another App.
+
+Another App counts by its push alone, because it has no collaborator permission to ask for and only an App with write access to the contents can push there, the same proof the author itself gives. That includes any bot account a CI token with that access pushes as. The account type GitHub reports tells an App from a person, never the login.
+
+An App's push shows its access at the moment of that push. So an author App that lost its write access since stays trusted on this branch while trusted accounts push later heads to it; it can push none itself.
+
+A merge into the branch, a deleted account, an account of any other type, a pusher without write access, a head that moved since it was admitted, and an answer that is missing or invalid are all untrusted.
 
 A head in a fork never counts, not even the author's own, because the fork's owner can push new heads under the author's name.
 

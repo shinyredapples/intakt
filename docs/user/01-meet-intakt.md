@@ -70,7 +70,7 @@ Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-l
 
 The reviewers of a watched pull request read its title and description first, when its author has write access and its branch is in the project's own repository, then the instruction you set in the project's `watch` section.
 
-A pull request opened by a GitHub App counts the same way when GitHub shows that the App itself pushed the latest commit to the project's repository, which needs write access. The same-repository rule applies to people and Apps alike: a pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
+A pull request opened by a GitHub App counts the same way when GitHub shows two things: the App itself pushed to its branch, which needs write access, and the latest commit was pushed by the App, a person with write access or another App. A pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only that instruction ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
 A head whose CI fails, or whose changed project does not start, goes back unreviewed and leaves the review queue, except for the dependency audit wait above.
 

@@ -12,10 +12,10 @@ use NoDiscard;
 use Psr\Log\LoggerInterface;
 use Throwable;
 
-// A person is trusted exactly when their label or comment would steer, and an App when it pushed its own head into the base repository, because only an account that can write the contents can push there; asked on each call, because write access can be taken away between two heads.
+// A person is trusted exactly when their label or comment would steer, and an App when it pushed to its branch in the base repository, because only an account that can write the contents can push there, and a trusted account pushed the head; asked on each call, because write access can be taken away between two heads.
 final readonly class GitHubAuthorTrust implements AuthorTrust
 {
-    // Only the App's own push counts, because a merge into the branch may carry another account's commits.
+    // A merge is no push here, because it may carry another account's commits.
     private const array PUSHES = ['push', 'force_push', 'branch_creation'];
 
     public function __construct(
@@ -50,8 +50,8 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
 
         // Any other account type (an organization, a mannequin) never opens a pull request it could stand behind, so it counts as untrusted.
         return match ($type) {
-            'User' => $this->trust->check($pull->owner.'/'.$pull->repository, $login)->steers(),
-            'Bot' => $this->pushedItsOwnHead($pull, $this->admittedHeadOf($answer, $admitted), $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
+            'User' => $this->mayPersonSteer($pull, $login),
+            'Bot' => $this->isBranchPushedByTrustedAccounts($pull, $this->admittedHeadOf($answer, $admitted), $account ?? throw TrustNotChecked::becauseTheAnswerIsInvalid()),
             default => false,
         };
     }
@@ -92,7 +92,12 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         return is_string($name) ? 0 === strcasecmp($name, $pull->owner.'/'.$pull->repository) : throw TrustNotChecked::becauseTheAnswerIsInvalid();
     }
 
-    // Null when the branch moved since the caller admitted its head, because the App's push of the newer head would vouch for a head another account pushed; the next head is asked about on its own (#5102).
+    private function mayPersonSteer(PullRequestAddress $pull, string $login): bool
+    {
+        return $this->trust->check($pull->owner.'/'.$pull->repository, $login)->steers();
+    }
+
+    // Null when the branch moved since the caller admitted its head, because the push of the newer head would vouch for a head another account pushed; the next head is asked about on its own (#5102).
     /**
      * @param array<mixed> $answer
      *
@@ -111,27 +116,36 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         return $sha === $admitted->hash ? ['ref' => $ref, 'sha' => $sha] : null;
     }
 
-    // GitHub answers the collaborator permission of an App's bot account with `none` whatever its installation may write, so the App's write access is read from the branch's activity: the newest entry that set the branch to this head names who put it there, and the author's own account id must be that actor (#5102).
+    // GitHub answers the collaborator permission of an App's bot account with `none` whatever its installation may write, so the App's write access is read from the branch's activity (#5102): a push by the author's own account id shows that the author can write, because an App that cannot may still open a pull request of a branch somebody else pushed, and the newest entry that set the branch to this head names the account that must be trusted for it (#6210).
     /**
      * @param array{ref: string, sha: string}|null $head
      */
-    private function pushedItsOwnHead(PullRequestAddress $pull, ?array $head, int $account): bool
+    private function isBranchPushedByTrustedAccounts(PullRequestAddress $pull, ?array $head, int $author): bool
     {
         if (null === $head) {
             return false;
         }
 
         $query = http_build_query(['ref' => 'refs/heads/'.$head['ref'], 'direction' => 'desc', 'per_page' => 100]);
-        $answer = $this->github->ofInstallation($pull->repositoryPath().'/activity?'.$query, $this->tokens->current()->value);
-        $arrival = array_find($this->activitiesIn($answer), static fn (array $activity): bool => $head['sha'] === $activity['after']);
+        $activities = $this->activitiesIn($this->github->ofInstallation($pull->repositoryPath().'/activity?'.$query, $this->tokens->current()->value));
 
-        return null !== $arrival && in_array($arrival['type'], self::PUSHES, true) && $account === $arrival['actor'];
+        if (!array_any($activities, static fn (array $activity): bool => in_array($activity['type'], self::PUSHES, true) && $author === ($activity['actor']['id'] ?? null))) {
+            return false;
+        }
+
+        $arrival = array_find($activities, static fn (array $activity): bool => $head['sha'] === $activity['after']);
+
+        if (null === $arrival || null === $arrival['actor'] || !in_array($arrival['type'], self::PUSHES, true)) {
+            return false;
+        }
+
+        return $author === $arrival['actor']['id'] || $this->isTrustedPusher($pull, $arrival['actor']);
     }
 
     /**
      * @param array<mixed> $answer
      *
-     * @return list<array{after: string, type: string, actor: ?int}>
+     * @return list<array{after: string, type: string, actor: array{id: int, login: mixed, type: mixed}|null}>
      */
     private function activitiesIn(array $answer): array
     {
@@ -143,19 +157,25 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
     }
 
     /**
-     * @return array{after: string, type: string, actor: ?int}
+     * @return array{after: string, type: string, actor: array{id: int, login: mixed, type: mixed}|null}
      */
     private function activityOf(mixed $activity): array
     {
         $after = is_array($activity) ? ($activity['after'] ?? null) : null;
         $type = is_array($activity) ? ($activity['activity_type'] ?? null) : null;
-        $account = is_array($activity) && array_key_exists('actor', $activity) ? $this->accountOf($activity['actor']) : false;
 
-        return is_string($after) && is_string($type) && false !== $account ? ['after' => $after, 'type' => $type, 'actor' => $account] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        if (!is_array($activity) || !is_string($after) || !is_string($type) || !array_key_exists('actor', $activity)) {
+            throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        }
+
+        return ['after' => $after, 'type' => $type, 'actor' => $this->actorOf($activity['actor'])];
     }
 
-    // A null actor is kept and never matches, because GitHub leaves the actor of a deleted account null; any other actor must be an object with an integer id, because a bare number names no account GitHub vouches for.
-    private function accountOf(mixed $actor): int|false|null
+    // A null actor is kept and never counts, because GitHub leaves the actor of a deleted account null; any other actor must be an object with an integer id, because a bare number names no account GitHub vouches for. The login and type are judged only for the pusher of the head, because no other entry needs them.
+    /**
+     * @return array{id: int, login: mixed, type: mixed}|null
+     */
+    private function actorOf(mixed $actor): ?array
     {
         if (null === $actor) {
             return null;
@@ -163,6 +183,23 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
 
         $account = is_array($actor) ? ($actor['id'] ?? null) : null;
 
-        return is_int($account) ? $account : false;
+        return is_array($actor) && is_int($account) ? ['id' => $account, 'login' => $actor['login'] ?? null, 'type' => $actor['type'] ?? null] : throw TrustNotChecked::becauseTheAnswerIsInvalid();
+    }
+
+    // Another App counts by its push alone, because only an App with write access to the contents can push into the base repository and GitHub reports no permission for it; the account type tells it from a person, because a login proves nothing.
+    /**
+     * @param array{id: int, login: mixed, type: mixed} $pusher
+     */
+    private function isTrustedPusher(PullRequestAddress $pull, array $pusher): bool
+    {
+        if (!is_string($pusher['login']) || '' === $pusher['login'] || !is_string($pusher['type'])) {
+            throw TrustNotChecked::becauseTheAnswerIsInvalid();
+        }
+
+        return match ($pusher['type']) {
+            'User' => $this->mayPersonSteer($pull, $pusher['login']),
+            'Bot' => true,
+            default => false,
+        };
     }
 }

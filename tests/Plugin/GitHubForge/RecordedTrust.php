@@ -120,10 +120,28 @@ final class RecordedTrust
     /** @var array<string, string> */
     public array $credentials = [];
 
+    private ?string $branchActivity = null;
+
     public function __construct(
         private readonly ClockInterface $readerClock,
         private readonly int $tokenStatus = 201,
     ) {
+    }
+
+    // Answers for every branch from then on, because one App's pull request is judged after pushes by different accounts; the changed fields are keyed by the entry's place, newest first.
+    /**
+     * @param array<int, array<string, mixed>> $changed
+     */
+    public function recordActivity(string $fixture, array $changed = []): void
+    {
+        $entries = json_decode((string) file_get_contents(__DIR__.'/Fixtures/'.$fixture), true, flags: JSON_THROW_ON_ERROR);
+        assert(is_array($entries));
+        foreach ($changed as $place => $fields) {
+            assert(is_array($entries[$place]));
+            $entries[$place] = array_replace($entries[$place], $fields);
+        }
+
+        $this->branchActivity = json_encode($entries, JSON_THROW_ON_ERROR);
     }
 
     // Read from the recorded answer, so a test admits the head GitHub reports unless it moves the branch on purpose; a pull request without a recorded head gets any well-formed one, because its trust fails before the head counts.
@@ -197,6 +215,10 @@ final class RecordedTrust
 
     private function activity(string $query): MockResponse
     {
+        if (null !== $this->branchActivity) {
+            return new MockResponse($this->branchActivity);
+        }
+
         parse_str($query, $parameters);
         $ref = $parameters['ref'] ?? null;
         $fixture = is_string($ref) ? (self::ACTIVITIES[$ref] ?? null) : null;

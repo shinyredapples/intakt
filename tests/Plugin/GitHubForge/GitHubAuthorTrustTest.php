@@ -36,6 +36,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\TrustAnswers;
 use Intakt\Tests\Core\Watcher\RecordedTitle;
 use NoDiscard;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\Clock\MockClock;
@@ -136,10 +137,114 @@ final class GitHubAuthorTrustTest extends TestCase
         self::assertSame([], $this->logger->lines);
     }
 
-    public function testAnAppIsNotTrustedWhenAnotherAccountPushedTheSameHeadAgainAfterIt(): void
+    public function testAnAppIsTrustedWhenAPersonWithWriteAccessPushedTheSameHeadAgainAfterIt(): void
     {
+        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_APP_PUSHED_OVER));
+        self::assertSame([], $this->logger->lines);
+    }
+
+    // The App's own push of the same head is older, so it must not vouch for the later arrival (#6210).
+    public function testAnAppIsNotTrustedWhenAPersonWithoutWriteAccessPushedTheSameHeadAgainAfterIt(): void
+    {
+        $this->github->recordActivity('activity_pushed_over.json', [0 => ['actor' => ['login' => RecordedTrust::READ, 'id' => 107, 'type' => 'User']]]);
+
         self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_PUSHED_OVER));
         self::assertSame([], $this->logger->lines);
+    }
+
+    public function testAnAppIsTrustedWhenAPersonWithWriteAccessPushedALaterHeadToItsBranch(): void
+    {
+        $this->github->recordActivity('activity_app_then_writer.json');
+
+        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        self::assertContains('https://api.github.com/repos/acme/widget/collaborators/alice/permission', $this->github->requested);
+    }
+
+    public function testAnAppIsNotTrustedWhenAPersonWithoutWriteAccessPushedALaterHeadToItsBranch(): void
+    {
+        $this->github->recordActivity('activity_app_then_reader.json');
+
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        self::assertContains('https://api.github.com/repos/acme/widget/collaborators/rita/permission', $this->github->requested);
+        self::assertSame([], $this->logger->lines);
+    }
+
+    // No permission is asked, because GitHub answers `none` for every App's bot account; the push itself is the proof (#6210).
+    public function testAnAppIsTrustedWhenAnotherAppPushedALaterHeadToItsBranch(): void
+    {
+        $this->github->recordActivity('activity_app_then_other_app.json');
+
+        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        $this->assertNoPermissionWasAsked();
+    }
+
+    public function testAPusherIsAnAppByItsAccountTypeThoughItsLoginLooksLikeAPersons(): void
+    {
+        $this->github->recordActivity('activity_app_then_other_app.json', [0 => ['actor' => ['login' => RecordedTrust::BOT_BY_TYPE, 'id' => 211, 'type' => 'Bot']]]);
+
+        self::assertTrue($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+    }
+
+    public function testAPusherIsNoAppByItsAccountTypeThoughItsLoginEndsLikeAnApps(): void
+    {
+        $this->github->recordActivity('activity_app_then_other_app.json', [0 => ['actor' => ['login' => 'acme-release[bot]', 'id' => 211, 'type' => 'User']]]);
+
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+    }
+
+    /**
+     * @param array<string, mixed> $arrival
+     */
+    #[DataProvider('arrivalsThatProveNoPusher')]
+    public function testAnAppThatPushedToItsBranchIsNotTrustedWhenTheLaterArrivalProvesNoPusher(array $arrival, int $warnings): void
+    {
+        $this->github->recordActivity('activity_app_then_writer.json', [0 => $arrival]);
+
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        self::assertCount($warnings, $this->logger->lines);
+        $this->assertNoPermissionWasAsked();
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, int}>
+     */
+    public static function arrivalsThatProveNoPusher(): iterable
+    {
+        yield 'an account of another type' => [['actor' => ['login' => 'acme', 'id' => 301, 'type' => 'Organization']], 0];
+        yield 'a deleted account' => [['actor' => null], 0];
+        yield 'a merged pull request' => [['activity_type' => 'pr_merge'], 0];
+        yield 'a merge by the merge queue' => [['activity_type' => 'merge_queue_merge'], 0];
+        yield 'a merge by the author itself' => [['activity_type' => 'pr_merge', 'actor' => ['login' => RecordedTrust::APP_WRITER, 'id' => 207, 'type' => 'Bot']], 0];
+        yield 'an account without a type' => [['actor' => ['login' => RecordedTrust::WRITER, 'id' => 101]], 1];
+        yield 'a person without a login' => [['actor' => ['id' => 101, 'type' => 'User']], 1];
+        yield 'an App without a login' => [['actor' => ['id' => 211, 'type' => 'Bot']], 1];
+        yield 'an App with an empty login' => [['actor' => ['login' => '', 'id' => 211, 'type' => 'Bot']], 1];
+    }
+
+    public function testAnAppIsNotTrustedWhenTheWriteAccessOfThePersonWhoPushedItsHeadCannotBeRead(): void
+    {
+        $this->github->recordActivity('activity_app_then_writer.json', [0 => ['actor' => ['login' => 'nobody-recorded', 'id' => 302, 'type' => 'User']]]);
+
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        self::assertCount(1, $this->logger->lines);
+    }
+
+    public function testAMergeByTheAppIsNoPushOfItsOwnSoAWritersLaterHeadIsNotTrusted(): void
+    {
+        $this->github->recordActivity('activity_app_then_writer.json', [1 => ['activity_type' => 'pr_merge']]);
+
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        $this->assertNoPermissionWasAsked();
+    }
+
+    // The branch's older pushes are on a page nobody reads, so the App's own push among them counts as missing (#6210).
+    public function testAnAppWhoseOwnPushIsOlderThanTheOnePageOfActivityIsNotTrusted(): void
+    {
+        $this->github->recordActivity('activity_app_push_beyond_the_page.json');
+
+        self::assertFalse($this->isTrusted(RecordedTrust::PULL_BY_APP_WRITER));
+        self::assertCount(1, array_filter($this->github->requested, static fn (string $url): bool => str_contains($url, '/activity')));
+        $this->assertNoPermissionWasAsked();
     }
 
     // A login can pass from a deleted App to a new one, so only the account id ties the push to the author.
