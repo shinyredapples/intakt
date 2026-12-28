@@ -8,7 +8,7 @@ use Symfony\AI\Platform\Exception\AuthenticationException;
 
 interface AccountLogins
 {
-    // The free account the ranking by measured room puts first, because a call in the app's own process takes it too; never $except, an account key a review may not run on (AccountChoice).
+    // The free account the ranking by measured room puts first, because a call in the app's own process takes it too; never $except, the key of an account a review may not run on (AccountChoice) or a build just met the limit of.
     /**
      * @throws EveryAccountCoolingDown
      * @throws EveryKeyRejected

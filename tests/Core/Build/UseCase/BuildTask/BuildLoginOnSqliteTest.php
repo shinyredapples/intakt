@@ -13,6 +13,7 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogins;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Budget\Contract\AccountPicks;
 use Intakt\Core\Budget\Contract\LeftOutCause;
 use Intakt\Core\Budget\Contract\MeasuredUse;
 use Intakt\Core\Budget\Contract\ReadingOutcome;
@@ -73,6 +74,8 @@ use Intakt\Tests\Core\Job\LocalEgressProxy;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\CompiledContainers;
 use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\Log\LogRecords;
+use Intakt\Tests\Support\Log\RecordingLogger;
 use Intakt\Tests\Support\PinnableClock;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use LogicException;
@@ -120,6 +123,8 @@ use UnexpectedValueException;
 #[UsesClass(LocalEgressProxy::class)]
 #[UsesClass(ReadingDuringJobRunner::class)]
 #[UsesClass(PinnableClock::class)]
+#[UsesClass(LogRecords::class)]
+#[UsesClass(RecordingLogger::class)]
 final class BuildLoginOnSqliteTest extends KernelTestCase
 {
     private const string BRANCH = 'feat/42';
@@ -132,6 +137,8 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     private const string LOGIN = 'dummy build login for a scripted cli';
 
     private const string TEAM_LOGIN = 'dummy team login for a scripted cli';
+
+    private const string COOLDOWN_FAILED = 'Cooling claude_code.default down at its limit, or picking the next account, failed.';
 
     // Beside the login, so a job that got more would show one.
     private const array OTHER_CREDENTIALS = ['ANTHROPIC_API_KEY' => 'PLANT-api-key', 'GITHUB_APP_PRIVATE_KEY' => 'PLANT-forge-key', 'CLAUDE_CODE_OAUTH_TOKEN_TEAM' => self::TEAM_LOGIN];
@@ -321,6 +328,50 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame([], $this->payloadsOf(LedgerEventKind::AccountHandedOff));
         self::assertSame(['reading' => 'read', 'input_tokens' => 25, 'output_tokens' => 2, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0], $this->payloadsOf(LedgerEventKind::BuildStepEnded)[3]['usage'] ?? null);
         self::assertStringContainsString('Recording that a build moved from claude_code.default to claude_code.team failed', new Filesystem()->readFile($this->folder.'/error-log'));
+    }
+
+    public function testABuildGoesOnWithTheOtherAccountAfterAFailedCooldownLeavesTheLimitedOneRankedFirst(): void
+    {
+        $this->failToStoreCooldowns();
+        $this->limit(self::LOGIN);
+        $this->scriptAStoppedSessionAndThen('commit "test: finish task 42" c.txt', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertLoggedError('error', self::COOLDOWN_FAILED);
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame([['picked' => Account::DEFAULT, 'left_out' => []], ['picked' => 'team', 'left_out' => []]], $this->recordedPicks());
+        self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
+        self::assertSame([[Account::DEFAULT, 'team']], array_map(static fn (array $row): array => [$row['left'] ?? null, $row['took'] ?? null], $this->payloadsOf(LedgerEventKind::AccountHandedOff)));
+        self::assertSame("feat: start task 42\ntest: finish task 42", $this->onTheRemote('log', '--reverse', '--format=%s', 'HEAD..'.self::BRANCH));
+    }
+
+    public function testABuildEndsAtTheLimitAfterAFailedCooldownWhenTheOtherAccountIsAtItsCeiling(): void
+    {
+        $this->failToStoreCooldowns();
+        $this->limit(self::LOGIN);
+        $reset = $this->in('+3 days');
+        $this->storeWeeklyUse('team', 95.0, $reset);
+        $this->scriptAStoppedSessionAndThen('exit 1');
+
+        $tester = $this->build();
+
+        $this->assertTheBuildEndedAtTheLimitWithItsWorkKept($tester);
+        $left = [$this->atItsWeeklyCeiling('team', $reset)];
+        self::assertSame([['picked' => Account::DEFAULT, 'left_out' => $left], ['picked' => null, 'left_out' => $left]], $this->recordedPicks());
+    }
+
+    public function testABuildEndsAtTheLimitAfterAFailedCooldownWithNoSecondPickWhenNoOtherAccountHasALogin(): void
+    {
+        $this->setVariables(['CLAUDE_CODE_OAUTH_TOKEN_TEAM' => '']);
+        $this->failToStoreCooldowns();
+        $this->limit(self::LOGIN);
+        $this->scriptAStoppedSessionAndThen('exit 1');
+
+        $tester = $this->build();
+
+        $this->assertTheBuildEndedAtTheLimitWithItsWorkKept($tester);
+        self::assertSame([['picked' => Account::DEFAULT, 'left_out' => []]], $this->recordedPicks());
     }
 
     public function testTheNextAccountIsToldOfTheStoppedSessionInsideFencesOnly(): void
@@ -737,6 +788,32 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(ClockInterface::class, $clock);
 
         self::getContainer()->set(NextBuildAccount::class, new NextBuildAccount($logins, $cooldowns, $picks, $clock, $logger));
+    }
+
+    // Only the write fails and the real pick reads its own store, so nothing but the exclusion keeps the limited account from being picked first again.
+    private function failToStoreCooldowns(): void
+    {
+        $cooldowns = self::createStub(AccountCooldowns::class);
+        $cooldowns->method('coolDownLimited')->willThrowException(new UnexpectedValueException('The cooldown cannot be stored.'));
+        $logins = self::getContainer()->get(AccountLogins::class);
+        self::assertInstanceOf(AccountLogins::class, $logins);
+        $picks = self::getContainer()->get(AccountPicks::class);
+        self::assertInstanceOf(AccountPicks::class, $picks);
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $logger = new RecordingLogger(LogRecords::ofThisRun() ?? self::fail('No test log records.'));
+
+        self::getContainer()->set(NextBuildAccount::class, new NextBuildAccount($logins, $cooldowns, $picks, $clock, $logger));
+    }
+
+    private function assertTheBuildEndedAtTheLimitWithItsWorkKept(CommandTester $tester): void
+    {
+        self::assertLoggedError('error', self::COOLDOWN_FAILED);
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT, $this->oneLine($tester->getDisplay()));
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertStringContainsString($this->onTheRemote('rev-parse', self::BRANCH), $this->storedNote()->text);
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::AccountHandedOff));
     }
 
     // One script for both sessions, told apart by the first one's commit; what the first says holds a forged marker, because the next session's fence must stay closed to it.
