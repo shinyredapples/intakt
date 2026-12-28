@@ -44,7 +44,7 @@ final readonly class RecoverVerdictPublication implements VerdictPublicationReco
     private function recoverVerdictAt(string $project, OpenChange $change): void
     {
         $round = $this->rounds->latestJudgedAt($project, $change->id->value, $change->head->hash);
-        if ($round instanceof ReviewRound) {
+        if ($round instanceof ReviewRound && $this->owesItsVerdict($round)) {
             $this->claimAndQueueWhile($this->owesItsVerdict(...), $round);
         }
     }
@@ -67,10 +67,6 @@ final readonly class RecoverVerdictPublication implements VerdictPublicationReco
      */
     private function claimAndQueueWhile(Closure $isOwed, ReviewRound $round): void
     {
-        if (!$isOwed($round)) {
-            return;
-        }
-
         $this->rounds->withLockedRound($round->id(), function (ReviewRound $locked) use ($isOwed): void {
             if ($isOwed($locked)) {
                 $retry = $locked->claimPublicationRetry($this->clock->now());
@@ -79,16 +75,25 @@ final readonly class RecoverVerdictPublication implements VerdictPublicationReco
         });
     }
 
-    // The newest round of the head that ended with a judgment or a withdrawal, because an older one says nothing the head's status should still show.
+    // Chosen again under the lock too, because a newer round may have been judged or withdrawn since the read, and the older withdrawal must not follow it.
     private function recoverWithdrawalAt(string $project, OpenChange $change): void
     {
-        $round = array_find(
+        $round = $this->newestEndedAt($project, $change);
+        if ($round instanceof ReviewRound && $this->owesItsWithdrawal($round)) {
+            $this->claimAndQueueWhile(
+                fn (ReviewRound $locked): bool => $this->owesItsWithdrawal($locked) && true === $this->newestEndedAt($project, $change)?->id()->equals($locked->id()),
+                $round,
+            );
+        }
+    }
+
+    // The newest round of the head that ended with a judgment or a withdrawal, because an older one says nothing the head's status should still show.
+    private function newestEndedAt(string $project, OpenChange $change): ?ReviewRound
+    {
+        return array_find(
             $this->rounds->ofEverySpelling($project, $change->id->value),
             fn (ReviewRound $round): bool => $round->headHash() === $change->head->hash && (RoundState::Judged === $round->state() || $this->isWithdrawnForGood($round)),
         );
-        if ($round instanceof ReviewRound) {
-            $this->claimAndQueueWhile($this->owesItsWithdrawal(...), $round);
-        }
     }
 
     // A round that can still be reviewed or judged is left out until its withdrawal is recorded, because the round recovery takes such a round up at the same deadline, and its judging queues the withdrawal again.

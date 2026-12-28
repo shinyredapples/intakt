@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
+use Closure;
 use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Budget\Infrastructure\ConfiguredPrices;
@@ -442,14 +443,42 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
     public function testAWithdrawalRecordedBetweenTheReadAndTheClaimQueuesNoRetry(): void
     {
         $roundId = $this->withdrawnUnjudgedRound(self::CEILING);
-        $this->clock->pinAt($this->after(5 * 60));
-        $rounds = $this->fixture->transactions();
-        $clock = new ClockThatOpensARoundWhenFirstRead($this->clock, static fn () => $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None));
 
-        $this->recovery('reviewer-for-loop', $clock, $this->queue)->recoverFor('alpha', $this->listedAt(SampleIdentity::HEAD));
+        $this->passAtTheDeadlineWhile(fn () => $this->recordWithdrawalOf($roundId));
 
         self::assertSame([], $this->retriedRounds());
         self::assertTrue($this->storedRound($roundId)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    public function testANewerRoundJudgedBetweenTheReadAndTheClaimLeavesTheOlderLostWithdrawalAlone(): void
+    {
+        $lost = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAtTheDeadlineWhile(fn () => $this->judgedRound());
+
+        self::assertSame([], $this->retriedRounds());
+        self::assertTrue($this->storedRound($lost)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    public function testANewerWithdrawalRecordedBetweenTheReadAndTheClaimLeavesTheOlderLostOneAlone(): void
+    {
+        $lost = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAtTheDeadlineWhile(fn () => $this->recordWithdrawalOf($this->withdrawnUnjudgedRound(self::CEILING)));
+
+        self::assertSame([], $this->retriedRounds());
+        self::assertTrue($this->storedRound($lost)->publicationRetryIsDue($this->clock->now()));
+    }
+
+    // The other side of the look under the lock, because a round that only started has not changed the head's status yet.
+    public function testANewerRoundThatOnlyStartedBetweenTheReadAndTheClaimLeavesTheLostWithdrawalToBeClaimed(): void
+    {
+        $lost = $this->withdrawnUnjudgedRound(self::CEILING);
+
+        $this->passAtTheDeadlineWhile(fn () => $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD));
+
+        self::assertSame([$lost], $this->retriedRounds());
+        self::assertFalse($this->storedRound($lost)->publicationRetryIsDue($this->clock->now()));
     }
 
     protected function setUp(): void
@@ -478,6 +507,24 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         $this->markStale($roundId);
 
         return $roundId;
+    }
+
+    // The recovery reads its clock first after it chose the round and before it takes the row lock, so the step lands exactly between the two.
+    /**
+     * @param Closure(): mixed $step
+     */
+    private function passAtTheDeadlineWhile(Closure $step): void
+    {
+        $this->clock->pinAt($this->after(5 * 60));
+        $clock = new ClockThatOpensARoundWhenFirstRead($this->clock, $step);
+
+        $this->recovery('reviewer-for-loop', $clock, $this->queue)->recoverFor('alpha', $this->listedAt(SampleIdentity::HEAD));
+    }
+
+    private function recordWithdrawalOf(string $roundId): void
+    {
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
     }
 
     /**

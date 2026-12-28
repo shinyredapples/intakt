@@ -1093,7 +1093,9 @@ Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and 
 
 **Retrying a lost withdrawal** (issue #6176, part 1 of #6173). A round that ended without a judgment is never the newest judged round, so `RecoverVerdictPublication` looks for its withdrawal apart, after the verdict. A withdrawal the forge refused on every delivery is retried on the same schedule, by the same claim. Without it, a `pending` status of an earlier approval would go on saying that the owner will be asked.
 
-It takes the newest round of the listed head (`ofEverySpelling()`) that was judged or whose withdrawal is final. Final means marked stale, and either recorded as published or given up on (`UnjudgedRounds::endedUnjudged()`: the judging's failure is recorded, or the wait ceiling passed). It queues `PublishVerdict` only when that round is unjudged, its withdrawal is not recorded, it is no replay and its deadline has passed. All of this is checked again under the row lock.
+It takes the newest round of the listed head (`ofEverySpelling()`) that was judged or whose withdrawal is final. Final means marked stale, and either recorded as published or given up on (`UnjudgedRounds::endedUnjudged()`: the judging's failure is recorded, or the wait ceiling passed). It queues `PublishVerdict` only when that round is unjudged, its withdrawal is not recorded, it is no replay and its deadline has passed.
+
+All of this is checked again under the row lock, also that the round is still the newest such round of the head. When a newer one was judged or withdrawn for good between the read and the claim, the older round's deadline is not claimed and nothing is queued for it.
 
 So a newer judgment, or a newer recorded withdrawal, leaves an older lost one alone. A newer round that still runs does not, because it has not changed the status yet. Neither does one whose judging failed for good: its `error` is no recorded publication, so the withdrawal's `failure` replaces it.
 
@@ -1101,7 +1103,7 @@ When the verdict before the withdrawal is due in the same pass, it is queued fir
 
 A stale round that can still be reviewed or judged is left out, and its deadline is not claimed. `RecoverReviewRound` below shares that deadline and would otherwise find it taken. Such a round's judging queues the withdrawal again; a round that never gets there is taken here once its wait ceiling passed. A round past its ceiling is claimed here first, and goes back to `RecoverReviewRound` once the withdrawal is recorded.
 
-Tests: `RecoverVerdictPublicationTest` (two passes and an earlier one, live mode, a round one second before its ceiling, a round not withdrawn, a replay, a newer judgment, a newer recorded withdrawal, a newer running round, another head, a withdrawal recorded between the read and the claim) and `FinalAskTest` ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+Tests: `RecoverVerdictPublicationTest` (two passes and an earlier one, live mode, a round one second before its ceiling, a round not withdrawn, a replay, a newer judgment, a newer recorded withdrawal, a newer running round, another head, and, forced between the read and the claim, its withdrawal recorded, a newer round judged, withdrawn or only started) and `FinalAskTest` ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 **Recovering a round stranded before judgment** (issue #5352, part 2 of #5193). `ReviewRounds::open()` arms the same deadline (`armPublicationRetry()`) when the round opens, and the judging arms it again, so one deadline and one counter serve a round until its verdict is published. Every watcher pass also calls `Review/Contract/ReviewRoundRecovery::recoverFor()` for each open change (`StatusMirrors`, a failure of its own).
 
