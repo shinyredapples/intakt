@@ -24,108 +24,158 @@ use Symfony\Component\Uid\UuidV7;
 final class HandOffNoteMigrationTest extends TestCase
 {
     private const string CONVERSATION = '0196a0a8-0000-7000-8000-000000000001';
+    private const string OTHER_CONVERSATION = '0196a0a8-0000-7000-8000-000000000002';
 
     // As the release before writes and reads a note, because a rollback swaps the image and keeps the database.
     private const string INSERT = 'INSERT INTO memory_hand_off_note (project, task, note, conversation, run_number) VALUES (?, ?, ?, ?, ?)';
     private const string UPDATE = 'UPDATE memory_hand_off_note SET note = ?, conversation = ?, run_number = ? WHERE project = ? AND task = ? AND run_number <= ?';
     private const string SELECT = 'SELECT note, conversation, run_number FROM memory_hand_off_note WHERE project = ? AND task = ?';
 
+    private Connection $connection;
+
+    private StoredHandOffNotes $notes;
+
     public function testANoteKeptBeforeTheUpgradeIsStillReadAndTheOtherSpellingKeepsItsOwn(): void
     {
-        $connection = $this->notesComparedWithoutCase();
-        $connection->executeStatement(self::INSERT, ['App', 42, '"Before."', self::CONVERSATION, 3]);
-        $notes = new StoredHandOffNotes($connection);
+        $this->connection->executeStatement(self::INSERT, ['App', 42, '"Before."', self::CONVERSATION, 3]);
 
-        $this->up($connection);
-        $notes->keep(new HandOffNote('app', 42, 'After.', new UuidV7(), 0));
+        $this->up();
+        $this->notes->keep(new HandOffNote('app', 42, 'After.', new UuidV7(), 0));
 
-        self::assertEquals(new HandOffNote('App', 42, 'Before.', new UuidV7(self::CONVERSATION), 3), $notes->of('App', 42));
-        self::assertSame('After.', $notes->of('app', 42)?->text);
+        self::assertEquals(new HandOffNote('App', 42, 'Before.', new UuidV7(self::CONVERSATION), 3), $this->notes->of('App', 42));
+        self::assertSame('After.', $this->notes->of('app', 42)?->text);
     }
 
     public function testEachSpellingKeepsTheTaskItHadANoteForBeforeTheUpgrade(): void
     {
-        $connection = $this->notesComparedWithoutCase();
-        $connection->executeStatement(self::INSERT, ['App', 1, '"Upper."', self::CONVERSATION, 0]);
-        $connection->executeStatement(self::INSERT, ['app', 2, '"Lower."', self::CONVERSATION, 0]);
+        $this->connection->executeStatement(self::INSERT, ['App', 1, '"Upper."', self::CONVERSATION, 0]);
+        $this->connection->executeStatement(self::INSERT, ['app', 2, '"Lower."', self::CONVERSATION, 0]);
 
-        $this->up($connection);
+        $this->up();
 
-        $notes = new StoredHandOffNotes($connection);
-        self::assertSame(['Upper.', 'Lower.'], [$notes->of('App', 1)?->text, $notes->of('app', 2)?->text]);
+        self::assertSame(['Upper.', 'Lower.'], [$this->notes->of('App', 1)?->text, $this->notes->of('app', 2)?->text]);
     }
 
     public function testADroppedNoteStillRefusesAnOlderRunAfterTheUpgrade(): void
     {
-        $connection = $this->notesComparedWithoutCase();
-        $connection->executeStatement(self::INSERT, ['App', 42, '""', self::CONVERSATION, 3]);
-        $notes = new StoredHandOffNotes($connection);
+        $this->connection->executeStatement(self::INSERT, ['App', 42, '""', self::CONVERSATION, 3]);
 
-        $this->up($connection);
-        $notes->keep(new HandOffNote('App', 42, 'Older.', new UuidV7(), 2));
+        $this->up();
+        $this->notes->keep(new HandOffNote('App', 42, 'Older.', new UuidV7(), 2));
 
-        self::assertNull($notes->of('App', 42));
+        self::assertNull($this->notes->of('App', 42));
     }
 
-    public function testTheReleaseBeforeReadsReplacesAndAddsNotesOnTheUpgradedTable(): void
+    public function testTheReleaseBeforeNeitherReadsNorReplacesTheNotesOfTwoSpellings(): void
     {
-        $connection = $this->notesComparedWithoutCase();
-        $this->up($connection);
-        $notes = new StoredHandOffNotes($connection);
-        $notes->keep(new HandOffNote('App', 42, 'New release.', new UuidV7(self::CONVERSATION), 1));
+        $this->up();
+        [$upper, $lower] = [new HandOffNote('App', 42, 'Upper.', new UuidV7(), 5), new HandOffNote('app', 42, 'Lower.', new UuidV7(), 1)];
+        $this->notes->keep($upper);
+        $this->notes->keep($lower);
+        $kept = $this->connection->fetchAllAssociative('SELECT * FROM memory_hand_off_note ORDER BY project');
 
-        self::assertEquals(['note' => '"New release."', 'conversation' => self::CONVERSATION, 'run_number' => 1], $connection->fetchAssociative(self::SELECT, ['App', 42]));
-        self::assertEquals(1, $connection->executeStatement(self::UPDATE, ['"Rolled back."', self::CONVERSATION, 2, 'App', 42, 2]));
-        self::assertEquals(1, $connection->executeStatement(self::INSERT, ['App', 43, '"Rolled back."', self::CONVERSATION, 0]));
-
-        self::assertSame('Rolled back.', $notes->of('App', 42)?->text);
-    }
-
-    public function testTheWayBackKeepsANoteAndDropsThoseTheOldKeyCannotTellApart(): void
-    {
-        $connection = $this->notesComparedWithoutCase();
-        $this->up($connection);
-        $notes = new StoredHandOffNotes($connection);
-        foreach ([['App', 42], ['app', 42], ['App', 7]] as [$project, $task]) {
-            $notes->keep(new HandOffNote($project, $task, 'A note.', new UuidV7(self::CONVERSATION), 1));
+        foreach (['App', 'app'] as $project) {
+            self::assertFalse($this->connection->fetchAssociative(self::SELECT, [$project, 42]));
+            self::assertEquals(0, $this->connection->executeStatement(self::UPDATE, ['"Rolled back."', self::CONVERSATION, 9, $project, 42, 9]));
         }
 
-        $migration = $this->migrationOn($connection);
-        $migration->down(new Schema());
-        $this->execute($migration, $connection);
+        self::assertEquals($kept, $this->connection->fetchAllAssociative('SELECT * FROM memory_hand_off_note ORDER BY project'));
+        self::assertEquals([$upper, $lower], [$this->notes->of('App', 42), $this->notes->of('app', 42)]);
+    }
 
-        self::assertEquals([['project' => 'App', 'task' => 7, 'note' => '"A note."', 'conversation' => self::CONVERSATION, 'run_number' => 1]], $connection->fetchAllAssociative('SELECT * FROM memory_hand_off_note'));
+    public function testTheReleaseBeforeStillReadsANoteThisReleaseHasNotReplaced(): void
+    {
+        $this->connection->executeStatement(self::INSERT, ['App', 42, '"Before."', self::CONVERSATION, 3]);
+
+        $this->up();
+
+        self::assertEquals(['note' => '"Before."', 'conversation' => self::CONVERSATION, 'run_number' => 3], $this->connection->fetchAssociative(self::SELECT, ['App', 42]));
+    }
+
+    public function testTheReleaseBeforeDoesNotReadItsNoteOfATaskThisReleaseWroteAbout(): void
+    {
+        $this->connection->executeStatement(self::INSERT, ['App', 42, '"Before."', self::CONVERSATION, 3]);
+        $this->up();
+
+        $this->notes->drop('App', 42, 4);
+
+        self::assertFalse($this->connection->fetchAssociative(self::SELECT, ['App', 42]));
+    }
+
+    public function testANoteIsNotReadOnceARunOfTheReleaseBeforeWroteAboutItsTaskAfterARollback(): void
+    {
+        $this->up();
+        foreach ([[42, 5], [43, 4], [44, 3]] as [$task, $rolledBackRun]) {
+            $this->notes->keep(new HandOffNote('App', $task, 'Outdated.', new UuidV7(self::CONVERSATION), 4));
+            $this->connection->executeStatement(self::INSERT, ['App', $task, '"Of either project."', self::OTHER_CONVERSATION, $rolledBackRun]);
+        }
+
+        self::assertSame([null, null, 'Outdated.'], [$this->notes->of('App', 42)?->text, $this->notes->of('App', 43)?->text, $this->notes->of('App', 44)?->text]);
+    }
+
+    public function testANoteKeptAfterARollbackEndedIsReadAgain(): void
+    {
+        $this->up();
+        $this->connection->executeStatement(self::INSERT, ['App', 42, '"Of either project."', self::OTHER_CONVERSATION, 5]);
+
+        $this->notes->keep(new HandOffNote('app', 42, 'Later.', new UuidV7(), 1));
+
+        self::assertSame('Later.', $this->notes->of('app', 42)?->text);
+    }
+
+    public function testARefusedNoteLeavesTheRowTheReleaseBeforeWrote(): void
+    {
+        $this->up();
+        $this->notes->keep(new HandOffNote('App', 42, 'Outdated.', new UuidV7(), 4));
+        $this->connection->executeStatement(self::INSERT, ['App', 42, '""', self::OTHER_CONVERSATION, 5]);
+
+        $this->notes->keep(new HandOffNote('App', 42, 'Older.', new UuidV7(), 3));
+
+        self::assertNull($this->notes->of('App', 42));
+    }
+
+    public function testTheWayBackLeavesOnlyTheRowsOfTheReleaseBefore(): void
+    {
+        $this->connection->executeStatement(self::INSERT, ['App', 7, '"Before."', self::CONVERSATION, 1]);
+        $this->up();
+        $this->notes->keep(new HandOffNote('App', 42, 'A note.', new UuidV7(), 1));
+        $this->notes->keep(new HandOffNote('app', 42, 'A note.', new UuidV7(), 1));
+
+        $migration = $this->migration();
+        $migration->down(new Schema());
+        $this->execute($migration);
+
+        self::assertEquals([['project' => 'App', 'task' => 7, 'note' => '"Before."', 'conversation' => self::CONVERSATION, 'run_number' => 1]], $this->connection->fetchAllAssociative('SELECT * FROM memory_hand_off_note'));
     }
 
     // Compared without case, because MySQL and MariaDB compare the column so by default and SQLite does only when told.
-    private function notesComparedWithoutCase(): Connection
+    protected function setUp(): void
     {
-        $connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
-        $created = new Version20261226100000($connection, new NullLogger());
+        $this->connection = DriverManager::getConnection(['driver' => 'pdo_sqlite', 'memory' => true]);
+        $this->notes = new StoredHandOffNotes($this->connection);
+        $created = new Version20261226100000($this->connection, new NullLogger());
         $created->up(new Schema());
         foreach ($created->getSql() as $query) {
-            $connection->executeStatement(str_replace('project VARCHAR(255)', 'project VARCHAR(255) COLLATE NOCASE', $query->getStatement()));
+            $this->connection->executeStatement(str_replace('project VARCHAR(255)', 'project VARCHAR(255) COLLATE NOCASE', $query->getStatement()));
         }
-
-        return $connection;
     }
 
-    private function up(Connection $connection): void
+    private function up(): void
     {
-        $migration = $this->migrationOn($connection);
+        $migration = $this->migration();
         $migration->up(new Schema());
-        $this->execute($migration, $connection);
+        $this->execute($migration);
     }
 
-    private function migrationOn(Connection $connection): AbstractMigration
+    private function migration(): AbstractMigration
     {
-        return new Version20261228110000($connection, new NullLogger());
+        return new Version20261228110000($this->connection, new NullLogger());
     }
 
-    private function execute(AbstractMigration $migration, Connection $connection): void
+    private function execute(AbstractMigration $migration): void
     {
         foreach ($migration->getSql() as $query) {
-            $connection->executeStatement($query->getStatement(), array_values($query->getParameters()));
+            $this->connection->executeStatement($query->getStatement(), array_values($query->getParameters()));
         }
     }
 }

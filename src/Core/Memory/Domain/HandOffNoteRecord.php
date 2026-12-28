@@ -15,16 +15,13 @@ final readonly class HandOffNoteRecord
     public const string TABLE = 'memory_hand_off_note';
 
     public function __construct(
+        // The key projectKey() makes, or the name as written in a row of the release before, which finds its rows by the name.
         #[ORM\Id]
         #[ORM\Column(length: 255)]
         public string $project,
         #[ORM\Id]
         #[ORM\Column]
         public int $task,
-        // Part of the key, because the name's column inherits the engine's collation, and the MySQL and MariaDB default holds `App` and `app` for one name; empty in a row the release before wrote.
-        #[ORM\Id]
-        #[ORM\Column(length: 64, options: ['default' => ''])]
-        public string $projectKey,
         // JSON, because a finding in the note may hold a NUL character, which PostgreSQL's text cannot store and a JSON escape can.
         #[ORM\Column(type: Types::JSON)]
         public string $note,
@@ -35,8 +32,9 @@ final readonly class HandOffNoteRecord
     ) {
     }
 
+    // A digest, because the column inherits the engine's collation, and the MySQL and MariaDB default holds `App` and `app` for one name; prefixed, so the release before, which asks for a name, finds none of these rows after a rollback.
     public static function projectKey(string $project): string
     {
-        return hash('sha256', $project);
+        return 'name-sha256/'.hash('sha256', $project);
     }
 }

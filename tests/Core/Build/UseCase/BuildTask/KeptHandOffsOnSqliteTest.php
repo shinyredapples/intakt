@@ -88,7 +88,7 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
 
     public function testARowOfAnotherShapeIsNoNote(): void
     {
-        $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'project_key' => HandOffNoteRecord::projectKey('acme'), 'note' => '"A note."', 'conversation' => 'no id', 'run_number' => 0]);
+        $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => HandOffNoteRecord::projectKey('acme'), 'task' => 42, 'note' => '"A note."', 'conversation' => 'no id', 'run_number' => 0]);
 
         self::assertNull($this->handOffs->of($this->buildRun()));
     }
@@ -201,7 +201,7 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
         $racing->method('insert')->willReturnCallback(function () use ($notes, $otherRun, $otherNote): int|string {
             null === $otherNote ? $notes->drop('acme', 42, $otherRun) : $notes->keep(new HandOffNote('acme', 42, $otherNote, new UuidV7(), $otherRun));
 
-            return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'project_key' => HandOffNoteRecord::projectKey('acme'), 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
+            return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => HandOffNoteRecord::projectKey('acme'), 'task' => 42, 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
         });
 
         new StoredHandOffNotes($racing)->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
