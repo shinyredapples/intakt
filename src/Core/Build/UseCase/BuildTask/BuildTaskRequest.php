@@ -28,12 +28,20 @@ final readonly class BuildTaskRequest
         public bool $mergeMain = false,
         // The merged blocker's merge commit, so a merge of main that lacks the fix is refused.
         public ?string $mustContain = null,
+        // Only for the push of a session a limit stopped, because its commits must reach the branch also when main conflicts with them.
+        public bool $unfinished = false,
     ) {
     }
 
     public function acceptedHead(): ?string
     {
         return $this->pullRequest?->head->hash;
+    }
+
+    // Without the commit it must contain, because only the finished head must hold the merge the rework was asked for.
+    public function ofUnfinishedWork(): self
+    {
+        return clone($this, ['mustContain' => null, 'unfinished' => true]);
     }
 
     // The branch alone for a first build, which starts wherever the branch is; with the head in a rework, so the clone holds exactly it.

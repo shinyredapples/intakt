@@ -47,7 +47,7 @@ Rows written before a step's payload named its `run` cannot be paired by name: e
 
 Those rows are ordered by their recorded time alone, rows of the same second in the ledger's append order (`Ledger::readOfKindsMentioning()` returns them so), so a `build_job` never ends a `clone` appended after it. The token sum is held at `PHP_INT_MAX`.
 
-A high token count an earlier build stored in the ledger can also bring a later build's per-task stop forward, never put it off, because the seconds come only from the orchestrator's times. `BuildTask` hands the result to the watch on `BuildJob::$earlier`. `EarlierBuildJobsTest` covers each rule, `EarlierBuildJobsOnSqliteTest` the stored times and the same-second order on SQLite.
+A high token count an earlier build stored in the ledger can also bring a later build's per-task stop forward, never put it off, because the seconds come only from the orchestrator's times. `BuildTask` hands the result to the watch on `BuildJob::$earlier`, and `ContinuedBuildJob` adds each session of the same run a usage limit stopped (`TaskSoFar::plus()`). `EarlierBuildJobsTest` covers each rule, `EarlierBuildJobsOnSqliteTest` the stored times and the same-second order on SQLite.
 
 ## A stopped job keeps its commits
 

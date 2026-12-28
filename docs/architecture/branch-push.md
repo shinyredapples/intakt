@@ -12,6 +12,8 @@ The result of `push()` is a `PushedBranch` (the signed head, `main`: the full re
 
 A request with `mustContain` (only the [merge of main after a blocker](lanes.md#holding-red-heads-for-an-open-blocker)) is a `RefusedPush` too, recorded nowhere, when the signed head does not descend from that commit.
 
+A request with `unfinished` (only the work of a session [a usage limit stopped](build-task.md#a-build-at-its-accounts-limit)) skips the test-merge of step 4, because a conflict with main would lose its commits. Every other step holds for it, and the finished head is test-merged again.
+
 On `MainConflicts`, `intakt:build:task` records a failed `push` step and ends the run; sending the branch back to the builder as a merge-main rework is a later task.
 
 A push that cannot go on is a `ReportableFailure`: `BranchNotPushed` (the reason names no remote address, also when a call was stopped instead of exiting, see [A call that does not finish](#a-call-that-does-not-finish)) or `UnsignedCommitRefused`.

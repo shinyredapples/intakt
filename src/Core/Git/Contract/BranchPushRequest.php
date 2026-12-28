@@ -6,8 +6,10 @@ namespace Intakt\Core\Git\Contract;
 
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Plugin\Forge\Contract\ChangeText;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // The repository is the bare one that holds the accepted head (the project's mirror), because the signing writes its commits there; the remote is where the branch goes.
+#[Exclude]
 final readonly class BranchPushRequest
 {
     public function __construct(
@@ -19,6 +21,8 @@ final readonly class BranchPushRequest
         public ChangeText $text,
         // Set only for the merge of main after a blocker merged, because that head must descend from the blocker's fix.
         public ?string $mustContain = null,
+        // Only for the work a usage limit stopped, because it must reach the branch as it is; the session that goes on can still merge main.
+        public bool $unfinished = false,
     ) {
     }
 }
