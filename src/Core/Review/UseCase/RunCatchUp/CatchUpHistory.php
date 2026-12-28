@@ -42,7 +42,6 @@ final readonly class CatchUpHistory
         };
     }
 
-    // Null unless it waits for the Maintainer: the retry failed too and no run was asked for since.
     public function handOver(): ?FailedCatchUp
     {
         $failed = $this->lastRun();
