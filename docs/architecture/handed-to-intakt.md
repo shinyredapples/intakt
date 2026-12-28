@@ -95,7 +95,9 @@ A `deferred`, `outvoted` or `answered` head is looked at again every five minute
 
 A handed-over head without protected paths needs the owner only when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`). Its request says so and its line's `cause` is `dependency_bot`. Handing such pull requests to Intakt is not built yet (T97).
 
-`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head without protected paths that no dependency bot opened ask nothing. A head whose dependency change waits for the owner, or could not be read, needs the owner too (cause `dependency_change`), and a head covered by questions about its decisions gets no request.
+`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head without protected paths that no dependency bot opened ask nothing.
+
+A head whose dependency change waits for the owner, or could not be read, needs the owner too (cause `dependency_change`), and a head covered by questions about its decisions gets no request.
 
 The `OwnerAsk` holds the `ProtectedChanges`, the cause, the step and a new `PublishedVerdict` for the same head and token. Its status is `HeadStatus::Pending`, never `success`, and its review comment is unchanged. The ask is in `PublishedVerdict::$ownerAsks`, a `CommentBodies` of parts in posting order, empty unless the step is `asking`.
 
