@@ -2777,7 +2777,7 @@ final class BuildScriptTest extends TestCase
     {
         $this->givenTheCodexCli('printf "%s\n" "$INTAKT_GATEWAY_PASS" "${CODEX_HOME##*/}" "$NO_PROXY" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$RECORD/environment"; ls -A "$CODEX_HOME" > "$RECORD/home"; printf "%s\n" "$@" > "$RECORD/arguments"');
         $this->gateway = ['http://egress-proxy:3129', 'the-pass', 'codex'];
-        $this->image = ['CODEX_HOME' => '/home/of-the-image', 'NO_PROXY' => 'localhost'];
+        $this->image = ['CODEX_HOME' => 'home-of-the-image', 'NO_PROXY' => 'localhost'];
 
         $run = $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
 
