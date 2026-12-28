@@ -285,7 +285,7 @@ Built in issue #4497 (part 1 of #1570); the urgent exception in issue #4547. `Us
 
 The count is install-wide, because the reviewers review every project's heads. A queued head whose CI a look found finished and green (`ci_finished_at` set, emptied when a later look finds it red or the watcher sends that commit back, [below](#the-review-lanes-queue)) is `ForReviewer` and holds the cap; any other queued head is `ForCi` and does not.
 
-One finished head is the exception (issue #6133): a head whose boot retry waits because [main's download was refused](boot-step.md#the-boot-retries) is `ForMain` and does not hold the cap. No reviewer can move it, and that wait has no limit, so it could otherwise stop every normal build.
+One finished head is the exception (issue #6133): a head whose boot retry waits because [main waits to be booted again](boot-step.md#the-boot-retries), after a refused download or its first timeout with an empty log, is `ForMain` and does not hold the cap. No reviewer can move it, and main's download may be refused without limit, so it could otherwise stop every normal build.
 
 Heads in review are not counted yet: the lane's admission step (`AdmitToReviewLane`, below) leaves a chosen head queued until `takeAdmitted()` removes it in its round start's transaction, so a head whose round started has left the queue and the count.
 

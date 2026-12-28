@@ -51,7 +51,7 @@ A worker that stops before the commit loses the transaction with its connection:
 
 That migration sets `alert_pending` to true on every `failed` row stored before it, because none of them has raised the alert yet, so the first ask of such a key after the upgrade appends it; a crash or a refused download raises none.
 
-Main's outcome is returned in every case. When main does not boot, a head is reviewed as if the gate were not there (`BootGate` returns the green decision), unless it is owed a [retry](#the-boot-retries).
+Main's outcome is returned in every case, inside its `BootRecord`, because only the record tells main's [first empty-log timeout](#mains-first-empty-log-timeout) from the second. When main does not boot, a head is reviewed as if the gate were not there (`BootGate` returns the green decision), unless it is owed a [retry](#the-boot-retries).
 
 The board shows the alert as a banner for the project until a `booted` result is recorded for a main commit and tool fingerprint pair the project has not booted or failed before (a late `booted` line of an older main does not clear it), or a `boot_result_computed` line marked `read_from` `store` says `booted`; a marked line that says `failed` shows the banner again with its reason.
 
@@ -93,7 +93,7 @@ A release from before the column reads the row after a rollback as a failure lik
 
 Two workers may time out on the same main at once. The first store wins. The other's insert fails on the key, because a row that carries the mark is replaced only by a lasting result or by one computed from a marked row (`BootRecord::mayReplaceAFirstTimeout()`). So the pair counts one timeout, and the back-off runs from the first store.
 
-The `boot_result_computed` line carries `first_timeout` true (`WatcherLedger::mainTimedOutOnce()`), and `FailingMains` passes over it as over a refused download: no banner, and no result of its pair. Meanwhile a green head is reviewed unbooted, as while main does not boot.
+The `boot_result_computed` line carries `first_timeout` true (`WatcherLedger::mainTimedOutOnce()`), and `FailingMains` passes over it as over a refused download: no banner, and no result of its pair. Meanwhile a green head is reviewed unbooted, as while main does not boot, and a head that is owed a [retry](#the-boot-retries) keeps it (issue #6167).
 
 Tests: `BootResultsTest` (`tests/Core/Watcher/UseCase/WatchPullRequests/`, `persistence` group) covers:
 
@@ -147,17 +147,22 @@ Both count against one budget per head: a refused download gets the wait after t
 | state | ledger lines of the head | what the gate answers |
 | --- | --- | --- |
 | available | no `boot_failed` line; or a `round_queued` line after the newest promise | the head is judged as above, with the retries that are left |
-| owed | a promise, and none of the lines named in the other rows after it | before its time the same wait again; then the head boots, unless main waits for a download (below), and only `booted` admits it |
+| owed | a promise, and none of the lines named in the other rows after it | before its time the same wait again; then the head boots, unless main waits to be booted again (below), and only `booted` admits it |
 | exhausted | after the newest promise, a `boot_failed` line without a `read_again_at` | sent back with that line's reason, not booted |
 | spent | a `boot_failed` line without a `read_again_at`, with no promise before it or with a round in between | the head is judged as above, without another retry |
 
-While a retry is owed, a failure earns the next promise only when it is a refused download and a retry is left. Anything else sends the head back: another failure, a crash, a gate that throws, a main that crashes or fails for another reason than a refused download, an untrusted author and an admission by age. A head the clone cannot fetch yet keeps its retry.
+While a retry is owed, a failure earns the next promise only when it is a refused download and a retry is left. Anything else sends the head back: another failure, a crash, a gate that throws, a main that crashes or whose failure is kept for good, an untrusted author and an admission by age. A head the clone cannot fetch yet keeps its retry.
 
-So does a head whose main waits for a refused download (issue #5991), because the head itself was not tried. `HeadDecision::keepsItsRetry()` looks at it again every 60 seconds and keeps the time it was promised, which is what its ledger line names and what `BootRetries` counts, so the wait uses up no retry. It has no limit of its own: it ends when main boots or fails for another reason.
+So does a head whose main waits to be booted again, because the head itself was not tried. That is so after two results of main (`FailedBoot::$mainBootsAgain`):
 
-Because that wait has no limit, the head does not hold the [review cap](lanes.md#the-review-cap-in-the-fill) meanwhile (issue #6133). `SettleHead` has `RoundStarts::noteWaitForMain()` mark the admitted head's lane entry with `ReviewLaneAdmission::startWaitForMain()`. The entry keeps its `ci_finished_at` and its due time, so the head keeps its place.
+- a refused download (issue #5991);
+- the [first empty-log timeout](#mains-first-empty-log-timeout) of its commit and tool fingerprint (issue #6167). The second one is kept for good and sends the head back.
 
-Every other answer to an admitted head takes the mark away with `endWaitForMain()`: main boots, or main fails for another reason. So a head that waits for its own next retry holds the cap, which is one reason those waits stay under an hour in all. A look that fails before this step leaves the mark as it was for the next one.
+`HeadDecision::keepsItsRetry()` looks at the head again every 60 seconds and keeps the time it was promised, which is what its ledger line names and what `BootRetries` counts, so the wait uses up no retry. The wait has no limit of its own: it ends when main boots, crashes or fails for good.
+
+Because main's download may be refused again and again, the head does not hold the [review cap](lanes.md#the-review-cap-in-the-fill) meanwhile (issue #6133). `SettleHead` has `RoundStarts::noteWaitForMain()` mark the admitted head's lane entry with `ReviewLaneAdmission::startWaitForMain()`. The entry keeps its `ci_finished_at` and its due time, so the head keeps its place.
+
+Every other answer to an admitted head takes the mark away with `endWaitForMain()`: main boots, crashes or fails for good. So a head that waits for its own next retry holds the cap, which is one reason those waits stay under an hour in all. A look that fails before this step leaves the mark as it was for the next one.
 
 A head the lane looks at and does not admit loses the mark in the admission itself: its CI is no longer green, or no review slot is left for it. Limit: when several heads wait for main in one project, the oldest takes the free slot's admission first. The others count against the cap until they are admitted, so with fewer free slots than such heads they can still fill it.
 
@@ -259,6 +264,8 @@ It also scripts main's install log with a 429 from `codeload.github.com`: main b
 
 Main's harness is scripted to time out with an empty log too: once, after which main boots and the next head boots before its round, and twice, after which main is not booted a day later. Both read the banners of the installed board page. With `WATCH_TASK_EVIDENCE` set, they write files that start with `main-timed-out`.
 
+A third test lets main time out once while a head is owed a retry. The head keeps its one promise, is not booted and holds no review cap until main's back-off ends; then main boots, and the head boots and gets its round. With `WATCH_TASK_EVIDENCE` set, it writes three files that start with `owed-timeout-`.
+
 Its tests with `WhileMainWaits` in their name fill a build slot with a review cap of one. While the head waits for its own retry, no normal build starts. After main's download was refused for more than an hour, one does, and the head gets its round once both boot. The head counts again for its own next retry and while no review slot is free.
 
 `testTheSameHeadPushedAgainWhileMainBootsDoesNotInheritTheWaitForMain` lists a replacement and then the same commit again while main boots for the first push. The first of these tests writes three files that start with `cap-`.
@@ -328,7 +335,7 @@ Also in that order: a withdrawal Review refuses stays owed beside the one receip
 
 Where Intakt publishes its reviews (`Watcher/Contract/PublishedReviews`), the pull request shows the hand-back too (issue #5969). After each pass has settled its heads, `RecoverBootHandOver` asks `HandedBackBoots` for every open pull request: is the newest `head_red` line a failed boot of this head without a `read_again_at`, and has no round of the head been queued since? When the forge does not show the answer yet, it queues `PublishBootHandOver`.
 
-A head that still waits for a retry shows nothing, also while [main waits for a refused download](#the-boot-retries), because its line names the time of that retry.
+A head that still waits for a retry shows nothing, also while [main waits to be booted again](#the-boot-retries), because its line names the time of that retry.
 
 Only the newest hand-over of a head stands, so no two answers overwrite each other's status. A later hand-over by the review lane ([cycle limit](lanes.md#the-published-hand-over), [size](lanes.md#the-published-size-hand-over) or a missed CI start) ends the hand-back, and a later hand-back ends the lane's. Red CI after a hand-back brings no older answer back.
 
