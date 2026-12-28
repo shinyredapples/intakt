@@ -16,9 +16,22 @@
 <turbo-stream action="replace" targets="#round-{{ round }}-now-reviewer-{{ reviewer }}-model"><template>{{ include('dashboard/_now_reviewer_model.html.twig', {round: round, reviewer: reviewer, outcome: outcome}, with_context = false) }}</template></turbo-stream>
 {% endif %}
 {% endfor %}
-{% if progress.judged %}
+{% set replaced = (reviewed ?? null)?.endedByReplacedHead ?? false %}
+{% if progress.judged or replaced %}
 <turbo-stream action="remove" target="round-{{ round }}-now-runs"></turbo-stream>
 <turbo-stream action="replace" target="round-{{ round }}-now-stop"><template><div id="round-{{ round }}-now-stop"></div></template></turbo-stream>
 {% endif %}
+{% if replaced %}
+<turbo-stream action="replace" target="round-{{ round }}-head-state"><template><span id="round-{{ round }}-head-state">{{ include('dashboard/_round_state.html.twig', {state: reviewed.state, outcome: reviewed.reviewOutcome, plain: true}, with_context = false) }}</span></template></turbo-stream>
+<turbo-stream action="replace" target="round-{{ round }}-ending"><template>{{ include('dashboard/_round_ending.html.twig', {reviewed: reviewed}, with_context = false) }}</template></turbo-stream>
+{# Only on a page that shows this round in review, found by its Stop holder, because the round of the new head often runs by now and its page must stay in review. Only into the hidden holders, because the next reviewer's end sends this again and must not swap what a reader may have focused. #}
+{% set page = 'body:has(#round-' ~ round ~ '-now-stop)' %}
+<turbo-stream action="replace" targets="{{ page }} #review-verdict[hidden]"><template>{{ include('dashboard/_verdict_card.html.twig', {latest: reviewed, open: review.openFindings}, with_context = false) }}</template></turbo-stream>
+<turbo-stream action="remove" targets="{{ page }} #review-state-block"></turbo-stream>
+{% if review.openFindings is not empty %}<turbo-stream action="replace" targets="{{ page }} #review-to-fix[hidden]"><template>{{ include('dashboard/_to_fix.html.twig', {open: review.openFindings, checked: review.lastCheckedRound.round}, with_context = false) }}</template></turbo-stream>{% endif %}
+{# Also only there, because the next round's page listens to this round too, and a path read before that round was judged may arrive after its judged update and would put the pass back. #}
+<turbo-stream action="replace" targets="{{ page }} #review-path"><template>{{ include('dashboard/_review_path.html.twig', {steps: review.path}, with_context = false) }}</template></turbo-stream>
 {# A round that ended without a call (blocked or judging failed) leaves no path, so the open page hides the pass it still shows as current. #}
-{% if (review ?? null) is not null and review.path is empty %}<turbo-stream action="replace" target="review-path"><template>{{ include('dashboard/_review_path.html.twig', {steps: []}, with_context = false) }}</template></turbo-stream>{% endif %}
+{% elseif (review ?? null) is not null and review.path is empty %}
+<turbo-stream action="replace" target="review-path"><template>{{ include('dashboard/_review_path.html.twig', {steps: review.path}, with_context = false) }}</template></turbo-stream>
+{% endif %}

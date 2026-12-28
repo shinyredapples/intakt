@@ -38,13 +38,13 @@ final class OwnerDecisionReadsTest extends TestCase
         self::assertSame([false, false, true], [$settled, $stillSettled, $this->reads->isDue('alpha', $this->open())]);
     }
 
-    public function testAHeadUpdatedAMomentAgoStaysDueBecauseASecondDecisionCanShareItsTime(): void
+    public function testAHeadIsQuietOnlyTwoMinutesAfterItsUpdateBecauseASecondDecisionCanShareItsTime(): void
     {
         $this->clock->sleep(OwnerDecisionReads::QUIET_SECONDS - 1);
+        $before = $this->reads->isQuiet($this->open());
+        $this->clock->sleep(1);
 
-        $this->reads->settled('alpha', $this->open());
-
-        self::assertTrue($this->reads->isDue('alpha', $this->open()));
+        self::assertSame([false, true], [$before, $this->reads->isQuiet($this->open())]);
     }
 
     public function testANewUpdateTimeANewHeadAndAnotherProjectAreEachDue(): void

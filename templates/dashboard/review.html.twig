@@ -67,9 +67,9 @@
     {% if not record and (can_start or active is not null) %}
     <div class="actions task-actions">
         {% if active is not null %}
-        {# Marks the round as in review until it is judged or ended, also while no reviewer runs, so the start of the next round stays hidden; the judged round's live update removes it. #}
+        {# Marks the round as in review until it is judged or ended, also while no reviewer runs, so the start of the next round stays hidden; the live update of a judged round, or of one whose head was replaced, removes it. #}
         <span id="round-{{ active.round }}-now-runs" class="now-runs" hidden></span>
-        {# Offered for the whole round in review, also before the first reviewer starts and while the judge works (decision D4 of #2369); the judged round's live update removes it. #}
+        {# Offered for the whole round in review, also before the first reviewer starts and while the judge works (decision D4 of #2369); the same live updates empty the holder, which stays, because they find the page of this round by it. #}
         <div id="round-{{ active.round }}-now-stop">
             <form method="post" action="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::STOP_ROUND'), {round: active.round}) }}" class="stop-round">
                 <input type="hidden" name="_token" value="{{ csrf_token(constant('Intakt\\Core\\Dashboard\\UseCase\\StopRound\\StopRoundController::TOKEN_ID')) }}">
@@ -90,7 +90,7 @@
     {% endif %}
 </div>
 {% if not record and active is not null %}
-{# The newest round's judged live update removes it by its id, because the finding groups take its place as on a reload. #}
+{# The live update of the newest judged round, or of this round once its head was replaced, removes it by its id, because the finding groups take its place as on a reload. #}
 <section class="state-block" id="review-state-block" aria-labelledby="state-block-title">
     <div class="sb-head">
         <h2 id="state-block-title">Now: {{ include(term_tpl, {term: 'pass', words: 'Review pass ' ~ (active.number ?? '(number not recorded)'), ask: true}, with_context = false) }} <span id="round-{{ active.round }}-now-phase">in review</span></h2>{% if active.isReplay %}{{ include(chip, replay_chip, with_context = false) }}{% endif %}    </div>
@@ -176,9 +176,7 @@
         {% if reviewed.speedFactor is not null %}<span class="muted small replay-factor">Played {{ reviewed.speedFactor|number_format(6, '.', '')|trim('0', 'right')|trim('.', 'right') }} times as fast as recorded</span>{% endif %}
         <span id="round-{{ reviewed.round }}-head-state">{{ include('dashboard/_round_state.html.twig', {state: reviewed.state, outcome: reviewed.reviewOutcome, plain: true}, with_context = false) }}</span>
     </div>
-    {% if reviewed.ending is not null %}
-    <p class="muted round-ending" id="round-{{ reviewed.round }}-ending">{{ reviewed.reviewOutcome.value }}: {{ reviewed.ending.reason }}</p>
-    {% endif %}
+    {{ include('dashboard/_round_ending.html.twig', {reviewed: reviewed}, with_context = false) }}
     {{ include('dashboard/_round_body.html.twig', {reviewed: reviewed, labeled: loop.last}, with_context = false) }}
 </section>
 {% endif %}

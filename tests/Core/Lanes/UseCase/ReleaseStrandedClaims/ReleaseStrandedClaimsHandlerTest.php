@@ -29,6 +29,7 @@ use Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims\ReleaseStrandedClaims;
 use Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims\ReleaseStrandedClaimsHandler;
 use Intakt\Core\Lanes\UseCase\ReleaseStrandedClaims\StrandedClaimsSchedule;
 use Intakt\Core\Platform\Contract\QueuedMessages;
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Platform\Infrastructure\AsyncQueuedMessages;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Platform\DoctrineAsyncQueue;
@@ -39,6 +40,7 @@ use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Lock\LockFactory;
@@ -66,6 +68,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[UsesClass(BuildSlots::class)]
 #[UsesClass(LaneTasks::class)]
 #[UsesClass(Branch::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
 {
     use DoctrineAsyncQueue;
@@ -255,10 +258,10 @@ final class ReleaseStrandedClaimsHandlerTest extends KernelTestCase
 
     public function testTheCheckRunsEveryFiveMinutesInTheImagesSchedulerProcess(): void
     {
-        $messages = new StrandedClaimsSchedule()->getSchedule()->getRecurringMessages();
+        $messages = new StrandedClaimsSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages();
 
         self::assertEquals([RecurringMessage::every('5 minutes', new ReleaseStrandedClaims())->getTrigger()], array_map(static fn (RecurringMessage $message): object => $message->getTrigger(), $messages));
-        self::assertMatchesRegularExpression('/messenger:consume scheduler_watcher [^\n]*\bscheduler_stranded_claims\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
+        self::assertMatchesRegularExpression('/messenger:consume [^\n]*\bscheduler_stranded_claims\b[^\n]* scheduler_watcher\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
     }
 
     protected function setUp(): void

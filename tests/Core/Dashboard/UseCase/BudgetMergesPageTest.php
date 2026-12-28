@@ -192,6 +192,8 @@ final class BudgetMergesPageTest extends WebTestCase
         // As the watcher and the forge would, because the hand-over takes only the head they list.
         $this->review->list($change, LandingRig::THIRD);
         $this->rig->world->pullHeads[$change] = LandingRig::THIRD;
+        // Not after that listing, because the head is ready as of it and a later change refuses the landing.
+        $this->rig->world->pullUpdatedAt = $this->rig->world->taskUpdatedAt = $this->review->clock->now();
     }
 
     // Tagged and with its failing probe, because only such a P1 goes to the Maintainer instead of merging.

@@ -11,18 +11,15 @@ use Intakt\Core\Review\Contract\EscalationStillPending;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
-use Intakt\Core\Watcher\Contract\ListedHead;
+use Intakt\Core\Watcher\Contract\LastRead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
-use Intakt\Plugin\Forge\Contract\ChangeId;
-use Intakt\Plugin\Forge\Contract\CommitId;
-use Symfony\Component\Clock\ClockInterface;
 
 // Queued only for a round whose recorded budget outcome is `merge`, so nothing here decides again when the budget merges a head (docs/architecture/review-flow.md#the-round-budget).
 #[AsCommandHandler]
 final readonly class HandBudgetHeadToLandingHandler
 {
-    // Waited, because landing refuses a pull request edited after its head was handed over, and the forge stamps the verdict's comment and label with a clock that may run ahead of this one.
+    // The watcher's listing must begin this long after the publication, because landing refuses every change the watcher did not read, and the verdict's label is written just after the publication is recorded.
     private const string AFTER_PUBLICATION = '+1 minute';
 
     public function __construct(
@@ -33,7 +30,6 @@ final readonly class HandBudgetHeadToLandingHandler
         private LandingExclusions $exclusions,
         private BudgetHandOffs $handOffs,
         private LandingQueue $landing,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -54,34 +50,44 @@ final readonly class HandBudgetHeadToLandingHandler
             return;
         }
 
-        $listed = $this->listed->of($round->project(), $round->change());
-        $exclusion = $this->exclusionOf($round, $listed, $decidedAt);
+        // Before the exclusions, because the watcher records a decision before it marks it read, so one behind this read is in the ledger they ask.
+        $read = $this->listed->lastReadOf($round->project(), $round->change());
+        $exclusion = $this->exclusionOf($round, $read, $decidedAt);
 
-        if ($exclusion instanceof BudgetHeadOutcome || !$listed instanceof ListedHead) {
+        if ($exclusion instanceof BudgetHeadOutcome || !$read instanceof LastRead) {
             $this->handOffs->settle($round, $exclusion ?? BudgetHeadOutcome::Replaced);
 
             return;
         }
 
-        $this->waitForThePublication($round, $decidedAt);
-        $this->handToLanding($round, $listed);
+        $this->waitForThePublication($round, $read, $decidedAt);
+        $this->waitForTheOwnersDecision($round, $read);
+        $this->handToLanding($round, $read);
     }
 
-    private function exclusionOf(ReviewRound $round, ?ListedHead $listed, DateTimeImmutable $decidedAt): ?BudgetHeadOutcome
+    private function exclusionOf(ReviewRound $round, ?LastRead $read, DateTimeImmutable $decidedAt): ?BudgetHeadOutcome
     {
         if ($this->handOffs->isPastItsDeadline($round)) {
             return BudgetHeadOutcome::Overdue;
         }
 
         try {
-            return $this->exclusions->of($round, $listed);
+            $exclusion = $this->exclusions->of($round, $read?->head());
         } catch (EscalationStillPending $pending) {
             return $this->handOffs->isOverdue($decidedAt) ? BudgetHeadOutcome::EscalationPending : throw HandOffNotDue::whileEscalating($round->change(), $pending);
         }
+
+        return $exclusion ?? ($this->isNeverReadInTime($round, $read, $decidedAt) ? BudgetHeadOutcome::Overdue : null);
+    }
+
+    // Because a head without a publication has no other deadline and its hand-off would come back forever.
+    private function isNeverReadInTime(ReviewRound $round, ?LastRead $read, DateTimeImmutable $decidedAt): bool
+    {
+        return $read instanceof LastRead && !$read->coversTheOwnersDecision() && !$round->publishedAt() instanceof DateTimeImmutable && $this->handOffs->isUnreadTooLong($decidedAt, $read->change->updatedAt);
     }
 
     // Only for a verdict the project publishes. The timeout ends only the wait for a missing one, because a publication that comes late edits the pull request like any other.
-    private function waitForThePublication(ReviewRound $round, DateTimeImmutable $decidedAt): void
+    private function waitForThePublication(ReviewRound $round, LastRead $read, DateTimeImmutable $decidedAt): void
     {
         if (!$this->published->arePublishedFor($round->project(), $round->change())) {
             return;
@@ -89,7 +95,7 @@ final readonly class HandBudgetHeadToLandingHandler
 
         $publishedAt = $round->publishedAt();
         $isDue = $publishedAt instanceof DateTimeImmutable
-            ? $publishedAt->modify(self::AFTER_PUBLICATION) <= $this->clock->now()
+            ? $read->beganAtOrAfter($publishedAt->modify(self::AFTER_PUBLICATION))
             : $this->handOffs->isOverdue($decidedAt);
 
         if (!$isDue) {
@@ -97,10 +103,18 @@ final readonly class HandBudgetHeadToLandingHandler
         }
     }
 
-    // Under the address the forge lists, because the landing queue drops a head whose exact address the next listing does not hold, and a round stores its own in lower case.
-    private function handToLanding(ReviewRound $round, ListedHead $listed): void
+    // A listing alone shows that something changed and not what, so a send-back it shows would count as known although nobody read it.
+    private function waitForTheOwnersDecision(ReviewRound $round, LastRead $read): void
     {
-        $this->landing->handReadyHead($listed->project, new ChangeId($listed->change), new CommitId($listed->head));
+        if (!$read->coversTheOwnersDecision()) {
+            throw HandOffNotDue::whileUnread($round->change());
+        }
+    }
+
+    // Under the address the forge lists, because the landing queue drops a head whose exact address the next listing does not hold, and a round stores its own in lower case.
+    private function handToLanding(ReviewRound $round, LastRead $read): void
+    {
+        $this->landing->handListedHead($read->project, $read->change);
         $this->handOffs->settle($round, BudgetHeadOutcome::HandedToLanding);
     }
 }

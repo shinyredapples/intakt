@@ -15,6 +15,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\ChangeUnderReview;
 use Intakt\Core\Review\Contract\Checkout;
 use Intakt\Core\Review\Contract\Finding;
+use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\Panel;
 use Intakt\Core\Review\Contract\PublishReviewCyclesHandOver;
 use Intakt\Core\Review\Contract\PublishSizeHandOver;
@@ -207,15 +208,22 @@ final readonly class ReviewRounds
     }
 
     // The newest published round of the head in ofEverySpelling()'s order, as columns, because the status asks for every overdue green head and must not load each round's diff; read from the database, so it sees what other workers committed.
-    public function publicationAt(string $project, string $change, CommitId $head): ?KeptPublication
+    public function verdictAt(string $project, string $change, CommitId $head): HeadVerdict
     {
-        /** @var list<array{change: string, identity: string, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
-        $rows = $this->spellingsQuery('r.change.change AS change, r.identity AS identity, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
+        /** @var list<array{change: string, identity: string, stale: bool, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.change.change AS change, r.identity AS identity, r.verdictsStale AS stale, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
         $ofChange = SpellingsOfChange::newestFirst($rows, static fn (array $row): string => $row['change'], $change);
         // Stops at the first match, because an older identity with an invalid commit fails to decode and must not hide the answer a newer round gives.
         $published = array_find($ofChange, static fn (array $row): bool => VerdictIdentity::headHashOfRecorded($row['identity']) === $head->hash && $row['publishedAt'] instanceof DateTimeImmutable);
 
-        return null === $published ? null : $this->keptPublicationOf($published);
+        if (null === $published) {
+            return HeadVerdict::unpublished();
+        }
+
+        $status = $this->keptPublicationOf($published)->status();
+
+        // By the mark alone, because it is never taken back and every later publication of the round is the withdrawal, so a verdict the forge still shows from before the mark no longer counts either.
+        return $published['stale'] ? HeadVerdict::withdrawn($status) : HeadVerdict::published($status);
     }
 
     // Compared as stored, as judgedAfter() compares them, so the rounds come as one numbered sequence.
