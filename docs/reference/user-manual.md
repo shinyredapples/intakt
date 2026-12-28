@@ -2097,7 +2097,9 @@ The title and description count only when the pull request's author is trusted a
 
 So a pull request a GitHub App opened and pushed to keeps them when a person with write access or another App pushes a later head.
 
-Intakt asks GitHub for a person's write access on each check, so the title and description are left out at a head pushed by a person who has no write access, or has lost it since. An App's push keeps counting: when an App loses its write access, the heads it already pushed stay trusted, and so do later heads that a person with write access or another App pushes to a branch the author App pushed to before. The App itself can push no new head then.
+Intakt asks GitHub for a person's write access on each check, so the title and description are left out at a head pushed by a person who has no write access, or has lost it since.
+
+An App's push keeps counting: when an App loses its write access, the heads it already pushed stay trusted, and so do later heads that a person with write access or another App pushes to a branch the author App pushed to before. The App itself can push no new head then.
 
 A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
 
