@@ -509,6 +509,12 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         return $roundId;
     }
 
+    private function recordWithdrawalOf(string $roundId): void
+    {
+        $rounds = $this->fixture->transactions();
+        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
+    }
+
     // The recovery reads its clock first after it chose the round and before it takes the row lock, so the step lands exactly between the two.
     /**
      * @param Closure(): mixed $step
@@ -519,12 +525,6 @@ final class RecoverVerdictPublicationTest extends KernelTestCase
         $clock = new ClockThatOpensARoundWhenFirstRead($this->clock, $step);
 
         $this->recovery('reviewer-for-loop', $clock, $this->queue)->recoverFor('alpha', $this->listedAt(SampleIdentity::HEAD));
-    }
-
-    private function recordWithdrawalOf(string $roundId): void
-    {
-        $rounds = $this->fixture->transactions();
-        $rounds->recordPublication($rounds->stored($roundId), HeadStatus::Failure, OwnerFindings::None);
     }
 
     /**
