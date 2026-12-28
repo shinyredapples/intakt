@@ -1,0 +1,2 @@
+## Symfony AI Platform
+| Wait after a failed call read without the account a retry must avoid | when a catch-up retry's own account is limited or fails during the call, the vendor names that account's wait, not the free account it may not use; Intakt's own failover does the reading, no new Symfony AI feature | in progress | T66 (#6151, part of #6145), `src/Plugin/SymfonyAiVendor/Infrastructure/AccountLimitedVendor.php` |
