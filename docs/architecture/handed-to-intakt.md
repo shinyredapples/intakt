@@ -94,7 +94,9 @@ The marker names the head, not the round or the text. So a later round, or a ret
 
 Earlier releases wrote the round into the marker instead (`<round> part <n>`, later `<round> <digest> part <n>`). A comment of this App with such a marker counts as that part when its first line is the request's heading for this head (`OwnerAskMarker::marks()`). So a request an earlier release posted but could not record is only recorded after an upgrade, not posted again. Tests: `OwnerAskMarkerTest`, `FinalAskTest`.
 
-The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules; a hit is `ReviewTextHoldsSecret`, so nothing is posted and the handler publishes only the `error` status.
+The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules. A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`).
+
+The parts exist only once the head is `asking`, so a head that was `deferred` or `outvoted` first already shows its review comment and its `pending` status. Both stay on the pull request, and the `error` follows. The name itself is never posted. Later looks end the same way and write the `error` only when GitHub does not show it. Test: `FinalAskTest::testAProtectedFileNameThatHoldsASecretEndsADeferredHeadInOneErrorAndNoRequest`.
 
 A retry whose review comment is already on the pull request still posts an ask the earlier try did not carry (its protected answer changed in between) and a part an earlier try did not reach. When the protected paths read differently between the tries, the posted parts stay and the `owner_asked` line records the paths of the try that wrote it. `ForgeWrites::publishVerdict()` returns whether the forge wrote: `false` when no GitHub App is configured.
 

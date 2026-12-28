@@ -74,10 +74,10 @@ final readonly class VerdictForTheLoop
         return $this->anySeatAsksForChanges($this->decision->votesOf($round));
     }
 
-    // The status alone, because a comment that would leak a secret must not reach the forge in any form.
+    // The status alone, because a comment that would leak a secret must not reach the forge in any form; not repeated, because the round stays unrecorded and every later look at it ends here again.
     public function unpublishable(ReviewRound $round): PublishedVerdict
     {
-        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not publish its review of this head.', null, $this->tokenOf($round));
+        return new PublishedVerdict($round->identity()->commits->head, HeadStatus::Error, 'Intakt could not publish its review of this head.', null, $this->tokenOf($round))->withoutRepeatingItsStatus();
     }
 
     // The round's id, so a retried publication finds the comment an earlier attempt posted.

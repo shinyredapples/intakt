@@ -115,7 +115,8 @@ final class FinalAskTest extends KernelTestCase
     private const string BOT_WAITS = 'Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
     private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
     private const string UNREVIEWED = 'Intakt could not review this head.';
-    private const string ANSWERED ='Intakt approves this head; it needs the owner, who has already answered.';
+    private const string UNPUBLISHABLE = 'Intakt could not publish its review of this head.';
+    private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
 
     private RoundFixture $fixture;
     private ScriptedGitHub $github;
@@ -422,6 +423,27 @@ final class FinalAskTest extends KernelTestCase
         $this->publish($roundId);
 
         self::assertSame([0, [[$roundId, 'protected_paths']], [self::WAITS]], [$this->askComments(), $this->ownerAsks(), $this->descriptions()]);
+    }
+
+    // The secret is noticed only with the request that would show it, after the review of the unready head was posted.
+    public function testAProtectedFileNameThatHoldsASecretEndsADeferredHeadInOneErrorAndNoRequest(): void
+    {
+        $name = 'bin/sk_live_'.str_repeat('4eC39HqLyjWDarjtT1zdp7dc', 2);
+        $this->protectedChanges = ProtectedChanges::touching(new Paths($name));
+        $this->readiness->merges = false;
+        $this->publish($this->approvedRound());
+        $this->readiness->merges = true;
+
+        foreach ([5, 120, 240] as $minutes) {
+            $this->passAfterMinutes($minutes);
+        }
+
+        self::assertCount(3, $this->queue->queued);
+        self::assertSame([['pending', 'error'], [self::DEFERRED, self::UNPUBLISHABLE]], [$this->states(), $this->descriptions()]);
+        self::assertCount(1, $this->bodies());
+        self::assertStringStartsWith('**Review by Intakt**', $this->bodies()[0]);
+        self::assertStringNotContainsString($name, json_encode($this->github->writes, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+        self::assertSame([], $this->ownerAsks());
     }
 
     public function testAnApprovalWithdrawnAfterTheRequestWaitsAgainWithoutASecondRequest(): void

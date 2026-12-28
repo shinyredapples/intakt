@@ -2592,7 +2592,7 @@ You are asked once per head. A later review of the same head asks nothing new, a
 
 A publication that is tried again posts only the comments that are not on the pull request yet; when it finds other protected paths than the earlier try, it does not ask again, and the `owner_asked` event records the paths it found. Your approval covers the whole head, whatever the list names.
 
-A protected file name that would show a secret is never posted: Intakt then posts no comment at all and the status is `error` with "Intakt could not publish its review of this head.".
+A protected file name that would show a secret is never posted. Intakt notices it when it is about to ask you: it then posts no request, and the status becomes `error` with "Intakt could not publish its review of this head.". When the head was ready at once, its review comment is not posted either. When the head had to wait first, its review comment is already on the pull request and stays.
 
 A pull request that is noted as handed over after the head it was noted at was already judged gets that head's review published then, shortly after the look that noted it; so does one noted as handed over by an earlier version of Intakt, once, on the first look after the upgrade.
 
