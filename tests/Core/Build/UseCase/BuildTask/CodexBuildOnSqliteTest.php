@@ -117,7 +117,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $tester = $this->build();
 
         self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
-        self::assertSame('feat: build task 42',$this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertSame('feat: build task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
         self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'], $this->recorded(LedgerEventKind::BuildStepEnded, 'step'));
         self::assertCount(1, $this->recorded(LedgerEventKind::ChangeOpened, 'change'));
         self::assertSame(['codex'], $this->recorded(LedgerEventKind::AccountPicked, 'provider'));
@@ -226,7 +226,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
         self::assertSame([1, 1], [$this->sessions(), $this->tokenEndpoint->getRequestsCount()]);
-        self::assertSame(['codex.default'],$this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+        self::assertSame(['codex.default'], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
     }
 
     public function testARefreshThatFailsForAnotherReasonIsLoggedAndKeepsTheAccountIn(): void
