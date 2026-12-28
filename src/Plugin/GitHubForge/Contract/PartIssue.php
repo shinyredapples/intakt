@@ -11,6 +11,9 @@ use Symfony\Component\DependencyInjection\Attribute\Exclude;
 #[Exclude]
 final readonly class PartIssue
 {
+    // How the marker of a follow-up task opens, because it is filed as a part is and yet is a task of its own, which sizing may split.
+    public const string FOLLOW_UP_OPENS = '<!-- intakt:follow-up ';
+
     public function __construct(
         public string $title,
         public string $body,

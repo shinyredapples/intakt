@@ -6,7 +6,6 @@ namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
-use Doctrine\DBAL\Exception\UniqueConstraintViolationException;
 use Intakt\Core\Build\Contract\BuildStep;
 use Intakt\Core\Build\Contract\Rework;
 use Intakt\Core\Build\UseCase\BuildTask\BuildRun;
@@ -145,37 +144,65 @@ final class KeptHandOffsOnSqliteTest extends KernelTestCase
 
         $this->handOffs->drop($newer);
         self::assertNull($this->handOffs->of($newer));
+    }
 
-        $this->handOffs->keep($older, 'feat/42', $this->stopped(''));
+    public function testARunDropsTheNoteOfAnEarlierRun(): void
+    {
+        [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
+        $this->handOffs->keep($older, 'feat/42', $this->stopped('Older.'));
+
         $this->handOffs->drop($newer);
+
         self::assertNull($this->handOffs->of($newer));
     }
 
-    #[TestWith([1, 1, 'mine'], 'its note stays')]
-    #[TestWith([0, 2, 'mine'], 'its note is dropped before the last try')]
-    #[TestWith([0, 3, null], 'its note is dropped before every try')]
-    #[TestWith([2, 1, 'other'], 'it started later')]
-    public function testTheLaterRunsNoteIsLeftWhenAnotherRunWritesBetweenTheUpdateAndTheInsert(int $otherRun, int $conflicts, ?string $left): void
+    public function testAnEarlierRunBringsNoNoteBackAfterALaterRunKeptAndDroppedOne(): void
+    {
+        [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
+        $this->handOffs->keep($newer, 'feat/42', $this->stopped('Newer.'));
+        $this->handOffs->drop($newer);
+
+        $this->handOffs->keep($older, 'feat/42', $this->stopped('Older.'));
+
+        self::assertNull($this->handOffs->of($newer));
+    }
+
+    public function testAnEarlierRunLeavesNoNoteAfterALaterRunFinishedWithoutEverKeepingOne(): void
+    {
+        [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
+        $this->handOffs->drop($newer);
+
+        $this->handOffs->keep($older, 'feat/42', $this->stopped('Older.'));
+
+        self::assertNull($this->handOffs->of($newer));
+    }
+
+    public function testARunThatStartedAfterTheOneThatDroppedTheNoteKeepsItsOwn(): void
+    {
+        [$older, $newer] = [$this->startedRun('z'), $this->startedRun('a')];
+        $this->handOffs->drop($older);
+
+        $this->handOffs->keep($newer, 'feat/42', $this->stopped('Newer.'));
+
+        self::assertSame('Newer.', $this->handOffs->of($newer)?->conversation);
+    }
+
+    #[TestWith([0, 'other', 'mine'], 'an earlier run keeps a note')]
+    #[TestWith([0, null, 'mine'], 'an earlier run drops the note')]
+    #[TestWith([2, 'other', 'other'], 'a later run keeps a note')]
+    #[TestWith([2, null, null], 'a later run drops the note')]
+    public function testTheLaterRunDecidesWhenAnotherRunWritesBetweenTheUpdateAndTheInsert(int $otherRun, ?string $otherNote, ?string $left): void
     {
         $notes = new StoredHandOffNotes($this->connection);
         $racing = self::createStub(Connection::class);
         $racing->method('executeStatement')->willReturnCallback($this->connection->executeStatement(...));
         $racing->method('fetchAssociative')->willReturnCallback($this->connection->fetchAssociative(...));
-        $racing->method('insert')->willReturnCallback(function () use ($notes, $otherRun, &$conflicts): int|string {
-            if (0 <= --$conflicts) {
-                $notes->keep(new HandOffNote('acme', 42, 'other', new UuidV7(), $otherRun));
-            }
+        $racing->method('fetchOne')->willReturnCallback($this->connection->fetchOne(...));
+        $racing->method('insert')->willReturnCallback(function () use ($notes, $otherRun, $otherNote): int|string {
+            null === $otherNote ? $notes->drop('acme', 42, $otherRun) : $notes->keep(new HandOffNote('acme', 42, $otherNote, new UuidV7(), $otherRun));
 
-            try {
-                return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
-            } finally {
-                $notes->drop('acme', 42, 0);
-            }
+            return $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'acme', 'task' => 42, 'note' => '"mine"', 'conversation' => new UuidV7(), 'run_number' => 1]);
         });
-
-        if (null === $left) {
-            $this->expectException(UniqueConstraintViolationException::class);
-        }
 
         new StoredHandOffNotes($racing)->keep(new HandOffNote('acme', 42, 'mine', new UuidV7(), 1));
 

@@ -12,6 +12,7 @@ use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
 use Intakt\Core\Review\Contract\CatchUpRunRequested;
+use Intakt\Core\Review\Contract\CatchUpTaskSettled;
 
 final readonly class DueCatchUps
 {
@@ -38,18 +39,20 @@ final readonly class DueCatchUps
         $due = [];
         $runs = [];
         $answered = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested) as $recorded) {
+        $settled = [];
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested, LedgerEventKind::CatchUpTaskSettled) as $recorded) {
             $catchUp = $this->catchUpOf($recorded);
             match ($recorded->event->kind) {
                 LedgerEventKind::CatchUpEnded => $runs[$catchUp][] = $this->payloads->of($recorded, CatchUpEnded::class),
                 LedgerEventKind::CatchUpRunRequested => $answered[$catchUp][] = $this->payloads->of($recorded, CatchUpRunRequested::class)?->failedRun,
+                LedgerEventKind::CatchUpTaskSettled => $settled[$catchUp][] = $this->settledTaskOf($recorded),
                 default => $due[$catchUp] = $this->payloads->of($recorded, CatchUpDue::class),
             };
         }
 
         $histories = [];
         foreach (array_filter($due) as $catchUp => $landed) {
-            $histories[] = new CatchUpHistory($landed, $runs[$catchUp] ?? [], array_values(array_filter($answered[$catchUp] ?? [], is_string(...))));
+            $histories[] = new CatchUpHistory($landed, $runs[$catchUp] ?? [], array_values(array_filter($answered[$catchUp] ?? [], is_string(...))), array_values(array_filter($settled[$catchUp] ?? [])));
         }
 
         usort($histories, static fn (CatchUpHistory $one, CatchUpHistory $other): int => [$other->due->sensitive, $one->due->landedAt] <=> [$one->due->sensitive, $other->due->landedAt]);
@@ -63,5 +66,12 @@ final readonly class DueCatchUps
         $fields = PayloadFields::of($recorded);
 
         return json_encode([$fields->text('round'), $fields->text('reviewer')], JSON_THROW_ON_ERROR);
+    }
+
+    private function settledTaskOf(RecordedEvent $recorded): ?CatchUpTaskSettled
+    {
+        $settled = $this->payloads->of($recorded, CatchUpTaskSettled::class);
+
+        return true === $settled?->namesOneOutcome() ? $settled : null;
     }
 }

@@ -9,10 +9,9 @@ use Intakt\Plugin\Forge\Contract\OpenChange;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 use Symfony\Component\Lock\Exception\ExceptionInterface;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\LockInterface;
 use Symfony\Component\Lock\PersistingStoreInterface;
 
-// One lock per pull request and head, apart from the decision lock, because a run holds its lock through the whole build while a hold of the head takes the decision lock.
+// One lock per pull request and head, apart from the decision lock, because a run holds its locks through the whole build while a hold of the head takes the decision lock.
 final readonly class RunningReworks
 {
     public function __construct(
@@ -25,13 +24,12 @@ final readonly class RunningReworks
     /**
      * @throws ReworkNotDecided
      */
-    public function start(ReworkRequest $request, OpenChange $change): ?LockInterface
+    public function start(ReworkRequest $request, OpenChange $change): ?ReworkHeadLocks
     {
-        // Both parts have a fixed length, so no pull request and head share a name with another pair.
-        $run = new LockFactory($this->store)->createLock(ReworkRuns::subjectOf($change).'-'.$change->head->hash, ttl: null);
+        $run = new ReworkHeadLocks(new LockFactory($this->store), ReworkRuns::subjectOf($change));
 
         try {
-            return $run->acquire() ? $run : null;
+            return $run->take($change->head->hash) ? $run : null;
         } catch (ExceptionInterface $failure) {
             throw ReworkNotDecided::runLockFailed($request, $failure);
         }
