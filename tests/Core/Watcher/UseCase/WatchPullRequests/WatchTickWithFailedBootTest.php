@@ -209,7 +209,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     // Null while main boots, because a head goes back only for a failure main does not share.
     private ?string $mainInstallLog = null;
 
-    // Null while main's harness answers, as above.
+    // Null while main's harness answers, because an install that failed never reaches it.
     private ?string $mainFailure = null;
 
     // Run once, inside the next boot job, as another worker would act while the head boots.
@@ -624,6 +624,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $refused = [$this->carriedBreakage, $this->storedMain(), $this->payloadsOf(LedgerEventKind::MainBootFailed), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')];
         $this->exportMain('main-refused.txt');
 
+        // Ended first, because the install has one review slot and the next head boots only once it is admitted to it.
+        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
         $this->mainInstallLog = null;
         [$replacement, $roundsAtTheHeadsBoot] = $this->tickForAGreenReplacementAfterMain();
 
@@ -645,6 +647,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $timedOut = [$this->carriedBreakage, $this->storedTimeout(), $this->payloadsOf(LedgerEventKind::MainBootFailed), $this->bannersOnTheBoard()];
         $this->exportMain('main-timed-out-once.txt');
 
+        // Ended first, because the install has one review slot and the next head boots only once it is admitted to it.
+        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
         $this->mainFailure = null;
         [$replacement, $roundsAtTheHeadsBoot] = $this->tickForAGreenReplacementAfterMain();
 
@@ -1873,29 +1877,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $board = $kernel->handle(Request::create('http://localhost:7780/'));
         self::assertSame(200, $board->getStatusCode());
 
-        return array_values(new Crawler((string) $board->getContent())->filter('.banner.broken p')->each(static fn (Crawler $banner): string => $banner->text()));
-    }
-
-    // The next head after main's back-off, with the number of rounds queued when that head boots.
-    /**
-     * @return array{string, ?int}
-     */
-    private function tickForAGreenReplacementAfterMain(): array
-    {
-        // Ended first, because the install has one review slot and the next head boots only once it is admitted to it.
-        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
-        $replacement = $this->pushAReplacement();
-        $this->runs[] = [...$this->ciRun('ci', '2026-11-04T00:00:00+00:00', 'success'), 'head_sha' => $replacement];
-        $this->dumpRecording();
-        $roundsAtTheHeadsBoot = null;
-        $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
-            $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
-                $roundsAtTheHeadsBoot = count($this->payloadsOf(LedgerEventKind::RoundQueued));
-            };
-        };
-        $this->tickAfter(1);
-
-        return [$replacement, $roundsAtTheHeadsBoot];
+        return new Crawler((string) $board->getContent())->filter('.banner.broken p')->each(static fn (Crawler $banner): string => $banner->text());
     }
 
     // Opt-in like exportEvidence(), so the pull request's evidence shows main's stored row and its lines beside the round of the head.
@@ -2154,6 +2136,26 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
         // Read back through Uuid, because SQLite returns the column as its 16 bytes and PostgreSQL as text.
         return array_map(static fn (mixed $id): string => is_string($id) ? Uuid::fromString($id)->toRfc4122() : self::fail('A round id is not a string.'), $entities->getConnection()->fetchFirstColumn('SELECT id FROM review_round'));
+    }
+
+    // With the number of rounds queued when that head boots, because only a boot before its own round shows that it was gated.
+    /**
+     * @return array{string, ?int}
+     */
+    private function tickForAGreenReplacementAfterMain(): array
+    {
+        $replacement = $this->pushAReplacement();
+        $this->runs[] = [...$this->ciRun('ci', '2026-11-04T00:00:00+00:00', 'success'), 'head_sha' => $replacement];
+        $this->dumpRecording();
+        $roundsAtTheHeadsBoot = null;
+        $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
+            $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
+                $roundsAtTheHeadsBoot = count($this->payloadsOf(LedgerEventKind::RoundQueued));
+            };
+        };
+        $this->tickAfter(1);
+
+        return [$replacement, $roundsAtTheHeadsBoot];
     }
 
     private function now(): DateTimeImmutable

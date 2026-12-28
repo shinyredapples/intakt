@@ -75,7 +75,7 @@ Working now shows a build until its newest try fails, finishes or asks you a que
 
 When nobody works, it says so.
 
-"Waits for its head" is a pending fetch, not a failure. "Does not boot" stays until main boots again; when main once gives no answer and logs nothing, Intakt first tries it again.
+"Waits for its head" is no failure. "Does not boot" stays until main boots; Intakt retries one silent timeout.
 ## When the Status page says new work is paused
 
 When the disk of the mirrors folder, or of a mirror on its own disk, runs low on space or file slots (inodes), Intakt pauses new work. The Status page says which ran low, on which folder, and how much is left. Another folder inside the mirrors folder is not measured.
