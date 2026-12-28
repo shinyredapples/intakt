@@ -19,7 +19,7 @@ final class RecordedHandedOverPull
 
     private const string REPOSITORY = '/repos/acme/widget';
 
-    // Null while the run still goes, as GitHub answers it.
+    // Null while the run still goes, because GitHub gives a run its conclusion only once it completed.
     public ?string $ciConclusion = 'success';
 
     public bool $mergeable = true;
@@ -77,6 +77,14 @@ final class RecordedHandedOverPull
     }
 
     /**
+     * @param array<mixed> $answer
+     */
+    private function json(array $answer): MockResponse
+    {
+        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function pull(): array
@@ -100,13 +108,5 @@ final class RecordedHandedOverPull
         $this->statuses[] = ['state' => is_string($status['state'] ?? null) ? $status['state'] : '', 'description' => is_string($status['description'] ?? null) ? $status['description'] : ''];
 
         return new MockResponse('{}', ['http_code' => 201]);
-    }
-
-    /**
-     * @param array<mixed> $answer
-     */
-    private function json(array $answer): MockResponse
-    {
-        return new MockResponse(json_encode($answer, JSON_THROW_ON_ERROR));
     }
 }

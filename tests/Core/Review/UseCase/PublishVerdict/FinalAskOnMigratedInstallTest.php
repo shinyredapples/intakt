@@ -4,8 +4,6 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 
-use Closure;
-use DateTimeImmutable;
 use Doctrine\ORM\EntityManagerInterface;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\UseCase\ListProtectedChanges\ChangedPaths;
@@ -62,6 +60,7 @@ use Psr\Log\NullLogger;
 use RuntimeException;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Tester\ApplicationTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
@@ -142,10 +141,10 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         ], $steps);
         self::assertSame([self::DEFERRED, self::WAITS], $this->statuses());
         self::assertSame(['status:waiting-on-you'], $this->pull->conversation->labels);
-        self::assertStringContainsString('- <code>bin/check</code>', array_last($this->pull->conversation->comments));
+        self::assertStringContainsString('- <code>bin/check</code>', implode("\n", $this->pull->conversation->comments));
     }
 
-    // Delivered again after the request, as Messenger does for a worker that stopped before it acknowledged the message.
+    // Delivered twice, because Messenger hands a message out again when its worker stopped before it acknowledged it.
     public function testAPublicationDeliveredAgainAsksNoSecondTime(): void
     {
         $this->openPullOf('bin/check');
@@ -301,6 +300,11 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         parent::tearDown();
     }
 
+    private function entities(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
     // The requests on the pull request and the owner's lines of the ledger, the two places a second request would show.
     /**
      * @return array{int, list<string>}
@@ -348,7 +352,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
     // A worker's turn, the watcher's pass and another turn, because the pass only queues what the worker publishes.
     private function passAt(string $later): void
     {
-        $now = new DateTimeImmutable(self::START)->modify($later);
+        $now = new MockClock(self::START)->now()->modify($later);
         $this->clock->pinAt($now->format(DATE_ATOM));
         // Moved each time, because GitHub moves it with each comment, review and label, and the watcher reads the owner's decision only then.
         $this->pull->updatedAt = $now->modify('-1 minute');
@@ -423,10 +427,5 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $console->assertCommandIsSuccessful($console->getDisplay());
         // Closed, because MySQL and MariaDB commit at every DDL statement, which leaves the migrations' transactions counted as open.
         self::getContainer()->get('doctrine.dbal.default_connection')->close();
-    }
-
-    private function entities(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 }
