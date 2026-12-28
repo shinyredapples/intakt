@@ -108,7 +108,7 @@ final readonly class PublishVerdictHandler
             return;
         }
 
-        $ask =$this->ownerAsks->askFor($round, $publication);
+        $ask = $this->ownerAsks->askFor($round, $publication);
 
         if (true === $ask?->step->isLookedAtAgain() && HeadStatus::Pending === $round->publishedStatus()) {
             $this->correctStatusOf($round, $ask);

@@ -758,11 +758,6 @@ final class FinalAskTest extends KernelTestCase
         return array_values(array_filter(array_column(array_column($this->github->writes, 1), 'body'), is_string(...)));
     }
 
-    private function ownerDecides(OwnerDecisionKind $kind, DateTimeImmutable $at): void
-    {
-        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $this->listedAt(SampleIdentity::HEAD), new OwnerHeadDecision($kind, $at));
-    }
-
     private function withdraw(DateTimeImmutable $until): void
     {
         new WatcherLedger($this->fixture->ledger())->ownerApprovalsVoided('alpha', $this->listedAt(SampleIdentity::HEAD), $until);
@@ -790,6 +785,11 @@ final class FinalAskTest extends KernelTestCase
     {
         $this->fixture->failedJudgingRecorder($this->queue, new NullLogger())(new RecordFailedVerdictStep($roundId));
         $this->deliverQueued();
+    }
+
+    private function ownerDecides(OwnerDecisionKind $kind, DateTimeImmutable $at): void
+    {
+        new WatcherLedger($this->fixture->ledger())->ownerDecided('alpha', $this->listedAt(SampleIdentity::HEAD), new OwnerHeadDecision($kind, $at));
     }
 
     private function changes(): Verdict

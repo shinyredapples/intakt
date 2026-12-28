@@ -151,7 +151,7 @@ final readonly class OwnerAsks
 
     private function isRecordedFor(ReviewRound $round): bool
     {
-        return $this->heads->protectedAskAt($round->project(), $round->change(), $round->headHash()) instanceof ProtectedAsk;
+        return $this->heads->protectedAskAt($round->project(), $round->change(), $round->identity()->commits->head->hash) instanceof ProtectedAsk;
     }
 
     // Invalid UTF-8 substituted, because git allows any bytes in a file name and the line must still be written.

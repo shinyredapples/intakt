@@ -72,6 +72,28 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return null === $deciding ? ReviewStatus::InReview : $this->statusOfJudged($project, $change, $deciding);
     }
 
+    // From Intakt's own record of the parked question, never a label or the question's text, and only at the head of the newest listing, because a replacement head ends the wait before CI says anything of it. The parked heads of the project come in one read and the listing is read only when a question names the pull request.
+    private function questionWaitsAtTheListedHead(string $project, string $change): bool
+    {
+        $asked = array_filter($this->questions->headsOf($project), static fn (PullRequestHead $head): bool => ChangeAddress::sameChange($head->change->value, $change));
+
+        if ([] === $asked) {
+            return false;
+        }
+
+        $listed = $this->listedHeadOf($project, $change);
+
+        return null !== $listed && array_any($asked, static fn (PullRequestHead $head): bool => $head->head->hash === $listed);
+    }
+
+    // The approved head while its landing turn's merge of main is listed, because otherwise the status would fall back in the middle of the landing, and the label written for it would pass for a person's edit and stop the landing (docs/architecture/merge.md).
+    private function listedHeadOf(string $project, string $change): ?string
+    {
+        $listed = $this->listed->headOf($project, $change);
+
+        return null === $listed ? null : $this->landing->of($project)->reviewedHeadOf(new ChangeId($change), new CommitId($listed))->hash;
+    }
+
     // The round whose approval waits for the owner or was answered, because a later round that ended unjudged will never say anything of the head, while one that can still be judged may. Null for a head neither asked about nor answered, which stays in review.
     /**
      * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}|null
@@ -111,28 +133,6 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
             HeadStatus::Pending => $this->protectedStatusOf($project, $change),
             HeadStatus::Error, null => ReviewStatus::InReview,
         };
-    }
-
-    // From Intakt's own record of the parked question, never a label or the question's text, and only at the head of the newest listing, because a replacement head ends the wait before CI says anything of it. The parked heads of the project come in one read and the listing is read only when a question names the pull request.
-    private function questionWaitsAtTheListedHead(string $project, string $change): bool
-    {
-        $asked = array_filter($this->questions->headsOf($project), static fn (PullRequestHead $head): bool => ChangeAddress::sameChange($head->change->value, $change));
-
-        if ([] === $asked) {
-            return false;
-        }
-
-        $listed = $this->listedHeadOf($project, $change);
-
-        return null !== $listed && array_any($asked, static fn (PullRequestHead $head): bool => $head->head->hash === $listed);
-    }
-
-    // The approved head while its landing turn's merge of main is listed, because otherwise the status would fall back in the middle of the landing, and the label written for it would pass for a person's edit and stop the landing (docs/architecture/merge.md).
-    private function listedHeadOf(string $project, string $change): ?string
-    {
-        $listed = $this->listed->headOf($project, $change);
-
-        return null === $listed ? null : $this->landing->of($project)->reviewedHeadOf(new ChangeId($change), new CommitId($listed))->hash;
     }
 
     // At the head of the newest listing, not the newest CI line, because a replacement head ends the wait before CI says anything of it, and a head listed again brings its open findings back even after a pending line of the head between.
