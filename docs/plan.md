@@ -551,7 +551,7 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
   - when the owner takes `ready` off a task whose pull request is open, the pull request is held in its place with its reviews and its age, returns there when `ready` comes back, and shows as held by the owner;
   - this order holds across projects: group 1 (what an approved head needs) is ordered by approval age across all projects, and the weekly shares decide only between projects whose next work is in the same group of groups 2 to 5, never in group 1 (a project at share 0 still builds nothing; a project with nothing to build leaves its share to the others);
   - a configured number of build slots, never two on one branch; pause stops admission, drain stops new builds while the review lane runs;
-  - the lane waits while the review cap of heads waiting for a reviewer (queued or in review; a head waiting for CI, a runner or landing does not count, issue #2573) is full, except for one `urgent` build at a time (the in-flight limit still holds it);
+  - the lane waits while the review cap of heads waiting for a reviewer (queued or in review; a head waiting for CI, a runner or landing does not count, issue #2573, nor one whose boot retry waits for main's refused download, issue #6133) is full, except for one `urgent` build at a time (the in-flight limit still holds it);
   - a fresh build of a project also waits while the project's open pull requests reach its limit on heads in flight, the per-project setting `heads_in_flight` (issue #4460): by default the project's build slots, and 0 turns it off; expiring room lifts it for a fresh build (issue #4544, [Budget](design/05-architecture/06-budget-and-model-planner.md), "The pool has expiring room");
   - every open pull request of the project counts, whoever opened it and whatever its branch is named, except drafts; a rework or a merge of main replaces a head already counted and starts at the limit; setting the limit to twice the review cap restores the earlier default;
   - a job that cannot start for its own reason never idles the slot;
@@ -683,7 +683,9 @@ M7 holds T39, T47 to T69, T75 to T80, T82, T89, T90, T92 to T97, T102, T103 and 
 - **Waits for:** T65. **Size:** M. **Labels:** `class:core`, `priority:high`.
 
 ### T66 Catch-up reviews
-- **Description:** When the T14 substitution replaced a reviewer whose vendor was out, the round records an owed catch-up review, and the landing of its head makes it due. When that vendor has room again, catch-ups run one at a time, merges touching sensitive paths first, then oldest, never ahead of a live head waiting for that reviewer ([Reviews](design/05-architecture/07-reviews.md)). The record is written before the publish, so a crash neither loses nor doubles a catch-up.
+- **Description:** When the T14 substitution replaced a reviewer whose vendor was out, the round records an owed catch-up review, and the landing of its head makes it due. When that vendor has room again, catch-ups run one at a time, merges touching sensitive paths first, then oldest, never ahead of a live head waiting for that reviewer ([Reviews](design/05-architecture/07-reviews.md)).
+
+  The reviewer gets the task and the merged change, not the substitute's review. The record is written before the publish, so a crash neither loses nor doubles a catch-up.
 
   A rejecting catch-up files a task naming the merged pull request, with the review inside an external block, redacted and scanned like review text (a hit files nothing and is a failed catch-up); the task inherits no steering label and is built only once a person labels it.
 

@@ -9,6 +9,7 @@ use Intakt\Core\HandBack\UseCase\CheckMovedMains\CheckMovedMains;
 use Intakt\Core\HandBack\UseCase\CheckMovedMains\MainCheckSchedule;
 use Intakt\Core\HandBack\UseCase\CheckMovedMains\QueueMainChecks;
 use Intakt\Core\HandBack\UseCase\CheckMovedMains\QueueMainChecksHandler;
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Platform\Infrastructure\AsyncQueuedMessages;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRound;
 use Intakt\Tests\Application\EmptyDatabase;
@@ -17,6 +18,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Messenger\Envelope;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Scheduler\RecurringMessage;
@@ -27,6 +29,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[UsesClass(QueueMainChecks::class)]
 #[UsesClass(CheckMovedMains::class)]
 #[UsesClass(AsyncQueuedMessages::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class QueueMainChecksHandlerTest extends KernelTestCase
 {
     use DoctrineAsyncQueue;
@@ -60,10 +63,10 @@ final class QueueMainChecksHandlerTest extends KernelTestCase
 
     public function testTheLookIsQueuedEveryFiveMinutesByTheImagesSchedulerProcess(): void
     {
-        $messages = new MainCheckSchedule()->getSchedule()->getRecurringMessages();
+        $messages = new MainCheckSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages();
 
         self::assertEquals([RecurringMessage::every('5 minutes', new QueueMainChecks())->getTrigger()], array_map(static fn (RecurringMessage $message): object => $message->getTrigger(), $messages));
-        self::assertMatchesRegularExpression('/messenger:consume scheduler_watcher [^\n]*\bscheduler_main_check\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
+        self::assertMatchesRegularExpression('/messenger:consume [^\n]*\bscheduler_main_check\b[^\n]* scheduler_watcher\b/', (string) file_get_contents(dirname(__DIR__, 5).'/docker/entrypoint.sh'));
     }
 
     protected function setUp(): void

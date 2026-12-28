@@ -83,7 +83,9 @@ On the default SQLite database, a reviewer may wait a moment before it starts wh
 
 Before starting a review, the watcher checks the size of the whole change. It counts changed lines of code and changed words in prose, in characters, allowing for moved text. If that count exceeds the project's review size limit (200,000 characters by default), the head goes to the Maintainer for a split. A change exactly at the limit still fits. See the user manual for [`review_size_limit`](../reference/user-manual.md#the-review-size-limit).
 
-If you change your mind, the **Stop** button beside the title asks the running reviewers to stop. On a phone, Stop sits under the review path. Press it twice: the first press asks you to confirm. If the round has already ended, even when a page you left open still shows the button, Intakt refuses the press and stops nothing. The same goes for a **Stop this reviewer** button on a page you left open after all reviewers have finished: Intakt takes you back to the review with a notice that no reviewer runs, and stops nothing.
+If you change your mind, the **Stop** button beside the title asks the running reviewers to stop. On a phone, Stop sits under the review path. Press it twice: the first press asks you to confirm.
+
+On a pull request, a newer push also ends the round. An open page then says **Blocked** and its Stop goes away, without a reload. In the Full record, a reviewer still at work keeps **Stop this reviewer** until it ends. On a page left open after its round ended in another way, or its reviewer finished, a press stops nothing.
 
 ## When the owl is done
 

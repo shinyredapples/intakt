@@ -789,7 +789,12 @@ final class EntrypointProcessesTest extends TestCase
 
         $consume = array_search('messenger:consume', $arguments, true);
 
-        return false === $consume ? 'other' : ($arguments[$consume + 1] ?? 'other');
+        if (false === $consume) {
+            return 'other';
+        }
+
+        // The last receiver, because the shared scheduler consumer names the watcher after its other schedules.
+        return array_last(array_filter(array_slice($arguments, $consume + 1), static fn (string $argument): bool => !str_starts_with($argument, '--'))) ?? 'other';
     }
 
     /**

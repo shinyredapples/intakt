@@ -26,6 +26,7 @@ use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\CheckBlockerStalls;
 use Intakt\Core\Maintainer\UseCase\CheckBlockerStalls\CheckBlockerStallsHandler;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\Redactor;
+use Intakt\Core\Platform\Contract\SchedulesAcrossRestarts;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -65,6 +66,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use RuntimeException;
+use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Lock\Exception\LockAcquiringException;
@@ -91,6 +93,7 @@ use Symfony\Component\Scheduler\RecurringMessage;
 #[UsesClass(HeadBackOff::class)]
 #[UsesClass(FailedHeads::class)]
 #[UsesClass(PendingHeads::class)]
+#[UsesClass(SchedulesAcrossRestarts::class)]
 final class CheckBlockerStallsTest extends KernelTestCase
 {
     private const string FIX = 'https://github.com/acme/widget/pull/4871';
@@ -508,7 +511,7 @@ final class CheckBlockerStallsTest extends KernelTestCase
 
     public function testTheCheckRunsEveryMinute(): void
     {
-        $messages = new BlockerStallSchedule()->getSchedule()->getRecurringMessages();
+        $messages = new BlockerStallSchedule(new SchedulesAcrossRestarts(new ArrayAdapter()))->getSchedule()->getRecurringMessages();
 
         self::assertEquals([RecurringMessage::every('1 minute', new CheckBlockerStalls())->getTrigger()], array_map(static fn (RecurringMessage $message): object => $message->getTrigger(), $messages));
     }

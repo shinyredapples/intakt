@@ -195,7 +195,7 @@ final readonly class MercureRoundUpdates implements RoundUpdates
         $review = $this->reviewForLive($round);
         $reviewed = $this->roundIn($review, $round->toRfc4122());
 
-        $this->publish($round, RoundStream::RoundChanged, ['round' => $round->toRfc4122(), 'progress' => $progress, 'outcomes' => $reviewed->outcomes ?? [], 'review' => $review]);
+        $this->publish($round, RoundStream::RoundChanged, ['round' => $round->toRfc4122(), 'progress' => $progress, 'reviewed' => $reviewed, 'review' => $review, 'outcomes' => $reviewed->outcomes ?? []]);
     }
 
     private function publishCheckedState(Uuid $round, RoundProgress $progress): void

@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Watcher\UseCase\WatchPullRequests;
 
+use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Exception;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
@@ -50,10 +51,11 @@ final readonly class ChangedHeads
     public function enqueue(string $project): void
     {
         $this->find->whileListing($project, function () use ($project): void {
+            $began = $this->clock->now();
             // Fetched before the transaction, because the forge call is a network round trip and the transaction holds the write lock on SQLite.
             $listing = $this->find->fetchListing($project);
             try {
-                $changed = $this->connection->transactional(fn (): bool => $this->recordListing($project, $listing));
+                $changed = $this->connection->transactional(fn (): bool => $this->recordListing($project, $listing, $began));
             } catch (LandingNotChanged) {
                 // Retry the listing next tick because a landing release failed.
                 return;
@@ -70,11 +72,12 @@ final readonly class ChangedHeads
     }
 
     // The write lock is taken before the first read in this transaction (the seen rows and the ledger are read, then written), because SQLite waits out another writer only before a transaction has read; the forge listing is already fetched, so the lock is not held over the network.
-    private function recordListing(string $project, OpenChangeListing $listing): bool
+    private function recordListing(string $project, OpenChangeListing $listing, DateTimeImmutable $began): bool
     {
         SqliteWriteLock::takeFirst($this->connection, 'watcher_seen_change', 'queued_head');
         $before = $this->find->openOf($project);
         $recorded = $this->find->recordListing($project, $listing);
+        $this->find->markListed($project, $began);
         $open = $this->find->openOf($project);
         // Release before commit so a worker cannot hand off a known closure.
         $preparedMerges = $this->reviewLane->releaseClosed($project, $open);

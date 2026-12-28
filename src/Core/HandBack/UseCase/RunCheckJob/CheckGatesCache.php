@@ -74,6 +74,8 @@ final readonly class CheckGatesCache
     #[NoDiscard('the run holds a folder, a lock and a lease that must be discarded')]
     public function runFor(CheckedHead $head, ?CheckSnapshot $dependencies): ?GatesCacheRun
     {
+        // Before anything that can end without a folder, because a check that gets none must still remove what a killed one left.
+        $this->removeAbandonedFolders($head);
         $step = $this->gate->gatesCacheStep($head->configuredCommand);
 
         if (!$step instanceof GatesCacheStep) {
@@ -153,6 +155,65 @@ final readonly class CheckGatesCache
         return new Finder()->files()->in($run->folder->hostPath)->path($patterns)->hasResults();
     }
 
+    // Not the checked commit's own folder, because its check empties that one itself.
+    private function removeAbandonedFolders(CheckedHead $head): void
+    {
+        foreach (array_diff($this->commitsWithAFolder($head), [$head->commit]) as $commit) {
+            $this->removeUnlessRunning($commit);
+        }
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function commitsWithAFolder(CheckedHead $head): array
+    {
+        if (!is_dir($this->runs)) {
+            return [];
+        }
+
+        $commits = [];
+
+        try {
+            // Only names this class gives, because the folder can be a mount of its own that holds more, such as lost+found.
+            foreach (new Finder()->directories()->in($this->runs)->depth(0)->name('/\A(?:[0-9a-f]{40}|[0-9a-f]{64})\z/D') as $folder) {
+                $commits[] = $folder->getFilename();
+            }
+        } catch (UnexpectedValueException $failure) {
+            $this->warn('The gates cache folders of earlier checks could not be listed.', $head->commit, $failure);
+        }
+
+        return $commits;
+    }
+
+    // Judged by the lock and not by age, because a file lock ends with its process, so a free one means that no living worker runs the check. Removed while it is held, because a check of that commit could otherwise start in between and lose its folder.
+    private function removeUnlessRunning(string $commit): void
+    {
+        $lock = $this->runLockOf($commit);
+
+        try {
+            if (!$lock->acquire()) {
+                return;
+            }
+
+            $this->filesystem->remove($this->runs.'/'.$commit);
+        } catch (IOException|ExceptionInterface $failure) {
+            $this->warn('A check could not remove the gates cache folder of another commit.', $commit, $failure);
+        }
+
+        $this->release($lock, $commit);
+    }
+
+    // Never released by the lock's destructor, because a release that fails there would throw past the check's verdict.
+    private function runLockOf(string $commit): LockInterface
+    {
+        return $this->locks->createLock(
+            self::RUN_LOCK.$commit,
+            ttl: null,
+            autoRelease: false,
+        );
+    }
+
     private function keyOf(CheckedHead $head, GatesCacheStep $step, ?CheckSnapshot $dependencies): ?GatesCacheKey
     {
         $listing = $this->listingOf($head, $step);
@@ -224,12 +285,7 @@ final readonly class CheckGatesCache
     // Locked from the folder's first touch to its removal, because a second check of the same commit would otherwise empty the folder the running one fills.
     private function started(CheckedHead $head, GatesCacheStep $step, GatesCacheKey $key): ?GatesCacheRun
     {
-        // Never released by the lock's destructor, because a release that fails there would throw past the check's verdict.
-        $lock = $this->locks->createLock(
-            self::RUN_LOCK.$head->commit,
-            ttl: null,
-            autoRelease: false,
-        );
+        $lock = $this->runLockOf($head->commit);
         $folder = new JobKeptFolder($this->runs.'/'.$head->commit);
 
         try {

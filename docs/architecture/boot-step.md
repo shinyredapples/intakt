@@ -126,6 +126,14 @@ While a retry is owed, a failure earns the next promise only when it is a refuse
 
 So does a head whose main waits for a refused download (issue #5991), because the head itself was not tried. `HeadDecision::keepsItsRetry()` looks at it again every 60 seconds and keeps the time it was promised, which is what its ledger line names and what `BootRetries` counts, so the wait uses up no retry. It has no limit of its own: it ends when main boots or fails for another reason.
 
+Because that wait has no limit, the head does not hold the [review cap](lanes.md#the-review-cap-in-the-fill) meanwhile (issue #6133). `SettleHead` has `RoundStarts::noteWaitForMain()` mark the admitted head's lane entry with `ReviewLaneAdmission::startWaitForMain()`. The entry keeps its `ci_finished_at` and its due time, so the head keeps its place.
+
+Every other answer to an admitted head takes the mark away with `endWaitForMain()`: main boots, or main fails for another reason. So a head that waits for its own next retry holds the cap, which is one reason those waits stay under an hour in all. A look that fails before this step leaves the mark as it was for the next one.
+
+A head the lane looks at and does not admit loses the mark in the admission itself: its CI is no longer green, or no review slot is left for it. Limit: when several heads wait for main in one project, the oldest takes the free slot's admission first. The others count against the cap until they are admitted, so with fewer free slots than such heads they can still fill it.
+
+A boot takes minutes, so both writes match the entry's id and the number of the look that admitted the head. They change nothing once a push replaced the entry, also when the same commit was pushed again, or once a later look at it started: that entry and that look decide for themselves.
+
 The reason of that hand-back is the failure the last retry was promised for, then `; its one retry did not recover it: ` or `; the last of its <n> retries did not recover it: `, then what the last try said.
 
 `BootGateTest` covers these answers, and `WatchTickWithFailedBootTest` runs the retries through whole ticks.
@@ -138,11 +146,15 @@ The ask is one more promise: a `head_red` line with cause `boot_failed`, the rea
 
 The promise counts against the same budget. A head whose retries ran out is therefore handed back at once when the asked boot fails. A head parked without a retry gets those that are left if its download is refused. After another hand-back the command may be run again.
 
-A head that still waits for a boot retry (`BootRetries` answers `Owed`: an earlier ask, or a retry Intakt promised itself) gets no second ask. The command only makes it due and runs the tick, and the retry keeps its time. It never sets `retry_requested`: the start would hold that ask against the withdrawn verdict and end the head's wait.
+A head that still waits for a boot retry (`BootRetries` answers `Owed`: an earlier ask, or a retry Intakt promised itself) gets no second ask. The command only makes it due and runs the tick, and the retry keeps its time. It never sets `retry_requested`.
+
+That flag may be set already: someone asked for a [review retry](forge-contract.md#retrying-a-review), and the boot before the fresh round met a refused download (issue #6132). The failed boot then withdraws the old round, which publishes a `failure`. The flag outlives that withdrawal, so the promised boot, once it passes, starts one fresh round.
+
+Only a published verdict that still stands, other than `error`, stops the round. The command refuses with it during the wait and after the promised boot, because the flag then stays on the withdrawn round.
 
 `HeadLocks::whileFree()` writes the ask under the lock a tick holds while it settles the head. Otherwise a tick that boots the head right then would write its hand-back after the ask and end it. A lock that is taken refuses the command.
 
-`WatchTickWithFailedBootTest` runs the installed command on a parked head: it boots and gets its first round, fails or crashes and stays parked, waits for a review slot, is replaced while it boots, is being booted by a tick, or is asked again while it waits. With `WATCH_TASK_EVIDENCE` set, it writes files that start with `manual-retry`.
+`WatchTickWithFailedBootTest` runs the installed command on a parked head: it boots and gets its first round, fails or crashes and stays parked, waits for a review slot, is replaced while it boots, is being booted by a tick, or is asked again while it waits. With `WATCH_TASK_EVIDENCE` set, it writes files that start with `manual-retry`, and files that start with `asked-review` for a review retry that met a refused download.
 
 ### A refused download
 
@@ -152,6 +164,7 @@ That failure is a refused download when it names a URL on one of the job's regis
 
 - HTTP 429 or 5xx, for a file or a clone;
 - a curl or git failure to resolve or reach the host, a timeout or a lost connection;
+- curl error 18: the transfer of a file ended before all announced bytes arrived (issue #6138);
 - a proxy tunnel that failed with 429 or 5xx. Any other tunnel status, such as the egress proxy's 403, is a host the job may not reach.
 
 The head's code can write that log too, because its Composer plugins run during the install. So the log can only mark a failure for a retry: the outcome stays `failed`, and only a later boot that is `booted` starts a round.
@@ -197,7 +210,7 @@ Tests: `tests/Core/Review/Contract/ProbeCanaryTest.php` (the pass rule on both s
 The one exception is a green head with no matching admission this tick (`SettleHead::waitsForAdmission()`). It is not booted when it holds no approval to lose; the gate then runs once the lane admits it, before its round starts. `StartedRounds::canWaitForAdmission()` says so when the pull request owes no withdrawal and one of these holds for the project, change and commit:
 
 - **No stored round.** A stale or ended round counts as stored.
-- **A requested [review retry](forge-contract.md#retrying-a-review)** on a stored round that is over, ended or stale (`StartedRound::waitsToBeRetried()`, issue #6003). A retry is refused while a published verdict stands, so no approval waits with it. The request stays stored until the lane admits the head, for example while it conflicts with main.
+- **A requested [review retry](forge-contract.md#retrying-a-review)** on a stored round that is over, ended or stale (`StartedRound::waitsToBeRetried()`, issue #6003). A retry is refused while a published verdict stands, so no approval of that round waits with it. The request stays stored until the lane admits the head, for example while it conflicts with main.
 
 A green head that is owed a [boot retry](#the-boot-retries) waits for its admission the same way, also over a withdrawn round. When its boot passes but no round can start (the slots filled meanwhile), the retry stays owed and the head boots again at its next admission.
 
@@ -214,6 +227,10 @@ A trusted author's head runs `composer install` (with the plugins the commit all
 Every test scripts the job runner, the image lookup, the panel and the forge's labels and authorship, because the sandbox has no container engine and no forge. A trusted author's green head that fails to boot while main boots leaves `boot_result_computed` (`state` `booted`) and `head_red` with `cause` `boot_failed`, and no `round_queued`. An untrusted author's head in the same tick boots nothing, records `head_boot_skipped` and gets its round.
 
 It also scripts main's install log with a 429 from `codeload.github.com`: main boots once within the back-off and passes after it, the next head boots before its round, and a head with an owed retry keeps it until both boot. With `WATCH_TASK_EVIDENCE` set, it writes main's row and the ledger lines to `main-refused.txt`, `main-recovered.txt`, `main-definite.txt`, `owed-retry-kept.txt` and `owed-retry-recovered.txt`.
+
+Its tests with `WhileMainWaits` in their name fill a build slot with a review cap of one. While the head waits for its own retry, no normal build starts. After main's download was refused for more than an hour, one does, and the head gets its round once both boot. The head counts again for its own next retry and while no review slot is free.
+
+`testTheSameHeadPushedAgainWhileMainBootsDoesNotInheritTheWaitForMain` lists a replacement and then the same commit again while main boots for the first push. The first of these tests writes three files that start with `cap-`.
 
 After the failed boot, the same test runs the installed `intakt:lanes:handed-over` on that SQLite database. It lists the head with its full commit and reason; the head's lane entry has no finished mark and is due a year later, and the head was booted once. With `WATCH_TASK_EVIDENCE` set, the test writes both to `hand-back.txt`.
 

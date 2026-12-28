@@ -11,11 +11,17 @@
 - `JobSpec`: a `JobId`, the image, the command (a `JobCommand`: the program and its arguments, in order), a list of `JobInput` (a host path mounted read-only at a container path), `JobLimits` (memory in bytes, CPUs, run time in seconds), a `JobEgress` and, optionally, a `JobKeptFolder`. It has no environment field, so nothing the orchestrator holds (forge token, signing key, API keys) can be passed to a job.
 - `HeldLogin` (`JobSpec::$heldLogin`, optional): the secret values of the login the job signs in with. It is never handed to the job; the runner uses it to keep the login out of the [recorded refusals](#refused-requests). A Codex review job, which gets its login as an input, and a build or Claude Code review job, whose login only its proxy holds, set it.
 - `JobKeptFolder` (`JobSpec::$kept`): an absolute host folder, mounted writable at `/kept`, so a job can hand back more than its output directory may hold. The caller makes and removes it, never the runner. Two jobs use one: the dependency install job (`DependencyJobs`) and a check job with a gates cache (`CheckGatesCache`).
+- `JobSpec::$optionalOutput` (optional): the name of one output file the caller's result can do without. When the output fits its limits only without that file, the runner leaves it out instead of refusing the output, and `JobOutput::$leftOut` names it (null otherwise, also when the job wrote no such file). Only the build job names one, its [`conversation.log`](build-job.md#conversation-left-out).
 - `JobEgress`: `JobEgress::none()` (no network at all, for probe jobs and a check job whose gate names no registry) or `JobEgress::to(EgressHosts)`, the exact host names the job may reach (each kept once).
 
   A check job passes its gate's registry hosts ([Check job](check-job.md)), a build job its vendor's API and the gate's registry hosts ([Build job](build-job.md)), with the login for its proxy when it has one ([The login gateway](#the-login-gateway)), and a review job its vendor's host alone, for Claude Code with the login for its proxy too ([Review job](review-job.md)).
 - `JobResult`: a `JobEnd` (the `JobCause` and the exit code) and the `JobOutput` (the files the job left in its output directory, each a `JobOutputFile` with its name and contents; `files()` lists them, one per name with the last contents winning, and `contents()` reads one by name), the start checks that failed (`failedStartChecks`, see [Start check](#start-check)) and the requests the egress proxy refused (`egressRefusals`, see [Egress](#egress)); the ledger records both too.
-- Refusals: `JobRefused` for a job id that is not 1 to 63 of `a-z`, `0-9`, `.`, `_`, `-` starting with a letter or digit, for a limit of zero or less, for an input whose host path is relative or whose container path is relative, `/`, or on or under `/work`, `/output` or `/kept` (after `..` is resolved), for a kept folder whose host path is relative, for an empty allowlist, for an allowlisted host that is not a lowercase host name of at most 253 characters with labels of 1 to 63 of `a-z`, `0-9`, `-` (not starting or ending with `-`) and a top-level domain of 2 to 63 letters (so no address, wildcard, leading or trailing dot, port, space or line break), for a job id that is already running, and for an image that declares volumes. `DockerEngineFailed` when the socket is missing, the engine does not answer, refuses a call (with the engine's message) or answers a body this client cannot read (a proxy log whose frames do not add up included). `JobOutputRefused` for an output entry that is a link, a folder or anything else but a plain file, or that cannot be read, for an output of more than 1000 entries, and for an output of more than 16 MiB in total (`JobOutputDirectories::MAX_FILES`, `MAX_BYTES`). `JobEventNotRecorded` when the ledger refuses the job's end.
+- `JobRefused` for a job id that is not 1 to 63 of `a-z`, `0-9`, `.`, `_`, `-` starting with a letter or digit, for a job id that is already running, for a limit of zero or less, for an image that declares volumes, for a kept folder whose host path is relative, and for an input whose host path is relative or whose container path is relative, `/`, or on or under `/work`, `/output` or `/kept` (after `..` is resolved).
+
+  Also for an empty allowlist, and for an allowlisted host that is not a lowercase host name of at most 253 characters with labels of 1 to 63 of `a-z`, `0-9`, `-` (not starting or ending with `-`) and a top-level domain of 2 to 63 letters (so no address, wildcard, leading or trailing dot, port, space or line break).
+- `DockerEngineFailed` when the socket is missing, the engine does not answer, refuses a call (with the engine's message) or answers a body this client cannot read (a proxy log whose frames do not add up included).
+- `JobOutputRefused` for an output entry that is a link, a folder or anything else but a plain file, or that cannot be read, and for an output of more than 1000 entries or 16 MiB, its optional file not counted (`JobOutputDirectories::MAX_FILES`, `MAX_BYTES`).
+- `JobEventNotRecorded` when the ledger refuses the job's end.
 
 ## The container
 
@@ -85,9 +91,15 @@ flowchart TD
 - The output directory is `var/jobs/<id>` under the project folder. A directory of the same id left from an earlier run is removed before the job starts. No other job's output directory is mounted into a job, so a job cannot read another job's output.
 - The output is read with bounds checked before anything is allocated, because the job's memory limit does not cover what it writes to the host bind mount and the orchestrator holds the output in memory: the entries are counted as they are listed and refused past 1000, and each file's size is added before it is read and the output refused once the total exceeds 16 MiB. A link in the output directory is refused rather than followed, because the job wrote it and could point it at a file of the orchestrator.
 
+  The job's optional file (`JobSpec::$optionalOutput`) is read after all others, whatever order the folder lists them in, and only into the room they leave: it is left out when it would be entry 1001 or pass the 16 MiB, also by growing after its size was read. A link or a folder in its place always refuses the output: its type is checked before the room for it.
+
+  A look at a running job reads the output the same way.
+
   Because a watched job is read while it runs and can change a file after any check by its path, each file is opened without waiting (`fopen` mode `rbn`, so a named pipe never holds the read).
 
-  A file is read only when the opened handle and the path, checked again after the open, are both a regular file of the same device and inode (a file renamed away in between is refused too, with the stat warning muted so the error handler does not end the run); at most one byte past what the 16 MiB leave is read, and a file that grew past them is refused.
+  A file is read only when the opened handle and the path, checked again after the open, are both a regular file of the same device and inode (a file renamed away in between is refused too, with the stat warning muted so the error handler does not end the run).
+
+  At most one byte past what the 16 MiB leave is read; a file that grew past them is refused, or left out when it is the optional one.
 - Before an output directory is removed (after the run, or by the sweep), every folder under it that is not a link is set to mode 0700, because a job can leave a folder without any permission, which would otherwise stop its own cleanup and every later sweep. Links are never touched: `chmod` would follow one to the file it points at.
 
 ## Egress
@@ -148,7 +160,9 @@ The gateway answers 502 when the vendor cannot be reached or its certificate is 
 
 **A vendor limit (#4169).** The gateway sees the vendor's real answer, which the job cannot forge. When `POST /v1/messages` gets a 429, it writes `login gateway: the vendor limits the account until <seconds since 1970>` to standard output, or `with no end named`. The end comes from `retry-after` in seconds, else from `anthropic-ratelimit-unified-reset`.
 
-A later 2xx answer to a message writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 lines about a limit or a rejection (below) are written, so a job cannot flood the log.
+A 2xx answer to a message sent after the refusal arrived writes `login gateway: the vendor answers the account again`. Only a change of state writes a line, or a later 429 that names an end more than 60 seconds after the one written (or the first end). At most 20 lines about a limit or a rejection (below) are written, so a job cannot flood the log.
+
+**Answers out of order (#6135).** Messages can overlap, and the vendor's answers can overtake each other. The gateway counts the 429 and 401 answers to messages, a repeated one that writes no line too, and remembers the count when it forwards a message. If the count has moved when the answer arrives, that answer changes nothing, whatever its status: it writes no line, ends no limit or rejection and is not counted. The job still gets it unchanged.
 
 After those 20, a 401 that follows a limit, or a 429 that follows a rejection, writes only the `answers the account again` line: the old state ends and the new one is not reported.
 
@@ -156,9 +170,9 @@ After those 20, a 401 that follows a limit, or a 429 that follows a rejection, w
 
 **A login the vendor rejects (#6078).** When the vendor answers `POST /v1/messages` with a 401, the gateway writes `login gateway: the vendor rejects the login of the account`, once until its state changes. The 401 it gives a request without the pass writes nothing, and neither does a rejected token count.
 
-`EgressLog::rejectsTheLoginIn()` reads it, and `JobResult::$loginRejected` is true only when it is the last of those lines. A later answered message or limit ends it, because the vendor took the login then. A build takes the account out ([Build task](build-task.md#the-account-of-a-build-start)); a review job does not read it.
+`EgressLog::rejectsTheLoginIn()` reads it, and `JobResult::$loginRejected` is true only when it is the last of those lines. An answered or limited message ends it when it was sent after the rejection arrived, because the vendor took the login then. A build takes the account out ([Build task](build-task.md#the-account-of-a-build-start)); a review job does not read it.
 
-The gateway judges the status alone. So a command whose own request the vendor answers with 401 for another reason is counted too, unless a later message is answered.
+The gateway judges the status alone. So a command whose own request the vendor answers with 401 for another reason is counted too, unless a message sent after that 401 is answered.
 
 A failure to create the proxy shows no login: `DockerEngine` marks a request's options `#[SensitiveParameter]`, and `DockerEngineFailed::unreachable()` keeps only the message of the HTTP client's exception, whose trace holds the request.
 
@@ -238,6 +252,8 @@ Every run calls it before it starts its own container, so the next job cleans up
 
 Otherwise the engine would refuse the names `intakt-job-<id>` and `intakt-egress-<id>` with 409 Conflict and a retry of that job would fail. `php bin/console intakt:job:sweep` runs it on demand and lists the containers it removed (the networks it removed are in the ledger only).
 
+The sweep leaves the kept folders (`JobKeptFolder`) alone, because their caller owns them. The next check job removes the gates cache folder of a killed check, by that folder's own lock ([The gates cache store](check-job.md#the-gates-cache-store)). The next install of the same lock files and platform removes a leftover install folder.
+
 ### The sweep at start
 
 A restart, an update or a host reboot ends the workers before they can remove their jobs, and the next job of each id would only clean up when it runs. So `docker/entrypoint.sh` runs `intakt:job:sweep --no-interaction` once, in the foreground, after the migration and the container rebuild and before the web server and any consumer start, when `INTAKT_CONTAINER_ENGINE` (read as `bin/console` sees it, `.env` files included) is `docker` ([Container image](container-image.md)).
@@ -298,7 +314,9 @@ For a mount probe the fake refuses a bind source a test names with the engine's 
 
 `tests/Core/Job/EgressProxyTest.php` also checks that the image runs as the ids that own `/run/squid` and installs `ca-certificates`. The proxy image ran on a real engine for #4659, outside the tests: it started, and refused a host off its list with 403.
 
-`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket. It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, the lines about a vendor limit and a rejected login, and a start without a usable pass and login.
+`tests/Core/Job/LoginGatewayTest.php` runs the proxy's real entrypoint and gateway before a local stand-in for the vendor (`LocalEgressProxy`, which skips without `node`) and speaks to it over a plain socket.
+
+It covers the operations forwarded and refused, a request without the pass, the swapped headers, a streamed, a given-up and a broken-off answer, a vendor that is down, the lines about a vendor limit and a rejected login, an older answer that arrives after a refusal, and a start without a usable pass and login.
 
 The work area's ids ran on a real engine for #4700, outside the tests, in an image without `/work`: with `rw,nosuid,nodev` alone the start check failed `work` in the PHP probe of `intakt:job:build-image`, and with the job's ids and mode 0700 the check passed in full mode.
 

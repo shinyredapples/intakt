@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Merge;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\DriverManager;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\BranchCleanup\Infrastructure\CleanupPolicies;
 use Intakt\Core\Budget\Contract\StartGuard;
 use Intakt\Core\Lanes\Contract\MarkedBlocker;
@@ -38,9 +37,11 @@ use Intakt\Core\Merge\UseCase\Land\LandingReadiness;
 use Intakt\Core\Merge\UseCase\Land\LastMergeOfMain;
 use Intakt\Core\Merge\UseCase\Land\MainPush;
 use Intakt\Core\Merge\UseCase\Land\MergedHead;
+use Intakt\Core\Merge\UseCase\Land\NewerJudgment;
 use Intakt\Core\Merge\UseCase\Land\SentBackWork;
 use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Merge\UseCase\Land\TurnPush;
+use Intakt\Core\Review\Contract\HeadJudgments;
 use Intakt\Core\Review\Contract\LandingCatchUps;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -99,10 +100,9 @@ final class LandingRig implements MessageBusInterface
 
     public function __construct(private readonly TestContainer $container)
     {
-        EmptyDatabase::in($container);
-        $manager = $container->get(EntityManagerInterface::class);
-        new SchemaTool($manager)->createSchema($manager->getMetadataFactory()->getAllMetadata());
-        $this->connection = $manager->getConnection();
+        // Rows only, because rebuilding every table for each landing test took more than a third of these tests' time on SQLite.
+        EmptyDatabase::rowsIn($container);
+        $this->connection = $container->get(EntityManagerInterface::class)->getConnection();
         $this->ledger = $container->get(Ledger::class);
         $this->clock = new MockClock('2026-12-19 10:00:00', 'UTC');
         $this->lockFactory = new LockFactory(new InMemoryStore());
@@ -176,7 +176,7 @@ final class LandingRig implements MessageBusInterface
         $attempts = new LandingAttempts($connection);
         $locks = new LandingJobLocks($this->lockFactory);
         $ends = new TurnEnd($slots, $turns);
-        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $turns, $this->catchUps(), $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends);
+        $mainPush = new MainPush($this->world, $attempts, new AttemptRecords($attempts, $turns, $this->catchUps(), $this, $this->clock), $slots, new TurnPush($slots, $locks), $ends, $this->newerJudgment($slots));
         $lastMerge = new LastMergeOfMain($this->readiness(), $this->world, $this->world, $slots, $turns);
 
         return new LandHandler($slots, $locks, $this->clock, $guard ?? $this->world, $lastMerge, $this->mergedHead($slots), $mainPush, $ends);
@@ -244,7 +244,12 @@ final class LandingRig implements MessageBusInterface
 
     public function readiness(): LandingReadiness
     {
-        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new SentBackWork($this->ledger, new WatchedHeads($this->ledger)));
+        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new SentBackWork($this->ledger, new WatchedHeads($this->ledger)), $this->newerJudgment($this->slots()));
+    }
+
+    public function newerJudgment(LandingSlots $slots): NewerJudgment
+    {
+        return new NewerJudgment($this->container->get(HeadJudgments::class), $slots);
     }
 
     public function check(?Ledger $ledger = null, LoggerInterface $logger = new NullLogger(), ?LockFactory $locks = null): CheckLandingSlotsHandler

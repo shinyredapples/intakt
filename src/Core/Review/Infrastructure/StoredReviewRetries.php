@@ -6,7 +6,6 @@ namespace Intakt\Core\Review\Infrastructure;
 
 use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\ReviewRetries;
-use Intakt\Core\Review\Domain\KeptPublication;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Plugin\Forge\Contract\CommitId;
 
@@ -19,8 +18,6 @@ final readonly class StoredReviewRetries implements ReviewRetries
 
     public function verdictAt(string $project, string $change, CommitId $head): HeadVerdict
     {
-        $publication = $this->rounds->publicationAt($project, $change, $head);
-
-        return $publication instanceof KeptPublication ? HeadVerdict::published($publication->status()) : HeadVerdict::unpublished();
+        return $this->rounds->verdictAt($project, $change, $head);
     }
 }

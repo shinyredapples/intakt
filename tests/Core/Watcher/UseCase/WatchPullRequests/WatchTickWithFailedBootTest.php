@@ -9,14 +9,26 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
+use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
 use Intakt\Core\Lanes\Contract\ReviewLaneQueue;
+use Intakt\Core\Lanes\Domain\ReviewLaneHead;
+use Intakt\Core\Lanes\Infrastructure\BuildSlots;
+use Intakt\Core\Lanes\Infrastructure\BuildStarts;
+use Intakt\Core\Lanes\Infrastructure\LaneTasks;
+use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlot;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\FillBuildSlotHandler;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\ReviewCapAdmission;
+use Intakt\Core\Lanes\UseCase\FillBuildSlot\RolledBackClaim;
+use Intakt\Core\Lanes\UseCase\QueuePushedHead\QueuePushedHead;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\BootAt;
@@ -29,9 +41,13 @@ use Intakt\Core\Review\Contract\PanelReviewer;
 use Intakt\Core\Review\Contract\Panels;
 use Intakt\Core\Review\Contract\PublishBootHandOver;
 use Intakt\Core\Review\Contract\QuorumPolicy;
+use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Domain\ReviewRound;
+use Intakt\Core\Review\Domain\ReviewSubject;
+use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Infrastructure\ReviewerAgent;
 use Intakt\Core\Review\Infrastructure\ReviewerPrompt;
 use Intakt\Core\Review\UseCase\PublishVerdict\BootHandOverAnswer;
@@ -43,6 +59,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
+use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectMode;
 use Intakt\Core\ReviewerForLoop\Contract\ProjectModes;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
@@ -79,10 +96,19 @@ use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessAtMainHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootHarnessHandler;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\RefusedDownload;
+use Intakt\Plugin\WorkSource\Contract\Task;
+use Intakt\Plugin\WorkSource\Contract\TaskPriority;
+use Intakt\Plugin\WorkSource\Contract\WorkPick;
+use Intakt\Plugin\WorkSource\Contract\WorkQueue;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightChecks;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
+use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\Infrastructure\ScriptedReviewRun;
+use Intakt\Tests\Core\Review\SampleIdentity;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
 use Intakt\Tests\Plugin\LocalGitForge\ComposerLog;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
@@ -92,6 +118,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
@@ -99,8 +126,10 @@ use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpKernel\KernelInterface;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Component\Uid\Uuid;
+use Symfony\Component\Workflow\WorkflowInterface;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
 // One whole tick of the installed watcher over a recorded pull request, with only the container engine scripted, because the boot gate's refusal must show in the ledger a real tick writes.
@@ -129,6 +158,9 @@ use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 #[UsesClass(WatchedTaskText::class)]
 #[UsesClass(ReviewerPrompt::class)]
 #[UsesClass(ReviewerAgent::class)]
+#[UsesClass(ReviewCapAdmission::class)]
+#[UsesClass(ReviewLaneHeads::class)]
+#[UsesClass(QueuePushedHead::class)]
 #[Group('persistence')]
 final class WatchTickWithFailedBootTest extends KernelTestCase
 {
@@ -500,6 +532,21 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame([], $this->publishedOnTheForge(), 'The retry itself publishes no approval.');
     }
 
+    public function testAHeadWhoseDownloadWasCutOffGetsAllThreeRetriesAndItsRoundOnceOneBoots(): void
+    {
+        $this->failItsInstallWith(ComposerLog::cutOff());
+        $this->tickAfter(120);
+        $this->tickAfter(600);
+        $whileCutOff = [$this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued), str_contains($this->handedOverHeads(), $this->head)];
+
+        $this->headBoots = true;
+        $this->tickAfter(1800);
+
+        $this->exportRetry('download-cut-off.txt');
+        self::assertSame([3, [], false], $whileCutOff);
+        self::assertSame([4, [$this->head]], [$this->headBoots(), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')]);
+    }
+
     public function testAHeadWhoseDownloadStaysRefusedIsHandedBackOnceNamingTheDownloadAndStartsNoRound(): void
     {
         $this->publishOnTheRecordingForge();
@@ -629,6 +676,87 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertSame([false, true, false, false, true], $this->carriedBreakage);
         self::assertSame([$this->head], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
         self::assertStringNotContainsString($this->head, $this->handedOverHeads());
+    }
+
+    // Filled once before main's refusal too, because the head's own retry must hold the cap of one, so the later start can only come from the wait for main (issue #6133).
+    public function testANormalBuildStartsWhileMainWaitsLongerThanAnHourAndTheHeadGetsItsRoundOnceBothBoot(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $duringItsOwnWait = $this->buildStartsAfterAFill();
+        $this->exportMain('cap-1-own-retry.txt');
+        $this->tickAfter(120);
+        array_map($this->tickAfter(...), array_fill(0, 61, 60));
+        $whileMainWaits = [$this->buildStartsAfterAFill(), $this->headBoots(), $this->payloadsOf(LedgerEventKind::RoundQueued)];
+        $this->exportMain('cap-2-main-refused-for-an-hour.txt');
+
+        $this->mainInstallLog = null;
+        $this->headBoots = true;
+        $this->tickAfter(300);
+
+        $this->exportMain('cap-3-main-recovered.txt');
+        self::assertSame([0, [1, 1, []]], [$duringItsOwnWait, $whileMainWaits]);
+        self::assertSame([2, [$this->head], []], [$this->headBoots(), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'), $this->laneRows()]);
+    }
+
+    public function testAHeadKeepsItsFirstGreenTimeAndItsPromiseWhileMainWaitsWithoutHoldingTheReviewCap(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $before = $this->placeInTheLane();
+        $this->tickAfter(120);
+        $this->tickAfter(60);
+        $this->tickAfter(60);
+
+        self::assertNotNull($before[1]);
+        self::assertSame([$before, 1, true], [$this->placeInTheLane(), count($this->payloadsOf(LedgerEventKind::HeadRed)), $this->isWithinAReviewCapOfOne()]);
+    }
+
+    public function testAHeadIsLeftOutOfTheReviewCapOnlyWhileMainWaitsAndCountsAgainForItsOwnNextRetry(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $this->tickAfter(120);
+        $whileMainWaits = $this->isWithinAReviewCapOfOne();
+
+        $this->mainInstallLog = null;
+        $this->tickAfter(300);
+
+        self::assertSame([true, false], [$whileMainWaits, $this->isWithinAReviewCapOfOne()]);
+        self::assertSame([2, 2, []], [$this->headBoots(), count($this->payloadsOf(LedgerEventKind::HeadRed)), $this->payloadsOf(LedgerEventKind::RoundQueued)]);
+    }
+
+    // The slots fill while main waits, because from then on the head waits for a reviewer as well, and nobody asks main for it.
+    public function testAHeadThatFindsNoFreeReviewSlotWhileMainWaitsHoldsTheReviewCapAgain(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $this->tickAfter(120);
+        $whileMainWaits = $this->isWithinAReviewCapOfOne();
+        $this->fillTheReviewSlots();
+        $this->tickAfter(60);
+        $whileTheSlotsAreFull = $this->isWithinAReviewCapOfOne();
+        $this->emptyTheReviewSlots();
+        $this->tickAfter(60);
+
+        self::assertSame([true, false, true], [$whileMainWaits, $whileTheSlotsAreFull, $this->isWithinAReviewCapOfOne()]);
+    }
+
+    // Forced order: a replacement and then the same commit again are listed while main boots for the first push, so the refusal ends a look at an entry that is gone.
+    public function testTheSameHeadPushedAgainWhileMainBootsDoesNotInheritTheWaitForMain(): void
+    {
+        $this->refuseTheDownloadsOfTheHeadAndThenOfMain();
+        $this->whileTheHeadBoots = function (): void {
+            $this->pushAReplacement();
+            $this->tick();
+            $this->pull['head'] = ['sha' => $this->head];
+            $this->relistAt('2026-11-05T00:00:00+00:00');
+            $this->tick();
+        };
+        $this->tickAfter(120);
+        self::assertSame([[false, true, false], $this->head, null], [$this->carriedBreakage, ...$this->placeInTheLane()], 'Main was asked for once, and the entry of the second push is new.');
+
+        $again = $this->reviewLane()->queued(self::PROJECT, new ChangeId('12'));
+        self::assertInstanceOf(ReviewLaneHead::class, $again);
+        $this->reviewLane()->recordFinished($again, $this->now(), (int) $this->reviewLane()->startLook($again));
+
+        self::assertSame([HeadWait::ForReviewer], $this->reviewLane()->waits());
     }
 
     // Past the time of its retry, because only then does main's refusal and not the back-off keep the head waiting, and a hand-over published now would name a failure that is not the head's.
@@ -1054,6 +1182,137 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         self::assertCount(2, $this->storedRounds());
     }
 
+    // Issue #6132: the failure on the head is the withdrawal of the failed boot, which must not pass for a verdict that answers the ask.
+    public function testAnAskedReviewRetryGetsOneFreshRoundOnceTheRefusedDownloadIsOver(): void
+    {
+        $asked = $this->askForAReviewWhoseDownloadIsRefused();
+        $withdrawn = array_column($this->publishedOnTheForge(), 1);
+
+        $this->headBoots = true;
+        $this->tickAfter(119);
+        $early = [$this->headBoots(), count($this->storedRounds())];
+        $this->tickAfter(1);
+        $this->tickAfter(60);
+
+        $this->exportAsked('asked-review-1-refused-download.txt', $asked);
+        self::assertSame([Command::SUCCESS, [HeadStatus::Failure]], [$asked->getStatusCode(), $withdrawn]);
+        self::assertSame([[2, 1], 3], [$early, $this->headBoots()]);
+        self::assertSame([1, 0], array_column($this->storedRounds(), 'verdicts_stale'));
+        self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    public function testAnAskedReviewRetryAskedAgainDuringTheWaitGetsOneFreshRoundAtThePromisedTime(): void
+    {
+        $this->askForAReviewWhoseDownloadIsRefused();
+
+        $this->headBoots = true;
+        $again = $this->askToRetry();
+        $this->tickAfter(119);
+        $early = [$this->headBoots(), count($this->storedRounds())];
+        $this->tickAfter(1);
+        $this->tickAfter(60);
+
+        $this->exportAsked('asked-review-2-asked-again.txt', $again);
+        self::assertSame(Command::SUCCESS, $again->getStatusCode());
+        self::assertStringContainsString('Asked for a fresh round on head '.$this->head, $this->answerOf($again));
+        self::assertSame([[2, 1], 3], [$early, $this->headBoots()]);
+        self::assertSame([1, 0], array_column($this->storedRounds(), 'verdicts_stale'));
+        self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // The same status on the same head as in the two tests above, but no fresh round, because this failure comes from a review and not from the failed boot.
+    public function testAnAskedReviewRetryStopsAtAFailureAnotherReviewPublishedDuringTheWait(): void
+    {
+        $this->askForAReviewWhoseDownloadIsRefused();
+        $this->startAnotherReviewOfTheHead();
+        $this->publishAFailureOfTheOtherReview();
+
+        $this->headBoots = true;
+        $again = $this->askToRetry();
+        $this->tickAfter(120);
+        $this->tickAfter(60);
+
+        $this->exportAsked('asked-review-3-other-verdict.txt', $again);
+        self::assertSame([HeadStatus::Failure, HeadStatus::Failure], array_column($this->publishedOnTheForge(), 1));
+        self::assertSame(Command::FAILURE, $again->getStatusCode());
+        self::assertStringContainsString('has a published verdict with status failure, so no round starts', $this->answerOf($again));
+        // In any order, because both rounds got their id at the same moment of the still clock.
+        self::assertEqualsCanonicalizing([1, 0], array_column($this->storedRounds(), 'verdicts_stale'));
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order, because the verdict must land after the repeated command read the head and before the start of its own tick does: the other review publishes while the head boots.
+    public function testAnAskedReviewRetrySaysThatAVerdictPublishedDuringItsPromisedBootStoppedIt(): void
+    {
+        $this->askForAReviewWhoseDownloadIsRefused();
+        $this->startAnotherReviewOfTheHead();
+        self::mockTime($this->now()->modify('+120 seconds'));
+        $this->headBoots = true;
+        $this->whileTheHeadBoots = $this->publishAFailureOfTheOtherReview(...);
+
+        $again = $this->askToRetry();
+
+        self::assertNull($this->whileTheHeadBoots, 'The verdict was published while the head booted.');
+        self::assertSame(Command::FAILURE, $again->getStatusCode());
+        self::assertStringContainsString('was published before the fresh round could start', $this->answerOf($again));
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Asked and listed again after the promised boot, because no round and no hand-back follows a stopped start in the ledger, so the promise alone would admit the head once more.
+    public function testAnAskedReviewRetryStaysStoppedWhileTheOtherReviewsVerdictStands(): void
+    {
+        $this->stopTheAskedReviewAtItsPromisedBoot();
+
+        $again = $this->askToRetry();
+        $this->relistAt('2026-11-05T00:00:00+00:00');
+        $this->tickAfter(60);
+        self::assertSame(4, $this->headBoots(), 'The relisted head reached a start again.');
+        $repeated = $this->askToRetry();
+
+        $this->exportAsked('asked-review-4-after-the-promised-boot.txt', $repeated);
+        self::assertSame([Command::FAILURE, Command::FAILURE], [$again->getStatusCode(), $repeated->getStatusCode()]);
+        self::assertStringContainsString('has a published verdict with status failure, so no round starts', $this->answerOf($again));
+        self::assertStringContainsString('has a published verdict with status failure, so no round starts', $this->answerOf($repeated));
+        self::assertCount(2, $this->storedRounds());
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // The other side of the test above: with the verdict withdrawn, no review of the head stands, so the kept ask gets its round.
+    public function testAStoppedReviewRetryGetsItsRoundOnceTheOtherReviewsVerdictIsWithdrawn(): void
+    {
+        $this->stopTheAskedReviewAtItsPromisedBoot();
+        $stopped = $this->askToRetry();
+        $rounds = $this->service(ReviewRounds::class);
+        array_map(static fn (string $round) => $rounds->withLockedRound(Uuid::fromString($round), static fn (ReviewRound $locked) => $locked->markVerdictsStale()), $this->roundIds());
+
+        $again = $this->askToRetry();
+
+        self::assertSame([Command::FAILURE, Command::SUCCESS], [$stopped->getStatusCode(), $again->getStatusCode()]);
+        self::assertStringContainsString('Started review round', $this->answerOf($again));
+        self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Forced order: the other review publishes between the ask and the boot, so the failed boot withdraws its verdict too, and no review of the head stands.
+    public function testAnAskedReviewRetryGetsItsRoundWhenTheFailedBootWithdrewAnotherReviewsVerdictToo(): void
+    {
+        $this->endTheFirstRoundWithoutAVerdict();
+        $this->fillTheReviewSlots();
+        $this->askToRetry();
+        $this->startAnotherReviewOfTheHead();
+        $this->publishAFailureOfTheOtherReview();
+        $this->emptyTheReviewSlots();
+        $this->refuseTheDownload();
+        $this->tick();
+        $withdrawn = array_column($this->storedRounds(), 'verdicts_stale');
+
+        $this->headBoots = true;
+        $this->tickAfter(120);
+
+        self::assertSame([1, 1], $withdrawn);
+        self::assertSame([1, 1, 0], array_column($this->storedRounds(), 'verdicts_stale'));
+        self::assertCount(2, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
     // Forced order: the ask comes while a tick boots the parked head for its relisting, whose hand-back would otherwise be written after the ask and end it.
     public function testAParkedHeadATickIsBootingIsRefusedAndLeavesNoAsk(): void
     {
@@ -1471,6 +1730,56 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return $tester;
     }
 
+    private function endTheFirstRoundWithoutAVerdict(): void
+    {
+        self::mockTime();
+        $this->headBoots = true;
+        $this->tick();
+        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
+    }
+
+    private function refuseTheDownload(): void
+    {
+        $this->headBoots = false;
+        $this->installLog = ComposerLog::answered('HTTP/2 429 ');
+    }
+
+    // The old round is published last, because the failed boot of the command's own tick withdraws it, and that withdrawal reaches the forge as a failure.
+    private function askForAReviewWhoseDownloadIsRefused(): CommandTester
+    {
+        $this->endTheFirstRoundWithoutAVerdict();
+        $this->refuseTheDownload();
+        $asked = $this->askToRetry();
+        $this->completeTheOldRound();
+
+        return $asked;
+    }
+
+    private function stopTheAskedReviewAtItsPromisedBoot(): void
+    {
+        $this->askForAReviewWhoseDownloadIsRefused();
+        $this->startAnotherReviewOfTheHead();
+        $this->publishAFailureOfTheOtherReview();
+        $this->headBoots = true;
+        $this->tickAfter(120);
+        self::assertSame(3, $this->headBoots(), 'The promised boot ran.');
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::RoundQueued));
+    }
+
+    // Through the installed command bus and not the watcher, because the watcher starts no second round on a head that has one.
+    private function startAnotherReviewOfTheHead(): void
+    {
+        $task = 'Review the change.';
+        $panel = new Panel([new PanelReviewer(new ReviewerRole('core', $task), new ReviewerModel(Tier::Strong, Provider::Anthropic), 10)], QuorumPolicy::All);
+        $target = new ReviewTarget(new ReviewSubject(self::PROJECT, $this->repository->path, $task, "diff --git a/a b/a\n"), SampleIdentity::of($task, $panel, $this->head));
+        $this->service(MessageBusInterface::class)->dispatch(new RunReviewRound($target, $panel, new RequestedRound('12')));
+    }
+
+    private function publishAFailureOfTheOtherReview(): void
+    {
+        $this->publishTheOpenRoundsAs('{"verdict":"changes","findings":[],"resolved":[],"follow_ups":[]}');
+    }
+
     // Opt-in like exportEvidence(), so the pull request's evidence shows the command's answer above what the ledger and the Maintainer's list hold after it.
     private function exportAsked(string $file, CommandTester $retried): void
     {
@@ -1512,7 +1821,65 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $row = json_encode($this->storedMain(), JSON_THROW_ON_ERROR);
         $jobs = implode(', ', array_map(static fn (bool $head): string => $head ? 'head' : 'main', $this->carriedBreakage));
         $lines = array_map(fn (LedgerEventKind $kind): string => implode('', array_map(static fn (array $payload): string => $kind->value.' '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $this->payloadsOf($kind))), [LedgerEventKind::BootResultComputed, LedgerEventKind::MainBootFailed, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued]);
-        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("clock: %s\nboot jobs run: %s\nmain's newest row [state, download_refused]: %s\n%s", $this->now()->format(DATE_ATOM), $jobs, $row, implode('', $lines)));
+        $waits = implode(', ', array_map(static fn (HeadWait $wait): string => $wait->value, $this->reviewLane()->waits()));
+        $cap = sprintf("review lane [head, ci_finished_at]: %s\nqueued heads wait: %s\nbuild starts: %d\n", json_encode(array_map(static fn (array $lane): array => [$lane['head'], $lane['ci_finished_at']], $this->laneRows()), JSON_THROW_ON_ERROR), $waits, $this->buildStarts());
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("clock: %s\nboot jobs run: %s\nmain's newest row [state, download_refused]: %s\n%s%s", $this->now()->format(DATE_ATOM), $jobs, $row, $cap, implode('', $lines)));
+    }
+
+    // Main moves right after the head's own download was refused, because a retry is owed only after main booted once.
+    private function refuseTheDownloadsOfTheHeadAndThenOfMain(): void
+    {
+        $this->failItsInstallWith(ComposerLog::answered('HTTP/2 429 '));
+        $this->repository->commitFile('README.md', 'Main moved.');
+        $this->mainInstallLog = $this->installLog;
+    }
+
+    /**
+     * @return array{mixed, mixed}
+     */
+    private function placeInTheLane(): array
+    {
+        return [$this->laneRow()['head'], $this->laneRow()['ci_finished_at']];
+    }
+
+    private function isWithinAReviewCapOfOne(): bool
+    {
+        return $this->reviewCapOfOne()->isWithinTheCap();
+    }
+
+    // The installed slots, lane and database, with one normal task of another project to pick, because the watched one is no work source and the cap counts the heads of every project.
+    private function buildStartsAfterAFill(): int
+    {
+        $entities = $this->service(EntityManagerInterface::class);
+        $stateMachine = self::getContainer()->get('state_machine.lane_task');
+        self::assertInstanceOf(WorkflowInterface::class, $stateMachine);
+        $shares = ['gadgets' => 100];
+        $task = new Task(7, 'Task 7', null, null, TaskPriority::Normal);
+        $source = self::createStub(WorkSource::class);
+        $source->method('queue')->willReturn(WorkQueue::listed([$task], []));
+        $source->method('nextWork')->willReturn(WorkPick::picked($task));
+        $fill = new FillBuildSlotHandler($source, new BuildSlots($this->connection()), new LaneTasks($entities), new BuildStarts($entities), $entities, $stateMachine, 1, $shares, $this->service(ClockInterface::class), $this->reviewCapOfOne(), HeadsInFlightChecks::off($source, $shares), new QueuedBuilds($this->connection()), new RolledBackClaim($this->service(ManagerRegistry::class)), NoHolds::forBuilds());
+        $fill(new FillBuildSlot('gadgets', 1));
+
+        return $this->buildStarts();
+    }
+
+    private function reviewCapOfOne(): ReviewCapAdmission
+    {
+        return new ReviewCapAdmission($this->reviewLane(), 1, new NullLogger());
+    }
+
+    private function reviewLane(): ReviewLaneHeads
+    {
+        return new ReviewLaneHeads($this->service(EntityManagerInterface::class));
+    }
+
+    private function buildStarts(): int
+    {
+        $starts = $this->connection()->fetchOne('SELECT COUNT(*) FROM build_start');
+        self::assertIsNumeric($starts);
+
+        return (int) $starts;
     }
 
     // The canary cannot run here, because the recorded repository has no bin/probe, so each one that was tried left one line.
@@ -1586,9 +1953,15 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
     // Judged with every reviewer approving, because the round's reviewers are not run here, and published by the installed handler as a decided round's completion publishes it. The installed project is not reviewer-for-loop, which would skip the publication, so the handler gets that mode and a recording forge; an approval that slipped past the withdrawal reaches that forge as a success.
     private function completeTheOldRound(): void
     {
+        $this->publishTheOpenRoundsAs(ScriptedReviewRun::APPROVE);
+    }
+
+    // Only the reviewers without a verdict yet, so a round published earlier keeps the verdict it was published with.
+    private function publishTheOpenRoundsAs(string $verdict): void
+    {
         $entities = self::getContainer()->get('doctrine.orm.entity_manager');
         self::assertInstanceOf(EntityManagerInterface::class, $entities);
-        $entities->getConnection()->executeStatement('UPDATE round_reviewer SET state = ?, verdict = ?', ['verdict', ScriptedReviewRun::APPROVE]);
+        $entities->getConnection()->executeStatement('UPDATE round_reviewer SET state = ?, verdict = ? WHERE state <> ?', ['verdict', $verdict, 'verdict']);
         $entities->getConnection()->executeStatement('UPDATE review_round SET state = ?', ['judged']);
         $entities->clear();
         $publish = new PublishVerdictHandler(

@@ -71,6 +71,12 @@ final readonly class HeadDecision
         return $this->readAgainAt instanceof DateTimeImmutable;
     }
 
+    // Told by the kept promise, because a head whose own retry is still ahead is promised the very time it is read again.
+    public function waitsForMain(): bool
+    {
+        return $this->promisedAt instanceof DateTimeImmutable;
+    }
+
     public function promisedAt(): ?DateTimeImmutable
     {
         return $this->promisedAt ?? $this->readAgainAt;
