@@ -104,7 +104,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
             BODY, is_string($task['body']) ? $task['body'] : '');
     }
 
-    // The later judgment is forced between the landing and the delivery of its message, as an install orders them when a review ends while the message waits.
+    // Judged between the landing and the delivery of its message, because a review can end while that message waits in the queue.
     public function testALandedHeadALaterRoundApprovesStillGetsOneTaskWithTheFindingsOfTheRoundThatSentIt(): void
     {
         $this->handedToLandingAtTheBudget();
@@ -146,7 +146,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         self::assertSame([str_repeat('4', 40), [self::OPEN_ON_THE_THIRD_HEAD]], [$this->rig->world->moved[0]->head, $this->filedFindings()]);
     }
 
-    // The body an upgrade finds queued by the release before, which knows no round.
+    // Without the property, because that is the body an upgrade finds queued by the release before.
     public function testALandingQueuedByTheReleaseBeforeFilesTheFindingsOfTheLatestRound(): void
     {
         $this->rejectedAtTheBudget();
@@ -318,23 +318,6 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         return [$this->finding(3, Severity::P3, 'The loop reads better as one call.'), $this->finding(3, Severity::P2, 'The total ignores the discount.'), $this->finding(3, Severity::P1, 'Part 3 loses the order.')];
     }
 
-    // The finding lines of every task filed, so one comparison shows how many tasks there are and what each holds.
-    /**
-     * @return list<list<string>>
-     */
-    private function filedFindings(): array
-    {
-        return array_map(static fn (array $task): array => array_values(preg_grep('/^- /', explode("\n", is_string($task['body']) ? $task['body'] : '')) ?: []), $this->tracker->filed());
-    }
-
-    private function budgetOf(string $round): ?BudgetOutcome
-    {
-        $done = $this->ledgerReading()->judgeDoneOf($round);
-        self::assertNotNull($done);
-
-        return $done->budget;
-    }
-
     // In a place of its own on each head, so no P1 recurs; the requirement keeps a later round from lowering it.
     private function finding(int $head, Severity $severity, string $text): Finding
     {
@@ -366,6 +349,23 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         }
 
         return $round;
+    }
+
+    private function budgetOf(string $round): ?BudgetOutcome
+    {
+        $done = $this->ledgerReading()->judgeDoneOf($round);
+        self::assertNotNull($done);
+
+        return $done->budget;
+    }
+
+    // One list per task filed, so one comparison shows how many tasks there are and what each holds.
+    /**
+     * @return list<list<string>>
+     */
+    private function filedFindings(): array
+    {
+        return array_map(static fn (array $task): array => array_values(array_filter(explode("\n", is_string($task['body']) ? $task['body'] : ''), static fn (string $line): bool => str_starts_with($line, '- '))), $this->tracker->filed());
     }
 
     // Tagged and with its failing probe, because only such a P1 goes to the Maintainer instead of merging.

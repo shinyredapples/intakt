@@ -125,7 +125,7 @@ final class LandingAttemptsTest extends KernelTestCase
         self::assertSame([2, 'task', MainStanding::Landed], [$this->stored()->turn, $this->stored()->branch, $this->stored()->outcome]);
     }
 
-    // The turns after the first belong to a head handed over again, and null is a person's hand-over.
+    // Null is a person's hand-over, which keeps the round because the push that round sent may still arrive.
     #[TestWith([null, self::ROUND])]
     #[TestWith([self::LATER_ROUND, self::LATER_ROUND])]
     public function testAnOpenAttemptTakesTheRoundOfANewTurnAndKeepsItsOwnWhenThatTurnHasNone(?string $sentAgainBy, string $named): void
@@ -151,7 +151,7 @@ final class LandingAttemptsTest extends KernelTestCase
         self::assertNull($this->stored()->sentByRound);
     }
 
-    // As the finishing job does it when main answers late: the slot and the queued head are gone by then, and only the attempt still knows the round.
+    // Released first, because main can answer after the slot and the queued head are gone, and only the attempt still knows the round then.
     public function testALandingThatSettlesAfterItsHeadLeftTheQueueStillNamesItsRound(): void
     {
         $this->sendBy(self::ROUND);

@@ -313,6 +313,8 @@ It hands over the merge of a sent-back head in a later turn, before and after th
 
 `FinishLandingHandlerTest` lets the job itself find that main landed, also when the landing job settles the attempt during that read. It kills the job before each forge write, and after the close, the comment and the delete. It reports the merge before and after the bound, locks the database before and after the hour, and covers the branches and tasks that stay. `LandingAttemptsTest` opens an attempt again after each outcome and in a new turn while it is open.
 
+For the round behind a landing (#6157), `HandReadyHeadTest` hands a head over again and replaces it, and `LandingAttemptsTest` follows the round through new turns and a landing that settles after the head left the queue. `FileBudgetFollowUpTest` judges the landed head again before its follow-up task is filed.
+
 `MergedHeadTest` forces each CI answer, redelivery, lost turns and an edit before the push, during it, before the first read of the merge and after it. It also protects the merge, makes it unreadable, and changes the task and the pull request during the last protected-path check.
 
 `MergedHeadTest` also ends the turn and calls each release during the push, and puts the branch back after it. `GitHubLandingReadsTest` changes each part of the content digest, pushes without changing it and tells Intakt's own pull requests from those of another bot, the Maintainer's App and a person.
