@@ -495,6 +495,8 @@ final class BuildTaskTest extends TestCase
 
     private RecordedBuildStops $stops;
 
+    private BuildLimits $limits;
+
     private UmbrellaTasks $umbrellas;
 
     private AccountLogins $logins;
@@ -2296,6 +2298,56 @@ final class BuildTaskTest extends TestCase
         self::assertSame(['task', 'mirror', 'clone', 'build_job'], array_column($this->stepsIn($ledger), 'step'));
     }
 
+    public function testAThirdSessionReceivesTheFirstSessionsNoteAndConversationWhenTheSecondMadeNoCommit(): void
+    {
+        $idle = self::createStub(JobRunner::class);
+        $idle->method('run')->willReturn($this->limitedWithoutWork());
+        $this->logins = $this->loginsOf('default', 'team', 'default');
+        $this->runner = $this->limitedBefore($idle, $this->reworkingRunner());
+
+        $outcome = $this->taskOf(new InMemoryLedger(), [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([BuildStep::PullRequest, null], [$outcome->last, $outcome->failure]);
+        self::assertSame('unfinished', $this->git(['show', $this->jobStartedAt.':e.txt'], $this->remote->path));
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED project memory (\S+)>>>\n[^<]*the branch feat\/task is at '.$this->jobStartedAt.'\.[^<]*<<<END \1>>>/', $this->jobPrompt);
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED kept conversation (\S+)>>>\nThe test is next\.\n<<<END \1>>>/', $this->jobPrompt);
+    }
+
+    // Each below what one session alone may take, because only the first session's 2500 seconds and 900 tokens may bring the total this close.
+    #[TestWith([1500, 0], 'by its time')]
+    #[TestWith([0, 600], 'by its tokens')]
+    public function testAStoppedSessionsTimeAndTokensCountTowardTheNextSessionsTaskTotal(int $seconds, int $tokens): void
+    {
+        $clock = $this->buildClock = new MockClock();
+        $this->limits = new BuildLimits(1000, 3000, 1000, 1500, 4000);
+        $limited = self::createStub(JobRunner::class);
+        $limited->method('run')->willReturnCallback(function () use ($clock): JobResult {
+            $clock->sleep(2500);
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of($this->usageOf(900)), vendorLimit: new VendorLimit(null));
+        });
+        $asked = [];
+        $watched = self::createStub(JobRunner::class);
+        $watched->method('run')->willReturnCallback(function (JobSpec $spec, ?JobWatcher $watcher) use ($clock, $seconds, $tokens, &$asked): JobResult {
+            self::assertInstanceOf(JobWatcher::class, $watcher);
+            $clock->sleep(max(0, $seconds - 1));
+            $asked[] = $watcher->shouldWindDown(OutputFiles::of($this->usageOf(max(0, $tokens - 1))));
+            $clock->sleep(min(1, $seconds));
+            $asked[] = $watcher->shouldWindDown(OutputFiles::of($this->usageOf($tokens)));
+            $watcher->signalled();
+
+            return new JobResult(new JobEnd(JobCause::Exited, 0), OutputFiles::of([...$this->usageOf($tokens), RunBuildJob::LOG => "claude stopped by the orchestrator, its commits are kept\n"]));
+        });
+        $this->logins = $this->loginsOf('default', 'team');
+        $this->runner = $this->runnerOfSessions($limited, $watched);
+        $ledger = new InMemoryLedger();
+
+        (void) $this->taskOf($ledger, [Issues::task(7)])->run($this->request(7, $this->remote->path));
+
+        self::assertSame([false, true], $asked, 'the look just below the total and the one at it');
+        self::assertSame(BuildStopCause::PerTaskTotal->value, array_last($this->stepsIn($ledger))['stop_cause'] ?? null);
+    }
+
     public function testAReworkBriefsTheBuildJobWithTheOtherReviewsInsideTheirFence(): void
     {
         $ledger = new InMemoryLedger();
@@ -2442,6 +2494,7 @@ final class BuildTaskTest extends TestCase
     {
         $this->locks = new LockFactory(new InMemoryStore());
         $this->stops = new RecordedBuildStops();
+        $this->limits = new BuildLimits(1, 1, 1, 1, 3000);
         $this->umbrellas = new UmbrellaTasks();
         $this->handBackFiles = new Filesystem();
         $this->changes = new RecordingChangeOpening();
@@ -2666,17 +2719,17 @@ final class BuildTaskTest extends TestCase
     }
 
     // Hands back no pull request text for the first session, because a session with one had finished and its account's limit stopped nothing.
-    private function limitedBefore(JobRunner $next): JobRunner
+    private function limitedBefore(JobRunner ...$next): JobRunner
     {
         $working = $this->reworkingRunner('e.txt', 'unfinished');
         $limited = self::createStub(JobRunner::class);
         $limited->method('run')->willReturnCallback(static function (JobSpec $spec) use ($working): JobResult {
             $stopped = $working->run($spec);
 
-            return new JobResult($stopped->end, OutputFiles::of([RunBuildJob::BUNDLE => (string) $stopped->output->contents(RunBuildJob::BUNDLE)]), vendorLimit: new VendorLimit(null));
+            return new JobResult($stopped->end, OutputFiles::of([RunBuildJob::BUNDLE => (string) $stopped->output->contents(RunBuildJob::BUNDLE), RunBuildJob::CONVERSATION => "\"The test is next.\"\n"]), vendorLimit: new VendorLimit(null));
         });
 
-        return $this->runnerOfSessions($limited, $next);
+        return $this->runnerOfSessions($limited, ...$next);
     }
 
     private function cooldownStoreIsDown(): void
@@ -2693,11 +2746,19 @@ final class BuildTaskTest extends TestCase
     private function runnerOfSessions(JobRunner ...$sessions): JobRunner
     {
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(static function (JobSpec $spec) use (&$sessions): JobResult {
-            return (array_shift($sessions) ?? self::fail('the run started one session too many'))->run($spec);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec, ?JobWatcher $watcher = null) use (&$sessions): JobResult {
+            return (array_shift($sessions) ?? self::fail('the run started one session too many'))->run($spec, $watcher);
         });
 
         return $runner;
+    }
+
+    /**
+     * @return array<string, string>
+     */
+    private function usageOf(int $tokens): array
+    {
+        return [RunBuildJob::USAGE => sprintf('{"type":"assistant","message":{"id":"msg_01","usage":{"input_tokens":0,"output_tokens":%d,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n", $tokens)];
     }
 
     private function loginsOf(string ...$accounts): AccountLogins
@@ -2807,7 +2868,7 @@ final class BuildTaskTest extends TestCase
     {
         $configured = self::createStub(ConfiguredRepositories::class);
         $configured->method('nameOf')->willReturn($this->configuredRepository);
-        $builds = new RunBuildJob($this->tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $this->runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->mirrors.'-prompts', $this->stops, new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()), new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
+        $builds = new RunBuildJob($this->tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $this->runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->mirrors.'-prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->buildClock ?? new MockClock()), new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
         $git = new RepositoryGit(new HardenedGit());
         $checks = new CheckHandBack($git, new BundleFile(), new StrippedCommits(), new IncomingObjects(), new BundleSecretScan($this->scanner));
         $files = new HandBackFile($checkout, $this->handBackFiles, $this->mirrors.'-hand-backs');

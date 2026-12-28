@@ -41,7 +41,7 @@ final readonly class ContinuedBuildJob
         $outcome = $session;
 
         for ($handOffs = 1;; ++$handOffs) {
-            $handOff = $this->keptOf($request, $run, $session);
+            $handOff = $this->stillStanding($job, $session) ?? $this->keptOf($request, $run, $session);
             $next = $handOffs <= self::MOST_HAND_OFFS ? $this->nextAfter($session) : null;
 
             if (!$next instanceof AccountLogin) {
@@ -76,6 +76,12 @@ final readonly class ContinuedBuildJob
         }
 
         return $outcome->stoppedAtALimit() ? $this->work->pushedOf($request, $outcome) : $outcome;
+    }
+
+    // Neither written again nor replaced, because a session without a commit left the task where its hand-off says and has less to tell than the one before it.
+    private function stillStanding(BuildJob $job, BuildJobOutcome $ended): ?HandOff
+    {
+        return null === $ended->bundle ? $job->brief->handOff : null;
     }
 
     private function keptOf(BuildTaskRequest $request, BuildRun $run, BuildJobOutcome $ended): ?HandOff

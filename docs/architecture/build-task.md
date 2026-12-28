@@ -185,6 +185,8 @@ The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stay
 
 The build that met the rejection usually fails, because the job made no commit. The rejection itself does not change the verdict: a build that handed back valid work still succeeds. A build that starts within that minute picks another account, and its `account_picked` row lists the rejected one as `cooling-down`. After it, the account can be picked again, as after any rejected key.
 
+No further account is tried in the same run, also when an earlier session of it stopped at a usage limit. When that run fails and had already pushed commits, `BuildJobOutcome::failure()` names the limit and the push before the last session's own reason ([A build at its account's limit](#a-build-at-its-accounts-limit)).
+
 `UseCase/BuildTask/WeeklyShareOfBuild` measures what the build used of that account's week (issue #4607, [Weekly build shares](measured-use.md#weekly-build-shares)). It takes the account from `BuildJob::$login`, never from a new pick, keeps the weekly reading just before the job, and records the share after it, for a first build and a rework alike. `ContinuedBuildJob` calls it.
 
 - **Recorded:** whatever the verdict, because a build that failed, was stopped or asked spent its account's week too.
@@ -198,12 +200,16 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
 1. **Cooldown:** `NextBuildAccount::coolDown()` cools the account down until the reset the vendor named (`coolDownLimited()`), or as its plan's readings say when it named none or one that has passed (`coolDownUntilPlanResets()`). A job that finished at a limit cools its account down too. A cooldown that cannot be stored is logged, and the steps below go on.
 2. **Commits:** `StoppedWork` takes the session's bundle through the same `HandBackCheck` and signed `PushStep` as a finished build's, without the pre-push check and without a pull request. A conflict with main, or a merge of main the rework still owes, does not stop this push (`BuildTaskRequest::ofUnfinishedWork()`); both still hold for the finished head. Then it refreshes the mirror and moves the clone to the pushed head. A session without a commit pushes nothing; uncommitted work is lost.
 3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A store that fails there is logged and never ends the build, also when the logger fails (`BuildErrorLog` then writes to PHP's error log): the next session gets both from memory, and only a later run misses them.
+
+   A session without a commit writes neither when its job already carries a hand-off, from an earlier session or an earlier run. That hand-off then goes to the next session unchanged and stays in the store.
 4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again, which records its `account_picked` row, and then records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)). A hand-off that cannot be recorded, also when the logger fails too, is reported through `BuildErrorLog`, and the next session starts all the same (#6193).
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
 The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick fails (logged as an error) or gives the limited account again, or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task starts there with the note.
 
 A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries.
+
+When the vendor rejects the login of the next account and its session does not finish the work, the step fails too, no other session starts, and the note stays for a later run. If this run already pushed commits, the failure is `BuildJobOutcome::AT_A_LIMIT`, then ` and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: <reason>`. Without a push it is the last session's reason alone.
 
 A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
 
