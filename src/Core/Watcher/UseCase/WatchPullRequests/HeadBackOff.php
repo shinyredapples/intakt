@@ -93,7 +93,7 @@ final readonly class HeadBackOff
         $this->failed->isAWait($failure) ? $this->wait($project, $head, $failure) : $this->backOffAlone($project, $head, $failure);
     }
 
-    // Not logged as a failure, because a disk hold or a head not fetched yet is a wait; contained like the rate-limit wait, because a row that rejects the wait must not end the tick for the heads after it.
+    // Not logged as a failure, because a disk hold, a head not fetched yet or a round still being published is a wait; contained like the rate-limit wait, because a row that rejects the wait must not end the tick for the heads after it.
     private function wait(string $project, OpenChange $head, Throwable $hold): void
     {
         try {
