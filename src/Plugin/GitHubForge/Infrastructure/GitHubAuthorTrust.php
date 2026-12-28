@@ -141,7 +141,7 @@ final readonly class GitHubAuthorTrust implements AuthorTrust
         // Entries before the last deletion are left out, because they belong to an earlier branch of the same name, whose pushes say nothing about this one.
         $ofThisBranch = array_slice($untilHead, 0, array_find_key($untilHead, static fn (array $activity): bool => self::DELETION === $activity['type']));
 
-        if (!array_any($ofThisBranch,static fn (array $activity): bool => in_array($activity['type'], self::PUSHES, true) && $author === ($activity['actor']['id'] ?? null))) {
+        if (!array_any($ofThisBranch, static fn (array $activity): bool => in_array($activity['type'], self::PUSHES, true) && $author === ($activity['actor']['id'] ?? null))) {
             return false;
         }
 
