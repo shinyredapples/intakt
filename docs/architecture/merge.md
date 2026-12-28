@@ -99,7 +99,7 @@ A draft (`LandingPullRequest::$isDraft`) is `pull_request_draft` at every read o
 
 `MainConflicts` is `main_conflicts`: no registry-file list is configured yet, so every conflict is refused. `ForgeWriteFailed` (a tip that moved since the reads, also forward to an ancestor of the head or during the fetch, or a check the merge refuses) is `merge_not_prepared`.
 
-A head that touches a protected path, or whose changes cannot be read, is `protected_paths` (`Git\Contract\ProtectedHeads`), whoever approved it, until the owner's approval of a protected head is built (T64).
+A head that touches a protected path, or whose changes cannot be read, is `protected_paths` (`Git\Contract\ProtectedHeads`), whoever approved it, until the owner's approval of a protected head is built (T64). The owner is already [asked about it on the first head that shows it](handed-to-intakt.md#intakts-review-counts).
 
 The check compares with the main commit this landing read (`ofLanding()`), so what others changed on main never counts, also when the mirror trails main. The prepared merge is checked the same way: when main renamed a file into a protected path, git's clean merge carries the head's edit of the old file there.
 
