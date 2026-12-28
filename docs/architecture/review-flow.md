@@ -193,7 +193,7 @@ A `hand_over` stops the next build like the [recurring-P1 hand-over](#the-third-
 
 That read fails closed, as the recurring-P1 check does: when the latest round's head cannot be read, or a `judge_done` row of a round on the latest head does not decode, it throws `EscalationStillPending`. `DecideRework` turns that into `ReworkNotDecided`, so the command prints `rework not decided: ...` and records no run.
 
-A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handListedHead()` with the pull request as `ListedHeads::lastReadOf()` gives it: the address the forge lists, the head and the update time. Landing then makes every check it makes of an approved head.
+A `merge` hands its head to landing by itself (`UseCase\HandBudgetHeadToLanding`, #6056). The judging queues `HandBudgetHeadToLanding` on `async` in its own transaction. The handler holds the change's publication, round and change locks and calls `Merge\Contract\LandingQueue::handListedHead()` with the pull request as `ListedHeads::lastReadOf()` gives it: the address the forge lists, the head and the update time. It passes the round's id too, for the follow-up task below. Landing then makes every check it makes of an approved head.
 
 It leaves a head out when:
 
@@ -235,13 +235,17 @@ A round whose recorded identity cannot be read is passed over, because it cannot
 
 Landing then [refuses the head](merge.md#a-head-a-newer-judgment-no-longer-merges) as `review_changed`. Tests: `NewerJudgmentTest`.
 
-Once a `merge` head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the latest decided round of the reviewed head and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
+Once a `merge` head lands, `UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler` files one follow-up task. It takes `Merge\Contract\ChangeLanded`, reads the round that message names in `sentByRound` and does nothing unless that round's `budget` is `merge`. A refused landing announces nothing, so it files nothing.
+
+That is the round that sent the head to landing (#6157), so a round that judges the head again before the message is handled changes nothing, whether it approves or merges.
+
+The handler reads the latest decided round of the reviewed head when the landing names no round (a person handed the head over, or the release before queued it or [started its attempt again](merge.md#the-tables) after a rollback), or names a round of another head.
 
 The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
 
 A rate limit brings the filing back at the reset, and a failed call every minute for an hour after the landing; then it reaches the failure transport. Tests: `FileBudgetFollowUpTest`.
 
-The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and picks their landings from `Merge\Contract\CompletedLandings::in()`: the project's `landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw. A landing is listed when the latest judged round of that commit is one of those rounds, as the follow-up filing reads it.
+The owner reads the completed merges on the dashboard's `/reviews` ([Dashboard](dashboard.md)). `Contract\LandedBudgetMerges` takes the changes of the rounds whose `judge_done` says `merge` and picks their landings from `Merge\Contract\CompletedLandings::in()`: the project's `landing_attempt` rows with the outcome `landed`, each with the commit the reviewers saw. A landing is listed when the latest judged round of that commit is one of those rounds. So a later round that approves the landed head takes it off the list, although its follow-up task is filed.
 
 The list has no limit, because the owner sees every such merge. So each project's landings, merges of main and judged rounds are read once, however many merges it has. `LatestJudgedRounds::idsAt()` picks the latest rounds from columns, in the order of `ReviewRounds::latestJudgedAt()`, and loads no diff (`LatestDecidedRoundTest`).
 

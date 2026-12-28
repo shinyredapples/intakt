@@ -21,7 +21,7 @@ final class NothingLands implements LandingQueue
     {
     }
 
-    public function handListedHead(string $project, OpenChange $listed): void
+    public function handListedHead(string $project, OpenChange $listed, string $sentByRound): void
     {
     }
 

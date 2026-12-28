@@ -8,6 +8,8 @@ use Closure;
 use DateTimeImmutable;
 use Doctrine\DBAL\Driver\PDO\Exception;
 use Doctrine\DBAL\Exception\LockWaitTimeoutException;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountChoice;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -18,6 +20,7 @@ use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Job\Contract\ContainerEngine;
 use Intakt\Core\Lanes\Domain\PushedHead;
 use Intakt\Core\Lanes\Infrastructure\ReviewLaneHeads;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Review\Contract\CatchUpDue;
@@ -46,6 +49,7 @@ use Intakt\Core\Review\Infrastructure\LandedChanges;
 use Intakt\Core\Review\Infrastructure\ReviewJobFailure;
 use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpAttempt;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpReview;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
@@ -71,6 +75,7 @@ use PDOException;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use RuntimeException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
@@ -87,6 +92,8 @@ use Throwable;
 // Real git, rounds and ledger with a scripted vendor, because which change the reviewer is given is decided by the mirror and the ledger together.
 #[Group('persistence')]
 #[CoversClass(RunCatchUpHandler::class)]
+#[CoversClass(CatchUpAttempt::class)]
+#[CoversClass(AccountChoice::class)]
 #[CoversClass(CatchUpReview::class)]
 #[CoversClass(DueCatchUps::class)]
 #[CoversClass(LiveReviewDemand::class)]
@@ -116,8 +123,18 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     /** @var list<ReviewRequest> */
     private array $asked = [];
 
+    private Provider $mapped = Provider::Anthropic;
+
     /** @var array<string, int> */
     private array $waits = [];
+
+    // By the account a call may not go to, because a retry waits for the others alone.
+    /** @var array<string, int> */
+    private array $waitsBeside = [];
+
+    // One for each call in turn, because the scripted vendor stands in for the account choice; the last one is kept.
+    /** @var non-empty-list<string> */
+    private array $accounts = [Account::DEFAULT];
 
     /** @var list<Throwable> */
     private array $unprepared = [];
@@ -158,6 +175,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
             'decision' => 'approve',
             'findings' => [],
             'follow_ups' => [['text' => 'Name the constant.']],
+            'account' => 'anthropic.default',
         ]], $this->results());
         $this->expectException(ToolCallException::class);
         $this->readAs($request->conversation->reads());
@@ -242,28 +260,152 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertSame(['Look at older.', 'Look at newer.'], $this->order());
     }
 
-    /**
-     * @return iterable<string, array{Verdict|Throwable, ?string, ?string}>
-     */
-    public static function answersThatEndACatchUp(): iterable
-    {
-        yield 'a rejection' => [new Verdict(Decision::Changes, [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)], [], []), 'changes', null];
-        yield 'a review Intakt blocked' => [Verdict::noTools(), 'blocked', Verdict::noTools()->blockedReason()];
-        yield 'an unreadable answer' => [VerdictUnreadable::becauseKeySafe('it held no verdict.'), null, VerdictUnreadable::becauseKeySafe('it held no verdict.')->keySafeInWords()];
-        yield 'a crash, by its class alone' => [new RuntimeException('a message that may hold a key'), null, RuntimeException::class];
-    }
-
-    #[DataProvider('answersThatEndACatchUp')]
-    public function testAnyEndOfAReviewIsRecordedAndNotRunAgain(Verdict|Throwable $end, ?string $decision, ?string $reason): void
+    #[TestWith([Decision::Approve])]
+    #[TestWith([Decision::Changes])]
+    public function testAVerdictClosesTheCatchUp(Decision $decision): void
     {
         $this->due('older');
-        $this->answer = static fn (): Verdict => $end instanceof Throwable ? throw $end : $end;
+        $findings = Decision::Approve === $decision ? [] : [new Finding('A', Severity::P2, 'src/Thing.php', 3, null, 'Fix the guard.', FixableBy::Developer, false, null, null)];
+        $this->answer = static fn (): Verdict => new Verdict($decision, $findings, [], []);
 
         $this->worker()();
         $this->worker()();
 
         self::assertCount(1, $this->asked);
-        self::assertSame([[$decision, $reason]], array_map(static fn (array $row): array => [$row['decision'] ?? null, $row['reason'] ?? null], $this->results()));
+        self::assertSame([$decision->value], array_column($this->results(), 'decision'));
+    }
+
+    /**
+     * @return iterable<string, array{Verdict|Throwable, ?string, ?string}>
+     */
+    public static function endsWithoutAReview(): iterable
+    {
+        yield 'a review Intakt blocked' => [Verdict::noTools(), 'blocked', Verdict::noTools()->blockedReason()];
+        yield 'an answer cut before its result' => [Verdict::incompleteStream('cut', new Evidence('stream', 'cut')), 'blocked', Verdict::incompleteStream('cut', new Evidence('stream', 'cut'))->blockedReason()];
+        yield 'an unreadable answer' => [VerdictUnreadable::becauseKeySafe('it held no verdict.'), null, VerdictUnreadable::becauseKeySafe('it held no verdict.')->keySafeInWords()];
+        yield 'a crash, by its class alone' => [new RuntimeException('a message that may hold a key'), null, RuntimeException::class];
+    }
+
+    #[DataProvider('endsWithoutAReview')]
+    public function testAReviewWithoutAVerdictRunsOnceMoreBesideTheAccountItFailedOnAndNeverAThirdTime(Verdict|Throwable $end, ?string $decision, ?string $reason): void
+    {
+        $this->due('older');
+        $this->accounts = [Account::DEFAULT, 'team'];
+        $this->answer = static fn (): Verdict => $end instanceof Throwable ? throw $end : $end;
+
+        $this->worker()();
+        $this->worker()();
+        $this->worker()();
+
+        self::assertSame([null, 'anthropic.default'], $this->refusedAccounts());
+        self::assertSame([[$decision, $reason, 'anthropic.default'], [$decision, $reason, 'anthropic.team']], array_map(static fn (array $row): array => [$row['decision'] ?? null, $row['reason'] ?? null, $row['account'] ?? null], $this->results()));
+        self::assertCount(2, array_unique(array_column($this->results(), 'run'), SORT_REGULAR));
+    }
+
+    public function testARetryThatFindsNoOtherAccountFreeWaitsWithoutCountingAsAnAttempt(): void
+    {
+        $this->due('older');
+        $this->failOnce();
+        $this->worker()();
+
+        $this->waitsBeside = ['anthropic.default' => 300];
+        $this->worker()();
+        self::assertCount(1, $this->asked);
+        self::assertCount(1, $this->results());
+
+        $this->waitsBeside = [];
+        $this->worker()();
+        self::assertSame([null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
+    }
+
+    public function testARetryWhoseTierWasMappedToAnotherVendorWaitsUncountedUntilItIsMappedBack(): void
+    {
+        $this->due('older');
+        $this->failOnce();
+        $this->worker()();
+
+        $this->mapped = Provider::OpenAi;
+        $this->worker()();
+        self::assertCount(1, $this->asked);
+        self::assertCount(1, $this->results());
+
+        $this->mapped = Provider::Anthropic;
+        $this->worker()();
+        self::assertSame([null, 'anthropic.default'], $this->refusedAccounts());
+        self::assertSame([null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
+    }
+
+    public function testARetryWhoseVendorRefusesTheCallStaysOwed(): void
+    {
+        $this->due('older');
+        $this->failOnce();
+        $this->worker()();
+
+        $this->answer = static fn (): never => throw VendorAccountBusy::at('main');
+        $this->worker()();
+        self::assertCount(1, $this->results());
+
+        $this->answer = $this->approving();
+        $this->worker()();
+        self::assertSame([null, 'approve'], array_map(static fn (array $row): mixed => $row['decision'] ?? null, $this->results()));
+    }
+
+    public function testALiveHeadWaitingForTheReviewersModelGoesBeforeARetry(): void
+    {
+        $this->due('older');
+        $this->failOnce();
+        $this->worker()();
+        $this->fixture->startFor('live', $this->fixture->bus, 1);
+
+        $this->worker()();
+
+        self::assertCount(1, $this->asked);
+        self::assertCount(1, $this->results());
+    }
+
+    // The second worker enters inside the retry's call, because only then are both past the read that found the first failure.
+    public function testASecondWorkerThatEntersDuringARetryStartsNoOther(): void
+    {
+        $this->due('older');
+        $this->failOnce();
+        $this->worker()();
+        $this->answer = function (): Verdict {
+            $this->answer = $this->approving();
+            $this->worker()();
+
+            return Verdict::noTools();
+        };
+
+        $this->worker()();
+        $this->worker()();
+
+        self::assertCount(2, $this->asked);
+        self::assertCount(2, $this->results());
+    }
+
+    /**
+     * @return iterable<string, array{array<string, mixed>, int}>
+     */
+    public static function rowsOfAnotherRelease(): iterable
+    {
+        yield 'a failure from before a row named its account' => [['findings' => [], 'follow_ups' => [], 'reason' => RuntimeException::class], 1];
+        yield 'a decision this release does not know' => [['findings' => [], 'follow_ups' => [], 'decision' => 'postponed'], 0];
+    }
+
+    /**
+     * @param array<string, mixed> $row
+     */
+    #[DataProvider('rowsOfAnotherRelease')]
+    public function testARunOfAnotherReleaseIsRetriedOnlyWhenItsRowShowsThatItFailed(array $row, int $retries): void
+    {
+        $due = $this->due('older');
+        $payload = ['round' => $due->round, 'reviewer' => $due->reviewer, 'run' => '0193d3a4-0000-7000-8000-000000000001', ...$row];
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::CatchUpEnded, json_encode($payload, JSON_THROW_ON_ERROR), $due->round))->succeeded());
+
+        $this->worker()();
+        $this->worker()();
+
+        self::assertCount($retries, $this->asked);
     }
 
     public function testASecretTheReviewerQuotesIsRedactedInTheRecordedAnswer(): void
@@ -349,16 +491,18 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         self::assertCount(2, $this->results());
     }
 
-    public function testALandingWhoseCommitNamesNoneEndsItsCatchUpWithoutAskingAModel(): void
+    public function testALandingWhoseCommitNamesNoneFailsTwiceWithoutAskingAModelAndIsThenLeft(): void
     {
         $this->landed = 'no-commit';
         $this->due('older');
 
         $this->worker()();
         $this->worker()();
+        $this->worker()();
 
         self::assertSame([], $this->asked);
-        self::assertSame([CommitIdMalformed::class], array_column($this->results(), 'reason'));
+        self::assertSame([CommitIdMalformed::class, CommitIdMalformed::class], array_column($this->results(), 'reason'));
+        self::assertSame([], array_column($this->results(), 'account'));
     }
 
     public function testACloneThatCouldNotBeRemovedIsNoLongerReadWithTheRunsCredential(): void
@@ -469,9 +613,10 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         $ledger = $this->fixture->ledger();
         $payloads = $this->fixture->ledgerPayloads();
         $rounds = $this->fixture->transactions();
-        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => RoundFixture::MODEL], 'strong' => ['provider' => 'anthropic', 'model' => self::STRONG_MODEL]]]], []);
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => $this->mapped->value, 'model' => RoundFixture::MODEL], 'strong' => ['provider' => 'anthropic', 'model' => self::STRONG_MODEL]]]], []);
         $tiers = self::createStub(TierInvoker::class);
-        $tiers->method('secondsUntilFree')->willReturnCallback(fn (ResolvedModel $model): int => $this->waits[$model->model] ?? 0);
+        $tiers->method('hasUsableAccount')->willReturn(true);
+        $tiers->method('secondsUntilFree')->willReturnCallback(fn (ResolvedModel $model, ?string $except = null): int => max($this->waits[$model->model] ?? 0, $this->waitsBeside[$except ?? ''] ?? 0));
         $mirrors = self::createStub(BuildCheckout::class);
         $mirrors->method('mirrorOf')->willReturnCallback(function (string $project): string {
             $failure = array_shift($this->unprepared);
@@ -480,6 +625,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         });
         $vendor = self::createStub(Vendor::class);
         $vendor->method('review')->willReturnCallback(function (string $project, Tier $tier, ReviewRequest $request): VendorReview {
+            $request->accounts?->sentTo(new Account(Provider::Anthropic, $this->accounts[count($this->asked)] ?? array_last($this->accounts)));
             $this->asked[] = $request;
 
             return new VendorReview(($this->answer)($request));
@@ -521,6 +667,23 @@ final class RunCatchUpHandlerTest extends KernelTestCase
     private function order(): array
     {
         return array_map(static fn (ReviewRequest $request): string => $request->conversation->rolePrompt, $this->asked);
+    }
+
+    /**
+     * @return list<?string>
+     */
+    private function refusedAccounts(): array
+    {
+        return array_map(static fn (ReviewRequest $request): ?string => $request->accounts?->except, $this->asked);
+    }
+
+    private function failOnce(): void
+    {
+        $this->answer = function (): never {
+            $this->answer = $this->approving();
+
+            throw new RuntimeException('no verdict');
+        };
     }
 
     /**

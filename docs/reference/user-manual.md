@@ -1903,7 +1903,15 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event with the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection, trying a failed catch-up again and showing it on the dashboard are planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, so a retried catch-up has two. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
+
+An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
+
+While no Codex account has a login file Intakt can read, a catch-up review on Codex waits too. It starts once you copy a login in, and the wait uses up no try.
+
+A run that failed before it asked any account, for example because its review job never started, names no `account`. Neither does one whose container engine failed while the job ran. Its retry may use any account, also your only one.
+
+The retry also waits while the reviewer's tier is mapped to another provider than the one that failed, until you map it back. After a second failure Intakt starts no further try. Handing it to the Maintainer is planned.
 
 A catch-up review keeps one queue worker busy while it runs, and uses the reviewer's accounts like any review. On an install from a clone, keep `php bin/console messenger:consume scheduler_catch_up` and `php bin/console messenger:consume async` running; the container image does it for you.
 
@@ -1957,7 +1965,7 @@ Once the `codex` section is there, map a tier to `provider: codex` and the model
 
 List the accounts under `accounts:` as for the other providers (`codex: [default, team]`); each needs its login file. Without the `codex` section Codex is simply left out, with no "disabled" line.
 
-An account without a login file Intakt can read is skipped as long as another one has it, and it never keeps a [substitute](#substitutes) out. When no account has one, a tier with substitutes goes to a substitute, and a call of a tier without them fails. For a call in Intakt's own process, the log then names each missing file.
+An account without a login file Intakt can read is skipped as long as another one has it, and it never keeps a [substitute](#substitutes) out. When no account has one, a tier with substitutes goes to a substitute, and a call of a tier without them fails; only a [catch-up review](#substitutes) waits for a login. For a call in Intakt's own process, the log then names each missing file.
 
 Like the reviewer on a Claude subscription, it reads the change through the review's own server: for that call only, the tool is started with that server as its one MCP server (its own settings, which could name others, are still not read), allowed just its read-only reading tools (file, directory and search) and given a credential made for that one review, which reaches it in its environment, never on its command line.
 
@@ -3255,7 +3263,13 @@ When the hand-over itself fails, for example because the landing queue could not
 
 The review does not send the head back while the hand-over is pending (at most an hour after the publication), while it waits for the landing slot and while it holds it. Landing makes all its usual checks, and refuses the head as `review_changed` when a newer review of the same commit ends with anything but `merge`, also an approval. A head that is left out or refused, or leaves the queue without landing, is sent back as before.
 
-Once such a head lands, Intakt files one follow-up task with every finding still open on it. The task has no label, so nothing is built from it until you add one. The dashboard's `/reviews` lists the merge under "Merged at the review budget".
+Once such a head lands, Intakt files one follow-up task with every finding still open in the review that sent it to landing. A review of the same commit that ends after the landing changes nothing about the task, also when it approves.
+
+When the head is reviewed again while it waits to land and that review also ends with `merge`, the task still lists the findings of the first of the two. Read the newer review for anything only it found.
+
+For a head you handed over yourself, Intakt reads the newest review of it instead. The task has no label, so nothing is built from it until you add one.
+
+The dashboard's `/reviews` lists the merge under "Merged at the review budget", as long as the newest review of that commit still ends with `merge`.
 
 Exit codes: `0` approve, `10` changes, `11` blocked (also a round with no outcome at the command's upper wait, with the reason "no outcome in time", and a round whose judging failed for good, with the reason "the judging failed"), `1` wrong input or configuration (a missing `--project` or `--task`, a `--round` below 1, a `--repository` that is not a directory, an empty branch or `--base`, an unknown project, a branch the repository does not have, a repository git cannot read, a `--round` that is not the change's next round, or a project that maps no model to a tier the round needs, such as `Project "intakt" maps no model to the "light" tier, which this round needs: ...`, see [Capability tiers per project](#capability-tiers-per-project)), with the reason printed. Any other error is a bug in Intakt: the command does not print it as a reason, so it reaches the console, which shows it as an error block naming the exception's file and line, adds the trace only with `-v`, and exits with the exception's code, or `1` when that code is 0 or negative; a code above 255 is capped at 255. An exit code of `1` alone therefore does not tell a wrong input from a bug; the printed message does. `--round` is optional: the next round of a change is numbered by Intakt (1, then 2, and so on), and `--round=N` makes the command refuse to start when the next round would not be N, so a script can tell that another round started meanwhile; the number is checked as the round is opened, so a round started by someone else a moment earlier is caught too.
 

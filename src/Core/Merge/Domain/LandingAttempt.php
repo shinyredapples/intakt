@@ -15,6 +15,10 @@ use Intakt\Core\Git\Contract\MainStanding;
 #[ORM\Index(name: 'landing_attempt_turn', columns: ['project', 'turn'])]
 final readonly class LandingAttempt
 {
+    // The turn the round was stored in, because the release before starts an attempt again after a rollback without touching the round, which then belongs to an earlier turn.
+    #[ORM\Column(name: 'sent_by_round_turn', nullable: true)]
+    public ?int $sentByRoundTurn;
+
     public function __construct(
         #[ORM\Id]
         #[ORM\Column(length: 255)]
@@ -53,7 +57,11 @@ final readonly class LandingAttempt
         public ?DateTimeImmutable $taskDoneAt = null,
         #[ORM\Column(name: 'branch_decision', length: 16, nullable: true, enumType: LandedBranchDecision::class)]
         public ?LandedBranchDecision $branchDecision = null,
+        // Copied from the queued head, because the queue forgets the head before a late answer of the push announces the landing.
+        #[ORM\Column(name: 'sent_by_round', length: 36, nullable: true)]
+        public ?string $sentByRound = null,
     ) {
+        $this->sentByRoundTurn = $turn;
     }
 
     public function landing(): BranchMerge

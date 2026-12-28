@@ -94,6 +94,30 @@ final class EnvironmentAccountLoginsOfCodexTest extends TestCase
         self::assertSame('codex.team', $this->logins()->codex()->account->key());
     }
 
+    public function testAnAccountACallMayNotUseIsPassedOver(): void
+    {
+        $this->keptLoginOf('default', self::RECENT);
+        $this->keptLoginOf('team', self::RECENT);
+
+        self::assertSame('codex.team', $this->logins()->codex('codex.default')->account->key());
+    }
+
+    public function testTheOnlyKeptLoginACallMayNotUseIsAWaitAndNoMissingLogin(): void
+    {
+        $this->keptLoginOf('team', self::RECENT);
+
+        $this->expectException(EveryAccountCoolingDown::class);
+
+        $this->logins()->codex('codex.team');
+    }
+
+    public function testACallThatMustAvoidAnAccountWaitsWhenNoAccountHasAKeptLogin(): void
+    {
+        $this->expectException(EveryAccountCoolingDown::class);
+
+        $this->logins()->codex('codex.default');
+    }
+
     public function testEveryAccountCoolingDownGivesNoLogin(): void
     {
         $this->keptLoginOf('team', self::RECENT);
