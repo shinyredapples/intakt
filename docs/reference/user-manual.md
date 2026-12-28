@@ -160,7 +160,9 @@ The counts and Working now still include every card, also those on a later page;
 
 Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version.
 
-The banners read only pull requests' watcher lines and main's boot lines, never a reviewer or AI call record. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff. Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
+The banners read only pull requests' watcher lines and main's boot lines, never a reviewer or AI call record, except [Reviews in containers wait](#job-containers), which asks Docker. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff.
+
+Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
 
 Opening any card, also an older one, shows its whole review.
 
@@ -210,7 +212,9 @@ Above the status line, the board shows one red banner for each pull request whos
 
 **See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner.
 
-The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
+The project filter hides the banners of other projects; [Reviews in containers wait](#job-containers) belongs to no project, so it always shows.
+
+The board does not update banners live: a pull request's banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
 **Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are:
 
@@ -2688,7 +2692,9 @@ The build downloads from Docker Hub and Debian's mirrors. When it fails, a build
 
 Reviews that run in a container wait instead. While the image is missing, no round with such a reviewer starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and such a queued reviewer is asked again after a minute. A round whose reviewers all run without a container starts as usual. A background worker builds the image meanwhile. Start a refused review again yourself.
 
-The board then shows **Reviews in containers wait** with the same command and a button that copies it. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed. The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command.
+While the image is missing and a configured reviewer can need it, the board shows **Reviews in containers wait** with the same command and a button that copies it, also before a review asked to start. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed.
+
+The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command ([what to do](../user/08-when-something-goes-wrong.md#the-board-says-reviews-in-containers-wait)).
 
 Every image is named `intakt-egress-proxy:<digest>`. Images of earlier releases, and one you built by hand before as `intakt-egress-proxy`, stay on the engine unused; remove them with `docker rmi`.
 
