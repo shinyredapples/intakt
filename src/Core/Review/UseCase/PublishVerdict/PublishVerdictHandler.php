@@ -110,6 +110,13 @@ final readonly class PublishVerdictHandler
 
         $ask = $this->ownerAsks->askFor($round, $publication);
 
+        // No status, because the pull request shows the later round's withdrawal, or shows it soon, and this approval would replace it.
+        if (OwnerAskStep::Withdrawn === $ask?->step) {
+            $this->rounds->lookNoMore($round);
+
+            return;
+        }
+
         if (true === $ask?->step->isLookedAtAgain() && HeadStatus::Pending === $round->publishedStatus()) {
             $this->correctStatusOf($round, $ask);
 

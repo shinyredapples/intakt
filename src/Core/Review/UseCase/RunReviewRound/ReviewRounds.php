@@ -272,6 +272,12 @@ final readonly class ReviewRounds
         $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->armPublicationRetry($this->clock->now()));
     }
 
+    // Stored and not worked out at each watcher pass, because whether the head needs the owner costs a read of its changes.
+    public function lookNoMore(ReviewRound $round): void
+    {
+        $this->withLockedRound($round->id(), static fn (ReviewRound $locked) => $locked->endPublicationRetries());
+    }
+
     // Narrowed by the columns only, because the marker that tells a kept status is checked on the loaded round (ReviewRound::publishedBeforeOwnerFindingsWereKept()).
     /**
      * @return list<Uuid>

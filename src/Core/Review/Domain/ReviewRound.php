@@ -30,6 +30,9 @@ final class ReviewRound implements HasPlace
     // The pauses after a verdict that is not published, in minutes: the original publication's, then each retry's; the last one repeats, because a verdict is retried until it is published or its head is superseded.
     private const array RETRY_PAUSES = [5, 15, 45, 60];
 
+    // A count no claim reaches, because a round whose approval a later withdrawal of its head ended has nothing left to publish.
+    private const int RETRIES_ENDED = -1;
+
     // The properties are not readonly because the lazy proxy a reviewer holds for its round sets them again when it loads. The reviewers are ordered by id, the panel order the ids are handed out in, because an engine returns unordered rows as it keeps them, and PostgreSQL moves a row it updates, so repeated rounds listed their reviewers differently.
     /** @var Collection<int, RoundReviewer> */
     #[ORM\OneToMany(targetEntity: RoundReviewer::class, mappedBy: 'round', cascade: ['persist'])]
@@ -155,9 +158,17 @@ final class ReviewRound implements HasPlace
         $this->publicationRetryAt = $this->afterPause($now, 0);
     }
 
+    public function endPublicationRetries(): void
+    {
+        $this->publicationRetries = self::RETRIES_ENDED;
+    }
+
+    // Due again once the round itself is marked stale, because its own withdrawal is still to be published.
     public function publicationRetryIsDue(DateTimeImmutable $now): bool
     {
-        return !$this->publicationRetryAt instanceof DateTimeImmutable || $this->publicationRetryAt <= $now;
+        $ended = self::RETRIES_ENDED === $this->publicationRetries && !$this->verdictsStale;
+
+        return !$ended && (!$this->publicationRetryAt instanceof DateTimeImmutable || $this->publicationRetryAt <= $now);
     }
 
     // The next deadline is set when the retry is queued, so a worker that dies with it still leaves a later one stored.

@@ -120,6 +120,7 @@ final class FinalAskTest extends KernelTestCase
     private const string BOT_WAITS = 'Intakt approves this head; a dependency bot opened it, so it waits for the owner.';
     private const string OUTVOTED = 'Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it.';
     private const string UNREVIEWED = 'Intakt could not review this head.';
+    private const string WITHDRAWN = 'Intakt withdrew its review: this head failed a check after its round started (boot or CI).';
     private const string UNPUBLISHABLE = 'Intakt could not publish its review of this head.';
     private const string ANSWERED = 'Intakt approves this head; it needs the owner, who has already answered.';
 
@@ -368,6 +369,111 @@ final class FinalAskTest extends KernelTestCase
         $this->failJudgingOf($second);
 
         self::assertSame(['pending', 'failure'], $this->states());
+    }
+
+    public function testALaterReviewThatWasWithdrawnEndsTheWaitOfAnEarlierApproval(): void
+    {
+        $this->withdrawALaterReviewOfADeferredHead();
+
+        $this->passAfterMinutes(5);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([[self::DEFERRED, self::WITHDRAWN], 0, []], [$this->descriptions(), $this->askComments(), $this->ownerAsks()]);
+        self::assertSame(ReviewStatus::InReview, $this->shownStatus());
+        // The withdrawal alone, because no look at the earlier round is owed any more.
+        self::assertCount(1, $this->queue->queued);
+    }
+
+    // The mark forced between the two looks at the rounds, because it is set without the publication lock.
+    public function testALaterReviewWithdrawnDuringTheForgeReadsLeavesNothingToPublish(): void
+    {
+        $first = $this->approvedRound();
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->failJudgingOf($second);
+        $this->readiness->duringMergeRead = fn () => $this->markStale($second);
+
+        $this->publish($first);
+        $this->passAfterMinutes(5);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([['ci', 'merge'], [self::UNREVIEWED], [], []], [$this->readiness->reads, $this->descriptions(), $this->bodies(), $this->ownerAsks()]);
+        self::assertCount(1, $this->queue->queued);
+    }
+
+    public function testALaterReviewWithdrawnWhileTheForgeGivesNoAnswerLeavesNothingToPublish(): void
+    {
+        $first = $this->approvedRound();
+        $second = $this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD);
+        $this->fixture->clock->sleep(3 * 3600);
+        $this->readiness->mergeUnanswered = new ForgeReadFailed('GitHub answered 502 to a read.');
+        $this->readiness->duringMergeRead = fn () => $this->markStale($second);
+
+        $this->publish($first);
+
+        self::assertSame([['ci', 'merge'], []], [$this->readiness->reads, $this->github->writes]);
+    }
+
+    public function testANewApprovedReviewAfterAWithdrawnOneIsAskedAboutOnce(): void
+    {
+        $this->withdrawALaterReviewOfADeferredHead();
+        $this->passAfterMinutes(5);
+
+        $third = $this->approvedRound();
+        $this->publish($third);
+        $this->publish($third);
+        $this->passAfterMinutes(120);
+
+        self::assertSame([1, [[$third, 'protected_paths']], ReviewStatus::WaitingOnYou], [$this->askComments(), $this->ownerAsks(), $this->shownStatus()]);
+    }
+
+    public function testALaterWithdrawalComesBeforeAnObjectionAndAnEarlyAnswer(): void
+    {
+        $first = $this->approvedRound();
+        $this->markStale($this->reviewedRound(new VerdictPerRole(['Look at part 2.' => $this->changes()])));
+        $this->ownerDecides(OwnerDecisionKind::Approval, new DateTimeImmutable('2026-12-20T09:50:00+00:00'));
+
+        $this->publish($first);
+
+        self::assertSame([[], []], [$this->github->writes, $this->readiness->reads]);
+    }
+
+    public function testALaterWithdrawalComesBeforeARequestAlreadyRecorded(): void
+    {
+        $first = $this->approvedRound();
+        $this->publish($first);
+        $this->markStale($this->fixture->startAtHead(self::PULL, SampleIdentity::HEAD));
+        $written = $this->github->writes;
+
+        $this->publish($first);
+
+        self::assertSame($written, $this->github->writes);
+    }
+
+    // Through the retry, because the silence after a later withdrawal must not keep the round's own from a retry.
+    public function testAnApprovalSilencedByALaterWithdrawalStillGetsItsOwnWithdrawal(): void
+    {
+        $first = $this->approvedRound();
+        $this->markStale($this->reviewedRound(new VerdictPerRole()));
+        $this->publish($first);
+        $this->passAfterMinutes(5);
+        $before = [$this->queue->queued, $this->github->writes];
+
+        $this->markStale($first);
+        $this->passAfterMinutes(6);
+
+        self::assertSame([[], []], $before);
+        self::assertSame([self::WITHDRAWN], $this->descriptions());
+    }
+
+    public function testAnOrdinaryHeadIsStillPublishedAfterALaterReviewWasWithdrawn(): void
+    {
+        $this->protectedChanges = ProtectedChanges::touching(new Paths());
+        $first = $this->approvedRound();
+        $this->markStale($this->reviewedRound(new VerdictPerRole()));
+
+        $this->publish($first);
+
+        self::assertSame(['success'], $this->states());
     }
 
     public function testAnAskedHeadIsInReviewWhileALaterReviewCanStillBeJudged(): void
@@ -799,6 +905,17 @@ final class FinalAskTest extends KernelTestCase
     private function markStale(string $roundId): void
     {
         $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
+    }
+
+    // Deferred while CI runs and ready afterwards, with the later round's withdrawal published in between.
+    private function withdrawALaterReviewOfADeferredHead(): void
+    {
+        $this->readiness->ci = [CiRunState::Unfinished];
+        $this->publish($this->approvedRound());
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->markStale($second);
+        $this->failJudgingOf($second);
+        $this->readiness->ci = [CiRunState::Succeeded];
     }
 
     // Every reviewer in and the judging still open, because only such a round can fail its judging.

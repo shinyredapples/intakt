@@ -18,6 +18,15 @@ final readonly class LaterRounds
     ) {
     }
 
+    // Whether a later round was withdrawn, in any state and before its withdrawal is published, because its head was refused after the approval before it, which then speaks for the head no more. Impure for the static analysis, because the mark is set without the publication lock.
+    /**
+     * @phpstan-impure
+     */
+    public function endTheWaitOf(ReviewRound $round): bool
+    {
+        return array_any($this->after($round), static fn (ReviewRound $later): bool => $later->hasStaleVerdicts());
+    }
+
     // Null when none holds the request. An objection first, because it stands whatever a round that still runs will say. Impure for the static analysis, because another worker can open or end a round between two calls.
     /**
      * @phpstan-impure

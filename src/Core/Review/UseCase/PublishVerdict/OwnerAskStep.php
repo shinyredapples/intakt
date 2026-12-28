@@ -13,13 +13,15 @@ enum OwnerAskStep
     case Asking;
     case Asked;
     case Answered;
+    // Nothing is published, because a later review of the head was withdrawn and only a new one speaks for the head again.
+    case Withdrawn;
 
     // Until a request of the head is recorded, because CI, a review, main or the owner's own decision can change what its status says at any time and no event tells it.
     public function isLookedAtAgain(): bool
     {
         return match ($this) {
             self::Deferred, self::Outvoted, self::Answered => true,
-            self::Asking, self::Asked => false,
+            self::Asking, self::Asked, self::Withdrawn => false,
         };
     }
 }

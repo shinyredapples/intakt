@@ -79,7 +79,8 @@ final readonly class OwnerAsks
     {
         return HeadStatus::Pending === $round->publishedStatus()
             && !$round->hasStaleVerdicts()
-            && !$this->isRecordedFor($round);
+            && !$this->isRecordedFor($round)
+            && !$this->later->endTheWaitOf($round);
     }
 
     // Whether the head's request stands although this later round ended unjudged, because such a round says nothing of the head unless one of its reviewers asked for changes. Not by the request's line alone, because it outlives the withdrawal of the review it asked about. Read under the change's publication lock, where the request is recorded too.
@@ -113,11 +114,22 @@ final readonly class OwnerAsks
         return $this->authorship->isCreatedByDependencyBot(new ChangeId($round->change())) ? OutcomeCause::DependencyBot : null;
     }
 
-    // The ledger before the forge, because a head already asked about or answered needs no read, and an approval withdrawn after the request must not ask a second time. The ledger again after the forge's answers, because the owner can answer during those reads. A reviewer that gave no verdict holds nothing, because the decision then stays the owner's.
+    // Before every other step, because the head of a withdrawn later round was refused whatever the reviewers, the ledger or the forge say of it; after them again, because the mark can be set during the forge's reads.
     /**
      * @throws ChangeNotFound
      */
     private function stepOf(ReviewRound $round, LoopPublication $publication): OwnerAskStep
+    {
+        $step = $this->later->endTheWaitOf($round) ? OwnerAskStep::Withdrawn : $this->stepOfStandingApproval($round, $publication);
+
+        return $this->later->endTheWaitOf($round) ? OwnerAskStep::Withdrawn : $step;
+    }
+
+    // The ledger before the forge, because a head already asked about or answered needs no read, and an approval withdrawn after the request must not ask a second time. The ledger again after the forge's answers, because the owner can answer during those reads. A reviewer that gave no verdict holds nothing, because the decision then stays the owner's.
+    /**
+     * @throws ChangeNotFound
+     */
+    private function stepOfStandingApproval(ReviewRound $round, LoopPublication $publication): OwnerAskStep
     {
         $head = $publication->verdict->head;
         $step = $this->recordedStepOf($round, $head)
@@ -142,7 +154,8 @@ final readonly class OwnerAsks
     private function descriptionOf(OwnerAskStep $step, OutcomeCause $cause): string
     {
         return match ($step) {
-            OwnerAskStep::Deferred => self::DEFERRED,
+            // Withdrawn beside it only to complete the match, because its status is never written.
+            OwnerAskStep::Deferred, OwnerAskStep::Withdrawn => self::DEFERRED,
             OwnerAskStep::Outvoted => self::OUTVOTED,
             OwnerAskStep::Answered => self::ANSWERED,
             OwnerAskStep::Asking, OwnerAskStep::Asked => OutcomeCause::DependencyBot === $cause ? self::BOT : self::PROTECTED,
