@@ -78,6 +78,7 @@ use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
+use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
@@ -92,6 +93,7 @@ use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Merge\LandedForge;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
+use Intakt\Tests\Core\Review\UseCase\PublishVerdict\ReadinessWorld;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Support\KernelTestCase;
@@ -618,6 +620,8 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->phone = new ScriptedNotifier();
         self::bootKernel();
         self::getContainer()->set(GitHubForge::class, $this->github->forge());
+        // Answers that no dependency bot opened the pull request, because an approved head without protected paths is published only once its author is read.
+        self::getContainer()->set(ChangeAuthorship::class, new ReadinessWorld());
         $protected = $this->protectedHeads();
         self::getContainer()->set(ProtectedHeads::class, $protected);
         self::getContainer()->set(LandingPaths::class, $this->landingPaths());

@@ -14,4 +14,12 @@ interface HeadConflicts
      * @throws ChangeNotFound
      */
     public function conflictsAtHead(string $project, ChangeId $change, CommitId $head): bool;
+
+    // Not the opposite of a conflict, because only a pull request into the project's default branch that the forge says merges is one the owner may be asked about. Fails the read like conflictsAtHead().
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     * @throws ChangeNotFound
+     */
+    public function mergesIntoMain(string $project, ChangeId $change, CommitId $head): bool;
 }

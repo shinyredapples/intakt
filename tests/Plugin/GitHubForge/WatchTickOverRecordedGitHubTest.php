@@ -58,7 +58,6 @@ use Intakt\Core\Review\Contract\VerdictIdentity;
 use Intakt\Core\Review\Contract\VerdictPublicationRecovery;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
-use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\VerdictForTheLoop;
@@ -178,6 +177,7 @@ use Intakt\Tests\Core\Budget\GuardOverTheNetwork;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
 use Intakt\Tests\Core\Review\SampleIdentity;
+use Intakt\Tests\Core\Review\UseCase\PublishVerdict\ReadinessWorld;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
@@ -1243,7 +1243,7 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         $mirror = $this->recordedMirror($fixture);
         $verdicts = new VerdictForTheLoop(new StoredVerdicts(self::getContainer()->get('serializer.stored')), $fixture->findingStore(), new RoundLedgerReading($fixture->ledger(), $fixture->ledgerPayloads(), new ConfiguredPrices([])), new ChangeDecision());
 
-        return new PublishVerdictHandler($fixture->transactions(), new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed), $verdicts, new OwnerAsks($handed, $protected, $fixture->ledger()), $this->github->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities));
+        return new PublishVerdictHandler($fixture->transactions(), new PublishedReviews(new ConfiguredProjectModes(['alpha' => 'reviewer-for-loop']), $handed), $verdicts, new ReadinessWorld()->asks($fixture, $protected), $this->github->forge(), new ChangePublications($locks), $mirror, new NullLogger(), new EventDispatcher(), new ListedHeads($this->entities));
     }
 
     // From the listing's fixture, so the confirming read sees what the tick listed.

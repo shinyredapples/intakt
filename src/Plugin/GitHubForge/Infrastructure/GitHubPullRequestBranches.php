@@ -63,8 +63,28 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         return $this->conflictsIn($this->openAt($this->repositories->addressOf($project)->path().'/pulls/'.$pull->number, $pull->number, $pull->head), $pull->number);
     }
 
-    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled. A pull request into another branch than the default one never counts, because `mergeable` speaks of its own base, so its conflict says nothing about main.
+    // A pull request into another branch than the default one never counts, because `mergeable` speaks of its own base, so its conflict says nothing about main.
     public function conflictsAtHead(string $project, ChangeId $change, CommitId $head): bool
+    {
+        ['conflicts' => $conflicts, 'intoMain' => $intoMain] = $this->standingAt($project, $change, $head);
+
+        return $conflicts && $intoMain;
+    }
+
+    public function mergesIntoMain(string $project, ChangeId $change, CommitId $head): bool
+    {
+        ['conflicts' => $conflicts, 'intoMain' => $intoMain] = $this->standingAt($project, $change, $head);
+
+        return !$conflicts && $intoMain;
+    }
+
+    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    /**
+     * @return array{conflicts: bool, intoMain: bool}
+     *
+     * @throws ChangeNotFound
+     */
+    private function standingAt(string $project, ChangeId $change, CommitId $head): array
     {
         $repository = $this->repositories->addressOf($project);
         $address = PullRequestAddress::of($change);
@@ -74,10 +94,10 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
 
         $answer = $this->openAt($repository->path().'/pulls/'.$address->number, $address->number, $head);
 
-        $conflicts = $this->conflictsIn($answer, $address->number);
-        $intoMain = $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch');
-
-        return $conflicts && $intoMain;
+        return [
+            'conflicts' => $this->conflictsIn($answer, $address->number),
+            'intoMain' => $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch'),
+        ];
     }
 
     /**

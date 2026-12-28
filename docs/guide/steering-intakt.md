@@ -83,7 +83,7 @@ A question from a rework of a sent-back pull request is stored with that pull re
 
 ## Approving
 
-When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked only about a version that passed review and CI; one sent back reaches you again as a new version once its fix passed. (Planned:) A decision only you can make, such as a new outside package, is asked once it shows up instead, and your answer holds for later versions that leave that part unchanged. The approvals are:
+When something needs you, the dashboard's "Waiting on you" column says what to do. You are asked once, about a version that passed review and CI and merges cleanly; one sent back reaches you again once its fix has passed. (Planned:) A decision only you can make, such as a new outside package, is asked once it shows up instead, and your answer holds for later versions that leave that part unchanged. The approvals are:
 
 | What | How |
 |---|---|

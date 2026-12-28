@@ -46,6 +46,12 @@ final readonly class HeadVerdict
         return $this->withdrawn || $this->allowsRetry();
     }
 
+    // Not by the status alone, because it stays pending from the withdrawal of a review until the forge took that withdrawal.
+    public function stillWaitsForTheOwner(): bool
+    {
+        return HeadStatus::Pending === $this->status && !$this->withdrawn;
+    }
+
     public function describe(): string
     {
         if (!$this->published) {

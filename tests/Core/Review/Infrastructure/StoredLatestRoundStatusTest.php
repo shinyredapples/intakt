@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\Verdict;
 use Intakt\Core\Review\Domain\OwnerFindings;
 use Intakt\Core\Review\Domain\ReviewRound;
 use Intakt\Core\Review\Infrastructure\StoredLatestRoundStatus;
+use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
@@ -46,6 +47,7 @@ use Symfony\Component\Uid\Uuid;
 #[Group('persistence')]
 #[CoversClass(StoredLatestRoundStatus::class)]
 #[UsesClass(ReviewRounds::class)]
+#[UsesClass(UnjudgedRounds::class)]
 #[UsesClass(ReviewStatus::class)]
 #[CoversClass(WatchedHeads::class)]
 #[CoversClass(ListedHeads::class)]
@@ -151,6 +153,85 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $this->ownerDecides(OwnerDecisionKind::Changes, '12:00:00');
 
         self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testRedCiOnAnAskedHeadBehindAStalledRoundSendsItToTheBuilder(): void
+    {
+        $this->askedRound();
+        $this->stalledRound();
+
+        $this->watcherLine(LedgerEventKind::HeadRed, self::PULL, ['head' => self::HEAD_A]);
+
+        self::assertSame(ReviewStatus::WithBuilder, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    public function testAnOpenOwnerFindingOfAnApprovedAskBehindAStalledRoundIsWaitingOnYou(): void
+    {
+        $roundId = $this->askedRound(OwnerFindings::Open);
+        $this->ownerApproved(self::HEAD_A, $roundId);
+        $this->watcherLine(LedgerEventKind::OwnerFindingsPublished, self::PULL, ['head' => self::HEAD_A, 'round' => $roundId, 'findings' => 'open']);
+
+        $this->stalledRound();
+
+        self::assertSame(ReviewStatus::WaitingOnYou, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    // Red CI too, because only an asked or answered head leaves the review of a round that ended unjudged.
+    public function testAHeadWithoutAnAskStaysInReviewBehindAStalledRound(): void
+    {
+        $this->ownerRound(HeadStatus::Pending, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+
+        $this->stalledRound();
+        $before = $this->latestStatus()->of('alpha', self::PULL);
+        $this->watcherLine(LedgerEventKind::HeadRed, self::PULL, ['head' => self::HEAD_A]);
+
+        self::assertSame([ReviewStatus::InReview, ReviewStatus::InReview], [$before, $this->latestStatus()->of('alpha', self::PULL)]);
+    }
+
+    public function testAReplacementHeadIsInReviewBehindAStalledRoundOfTheAskedHead(): void
+    {
+        $this->askedRound();
+        $this->stalledRound();
+
+        $this->listedAt(self::HEAD_B);
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    // Published for a head that did not boot, because the pull request then shows that failure and the owner's answer would not end it.
+    public function testAnAskedHeadBehindAStalledRoundWhoseWithdrawalWasPublishedIsInReview(): void
+    {
+        $this->askedRound();
+        $stalled = $this->stalledRound();
+        $before = $this->latestStatus()->of('alpha', self::PULL);
+        $rounds = $this->fixture->transactions();
+        $rounds->withLockedRound(Uuid::fromString($stalled), static fn (ReviewRound $round) => $round->markVerdictsStale());
+
+        $rounds->recordPublication($rounds->stored($stalled), HeadStatus::Failure, OwnerFindings::None);
+
+        self::assertSame([ReviewStatus::WaitingOnYou, ReviewStatus::InReview], [$before, $this->latestStatus()->of('alpha', self::PULL)]);
+    }
+
+    #[DataProvider('verdictsThatAskNobody')]
+    public function testAHeadPublishedWithoutAWaitStaysInReviewBehindAStalledRound(HeadStatus $published): void
+    {
+        $this->ownerRound($published, self::HEAD_A, OwnerFindings::None);
+        $this->listedAt(self::HEAD_A);
+        $this->ownerDecides(OwnerDecisionKind::Approval, '12:00:00');
+
+        $this->stalledRound();
+
+        self::assertSame(ReviewStatus::InReview, $this->latestStatus()->of('alpha', self::PULL));
+    }
+
+    /**
+     * @return iterable<string, array{HeadStatus}>
+     */
+    public static function verdictsThatAskNobody(): iterable
+    {
+        yield 'an approval' => [HeadStatus::Success];
+        yield 'a request for changes' => [HeadStatus::Failure];
     }
 
     public function testAReplacementHeadEndsTheWaitBeforeAnyCiLineOfItArrives(): void
@@ -845,6 +926,15 @@ final class StoredLatestRoundStatusTest extends KernelTestCase
         $roundId = $this->ownerRound(HeadStatus::Pending, self::HEAD_A, $findings);
         $this->listedAt(self::HEAD_A);
         $this->fixture->askTheOwnerAt(self::PULL, self::HEAD_A, $roundId);
+
+        return $roundId;
+    }
+
+    // Three hours, because two reviewers and the judge have an hour each before the round is given up on.
+    private function stalledRound(): string
+    {
+        $roundId = $this->fixture->startAtHead(self::PULL, self::HEAD_A);
+        $this->fixture->clock->sleep(3 * 3600);
 
         return $roundId;
     }
