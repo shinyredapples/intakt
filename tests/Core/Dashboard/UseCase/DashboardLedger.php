@@ -217,7 +217,7 @@ final class DashboardLedger implements Ledger
         $this->add(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha', 'reviewers' => 2, 'change' => $change, 'number' => $number, 'repository' => '/repos/alpha', 'base' => 'main', 'task' => 'Add the thing.']);
     }
 
-    // With the source and the reason a watched round records when trust could not be confirmed.
+    // With a source as well as the reason, so a test can also start the next round from this row.
     public function startRoundWithPublishedTextLeftOutOf(string $change, string $round, int $number): void
     {
         $this->add(LedgerEventKind::ReviewStarted, ['round' => $round, 'project' => 'alpha', 'reviewers' => 2, 'change' => $change, 'number' => $number, 'repository' => '/repos/alpha', 'base' => 'main', 'task' => 'Add the thing.', 'published_text_left_out' => 'unconfirmed_trust']);

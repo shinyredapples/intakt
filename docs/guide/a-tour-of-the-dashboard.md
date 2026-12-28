@@ -211,9 +211,7 @@ Every task in flight is a card, and its column says where it is now. **Waiting o
 
 Each change under review is one card: **In review** while its latest round runs, **Done** once checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so requested changes or red CI on the newest commit keep it in **In review**. The open board moves the cards by itself, also after a new commit or your recorded approval.
 
-Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
-
-Intakt leaves a pull request's title and description out of a review when it cannot confirm that they come from someone it trusts. The card then says why in one sentence, and so does that review pass in the full record.
+Once its latest round ends, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows project, round (point at the word to learn it), reviewers and cost, and opens its review page. It also says why a title and description were left out.
 
 Each round of a demo project, a recording played back rather than a real review (the [demo walkthrough](demo-walkthrough.md) shows how to play one), is marked on its own, because one change can have a real round and then a replayed one.
 

@@ -331,7 +331,7 @@ final readonly class RoundFixture
         return $this->startWith(new RunReviewRound($target, $command->panel, new RequestedRound($change, null, new ChangeSource('/repos/alpha', 'main'), $labels)), $this->bus);
     }
 
-    // As startFromRepositoryAtHead(), for a round the watcher started without the pull request title and description for want of trust.
+    // As startFromRepositoryAtHead(), so a re-review test can start from a round whose pull request text was left out.
     public function startWithPublishedTextLeftOutAtHead(string $change, string $head): string
     {
         $command = $this->commandAt($change, $head, 2);
