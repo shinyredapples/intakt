@@ -11,6 +11,7 @@ use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
+use Intakt\Core\Review\Contract\CatchUpRunRequested;
 
 final readonly class DueCatchUps
 {
@@ -20,32 +21,40 @@ final readonly class DueCatchUps
     ) {
     }
 
-    // Sensitive merges first, then the oldest landing; two of one landing keep the ledger's order, because the sort is stable. A retry keeps its landing's place, because a failed review leaves the merged change as unreviewed as before.
     /**
      * @return list<CatchUpAttempt>
      */
     public function inOrder(): array
     {
+        return array_values(array_filter(array_map(static fn (CatchUpHistory $catchUp): ?CatchUpAttempt => $catchUp->nextAttempt(), $this->histories())));
+    }
+
+    // Sensitive merges first, then the oldest landing; two of one landing keep the ledger's order, because the sort is stable. A retry keeps its landing's place, because a failed review leaves the merged change as unreviewed as before.
+    /**
+     * @return list<CatchUpHistory>
+     */
+    public function histories(): array
+    {
         $due = [];
         $runs = [];
-        foreach ($this->ledger->readOfKinds(LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded) as $recorded) {
+        $answered = [];
+        foreach ($this->ledger->readOfKinds(LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested) as $recorded) {
             $catchUp = $this->catchUpOf($recorded);
-            if (LedgerEventKind::CatchUpEnded === $recorded->event->kind) {
-                $runs[$catchUp][] = $this->payloads->of($recorded, CatchUpEnded::class);
-            } else {
-                $due[$catchUp] = $this->payloads->of($recorded, CatchUpDue::class);
-            }
+            match ($recorded->event->kind) {
+                LedgerEventKind::CatchUpEnded => $runs[$catchUp][] = $this->payloads->of($recorded, CatchUpEnded::class),
+                LedgerEventKind::CatchUpRunRequested => $answered[$catchUp][] = $this->payloads->of($recorded, CatchUpRunRequested::class)?->failedRun,
+                default => $due[$catchUp] = $this->payloads->of($recorded, CatchUpDue::class),
+            };
         }
 
-        $waiting = [];
+        $histories = [];
         foreach (array_filter($due) as $catchUp => $landed) {
-            $waiting[] = CatchUpAttempt::after($landed, $runs[$catchUp] ?? []);
+            $histories[] = new CatchUpHistory($landed, $runs[$catchUp] ?? [], array_values(array_filter($answered[$catchUp] ?? [])));
         }
 
-        $waiting = array_values(array_filter($waiting));
-        usort($waiting, static fn (CatchUpAttempt $one, CatchUpAttempt $other): int => [$other->due->sensitive, $one->due->landedAt] <=> [$one->due->sensitive, $other->due->landedAt]);
+        usort($histories, static fn (CatchUpHistory $one, CatchUpHistory $other): int => [$other->due->sensitive, $one->due->landedAt] <=> [$one->due->sensitive, $other->due->landedAt]);
 
-        return $waiting;
+        return $histories;
     }
 
     // By the two ids alone, so a result row whose other fields a later release cannot read still counts for its catch-up.
