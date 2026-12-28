@@ -599,7 +599,9 @@ Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch ac
 
 Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
 
-`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`, and the return of a head whose earlier round writes its section again (#6179): the newest round stands and the status goes on waiting for the owner, while an edit after that write withdraws it. `EarlierRoundsOnHeadTest` covers which rounds count as earlier. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
+`OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
+
+The same test forces the return of a head whose earlier round writes its section again (#6179): the newest round stands and the status goes on waiting for the owner, while an edit after that write withdraws the round. `EarlierRoundsOnHeadTest` covers which rounds count as earlier.
 
 Also `WatchPullRequestsHandlerTest` (the start's task, the identity query of a moved head with the title unchanged and edited, one title read for a moved green head, the same task for its stale check and its start when the title changes on every read, and a failed title read that starts no round, asks no identity and backs the head off).
 

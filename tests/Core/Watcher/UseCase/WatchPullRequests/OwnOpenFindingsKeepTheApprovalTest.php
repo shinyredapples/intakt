@@ -310,7 +310,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->assertTheApprovalStands();
     }
 
-    // The order of issue #6179: nobody edited the text, but the write stands under an earlier round's token than the newest round's.
+    // The order of issue #6179, forced because the write then stands under an earlier round's token than the newest round's, though nobody edited the text.
     public function testTheNewestRoundStandsWhenAnEarlierRoundOfTheHeadRestoredItsSection(): void
     {
         $this->askAgainFromTheEarlierRoundOfAReturnedHead();
@@ -353,7 +353,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         self::assertSame([[null, null, null, 'text_rewritten'], ['failure', self::REWRITTEN]], [$this->staleCauses(), $this->latestStatusLine()]);
     }
 
-    // The look falls between the section and the status, while the earlier round's publication can still take its record back.
+    // The look falls between the section and the status, because until then the earlier round's publication can still take its record back.
     public function testTheNewestRoundIsNotJudgedWhileAnEarlierRoundIsStillPublishing(): void
     {
         $looks = 0;
@@ -438,7 +438,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->tick();
     }
 
-    // The first round of the returned head asks late: its section was replaced under the next head, and the newest round, started on that text, fails its judging before the first one looks again and writes its section back.
+    // The newest round starts on the next head's section and fails its judging, because only then does the head's first round ask the owner late and write its own section back.
     /**
      * @param ?Closure(string): void $duringThePublication
      */
@@ -677,17 +677,6 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         return $this->latestStatusLine()[0];
     }
 
-    /**
-     * @return array{mixed, mixed}
-     */
-    private function latestStatusLine(): array
-    {
-        $statuses = array_filter($this->github->writes, fn (array $write): bool => str_ends_with($write[0], '/statuses/'.$this->head));
-        $latest = array_last(array_column($statuses, 1));
-
-        return [$latest['state'] ?? null, $latest['description'] ?? null];
-    }
-
     // Over the listing of the last tick, because a head the watcher settled is not looked at again until its pull request is listed as changed.
     private function lookAgain(): void
     {
@@ -713,7 +702,18 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         return $this->fixture->entities->getConnection()->fetchFirstColumn('SELECT stale_cause FROM review_round ORDER BY id');
     }
 
-    // A settled head leaves the list, while one that waits for a publication stays on it.
+    /**
+     * @return array{mixed, mixed}
+     */
+    private function latestStatusLine(): array
+    {
+        $statuses = array_filter($this->github->writes, fn (array $write): bool => str_ends_with($write[0], '/statuses/'.$this->head));
+        $latest = array_last(array_column($statuses, 1));
+
+        return [$latest['state'] ?? null, $latest['description'] ?? null];
+    }
+
+    // By the pending list, because a settled head leaves it while one that waits for a publication stays on it.
     private function headIsStillDue(): bool
     {
         return [] !== $this->fixture->entities->getRepository(PendingHead::class)->findAll();
