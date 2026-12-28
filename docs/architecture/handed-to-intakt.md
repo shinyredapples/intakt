@@ -169,13 +169,13 @@ It also covers a head decided before the hand-over published once recognized, an
 
 It also covers a later review that failed (before or after the request, or after the asked review was withdrawn), stalled, was withdrawn or ended with an objection, with the status each leaves, a head replaced right after the forge reads, a secret in a protected file name of a deferred head, and the build slot that the head's task held and the wait leaves free. `FinalAskReadsTest` covers the two GitHub reads behind it.
 
-`FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
+`FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths and dependency changes come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
 
-It covers the question on the first head (red CI, a conflict, an unchanged rework, a changed artifact or protected file), the build slot free during the wait, a publication delivered again, and an approval withdrawn by a dismissed review. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
+It covers the question on the first head (red CI, a conflict, an unchanged rework, a changed artifact or protected file), the build slot free during the wait, a publication delivered again, an approval withdrawn by a dismissed review, and a send-back after an approval. It also covers a dependency bot's head with and without a protected path, an ordinary head, and a missing reviewer with and without a quorum.
 
 An approved protected head still does not land: `LandingOnAMigratedInstallTest::testAProtectedHeadTheOwnerApprovedIsStillRefusedAndMainStays`.
 
-Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, an ask an earlier release left half posted, another account's copy of one, a secret in an ask, one written with entities, entities without a secret), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
+Tests also: `GitHubForgeVerdictDeliveriesTest` (the parts with their markers, a retry posting only the missing part, a retry whose ask reads differently, an ask an earlier release left half posted, another account's copy of one, a secret in an ask, one written with entities, entities without a secret, a question posted once per decision), `GitHubForgeWithoutAppTest`, `HandedOverChangesTest` and `ProtectedHeadsOfMirrorsTest`.
 
 `ChangesHandedToIntaktTest`: one `PublishHandedOverChange` per recognized pull request, none for one not handed over, one for a pull request handed over before publications were queued, none when its queued line is in another letter case or the hand-over is of another project.
 
