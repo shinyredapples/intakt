@@ -124,7 +124,9 @@ use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\DomCrawler\Crawler;
 use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\KernelInterface;
 use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
@@ -206,6 +208,9 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
 
     // Null while main boots, because a head goes back only for a failure main does not share.
     private ?string $mainInstallLog = null;
+
+    // Null while main's harness answers, as above.
+    private ?string $mainFailure = null;
 
     // Run once, inside the next boot job, as another worker would act while the head boots.
     private ?Closure $whileTheHeadBoots = null;
@@ -619,24 +624,52 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $refused = [$this->carriedBreakage, $this->storedMain(), $this->payloadsOf(LedgerEventKind::MainBootFailed), array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head')];
         $this->exportMain('main-refused.txt');
 
-        // Ended first, because the install has one review slot and the next head boots only once it is admitted to it.
-        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
         $this->mainInstallLog = null;
-        $replacement = $this->pushAReplacement();
-        $this->runs[] = [...$this->ciRun('ci', '2026-11-04T00:00:00+00:00', 'success'), 'head_sha' => $replacement];
-        $this->dumpRecording();
-        $roundsAtTheHeadsBoot = null;
-        $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
-            $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
-                $roundsAtTheHeadsBoot = count($this->payloadsOf(LedgerEventKind::RoundQueued));
-            };
-        };
-        $this->tickAfter(1);
+        [$replacement, $roundsAtTheHeadsBoot] = $this->tickForAGreenReplacementAfterMain();
 
         $this->exportMain('main-recovered.txt');
         self::assertSame([[false], ['failed', 1], [], [$this->head]], $refused);
         self::assertSame([[false, false, true], ['booted', 0], 1], [$this->carriedBreakage, $this->storedMain(), $roundsAtTheHeadsBoot]);
         self::assertSame([$this->head, $replacement], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+    }
+
+    // Relisted inside the back-off, because only then is main's result asked for again; the board is the installed page, because its banner is what the owner sees.
+    public function testMainBootsAgainAfterOneEmptyLogTimeoutAndTheNextHeadBootsBeforeItsRound(): void
+    {
+        self::mockTime();
+        $this->mainFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->headBoots = true;
+        $this->tick();
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $this->tickAfter(299);
+        $timedOut = [$this->carriedBreakage, $this->storedTimeout(), $this->payloadsOf(LedgerEventKind::MainBootFailed), $this->bannersOnTheBoard()];
+        $this->exportMain('main-timed-out-once.txt');
+
+        $this->mainFailure = null;
+        [$replacement, $roundsAtTheHeadsBoot] = $this->tickForAGreenReplacementAfterMain();
+
+        $this->exportMain('main-timed-out-once-recovered.txt');
+        self::assertSame([[false], ['failed', 1, 0], [], []], $timedOut);
+        self::assertSame([[false, false, true], ['booted', 0, 0], 1], [$this->carriedBreakage, $this->storedTimeout(), $roundsAtTheHeadsBoot]);
+        self::assertSame([[], []], [$this->payloadsOf(LedgerEventKind::MainBootFailed), $this->bannersOnTheBoard()]);
+        self::assertSame([$this->head, $replacement], array_column($this->payloadsOf(LedgerEventKind::RoundQueued), 'head'));
+    }
+
+    public function testAMainThatTimesOutTwiceWithAnEmptyLogIsReportedOnceAndNotBootedAgainADayLater(): void
+    {
+        self::mockTime();
+        $this->mainFailure = self::EMPTY_LOG_TIMEOUT;
+        $this->headBoots = true;
+        $this->tick();
+        $this->relistAt('2026-11-02T00:00:00+00:00');
+        $this->tickAfter(300);
+        $this->relistAt('2026-11-03T00:00:00+00:00');
+        $this->tickAfter(86_400);
+
+        $this->exportMain('main-timed-out-twice.txt');
+        self::assertSame([[false, false], ['failed', 0, 0]], [$this->carriedBreakage, $this->storedTimeout()]);
+        self::assertCount(1, $this->payloadsOf(LedgerEventKind::MainBootFailed));
+        self::assertSame(['Main of widgets does not boot. Reviews go ahead without the boot gate until it boots again: '.self::EMPTY_LOG_TIMEOUT], $this->bannersOnTheBoard());
     }
 
     public function testADefiniteInstallFailureOfMainIsNotBootedAgainADayLater(): void
@@ -1460,7 +1493,7 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
             $this->bootStepCrashes => RecordingBootJobs::resultOf([], exitCode: BootStep::NotPrepared->value),
             $this->headBoots => $this->passedBoot(),
             null !== $this->installLog => $this->failedInstall($this->installLog),
-            default => RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $this->headFailure], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value),
+            default => $this->failedHarness($this->headFailure),
         };
     }
 
@@ -1474,9 +1507,18 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return RecordingBootJobs::resultOf(['install.log' => $log], exitCode: BootStep::InstallFailed->value);
     }
 
+    private function failedHarness(string $reason): JobResult
+    {
+        return RecordingBootJobs::resultOf(['boot-status' => json_encode(['status' => 'failed', 'reason' => $reason], JSON_THROW_ON_ERROR)."\n"], exitCode: BootStep::HarnessExitedNonZero->value);
+    }
+
     private function bootOfMain(): JobResult
     {
-        return null === $this->mainInstallLog ? $this->passedBoot() : $this->failedInstall($this->mainInstallLog);
+        return match (true) {
+            null !== $this->mainInstallLog => $this->failedInstall($this->mainInstallLog),
+            null !== $this->mainFailure => $this->failedHarness($this->mainFailure),
+            default => $this->passedBoot(),
+        };
     }
 
     // Before anything reads the container, because a service it already made cannot be replaced.
@@ -1809,6 +1851,53 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         return [$row['state'], self::staleFlag($row['download_refused'])];
     }
 
+    /**
+     * @return array{mixed, int, int}
+     */
+    private function storedTimeout(): array
+    {
+        $row = $this->connection()->fetchAssociative('SELECT state, first_timeout, alert_pending FROM watcher_boot_result ORDER BY recorded_at DESC');
+        self::assertIsArray($row);
+
+        return [$row['state'], self::staleFlag($row['first_timeout']), self::staleFlag($row['alert_pending'])];
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function bannersOnTheBoard(): array
+    {
+        $kernel = self::$kernel;
+        self::assertInstanceOf(KernelInterface::class, $kernel);
+        // On the port of .env.test, because the dashboard refuses any other host.
+        $board = $kernel->handle(Request::create('http://localhost:7780/'));
+        self::assertSame(200, $board->getStatusCode());
+
+        return array_values(new Crawler((string) $board->getContent())->filter('.banner.broken p')->each(static fn (Crawler $banner): string => $banner->text()));
+    }
+
+    // The next head after main's back-off, with the number of rounds queued when that head boots.
+    /**
+     * @return array{string, ?int}
+     */
+    private function tickForAGreenReplacementAfterMain(): array
+    {
+        // Ended first, because the install has one review slot and the next head boots only once it is admitted to it.
+        array_map($this->service(ReviewSlots::class)->ended(...), $this->roundIds());
+        $replacement = $this->pushAReplacement();
+        $this->runs[] = [...$this->ciRun('ci', '2026-11-04T00:00:00+00:00', 'success'), 'head_sha' => $replacement];
+        $this->dumpRecording();
+        $roundsAtTheHeadsBoot = null;
+        $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
+            $this->whileTheHeadBoots = function () use (&$roundsAtTheHeadsBoot): void {
+                $roundsAtTheHeadsBoot = count($this->payloadsOf(LedgerEventKind::RoundQueued));
+            };
+        };
+        $this->tickAfter(1);
+
+        return [$replacement, $roundsAtTheHeadsBoot];
+    }
+
     // Opt-in like exportEvidence(), so the pull request's evidence shows main's stored row and its lines beside the round of the head.
     private function exportMain(string $file): void
     {
@@ -1823,7 +1912,8 @@ final class WatchTickWithFailedBootTest extends KernelTestCase
         $lines = array_map(fn (LedgerEventKind $kind): string => implode('', array_map(static fn (array $payload): string => $kind->value.' '.json_encode($payload, JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES)."\n", $this->payloadsOf($kind))), [LedgerEventKind::BootResultComputed, LedgerEventKind::MainBootFailed, LedgerEventKind::HeadRed, LedgerEventKind::RoundQueued]);
         $waits = implode(', ', array_map(static fn (HeadWait $wait): string => $wait->value, $this->reviewLane()->waits()));
         $cap = sprintf("review lane [head, ci_finished_at]: %s\nqueued heads wait: %s\nbuild starts: %d\n", json_encode(array_map(static fn (array $lane): array => [$lane['head'], $lane['ci_finished_at']], $this->laneRows()), JSON_THROW_ON_ERROR), $waits, $this->buildStarts());
-        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("clock: %s\nboot jobs run: %s\nmain's newest row [state, download_refused]: %s\n%s%s", $this->now()->format(DATE_ATOM), $jobs, $row, $cap, implode('', $lines)));
+        $board = sprintf("the same row [state, first_timeout, alert_pending]: %s\nbanners of GET /: %s\n", json_encode($this->storedTimeout(), JSON_THROW_ON_ERROR), json_encode($this->bannersOnTheBoard(), JSON_THROW_ON_ERROR));
+        new Filesystem()->dumpFile($folder.'/'.$file, sprintf("clock: %s\nboot jobs run: %s\nmain's newest row [state, download_refused]: %s\n%s%s", $this->now()->format(DATE_ATOM), $jobs, $row, $board.$cap, implode('', $lines)));
     }
 
     // Main moves right after the head's own download was refused, because a retry is owed only after main booted once.

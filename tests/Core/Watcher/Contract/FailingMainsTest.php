@@ -147,6 +147,26 @@ final class FailingMainsTest extends TestCase
         self::assertSame([], $this->failing());
     }
 
+    public function testAFirstTimeoutOfMainNeitherRaisesNorClearsAnItem(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a');
+
+        $this->ledger->timeOutMainOnce('alpha', 'b');
+        $this->ledger->timeOutMainOnce('beta', 'b');
+
+        self::assertSame(['A fails.'], array_map(static fn (FailingMain $main): string => $main->reason, $this->failing()));
+    }
+
+    public function testABootAfterAFirstTimeoutOfTheSameMainClearsTheItemOfAnOlderMain(): void
+    {
+        $this->ledger->failMainBoot('alpha', 'A fails.', 'a');
+        $this->ledger->timeOutMainOnce('alpha', 'b');
+
+        $this->ledger->bootMain('alpha', 'b');
+
+        self::assertSame([], $this->failing());
+    }
+
     public function testACrashReadFromTheStoreNeitherRaisesNorClearsTheItem(): void
     {
         $this->ledger->failMainBoot('alpha', 'A fails.', 'a');
