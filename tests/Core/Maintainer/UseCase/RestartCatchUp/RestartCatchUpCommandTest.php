@@ -5,7 +5,9 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Maintainer\UseCase\RestartCatchUp;
 
 use DateTimeImmutable;
+use Fiber;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Maintainer\UseCase\RestartCatchUp\RestartCatchUpCommand;
 use Intakt\Core\Review\Contract\CatchUpDue;
@@ -18,6 +20,8 @@ use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHandOvers;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHistory;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
+use Intakt\Tests\Core\Dashboard\Infrastructure\FiberWaitingLockStore;
+use Intakt\Tests\Core\Review\UseCase\RunReviewRound\BeforeFirstAppendOf;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Support\ConsoleDisplay;
 use Intakt\Tests\Support\KernelTestCase;
@@ -87,6 +91,25 @@ final class RestartCatchUpCommandTest extends KernelTestCase
         self::assertThat($again->getDisplay(), ConsoleDisplay::shows('No catch-up review is handed over with the failed run '.self::RETRY.': another run was asked for already'));
         self::assertSame(['{"round":"'.self::ROUND.'","reviewer":"'.self::REVIEWER.'","failed_run":"'.self::RETRY.'"}'], $this->requests());
         self::assertThat($this->catchUps()->getDisplay(), ConsoleDisplay::shows('No catch-up review is handed over.'));
+    }
+
+    public function testASecondRequestThatArrivesWhileTheFirstIsBeingRecordedWaitsAndIsRefused(): void
+    {
+        $this->endedRuns(self::FIRST_RUN, self::RETRY);
+        // Two instances over one store, as two Maintainer processes share nothing but the lock and the ledger.
+        $locks = new LockFactory(new FiberWaitingLockStore());
+        $handOvers = fn (Ledger $ledger): CatchUpHandOvers => new CatchUpHandOvers(new DueCatchUps($ledger, $this->fixture->ledgerPayloads()), $this->fixture->recordingLedger($ledger), $locks);
+        $second = new Fiber(fn (): bool => $handOvers($this->fixture->ledger())->requestRunAfter(self::RETRY));
+        $first = $handOvers(new BeforeFirstAppendOf($this->fixture->ledger(), LedgerEventKind::CatchUpRunRequested, static function () use ($second): void {
+            $second->start();
+        }));
+
+        self::assertTrue($first->requestRunAfter(self::RETRY));
+        self::assertTrue($second->isSuspended());
+        $second->resume();
+
+        self::assertFalse($second->getReturn());
+        self::assertCount(1, $this->requests());
     }
 
     public function testARequestForARunThatIsNotTheFailedRetryIsRefusedAndRecordsNothing(): void
