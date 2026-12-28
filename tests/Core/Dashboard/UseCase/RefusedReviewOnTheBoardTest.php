@@ -42,7 +42,9 @@ final class RefusedReviewOnTheBoardTest extends WebTestCase
         self::assertSame([[], [], []], [$this->fixture->storedRounds(), $this->fixture->ledgerKinds(), $this->fixture->bus->messages]);
         self::assertEquals([new PrepareReviewProxy()], $this->proxy->queued);
         self::assertSame('docker build -t '.MismatchedReviewProxy::releaseImage().' docker/egress-proxy', $refusal->command);
-        self::assertSame([$refusal->command], $this->commandsOnTheBoard());
+        $banners = $this->brokenBanners();
+        self::assertCount(1, $banners);
+        self::assertSame($refusal->command, $banners->filter('button[data-copy]')->attr('data-copy'));
     }
 
     public function testTheReviewerIsQueuedAndTheBoardIsQuietOnceTheReleasesImageIsBuilt(): void
@@ -53,7 +55,7 @@ final class RefusedReviewOnTheBoardTest extends WebTestCase
         $this->fixture->start(1);
 
         self::assertCount(1, $this->fixture->bus->messages);
-        self::assertSame([], $this->commandsOnTheBoard());
+        self::assertCount(0, $this->brokenBanners());
     }
 
     protected function setUp(): void
@@ -82,14 +84,11 @@ final class RefusedReviewOnTheBoardTest extends WebTestCase
         self::fail('The round opened on an engine that holds only an image of an earlier release.');
     }
 
-    /**
-     * @return list<string|null>
-     */
-    private function commandsOnTheBoard(): array
+    private function brokenBanners(): Crawler
     {
         $page = $this->browser->request('GET', '/?board=1');
         self::assertResponseIsSuccessful();
 
-        return $page->filter('.banner.broken button[data-copy]')->each(static fn (Crawler $button): ?string => $button->attr('data-copy'));
+        return $page->filter('.banner.broken');
     }
 }
