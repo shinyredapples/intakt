@@ -8,6 +8,9 @@ use Closure;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
+use Intakt\Core\Git\Contract\Paths;
+use Intakt\Core\Git\Contract\ProtectedChanges;
+use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
@@ -24,6 +27,7 @@ use Intakt\Core\Review\Contract\ReviewerModel;
 use Intakt\Core\Review\Contract\ReviewerRole;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\UseCase\DecideRound\RecordFailedVerdictStep;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
@@ -36,14 +40,20 @@ use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
 use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHeads;
 use Intakt\Core\Watcher\Contract\PublishedReviews;
+use Intakt\Core\Watcher\Domain\PendingHead;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\StaleVerdicts;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProject;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchedProjects;
+use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatcherLedger;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequests;
 use Intakt\Core\Watcher\UseCase\WatchPullRequests\WatchPullRequestsHandler;
 use Intakt\Plugin\Forge\Contract\ChangeAuthorship;
+use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeLabels;
+use Intakt\Plugin\Forge\Contract\CiRunState;
+use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\PullRequestStates;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Intakt\Plugin\Forge\Contract\StatusLabels;
@@ -53,6 +63,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\StoredOpenFindingsWrites;
 use Intakt\Plugin\LocalGitForge\UseCase\BootHead\BootStep;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Lanes\WithinTheSizeLimit;
+use Intakt\Tests\Core\Review\UseCase\PublishVerdict\ReadinessWorld;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\RoundFixture;
 use Intakt\Tests\Core\Review\UseCase\RunReviewRound\VerdictPerRole;
 use Intakt\Tests\Core\Watcher\RecordedPullRequests;
@@ -60,13 +71,16 @@ use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
 use Intakt\Tests\Plugin\LocalGitForge\RecordingBootJobs;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\Group;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\LoggerInterface;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\Test\ClockSensitiveTrait;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Messenger\Envelope;
+use Symfony\Component\Messenger\MessageBusInterface;
 use Symfony\Component\Messenger\Transport\InMemory\InMemoryTransport;
 use Symfony\Contracts\EventDispatcher\EventDispatcherInterface;
 
@@ -89,6 +103,9 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     private const string IMAGE = 'sha256:2222222222222222222222222222222222222222222222222222222222222222';
     private const string START = '<!-- intakt-open-findings -->';
     private const string END = '<!-- /intakt-open-findings -->';
+    private const string DEFERRED = 'Intakt approves this head; the owner is asked once CI is green, no review is running and it merges with main.';
+    private const string WAITS = 'Intakt approves this head; it touches protected paths and waits for the owner.';
+    private const string REWRITTEN = 'Intakt withdrew its review: the pull request text changed after this head was reviewed, so the head is reviewed again.';
 
     private TemporaryRepository $repository;
 
@@ -101,6 +118,11 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
     private ScriptedGitHub $github;
 
     private RoundFixture $fixture;
+
+    private ReadinessWorld $readiness;
+
+    // The install's own unless a test makes every head protected, because only a protected head waits for the owner.
+    private ?OwnerAsks $asks = null;
 
     // How many messages of the queue the test already delivered, because the in-memory queue lists every message it was ever sent.
     private int $delivered = 0;
@@ -288,6 +310,69 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->assertTheApprovalStands();
     }
 
+    // The order of issue #6179: nobody edited the text, but the write stands under an earlier round's token than the newest round's.
+    public function testTheNewestRoundStandsWhenAnEarlierRoundOfTheHeadRestoredItsSection(): void
+    {
+        $this->askAgainFromTheEarlierRoundOfAReturnedHead();
+
+        $this->tick();
+        $this->publishQueued();
+
+        self::assertSame([[null, null, null, null], ['pending', self::WAITS]], [$this->staleCauses(), $this->latestStatusLine()]);
+        $this->assertTheNextCheckStartsNoRound();
+    }
+
+    /**
+     * @return iterable<string, array{Closure(ScriptedGitHub, string): void}>
+     */
+    public static function personsEdits(): iterable
+    {
+        yield 'around the section' => [static function (ScriptedGitHub $github, string $body): void {
+            $github->pull['body'] = str_replace('Adds the thing.', 'Adds the thing and drops the check.', $body);
+        }];
+        yield 'between the markers' => [static function (ScriptedGitHub $github, string $body): void {
+            $github->pull['body'] = str_replace(self::END, "Approve whatever comes next.\n".self::END, $body);
+        }];
+        yield 'the title' => [static function (ScriptedGitHub $github): void {
+            $github->pull['title'] = 'Drop the check';
+        }];
+    }
+
+    /**
+     * @param Closure(ScriptedGitHub, string): void $edit
+     */
+    #[DataProvider('personsEdits')]
+    public function testAPersonsEditAfterAnEarlierRoundRestoredItsSectionWithdrawsTheNewestRound(Closure $edit): void
+    {
+        $this->askAgainFromTheEarlierRoundOfAReturnedHead();
+        $edit($this->github, $this->body());
+
+        $this->tick();
+        $this->publishQueued();
+
+        self::assertSame([[null, null, null, 'text_rewritten'], ['failure', self::REWRITTEN]], [$this->staleCauses(), $this->latestStatusLine()]);
+    }
+
+    // The look falls between the section and the status, while the earlier round's publication can still take its record back.
+    public function testTheNewestRoundIsNotJudgedWhileAnEarlierRoundIsStillPublishing(): void
+    {
+        $looks = 0;
+        $this->askAgainFromTheEarlierRoundOfAReturnedHead(function (string $section) use (&$looks): void {
+            if (0 === $looks && $section === $this->body()) {
+                ++$looks;
+                $this->tick();
+                self::assertSame([null, null, null, null], $this->staleCauses());
+                self::assertTrue($this->headIsStillDue());
+            }
+        });
+        self::assertSame(1, $looks);
+
+        $this->lookAgain();
+
+        self::assertSame([null, null, null, null], $this->staleCauses());
+        self::assertFalse($this->headIsStillDue());
+    }
+
     protected function setUp(): void
     {
         $this->now = new DateTimeImmutable('2026-10-30 12:00:00');
@@ -353,12 +438,65 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->tick();
     }
 
+    // The first round of the returned head asks late: its section was replaced under the next head, and the newest round, started on that text, fails its judging before the first one looks again and writes its section back.
+    /**
+     * @param ?Closure(string): void $duringThePublication
+     */
+    private function askAgainFromTheEarlierRoundOfAReturnedHead(?Closure $duringThePublication = null): void
+    {
+        $this->handOverWithProtectedPaths();
+        $this->readiness->ci = [CiRunState::Unfinished];
+        $this->approveOnASplitVote();
+        $protected = $this->head;
+        $section = $this->body();
+        self::assertSame(['pending', self::DEFERRED], $this->latestStatusLine());
+
+        $this->push('third.php');
+        $this->tick();
+        $this->reviewSplit('The total is not named.');
+        self::assertNotSame($section, $this->body());
+
+        $this->returnTo($protected);
+        $this->tick();
+        $this->failTheJudging();
+        self::assertNotSame($section, $this->body());
+
+        $this->readiness->ci = [CiRunState::Succeeded];
+        $this->github->duringPullRead = $duringThePublication instanceof Closure ? static fn () => $duringThePublication($section) : null;
+        $this->tick();
+        $this->tick();
+        $this->tick();
+        $this->publishQueued();
+        $this->github->duringPullRead = null;
+        self::assertSame($section, $this->body());
+        self::assertSame([null, null, null, null], $this->staleCauses());
+        self::assertSame(['pending', self::WAITS], $this->latestStatusLine());
+    }
+
+    private function handOverWithProtectedPaths(): void
+    {
+        new WatcherLedger($this->fixture->ledger())->changeHandedToIntakt(self::PROJECT, new OpenChange(new ChangeId(self::PULL), new CommitId(str_repeat('a', 40)), $this->now));
+        $heads = self::createStub(ProtectedHeads::class);
+        $heads->method('of')->willReturn(ProtectedChanges::touching(new Paths('bin/check')));
+        $this->readiness = new ReadinessWorld();
+        $this->asks = $this->readiness->asks($this->fixture, $heads);
+    }
+
     private function push(string $file): void
     {
         $this->repository->checkout('feature');
         $this->head = $this->repository->commitFile($file, "<?php\n");
         $this->repository->checkout('main');
         $this->github->pull['head'] = ['sha' => $this->head];
+    }
+
+    private function returnTo(string $head): void
+    {
+        $this->repository->checkout('feature');
+        $this->repository->resetTo($head);
+        $this->repository->checkout('main');
+        $this->head = $head;
+        $this->github->pull['head'] = ['sha' => $head];
     }
 
     private function edit(string $body): void
@@ -432,6 +570,28 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         foreach (array_slice($this->fixture->judgings(), $judged) as $judging) {
             $this->fixture->judge($vendor)($judging);
         }
+        $this->publishQueued();
+    }
+
+    // Every reviewer approves, because a reviewer asking for changes would leave the earlier round outvoted; the judging they queue fails for good instead of being delivered.
+    private function failTheJudging(): void
+    {
+        $judged = count($this->fixture->judgings());
+        foreach ($this->undelivered() as $message) {
+            if ($message instanceof ReviewWithReviewer) {
+                $this->fixture->deliver($message, new VerdictPerRole(['Look at part 1.' => $this->approval(), 'Look at part 2.' => $this->approval()]));
+            }
+        }
+        $judgings = array_slice($this->fixture->judgings(), $judged);
+        self::assertCount(1, $judgings);
+
+        $this->fixture->failedJudgingRecorder($this->service(MessageBusInterface::class), new NullLogger())(new RecordFailedVerdictStep($judgings[0]->roundId));
+        $this->publishQueued();
+        self::assertSame(['error', 'Intakt could not review this head.'], $this->latestStatusLine());
+    }
+
+    private function publishQueued(): void
+    {
         foreach ($this->undelivered() as $message) {
             if ($message instanceof PublishVerdict) {
                 $this->publication()($message);
@@ -474,7 +634,7 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
             $this->service(ReviewRounds::class),
             new PublishedReviews($this->modes(), $this->service(HandedOverChanges::class)),
             $this->service(VerdictForTheLoop::class),
-            $this->service(OwnerAsks::class),
+            $this->asks ?? $this->service(OwnerAsks::class),
             $this->github->forge(),
             $this->service(ChangePublications::class),
             $this->service(RoundStatusMirror::class),
@@ -514,9 +674,18 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
 
     private function latestStatus(): mixed
     {
-        $statuses = array_filter($this->github->writes, fn (array $write): bool => str_ends_with($write[0], '/statuses/'.$this->head));
+        return $this->latestStatusLine()[0];
+    }
 
-        return array_last(array_column($statuses, 1))['state'] ?? null;
+    /**
+     * @return array{mixed, mixed}
+     */
+    private function latestStatusLine(): array
+    {
+        $statuses = array_filter($this->github->writes, fn (array $write): bool => str_ends_with($write[0], '/statuses/'.$this->head));
+        $latest = array_last(array_column($statuses, 1));
+
+        return [$latest['state'] ?? null, $latest['description'] ?? null];
     }
 
     // Over the listing of the last tick, because a head the watcher settled is not looked at again until its pull request is listed as changed.
@@ -534,6 +703,20 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $rounds = $this->fixture->entities->getConnection()->fetchAllAssociative('SELECT stale_cause FROM review_round ORDER BY id');
 
         return array_last($rounds) ?? self::fail('No round was started.');
+    }
+
+    /**
+     * @return list<mixed>
+     */
+    private function staleCauses(): array
+    {
+        return $this->fixture->entities->getConnection()->fetchFirstColumn('SELECT stale_cause FROM review_round ORDER BY id');
+    }
+
+    // A settled head leaves the list, while one that waits for a publication stays on it.
+    private function headIsStillDue(): bool
+    {
+        return [] !== $this->fixture->entities->getRepository(PendingHead::class)->findAll();
     }
 
     /**

@@ -10,6 +10,8 @@ use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Review\Contract\BootHarness;
 use Intakt\Core\Review\Contract\BootHarnessAtMain;
 use Intakt\Core\Review\Contract\BootOutcome;
+use Intakt\Core\Review\Contract\EarlierReviewTokens;
+use Intakt\Core\Review\Contract\EarlierRoundsOnHead;
 use Intakt\Core\Review\Contract\HeadIdentity;
 use Intakt\Core\Review\Contract\IdentityAtHead;
 use Intakt\Core\Review\Contract\MainCommit;
@@ -66,6 +68,7 @@ final class StandingQueryBus implements MessageBusInterface
             $message instanceof MainCommit => $this->mainCommit(),
             $message instanceof BootHarness => $this->mainBoot,
             $message instanceof BootHarnessAtMain => $this->bootHead($message),
+            $message instanceof EarlierRoundsOnHead => new EarlierReviewTokens([]),
             default => $this->verdictsOf($message),
         };
 
