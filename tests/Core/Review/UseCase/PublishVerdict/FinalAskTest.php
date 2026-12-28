@@ -907,7 +907,7 @@ final class FinalAskTest extends KernelTestCase
         $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
     }
 
-    // Deferred while CI runs and ready afterwards, with the later round's withdrawal published in between.
+    // Ready only after the withdrawal was published, because a head ready before it would have been asked about already.
     private function withdrawALaterReviewOfADeferredHead(): void
     {
         $this->readiness->ci = [CiRunState::Unfinished];
