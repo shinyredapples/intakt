@@ -59,7 +59,7 @@ Measured on 2026-12-28 (#6200) in a throwaway copy: `src/platform` of `symfony/a
 
 - **A key in an error:** when every provider fails, it throws the last provider's own exception. With every key rejected, the provider's text reached the caller, and it reaches a logger if one is set. `FailoverPlatform` threw `All platforms failed.` instead.
 - **Any failed read moves on:** a rejected key and an answer that cannot be converted are sent to the next account too. Intakt moves on after a limit only and reports a rejected key as `KeyRejected`.
-- **The account is unknown until the answer is read:** the metadata `AccountPlatform` sets is not on the returned result, so the answering account, its file reads and the token usage of an answer that fails to convert are lost.
+- **The answering account is reported another way:** the metadata `AccountPlatform` sets is not on the returned result, so its file reads and the token usage of an answer that fails to convert are lost too. `FailoverRawResult::getAttempts()` names the provider asked last, but the class is marked `@internal`, and the answer can still move to another account while it is read. A variant that copied the name once, before reading, failed 8 of the 185 tests.
 
 What stays in Intakt: the ranking, the cooldowns, the typed errors and the move after a limit read from an answer or from a stream before its first chunk, which `FailoverProvider` does not do for streams. Every variant above kept that step, and its stream test passes in all of them. What can go: `FailoverPlatform` itself. Intakt gives it a limiter that never limits and a logger that logs nothing, so only its loop is used. That loop can replace it before the upgrade, because the tests pass on both versions.
 
