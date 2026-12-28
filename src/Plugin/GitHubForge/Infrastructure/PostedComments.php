@@ -7,6 +7,7 @@ namespace Intakt\Plugin\GitHubForge\Infrastructure;
 use Closure;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Contract\InstallationDoesNotMatchConfiguration;
 use Intakt\Plugin\GitHubForge\Contract\InstallationNotReadBack;
@@ -65,6 +66,22 @@ final readonly class PostedComments
         foreach ($byMarker as $marker => $comments) {
             foreach (StatusPublication::UnlessPublished === $publication ? $this->notYetShown($address, $marker, $comments) : $this->notYetPosted($address, $marker, $comments) as $comment) {
                 $bodies[] = VerdictComments::markedBody($address->otherProjectLinks()->unlinked($comment), $marker);
+            }
+        }
+
+        return $bodies;
+    }
+
+    /**
+     * @return list<string>
+     */
+    public function asksNotYetPosted(PullRequestAddress $address, PublishedVerdict $verdict): array
+    {
+        $bodies = [];
+        foreach ([...$verdict->ownerAsks] as $index => $ask) {
+            $marker = new OwnerAskMarker($verdict->head, $index + 1);
+            if (!$this->holdsOwn($address, $marker->marks(...))) {
+                $bodies[] = VerdictComments::markedBody($address->otherProjectLinks()->unlinked($ask), $marker->text);
             }
         }
 

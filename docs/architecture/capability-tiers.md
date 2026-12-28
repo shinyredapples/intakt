@@ -102,7 +102,7 @@ Issue #1251, parts 1 and 2 of 3. A project whose `mode` is `reviewer-for-loop` h
 
 The mode filters no head: the watcher starts a round for every head the review lane admits of the project's open pull requests, as for any watched project, and `RunReviewRoundHandler` opens it like any other round. `RoundLedger::verdictReceived()` marks each `verdict_received` row `"mode":"reviewer-for-loop"`, and `VerdictsOfRoundHandler` counts its verdicts as a live project's, and the review page shows them without a mark.
 
-It writes the published verdict, with the open P2 section of an approval on a split vote, and the [`status:` label](forge-contract.md#status-label-from-the-round-state), with one restoration comment when someone changed that label. On a protected head of a pull request [handed to Intakt](handed-to-intakt.md) it also asks the owner.
+It writes the published verdict, with the open P2 section of an approval on a split vote, and the [`status:` label](forge-contract.md#status-label-from-the-round-state), with one restoration comment when someone changed that label. On a protected head of a pull request [handed to Intakt](handed-to-intakt.md) it also asks the owner, once the head needs nothing else.
 
 Nothing calls `ForgeWrites::postReview()`, and `publishVerdict()` has five callers, `PublishVerdictHandler`, `PublishReviewCyclesHandOverHandler`, `PublishSizeHandOverHandler`, `PublishBootHandOverHandler` and the watcher's `CancelledHeadStatus` (below). So Intakt never merges, pushes or approves a protected head in this mode (D2), and the only label it sets is `status:`.
 
@@ -138,7 +138,7 @@ It also returns when a later round of the change that reviewed the same head com
 
 It builds a `Plugin/Forge/Contract/PublishedVerdict` for the round's reviewed head (`ReviewRound::identity()`), carrying the round's id as its `ReviewToken`. A round whose `ReviewRound::replayMark()` is `Replay` is `Error` with the description `Intakt does not count a replay as a review of this head.` and no comment. That comes before any vote is read and before the withdrawal of a stale round, so a replay round marked stale keeps that `Error`.
 
-A round not in the `judged` state (only a verdict step that failed for good publishes one) and a `blocked` decision are `Error` with the description `Intakt could not review this head.` and no verdict comment, because the comment's verdict is only `approve` or `changes`.
+A round not in the `judged` state (only a verdict step that failed for good publishes one) and a `blocked` decision are `Error` with the description `Intakt could not review this head.` and no verdict comment, because the comment's verdict is only `approve` or `changes`. On a head the owner was already asked about, the first kind is not written unless a reviewer asked for changes or the review the owner was asked about has been withdrawn ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
 
 When every vote is `blocked`, that `Error` carries one comment from `LoopReviewComment::blockedTextOf()` with no `json` block: the heading, `No reviewer could give a verdict on this head, so Intakt could not review it.`, and one line per reviewer with a reason (`StoredVerdicts::reasonOf()`, the words `intakt:review` prints), each redacted on its own line with `<!--` broken. A `blocked` decision beside a counted approval keeps the bare `Error`.
 

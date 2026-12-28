@@ -19,4 +19,11 @@ interface ChangeAuthorship
      * @throws ForgeRateLimited
      */
     public function isCreatedByMaintainer(ChangeId $change): bool;
+
+    // The forge's own dependency bot, because its pull request needs the owner's approval whatever it changes (docs/design/05-architecture/08-merge.md#dependency-bots).
+    /**
+     * @throws ForgeReadFailed
+     * @throws ForgeRateLimited
+     */
+    public function isCreatedByDependencyBot(ChangeId $change): bool;
 }

@@ -17,6 +17,9 @@ use Intakt\Plugin\GitHubForge\Contract\TrustNotChecked;
 // The author GitHub reports for the pull request against this App's own bot account, read with the App's own proof, or against the configured Maintainer App's, so neither a person nor another App passes as one of them.
 final readonly class GitHubChangeAuthorship implements ChangeAuthorship
 {
+    // As GitHub names the account, which no person can take, because a login cannot hold a bracket.
+    private const string DEPENDENCY_BOT = 'dependabot[bot]';
+
     public function __construct(
         private TrustAnswers $github,
         private CheckedInstallationTokens $tokens,
@@ -32,6 +35,11 @@ final readonly class GitHubChangeAuthorship implements ChangeAuthorship
     public function isCreatedByMaintainer(ChangeId $change): bool
     {
         return $this->isAuthorOf($change, $this->identities->isMaintainer(...));
+    }
+
+    public function isCreatedByDependencyBot(ChangeId $change): bool
+    {
+        return $this->isAuthorOf($change, static fn (string $login): bool => self::DEPENDENCY_BOT === strtolower($login));
     }
 
     /**

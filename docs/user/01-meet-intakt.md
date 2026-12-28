@@ -52,7 +52,7 @@ It marks each reviewed pull request with a `status:in-review` or `status:waiting
 
 Watching keeps working as your review history grows over months. Each watcher pass looks up only the pull requests it is checking, and the **Projects** cards it refreshes add up what each project used a slice at a time, so neither runs out of memory on a large history.
 
-`status:waiting-on-you` and the Waiting on you column mean you have to act on its current version now: a protected change awaits your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
+`status:waiting-on-you` and the Waiting on you column mean you must act on its current version now: a protected change needs only your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
 
 A pull request waiting for its builder, CI or the merge stays `status:in-review`.
 

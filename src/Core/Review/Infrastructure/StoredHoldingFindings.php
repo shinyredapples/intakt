@@ -67,7 +67,7 @@ final readonly class StoredHoldingFindings implements HoldingFindings
 
         return match (array_first($this->publishedOn($project, $change, $head))?->publishedStatus()) {
             HeadStatus::Success => false,
-            HeadStatus::Pending => ProtectedAskState::Approved !== $this->heads->protectedAskAt($project, $change, $head->hash)?->state,
+            HeadStatus::Pending => ProtectedAskState::Approved !== $this->heads->protectedAskStateAt($project, $change, $head->hash),
             HeadStatus::Failure, HeadStatus::Error, null => true,
         };
     }

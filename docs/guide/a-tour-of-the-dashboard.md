@@ -390,7 +390,7 @@ flowchart TD
 - **Only you can act:** an approval, a question only you can answer, an expired login, a halt only you may clear. You get a card, then one notification (built for hand-overs).
 - **Once each:** a notification is sent once per item and change. The card stays until the reason is gone, then clears without you dismissing it.
 - **Nothing is lost:** every notice is recorded with whether it was delivered; one that failed or whose result went unrecorded is not sent again. (Planned:) if your phone can't be reached, the card says so and the fallback notifier is tried.
-- **Not yet yours:** a change still in review or being fixed doesn't ask you anything. You are asked once it has passed review and CI. (Planned:) The exception is a decision only you can make, such as a new package from an outside company: it is asked as soon as it shows up.
+- **Not yet yours:** a change in review or being fixed asks you nothing. You are asked once it passed review and CI and merges cleanly. (Planned:) The exception is a decision only you can make, such as a new package from an outside company: it is asked as soon as it shows up.
 
 ## Around the board
 

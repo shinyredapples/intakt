@@ -196,15 +196,27 @@ final readonly class ReviewRounds
         $ofChange = SpellingsOfChange::newestFirst($rows, static fn (array $row): string => $row['change'], $change);
         $latest = array_first($ofChange);
 
-        if (null === $latest) {
+        return null === $latest ? null : $this->publicationIn($ofChange, $latest);
+    }
+
+    // The newest judged round of the head, shaped as latestPublicationOf() shapes the latest one, with every unjudged round of the change after it, because such a round speaks for the head only once none of those can still be judged.
+    /**
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool, unjudgedAfter: list<array{id: Uuid, state: RoundState, publishedAt: ?DateTimeImmutable}>}|null
+     */
+    public function judgedPublicationAt(string $project, string $change, CommitId $head): ?array
+    {
+        /** @var list<array{id: Uuid, change: string, identity: string, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $rows */
+        $rows = $this->spellingsQuery('r.id AS id, r.change.change AS change, r.identity AS identity, r.state AS state, '.self::PUBLICATION_COLUMNS, $project, $change)->getArrayResult();
+        $ofChange = SpellingsOfChange::newestFirst($rows, static fn (array $row): string => $row['change'], $change);
+        $position = array_find_key($ofChange, static fn (array $row): bool => RoundState::Judged === $row['state'] && VerdictIdentity::headHashOfRecorded($row['identity']) === $head->hash);
+
+        if (null === $position) {
             return null;
         }
 
-        $kept = $this->keptPublicationOf($latest);
-        // Of any round, because a head listed again brings back the open findings of an earlier round of that head.
-        $leftOpen = array_any($ofChange, fn (array $row): bool => OwnerFindings::Open === $this->keptPublicationOf($row)->ownerFindings());
+        $unjudged = array_filter(array_slice($ofChange, 0, $position), static fn (array $row): bool => RoundState::Judged !== $row['state']);
 
-        return ['id' => $latest['id'], 'state' => $latest['state'], 'published' => $kept->status(), 'ownerFindings' => $kept->ownerFindings(), 'ownerFindingsLeftOpen' => $leftOpen];
+        return [...$this->publicationIn($ofChange, $ofChange[$position]), 'unjudgedAfter' => array_values(array_map(static fn (array $row): array => ['id' => $row['id'], 'state' => $row['state'], 'publishedAt' => $row['publishedAt']], $unjudged))];
     }
 
     // The newest published round of the head in ofEverySpelling()'s order, as columns, because the status asks for every overdue green head and must not load each round's diff; read from the database, so it sees what other workers committed.
@@ -252,6 +264,18 @@ final readonly class ReviewRounds
             $locked->recordPublication($this->clock->now(), $status, $ownerFindings);
             $this->ledger->ownerFindingsPublished($locked, $before);
         });
+    }
+
+    // The first pause again and not the growing ones of a failed publication, because CI, a review or main may make the head ready at any time and the owner's answer waits on it.
+    public function lookAgainSoon(ReviewRound $round): void
+    {
+        $this->withLockedRound($round->id(), fn (ReviewRound $locked) => $locked->armPublicationRetry($this->clock->now()));
+    }
+
+    // Stored and not worked out at each watcher pass, because whether the head needs the owner costs a read of its changes.
+    public function lookNoMore(ReviewRound $round): void
+    {
+        $this->withLockedRound($round->id(), static fn (ReviewRound $locked) => $locked->endPublicationRetries());
     }
 
     // Narrowed by the columns only, because the marker that tells a kept status is checked on the loaded round (ReviewRound::publishedBeforeOwnerFindingsWereKept()).
@@ -390,6 +414,21 @@ final readonly class ReviewRounds
             ...array_filter($this->ofChange($round), static fn (ReviewRound $other): bool => $other->number() > $round->number() && $other->sharesHeadWith($round)),
             ...array_filter($this->canonicalSequenceAfterAnOldSpelling($round), static fn (ReviewRound $other): bool => $other->sharesHeadWith($round)),
         ];
+    }
+
+    /**
+     * @param list<array{id: Uuid, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}> $ofChange
+     * @param array{id: Uuid, state: RoundState, published: ?HeadStatus, publishedStatusAt: ?DateTimeImmutable, publishedAt: ?DateTimeImmutable, ownerFindings: ?OwnerFindings, ownerFindingsAt: ?DateTimeImmutable}       $row
+     *
+     * @return array{id: Uuid, state: RoundState, published: ?HeadStatus, ownerFindings: ?OwnerFindings, ownerFindingsLeftOpen: bool}
+     */
+    private function publicationIn(array $ofChange, array $row): array
+    {
+        $kept = $this->keptPublicationOf($row);
+        // Of any round, because a head listed again brings back the open findings of an earlier round of that head.
+        $leftOpen = array_any($ofChange, fn (array $other): bool => OwnerFindings::Open === $this->keptPublicationOf($other)->ownerFindings());
+
+        return ['id' => $row['id'], 'state' => $row['state'], 'published' => $kept->status(), 'ownerFindings' => $kept->ownerFindings(), 'ownerFindingsLeftOpen' => $leftOpen];
     }
 
     // Whether or not the round's verdicts were marked stale since, because the forge still shows the kept status until the withdrawal is published, and that publication keeps its own.

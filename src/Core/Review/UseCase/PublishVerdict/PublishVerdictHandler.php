@@ -16,6 +16,7 @@ use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeNotFound;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
 use Intakt\Plugin\Forge\Contract\HeadStatus;
+use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\RoundStatusMirror;
 use Psr\Log\LoggerInterface;
@@ -59,10 +60,10 @@ final readonly class PublishVerdictHandler
         $this->publishLatestStateOf($command->roundId);
     }
 
-    // Under the lock, because a retry waits in the queue while the head moves on or another delivery publishes; the listed head is the pull request's current one as soon as it is listed, before any round of it exists.
+    // Under the lock, because a retry waits in the queue while the head moves on or another delivery publishes; a published round is retried only for the owner's request it still owes; the listed head is the pull request's current one as soon as it is listed, before any round of it exists.
     private function retryIsObsolete(ReviewRound $round): bool
     {
-        return $round->publishedAt() instanceof DateTimeImmutable || $this->listed->headOf($round->project(), $round->change()) !== $round->headHash();
+        return ($round->publishedAt() instanceof DateTimeImmutable && !$this->ownerAsks->isStillOwedFor($round)) || $this->listed->headOf($round->project(), $round->change()) !== $round->headHash();
     }
 
     // Read under the lock, because a judging or a stale mark committed while another publication of the change held it is only seen by a read after that one's write.
@@ -99,8 +100,39 @@ final readonly class PublishVerdictHandler
     private function publishReviewOf(ReviewRound $round): void
     {
         $publication = $this->verdicts->publicationOf($round);
-        $ask = $this->ownerAsks->askFor($round, $publication->verdict);
+
+        // Only the label, because this round's error would replace the waiting status of an asked head, which no later look writes again; a withdrawal is no error and is still written.
+        if (HeadStatus::Error === $publication->verdict->status && $this->ownerAsks->outlastFailureOf($round)) {
+            $this->mirror->reconcile($round->project(), new ChangeId($round->change()));
+
+            return;
+        }
+
+        $ask = $this->ownerAsks->askFor($round, $publication);
+
+        // No status, because the pull request shows the later round's withdrawal, or shows it soon, and this approval would replace it.
+        if (OwnerAskStep::Withdrawn === $ask?->step) {
+            $this->rounds->lookNoMore($round);
+
+            return;
+        }
+
+        if (true === $ask?->step->isLookedAtAgain() && HeadStatus::Pending === $round->publishedStatus()) {
+            $this->correctStatusOf($round, $ask);
+
+            return;
+        }
+
         $this->publish($round, new LoopPublication($ask->verdict ?? $publication->verdict, $publication->ownerFindings), $ask);
+    }
+
+    // The status alone, and only when the forge shows another one, because the review comment is already there and the look comes every few minutes, while an early answer or its withdrawal changes what the status says. Not recorded, because the round stays published as pending.
+    private function correctStatusOf(ReviewRound $round, OwnerAsk $ask): void
+    {
+        $verdict = $ask->verdict;
+        $status = new PublishedVerdict($verdict->head, $verdict->status, $verdict->description, null, $verdict->token);
+        $this->forge->publishVerdict($round->project(), new ChangeId($round->change()), $status->withoutRepeatingItsStatus());
+        $this->rounds->lookAgainSoon($round);
     }
 
     // Recorded only after a write the forge took, so a round whose publication was refused, skipped or is still queued keeps what the forge showed before (a stale mark alone leaves it too); never for an error status (a replay, a head Intakt could not review), because it is still published but carries no verdict for the people on the pull request to act on.
@@ -114,12 +146,16 @@ final readonly class PublishVerdictHandler
         }
 
         // Before the publication is announced and the label follows, because the status of a protected head reads the ask: without its line the head would show in review until the next pass.
-        if ($ask instanceof OwnerAsk) {
+        if (OwnerAskStep::Asking === $ask?->step) {
             $this->ownerAsks->record($round, $ask);
         }
 
         if (HeadStatus::Error !== $verdict->status) {
             $this->recordPublication($round, $verdict->status, $publication->ownerFindings);
+        }
+
+        if (true === $ask?->step->isLookedAtAgain()) {
+            $this->rounds->lookAgainSoon($round);
         }
 
         // After the record, because the label follows the stored round; the step never throws, so a label costs the publication nothing.

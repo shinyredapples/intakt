@@ -1,0 +1,27 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Review\UseCase\PublishVerdict;
+
+// Where an approved head that needs the owner stands, because only one publication of the head carries the request: docs/design/05-architecture/08-merge.md
+enum OwnerAskStep
+{
+    case Deferred;
+    // Apart from Deferred, because nothing on the forge ends it: a reviewer asked for changes although the quorum approved.
+    case Outvoted;
+    case Asking;
+    case Asked;
+    case Answered;
+    // Nothing is published, because a later review of the head was withdrawn and only a new one speaks for the head again.
+    case Withdrawn;
+
+    // Until a request of the head is recorded, because CI, a review, main or the owner's own decision can change what its status says at any time and no event tells it.
+    public function isLookedAtAgain(): bool
+    {
+        return match ($this) {
+            self::Deferred, self::Outvoted, self::Answered => true,
+            self::Asking, self::Asked, self::Withdrawn => false,
+        };
+    }
+}
