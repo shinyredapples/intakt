@@ -39,9 +39,9 @@ final readonly class ReviewerRoom
         return null === $attempt->except || Account::providerOfKey($attempt->except) === $own->provider;
     }
 
-    // Beside the refused account, because the selection of the call leaves it out too and then takes the first model another account can serve.
+    // Beside the refused account, because the selection of the call leaves it out too and then takes the first model another account can serve. Never without a login, because the run would fail at once and spend an attempt.
     private function isFree(ResolvedModel $model, CatchUpAttempt $attempt): bool
     {
-        return !$this->resolver->isDisabled($model->provider) && 0 === $this->tiers->secondsUntilFree($model, $attempt->except);
+        return !$this->resolver->isDisabled($model->provider) && $this->tiers->hasUsableAccount($model->provider) && 0 === $this->tiers->secondsUntilFree($model, $attempt->except);
     }
 }

@@ -4,9 +4,11 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Review\UseCase\RunCatchUp;
 
+use ArrayObject;
 use DateTimeImmutable;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountChoice;
+use Intakt\Core\Ai\Contract\CodexLoginState;
 use Intakt\Core\Ai\Contract\PinnedProvider;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
@@ -89,6 +91,22 @@ final class ReviewerRoomTest extends TestCase
         self::assertSame($model, $this->room($this->tiers())->freeModelFor($this->attemptBeside($failedOn))?->model);
     }
 
+    #[TestWith(['codex.default'])]
+    #[TestWith([null])]
+    public function testACatchUpWaitsWhileNoCodexAccountHasALoginAndRunsOnceOneIsCopiedIn(?string $failedOn): void
+    {
+        $logins = new ArrayObject();
+        $room = $this->roomOverCodexLogins($logins);
+        $rooms = [];
+
+        foreach ([[], ['team'], []] as $kept) {
+            $logins->exchangeArray($kept);
+            $rooms[] = $room->freeModelFor($this->attemptBeside($failedOn))?->model;
+        }
+
+        self::assertSame([null, 'big', null], $rooms);
+    }
+
     protected function setUp(): void
     {
         $this->clock = new MockClock('2026-10-28T12:00:00+00:00');
@@ -121,6 +139,21 @@ final class ReviewerRoomTest extends TestCase
     private function room(TierPlatform $tiers): ReviewerRoom
     {
         return new ReviewerRoom($this->resolver(), $tiers);
+    }
+
+    // Both accounts are listed all the time, because a login is a file the owner can remove and copy in while Intakt runs.
+    /**
+     * @param ArrayObject<int, string> $kept
+     */
+    private function roomOverCodexLogins(ArrayObject $kept): ReviewerRoom
+    {
+        $logins = self::createStub(CodexLoginState::class);
+        $logins->method('hasLogin')->willReturnCallback(static fn (string $account): bool => in_array($account, $kept->getArrayCopy(), true));
+        $cooldowns = new AccountWindowsOnAClock($this->clock, [Provider::Codex->value => [Account::DEFAULT, 'team']]);
+        $accounts = new AccountFailoverPlatform(Provider::Codex, [Account::DEFAULT => $this->account(Account::DEFAULT), 'team' => $this->account('team')], $cooldowns, $this->clock, new NullLogger(), $this->pins, new OwnersOrderRanking(), new PicksInMemory(), $logins);
+        $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => 'codex', 'model' => 'big']]]], []);
+
+        return new ReviewerRoom($resolver, new TierPlatform($resolver, new ServiceLocator([Provider::Codex->value => static fn (): PlatformInterface => $accounts]), $cooldowns, new NullLogger(), $this->clock));
     }
 
     private function attemptBeside(?string $except): CatchUpAttempt

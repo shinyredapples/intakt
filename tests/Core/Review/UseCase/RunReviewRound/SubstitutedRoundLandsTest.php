@@ -715,6 +715,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $entities = $this->fixture->entities;
         $resolver = new ConfiguredTierResolver([MergeScenario::PROJECT => ['tiers' => ['standard' => ['provider' => 'anthropic', 'model' => RoundFixture::MODEL]]]], []);
         $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('hasUsableAccount')->willReturn(true);
         $tiers->method('secondsUntilFree')->willReturn($this->secondsUntilRoom);
         $mirrors = self::createStub(BuildCheckout::class);
         $mirrors->method('mirrorOf')->willReturn($this->git->mirrors()->pathOf(MergeScenario::PROJECT));

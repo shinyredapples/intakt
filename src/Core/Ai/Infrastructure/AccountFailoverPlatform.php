@@ -70,9 +70,10 @@ final readonly class AccountFailoverPlatform implements PlatformInterface
     #[Override]
     public function invoke(string|Model $model, array|string|object $input, array $options = []): DeferredResult
     {
-        /** @var AccountChoice|null $choice */
         $choice = $options[AccountChoice::OPTION] ?? null;
-        $allowed = $this->without($choice?->except) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($this->provider);
+        $except = $choice instanceof AccountChoice ? $choice->except : null;
+        // The logins are read again, because the last one can go away after the selection and TierPlatform::invoke() then hands on every account.
+        $allowed = null === $except ? $this : $this->withUsableAccounts()?->without($except) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($this->provider);
 
         // Handed on whole, because the ranking, the waits and the failover of the call must then all leave the refused account out.
         return $allowed->sentToTheFirstFree($model, $input, $options);

@@ -81,12 +81,19 @@ final readonly class TierPlatform implements TierInvoker
     #[Override]
     public function secondsUntilFree(ResolvedModel $model, ?string $except = null): int
     {
-        $platform = $this->platformOf($model->provider);
-        if (!$platform instanceof AccountFailoverPlatform) {
-            return $this->secondsUntilFreeOver($platform, $model);
+        try {
+            return $this->secondsUntilFreeOver($this->platformOf($model->provider, $except), $model);
+        } catch (EveryAccountCoolingDown $out) {
+            return $out->secondsUntilAnAccountIsFree;
         }
+    }
 
-        return $platform->without($except)?->secondsUntilFree($model->model) ?? AccountCooldowns::LONGEST_SECONDS;
+    #[Override]
+    public function hasUsableAccount(Provider $provider): bool
+    {
+        $platform = $this->listedPlatformOf($provider);
+
+        return $platform instanceof AccountFailoverPlatform ? $platform->withUsableAccounts() instanceof AccountFailoverPlatform : $platform instanceof PlatformInterface;
     }
 
     // Invoked on the provider's own bundle platform because its catalog-based model router and model_catalog already know the configured model.
@@ -97,12 +104,27 @@ final readonly class TierPlatform implements TierInvoker
         return $this->withOutputLimit($model, $request)->invokeOn($this->overUsableAccounts($this->platforms->get($model->provider->value)), $model->model);
     }
 
-    // Reads the kept logins, so a decision asks once and judges everything over the platform it got: a login that goes away in between would otherwise bring in an account without one, which never cools down.
-    private function platformOf(Provider $provider): ?PlatformInterface
+    // Reads the kept logins, so a decision asks once and judges everything over the platform it got: a login that goes away in between would otherwise bring in an account without one, which never cools down. A call that must avoid an account gets no account without a login either, because its retry would be spent on one that cannot sign in; it waits until the owner copies a login in.
+    /**
+     * @throws EveryAccountCoolingDown
+     */
+    private function platformOf(Provider $provider, ?string $except): ?PlatformInterface
     {
         $platform = $this->listedPlatformOf($provider);
+        if (!$platform instanceof AccountFailoverPlatform) {
+            return $platform;
+        }
 
-        return $platform instanceof PlatformInterface ? $this->overUsableAccounts($platform) : null;
+        return null === $except ? $this->overUsableAccounts($platform) : $this->beside($except, $provider, $platform->withUsableAccounts());
+    }
+
+    // Refused like a provider whose accounts are all out, because the one account left is no account for this call.
+    /**
+     * @throws EveryAccountCoolingDown
+     */
+    private function beside(?string $except, Provider $provider, ?AccountFailoverPlatform $usable): AccountFailoverPlatform
+    {
+        return $usable?->without($except) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($provider);
     }
 
     private function listedPlatformOf(Provider $provider): ?PlatformInterface
@@ -134,7 +156,7 @@ final readonly class TierPlatform implements TierInvoker
     private function ownWithoutSubstitutes(string $project, Tier $tier, ?string $except): ResolvedModel
     {
         $own = $this->resolver->resolve($project, $tier);
-        $platform = $this->beside($except, $own->provider, $this->platformOf($own->provider));
+        $platform = $this->platformOf($own->provider, $except);
         if ($this->isEveryAccountRejected($platform, $own->provider)) {
             throw new EveryKeyRejected($own->provider);
         }
@@ -146,15 +168,6 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         return $own;
-    }
-
-    // Refused like a provider whose accounts are all out, because the one account left is no account for this call.
-    /**
-     * @throws EveryAccountCoolingDown
-     */
-    private function beside(?string $except, Provider $provider, ?PlatformInterface $platform): ?PlatformInterface
-    {
-        return $platform instanceof AccountFailoverPlatform ? $platform->without($except) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($provider) : $platform;
     }
 
     // Over the usable accounts only, because one without a login is never rejected and would turn a rejection no wait ends into a wait.
@@ -211,7 +224,7 @@ final readonly class TierPlatform implements TierInvoker
         }
 
         try {
-            $usable = $this->beside($except, $provider, $usable);
+            $usable = $usable instanceof AccountFailoverPlatform ? $this->beside($except, $provider, $usable) : $usable;
         } catch (EveryAccountCoolingDown $out) {
             return ProviderOutage::coolingDown($provider, $out->secondsUntilAnAccountIsFree);
         }

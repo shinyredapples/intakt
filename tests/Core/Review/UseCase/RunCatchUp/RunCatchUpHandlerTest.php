@@ -615,6 +615,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
         $rounds = $this->fixture->transactions();
         $resolver = new ConfiguredTierResolver(['alpha' => ['tiers' => ['standard' => ['provider' => $this->mapped->value, 'model' => RoundFixture::MODEL], 'strong' => ['provider' => 'anthropic', 'model' => self::STRONG_MODEL]]]], []);
         $tiers = self::createStub(TierInvoker::class);
+        $tiers->method('hasUsableAccount')->willReturn(true);
         $tiers->method('secondsUntilFree')->willReturnCallback(fn (ResolvedModel $model, ?string $except = null): int => max($this->waits[$model->model] ?? 0, $this->waitsBeside[$except ?? ''] ?? 0));
         $mirrors = self::createStub(BuildCheckout::class);
         $mirrors->method('mirrorOf')->willReturnCallback(function (string $project): string {

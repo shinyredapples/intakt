@@ -111,6 +111,13 @@ final class EnvironmentAccountLoginsOfCodexTest extends TestCase
         $this->logins()->codex('codex.team');
     }
 
+    public function testACallThatMustAvoidAnAccountWaitsWhenNoAccountHasAKeptLogin(): void
+    {
+        $this->expectException(EveryAccountCoolingDown::class);
+
+        $this->logins()->codex('codex.default');
+    }
+
     public function testEveryAccountCoolingDownGivesNoLogin(): void
     {
         $this->keptLoginOf('team', self::RECENT);

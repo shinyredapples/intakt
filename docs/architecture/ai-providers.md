@@ -140,6 +140,8 @@ Both exceptions are caught.
 
 **An account a call may not go to** (#6145). A call whose options hold a `Contract\AccountChoice` never goes to its `except`, an account key. `AccountFailoverPlatform::invoke()` runs such a call over `without(except)`, so the ranking, the waits and the failover leave that account out. With no other account it throws `EveryAccountCoolingDown` with the longest wait before anything is sent, and records no pick, because nothing was ranked.
 
+With no Codex login left at all, such a call is refused the same way instead of going over every listed account: by `TierPlatform`, by `invoke()` when the last login goes away after the selection, and by `EnvironmentAccountLogins` for a review job, which throws `NoAccountEnabled` only without an `except`.
+
 `AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `TierInvoker::answering()` and `secondsUntilFree()` take the `except` key as well, so a model free only on that account is judged out and a pinned fallback another account can serve is chosen. Only a [catch-up review](review-rounds.md) sets it.
 
 For a review job, `AccountLogins::claudeCode()` and `codex()` take the same key, and `ReviewerInJob` writes `$used` only when it returns a `JobVerdict`. A review that throws leaves `$used` as it was, so an earlier job's account stays named. That is a failed clone, a job that never started, one that ended before its CLI, and a job runner that failed, even after the job started (for example when the engine could not stop the container).

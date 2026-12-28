@@ -20,7 +20,7 @@ final class EveryAccountCoolingDown extends RuntimeException
         parent::__construct(sprintf('Every account of provider "%s" is cooling down.', $provider->value));
     }
 
-    // For a call that may not go to the only account left, because an account of another name can be configured any time and until then the call waits like one whose accounts are all out.
+    // For a call that must avoid an account and finds no other one it could use, because one of another name can be configured or get its login any time and until then the call waits like one whose accounts are all out.
     public static function besideTheRefusedOne(Provider $provider): self
     {
         return new self($provider, AccountCooldowns::LONGEST_SECONDS);

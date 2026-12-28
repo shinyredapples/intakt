@@ -85,8 +85,8 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
     private function pickAmong(Provider $provider, array $accounts, ?string $except): Account
     {
         $allowed = array_filter($accounts, static fn (Account $account): bool => $account->key() !== $except);
-        // Apart from a provider without any login, because this one has a login that only this call may not take.
-        if ([] === $allowed && [] !== $accounts) {
+        // A wait for a call that must avoid an account also when no login is left at all, because NoAccountEnabled would spend the one retry that call has.
+        if ([] === $allowed && null !== $except) {
             throw EveryAccountCoolingDown::besideTheRefusedOne($provider);
         }
 

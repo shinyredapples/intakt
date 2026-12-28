@@ -21,6 +21,9 @@ interface TierInvoker
     // Zero when a call of the model can go out at once; read with the router provider it pins, so a 429 that cooled only the pin is waited for like a cooled account. Never over $except, an account key, because a call with an AccountChoice may not go there; the longest cooldown when no other account is left.
     public function secondsUntilFree(ResolvedModel $model, ?string $except = null): int;
 
+    // False while a provider is not set up or none of its listed accounts has a login. Apart from secondsUntilFree(), because a live call then goes out all the same to say what is missing, while a catch-up can wait for the login.
+    public function hasUsableAccount(Provider $provider): bool;
+
     #[NoDiscard('the answer is only in the result')]
     public function invoke(ResolvedModel $model, TierRequest $request): DeferredResult;
 }
