@@ -104,11 +104,6 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         return array_column(array_map(static fn (Account $account): array => [$account->name, $account], $usable), 1, 0);
     }
 
-    private function codexLoginOf(Account $account, #[SensitiveParameter] string $file): AccountLogin
-    {
-        return new AccountLogin($account, $file, CodexLogin::fromJson($file)->signIn());
-    }
-
     // A refused refresh takes the account out as AccountPlatform does for the same refusal in the app's own process, so the next pick skips it.
     /**
      * @param Closure(): string $handOver
@@ -122,5 +117,10 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
             throw $refused;
         }
+    }
+
+    private function codexLoginOf(Account $account, #[SensitiveParameter] string $file): AccountLogin
+    {
+        return new AccountLogin($account, $file, CodexLogin::fromJson($file)->signIn());
     }
 }

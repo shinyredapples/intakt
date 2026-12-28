@@ -320,6 +320,12 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         return new Filesystem()->readFile($this->folder.'/cli/'.$file);
     }
 
+    // No known shape, so only the comparison can find one, never the secret scan.
+    private function token(string $name): string
+    {
+        return 'dummy codex '.$name.' value '.$this->nonce;
+    }
+
     // Names only the kinds of places that hold the value, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
     private function searchFor(string $name, string $value): string
     {
@@ -333,12 +339,6 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
                 grep -r -q -e '{$pattern}' "\$CODEX_HOME" "\$HOME" . 2> /dev/null && echo 'a file the job can read'
             } > '{$this->folder}/cli/holders-of-{$name}'
             SH;
-    }
-
-    // No known shape, so only the comparison can find one, never the secret scan.
-    private function token(string $name): string
-    {
-        return 'dummy codex '.$name.' value '.$this->nonce;
     }
 
     /**

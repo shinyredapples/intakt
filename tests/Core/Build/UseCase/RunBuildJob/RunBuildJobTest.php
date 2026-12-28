@@ -462,7 +462,8 @@ final class RunBuildJobTest extends TestCase
 
         (void) $this->runBuilds(OutputFiles::of([]), new ResolvedModel(Provider::Codex, 'gpt-6.3-astra'))->run($this->jobHolding($login));
 
-        $signedIn = $this->ran->egress->login ?? null;
+        self::assertInstanceOf(JobSpec::class, $this->ran);
+        $signedIn = $this->ran->egress->login;
         self::assertInstanceOf(EgressLogin::class, $signedIn);
         self::assertSame(['chatgpt.com', 'PLANT-access', 'dummy-account'], [$signedIn->host, $signedIn->token(), $signedIn->chatGptAccount]);
         self::assertNotContains('api.anthropic.com', [...$this->ran->egress->hosts]);
