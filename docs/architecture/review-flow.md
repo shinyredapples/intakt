@@ -1095,7 +1095,9 @@ Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and 
 
 It takes the newest round of the listed head (`ofEverySpelling()`) that was judged or whose withdrawal is final. Final means marked stale, and either recorded as published or given up on (`UnjudgedRounds::endedUnjudged()`: the judging's failure is recorded, or the wait ceiling passed). It queues `PublishVerdict` only when that round is unjudged, its withdrawal is not recorded, it is no replay and its deadline has passed. All of this is checked again under the row lock.
 
-So a newer judgment, or a newer recorded withdrawal, leaves an older lost one alone. A newer round that still runs does not, because it has not changed the status yet. When the verdict before the withdrawal is due in the same pass, it is queued first, so the withdrawal's `failure` is meant to stay.
+So a newer judgment, or a newer recorded withdrawal, leaves an older lost one alone. A newer round that still runs does not, because it has not changed the status yet. Neither does one whose judging failed for good: its `error` is no recorded publication, so the withdrawal's `failure` replaces it.
+
+When the verdict before the withdrawal is due in the same pass, it is queued first, so the withdrawal's `failure` is meant to stay.
 
 A stale round that can still be reviewed or judged is left out, and its deadline is not claimed. `RecoverReviewRound` below shares that deadline and would otherwise find it taken. Such a round's judging queues the withdrawal again; a round that never gets there is taken here once its wait ceiling passed. A round past its ceiling is claimed here first, and goes back to `RecoverReviewRound` once the withdrawal is recorded.
 

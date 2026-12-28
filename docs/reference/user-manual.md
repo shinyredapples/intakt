@@ -2624,7 +2624,7 @@ Intakt asks only when nothing but your approval is missing: CI is green on that 
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
-The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you.
+The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you. A withdrawal GitHub accepts only after that `error` replaces it with `failure`.
 
 A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it. When GitHub refuses that withdrawal and the later review ended without a verdict, Intakt [posts it again](#reviewer-for-loop-mode), so the status stops saying that you will be asked.
 

@@ -539,6 +539,26 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame(['success', ...self::REFUSED, 'success', 'failure'], $this->states());
     }
 
+    // The error is no recorded publication and says nothing about the head, so it must not keep the lost withdrawal from being sent.
+    public function testALostWithdrawalReplacesTheErrorOfAReviewThatFailedAfterItOnce(): void
+    {
+        $this->publish($this->approvedRound());
+        $second = $this->reviewedRound(new VerdictPerRole());
+        $this->failJudgingOf($second);
+        $this->loseTheWithdrawalOf($second);
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+        $before = $this->states();
+
+        $this->passAfterMinutes(5);
+        $retried = $this->github->writes;
+        $this->passManyTimesAfterMinutes(6);
+
+        self::assertSame(['pending', ...self::REFUSED, 'error'], $before);
+        self::assertSame([...$before, 'failure'], $this->states());
+        self::assertSame($retried, $this->github->writes);
+        self::assertSame([HeadStatus::Failure, 1], [$this->fixture->round($second)->publishedStatus(), count($this->ownerAsks())]);
+    }
+
     public function testANewApprovedReviewAfterAWithdrawnOneIsAskedAboutOnce(): void
     {
         $this->withdrawALaterReviewOfADeferredHead();
