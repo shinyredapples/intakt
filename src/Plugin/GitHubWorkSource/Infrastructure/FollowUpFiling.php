@@ -32,7 +32,8 @@ final readonly class FollowUpFiling
      */
     public function numberOf(string $project, FollowUpTask $task): int
     {
-        if ($this->secrets->findsSecretIn(implode("\n", [$task->title, $task->body, $task->unshortened]))) {
+        // Two scans, because the body repeats the lines of the unshortened text and a key header quoted once would find its end in its own copy.
+        if (array_any([$task->title."\n".$task->body, $task->unshortened], $this->secrets->findsSecretIn(...))) {
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 

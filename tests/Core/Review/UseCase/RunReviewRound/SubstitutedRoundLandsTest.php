@@ -585,6 +585,21 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame([[$round, 'changes', 'anthropic.default'], [$round, 'approve', 'anthropic.team']], $this->catchUpRuns());
     }
 
+    // Quoted without a key, because a review of code that handles keys names this header and holds no secret.
+    public function testARejectionThatQuotesOnlyTheHeaderOfAKeyBlockIsFiledByItsFirstRun(): void
+    {
+        $header = sprintf('-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN');
+        $round = $this->landedWithACatchUpOn($this->rejectionQuoting('The redaction misses '.$header.' and leaves the block in the text.'), 'never asked');
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertSame([[$round, 'changes', 'anthropic.default']], $this->catchUpRuns());
+        self::assertCount(1, $this->tracker->filed());
+        self::assertStringContainsString($header, $this->bodyOf($this->tracker->filed()[0]));
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+    }
+
     public function testARetryThatRejectsWithoutTheSecretOfTheFirstRunFilesOneTaskWithItsOwnReview(): void
     {
         $round = $this->landedWithACatchUpOn($this->rejectionQuoting($this->secretTheRedactionMisses()), $this->rejectionQuoting('The second review misses the guard.'));

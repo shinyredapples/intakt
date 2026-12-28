@@ -374,6 +374,18 @@ final class FileBudgetFollowUpTest extends KernelTestCase
         }
     }
 
+    // Quoted without a key, because a review of code that handles keys names this header and holds no secret.
+    public function testAFindingThatQuotesOnlyTheHeaderOfAKeyBlockIsFiled(): void
+    {
+        $header = sprintf('-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN');
+        $task = BudgetFollowUpText::of($this->landing(LandingRig::THIRD), [$this->finding(3, Severity::P1, 'The redaction misses '.$header.' and leaves the whole block in the text that the forge publishes.')]);
+
+        self::assertSame(1, $this->filing()->fileFollowUp('alpha', $task));
+
+        self::assertCount(1, $this->filedFindings());
+        self::assertStringContainsString($header, $this->filedFindings()[0][0]);
+    }
+
     protected function setUp(): void
     {
         $this->rig = new LandingRig(self::getContainer());

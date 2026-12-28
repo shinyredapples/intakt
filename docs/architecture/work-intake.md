@@ -16,7 +16,9 @@ Plan task T47. `Plugin/WorkSource` is the contract. `Plugin/GitHubWorkSource` ho
 - `WorkSource::failedForGood(project, number, reason)` records that a task failed for good, so the tasks that wait on it are held with that reason.
 - `WorkSource::fileFollowUp(project, FollowUpTask)` files one issue without a label per `FollowUpTask::$key` and answers its number. `Infrastructure\FollowUpFiling` files it through `TaskParts::fileOnce()` ([Filing split parts](forge-contract.md#filing-split-parts)).
 
-  Before that it scans the title, the body and `FollowUpTask::$unshortened` (`GitHubForge\Contract\OutgoingTextScan`). The last one is the redacted outside text before it was shortened to fit an issue, because the cut can remove the end of a key block and hide it from the scan (#6147). It is never filed. A hit throws `ReviewTextHoldsSecret` and files nothing.
+  Before that it scans twice (`GitHubForge\Contract\OutgoingTextScan`): the title with the body, then `FollowUpTask::$unshortened`. That is the redacted outside text before it was shortened to fit an issue, because the cut can remove the end of a key block and hide it from the scan (#6147). It is never filed. A hit in either throws `ReviewTextHoldsSecret` and files nothing.
+
+  The scans stay apart because both texts hold the same lines: joined, a key header quoted once would look like a whole key block.
 
   It is no part of a split, so sizing may split it like any task (#6147). Its callers are the [round budget](review-flow.md#the-round-budget)'s follow-up and a rejecting catch-up review ([Review rounds](review-rounds.md)).
 
