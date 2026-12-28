@@ -16,6 +16,13 @@
         <a class="btn secondary" href="{{ path(constant('Intakt\\Core\\Dashboard\\Contract\\DashboardRoutes::LIST_REVIEWS')) }}">Open the review list</a>
     </div>
 </div>
+{# First and without a project, because it holds back the reviews of every project whose reviewers run in a container. #}
+{% if waiting_for_proxy is not null %}
+    {% set headline = 'Reviews in containers wait' %}
+    {% embed 'dashboard/components/banner.html.twig' with {icon: 'broken', broken: true, short: headline, title: headline ~ '.', text: waiting_for_proxy.detail, command: waiting_for_proxy.command} only %}
+        {% block action %}{% if command is not null %}<button class="btn quiet sm" type="button" data-copy="{{ command }}">Copy the command</button>{% endif %}{% endblock %}
+    {% endembed %}
+{% endif %}
 {% for main in failing_mains %}
     {% set headline = 'Main of ' ~ main.project ~ ' does not boot' %}
     {% embed 'dashboard/components/banner.html.twig' with {icon: 'broken', broken: true, project: main.project, short: headline, title: headline ~ '.', text: 'Reviews go ahead without the boot gate until it boots again: ' ~ main.reason} only %}

@@ -15,31 +15,27 @@ use Symfony\Component\Uid\UuidV7;
 
 final readonly class StoredHandOffNotes implements HandOffNotes
 {
-    private const int TRIES = 3;
-
     public function __construct(
         private Connection $connection,
     ) {
     }
 
-    // Tried again, because another run may write its note before the insert and drop it before the next update; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
+    // Replaced once more after a conflict, because another run may write the task's row before the insert, and enough, because no run deletes a row; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
     #[Override]
     public function keep(HandOffNote $note): void
     {
-        for ($try = 1; !$this->replaced($note) && !$this->isHeldByALaterRun($note); ++$try) {
-            try {
-                $this->connection->insert(
-                    HandOffNoteRecord::TABLE,
-                    ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
-                    ['note' => Types::JSON],
-                );
+        if ($this->replaced($note) || $this->isHeldByALaterRun($note)) {
+            return;
+        }
 
-                return;
-            } catch (UniqueConstraintViolationException $conflict) {
-                if (self::TRIES === $try) {
-                    throw $conflict;
-                }
-            }
+        try {
+            $this->connection->insert(
+                HandOffNoteRecord::TABLE,
+                ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
+                ['note' => Types::JSON],
+            );
+        } catch (UniqueConstraintViolationException) {
+            $this->replaced($note);
         }
     }
 
@@ -54,10 +50,11 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         return false === $row ? null : $this->noteIn($project, $task, $row);
     }
 
+    // Emptied and not deleted, because the run number must stay to refuse the note of an older run that stops later.
     #[Override]
     public function drop(string $project, int $task, int $runNumber): void
     {
-        $this->connection->executeStatement(sprintf('DELETE FROM %s WHERE project = ? AND task = ? AND run_number <= ?', HandOffNoteRecord::TABLE), [$project, $task, $runNumber]);
+        $this->keep(new HandOffNote($project, $task, '', new UuidV7(), $runNumber));
     }
 
     private function replaced(HandOffNote $note): bool
@@ -69,12 +66,16 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         );
     }
 
+    // Asked of the row and not of(), because a dropped note is not read but its run still counts.
     private function isHeldByALaterRun(HandOffNote $note): bool
     {
-        return ($this->of($note->project, $note->task)->runNumber ?? -1) > $note->runNumber;
+        return false !== $this->connection->fetchOne(
+            sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND run_number > ?', HandOffNoteRecord::TABLE),
+            [$note->project, $note->task, $note->runNumber],
+        );
     }
 
-    // None for a row of another shape, because a build can start without a note but not from one nobody can read.
+    // None for a dropped note or a row of another shape, because a build can start without a note but not from one nobody can read.
     /**
      * @param array<string, mixed> $row
      */
@@ -83,6 +84,6 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         $text = is_string($row['note'] ?? null) ? json_decode($row['note']) : null;
         $conversation = $row['conversation'] ?? null;
 
-        return is_string($text) && is_string($conversation) && UuidV7::isValid($conversation) && is_numeric($row['run_number']) ? new HandOffNote($project, $task, $text, new UuidV7($conversation), (int) $row['run_number']) : null;
+        return is_string($text) && '' !== $text && is_string($conversation) && UuidV7::isValid($conversation) && is_numeric($row['run_number']) ? new HandOffNote($project, $task, $text, new UuidV7($conversation), (int) $row['run_number']) : null;
     }
 }

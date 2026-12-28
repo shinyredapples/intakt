@@ -13,8 +13,11 @@ use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\Domain\SessionUsage;
+use Intakt\Core\Job\Contract\JobResult;
+use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Untrusted, because the builder wrote both: the hand-back check reads the bundle before anything trusts it.
+#[Exclude]
 final readonly class BuildJobOutcome
 {
     // Fixed words without the account or its reset, because the failure is printed and shown on the task's page.
@@ -44,6 +47,8 @@ final readonly class BuildJobOutcome
         public ?string $pushedHead = null,
         // Why the work of a session stopped at a limit could not go to another account, because the limit alone would not say that its commits were refused.
         public ?string $notHandedOn = null,
+        // The login gateway's word and never the job's, because the job could print a rejection itself.
+        public bool $loginRejected = false,
     ) {
     }
 
@@ -58,6 +63,8 @@ final readonly class BuildJobOutcome
             $this->built() => null,
             // The second also for a next session with a stop cause of its own, because the run still stands where the limit stopped it.
             $this->stoppedAtALimit(), null !== $this->notHandedOn => self::AT_A_LIMIT.(null === $this->notHandedOn ? '' : ', and its work could not be handed on: '.$this->notHandedOn),
+            // The limit first, because only a limit makes a run push before its end, and the last session's verdict alone would hide that work.
+            $this->loginRejected && null !== $this->pushedHead => self::AT_A_LIMIT.' and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: '.$this->verdict->reason(),
             default => $this->verdict->reason(),
         };
     }
@@ -115,6 +122,11 @@ final readonly class BuildJobOutcome
     public function limitedBy(?AccountLimit $limit): self
     {
         return clone($this, ['limit' => $limit]);
+    }
+
+    public function withTheLoginAnswerOf(JobResult $result): self
+    {
+        return clone($this, ['loginRejected' => $result->loginRejected]);
     }
 
     public function observedAs(BuildObservation $observation): self

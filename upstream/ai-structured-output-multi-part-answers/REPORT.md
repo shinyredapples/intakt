@@ -47,3 +47,4 @@ In `StructuredOutput\ResultConverter`, return a `MultiPartResult` that holds a `
 - **Decision:** `filed as` https://github.com/symfony/ai/issues/2945 (2026-11-14), an issue with the text of `ISSUE.md` as posted, approved by the owner.
 - **Status:** filed as issue [symfony/ai#2945](https://github.com/symfony/ai/issues/2945): watch it for a maintainer reply. Once a release fixes it: record that release here, and revisit the workarounds named in "Effect in Intakt". Checked 2026-11-22: #2945 is open, label `Platform`, no replies.
 - **State on 2026-12-07:** issue `symfony/ai#2945` open, no comments (GitHub REST API, #5874).
+- **State on 2026-12-28:** issue `symfony/ai#2945` closed on 2026-12-13 by `symfony/ai#3083`, merged as `066af1127e5d` (read on GitHub, #6200). No release has it yet, and the reproduction was not run against it.

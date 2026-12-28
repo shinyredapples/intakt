@@ -6,6 +6,7 @@ namespace Intakt\Core\Review\UseCase\RunReviewRound;
 
 use Doctrine\DBAL\Exception;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Review\Domain\ReviewerState;
 use Intakt\Core\Review\Domain\RoundReviewer;
 use Intakt\Core\Review\Domain\RoundState;
@@ -35,6 +36,21 @@ final readonly class ReviewerPanels
             array_any($rows, static fn (array $row): bool => RoundReviewer::isEndOfReplacedHead($row['state'], $row['failure'])),
             array_all($rows, static fn (array $row): bool => $row['state']->isFinished()),
         );
+    }
+
+    // Null for a finished reviewer, whose delivery starts no attempt. With the stored tier, because the review runs on it also after the project's panel changed. As columns, because the caller has not taken the reviewer yet and a loaded round would bring its whole diff.
+    /**
+     * @return array{project: string, tier: Tier}|null
+     */
+    public function unfinishedReviewer(string $reviewerId): ?array
+    {
+        /** @var list<array{project: string, tier: Tier, state: ReviewerState}> $rows */
+        $rows = $this->entities->createQuery(sprintf('SELECT round.subject.project AS project, reviewer.tier AS tier, reviewer.state AS state FROM %s reviewer JOIN reviewer.round round WHERE reviewer.id = :reviewer', RoundReviewer::class))
+            ->setParameter('reviewer', $reviewerId, UuidType::NAME)
+            ->getArrayResult();
+        $reviewer = array_first($rows);
+
+        return null === $reviewer || $reviewer['state']->isFinished() ? null : ['project' => $reviewer['project'], 'tier' => $reviewer['tier']];
     }
 
     // Loaded fresh, because another worker may have moved them since; the round itself stays an unloaded proxy, because it would bring its whole diff.

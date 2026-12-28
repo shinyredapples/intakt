@@ -1,4 +1,4 @@
-Draft, not posted. The text of the pull request for the commit of `fix.patch`.
+Posted as `symfony/ai#3303` on 2026-12-28. The commit of `fix.patch` and the text of the pull request.
 
 Commit:
 
@@ -23,26 +23,25 @@ event.
 | New feature?  | no
 | Docs?         | no
 | Issues        | -
+| Use case      | Running Claude Code calls unattended. For 49 minutes every call failed and the log only said `Claude Code CLI process failed: "success"`, so a lost login, a limit and an outage looked the same.
+| AI-assisted   | Claude Code with Claude Opus 5.6
 | License       | MIT
 
-When the Claude Code CLI fails without an answer, it exits with 1 and its final `result` event says why only in the `result` text. Without a login, Claude Code 2.1.337 writes (cut to the fields that matter):
+When the Claude Code CLI fails without an answer, it exits with 1, and its final `result` event gives the reason only in the `result` text. Without a login, the event looks like this (cut to the fields that matter):
 
 ```json
 {"type":"result","subtype":"success","is_error":true,"result":"Not logged in · Please run /login"}
 ```
 
-`RawProcessResult` reads `errors`, which this event does not have, and then falls back to `subtype`, so the exception says:
+`RawProcessResult` reads `errors`, which this event does not have, and then falls back to `subtype`:
 
 ```
-Claude Code CLI process failed: "success"
+before: Claude Code CLI process failed: "success"
+after:  Claude Code CLI process failed: "Not logged in · Please run /login"
 ```
 
-With this change it says `Claude Code CLI process failed: "Not logged in · Please run /login"`, for `getData()` and `getDataStream()`. `errors` still comes first, and an event without `is_error: true` or without a result text still falls back to `subtype`, so the messages of the existing tests stay as they are.
+This applies to plain and streamed calls. `errors` still comes first. An event without `is_error: true` or without a result text still falls back to `subtype`.
 
-Test, in `RawProcessResultTest`:
+The new test fails without the change. I also triggered the failure with the real CLI (2.1.358) and an empty `HOME`, plain and streamed, with the output above.
 
-- `testGetDataFailureReportsResultTextOfAnErrorWithSubtypeSuccess`: the event above with exit code 1 gives the result text as the reason. It fails without the change.
-
-To see it with the CLI, run `claude -p hi --output-format stream-json --verbose` with an empty `HOME` and no token in the environment.
-
-Out of scope: the Codex bridge loses the reason of a failed turn in another way (#3042, #3045).
+I ran the four `examples/claude-code` scripts against the real CLI. `chat`, `stream` and `toolcall-stream` pass. `token-metadata` stops with `Reached maximum number of turns (1)`, on `main` as well.

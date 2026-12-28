@@ -20,6 +20,7 @@ use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\MainConflicts;
 use Intakt\Core\Git\Contract\Paths;
 use Intakt\Core\Git\Contract\PushedBranch;
+use Intakt\Core\Git\Contract\PushedHeadClaim;
 use Intakt\Core\Git\Contract\RefusedPush;
 use Intakt\Core\Git\Contract\UnsignedCommitRefused;
 use Intakt\Core\Git\Domain\CommitObject;
@@ -91,6 +92,25 @@ final class PushStepTest extends TestCase
         self::assertSame($outcome->head, $this->scenario->remoteTip($this->forge));
         self::assertNotNull($this->scenario->remoteTip($this->forge));
         self::assertSame(['G', 'G'], array_map(static fn (string $line): string => explode(' ', $line)[0], explode("\n", $this->scenario->signatureMarks($this->forge))));
+    }
+
+    public function testTheHeadAReworksFinishedBuildPushesIsClaimedForItsRun(): void
+    {
+        $claim = new class implements PushedHeadClaim {
+            /** @var list<string> */
+            public array $claimed = [];
+
+            public function claim(string $head): void
+            {
+                $this->claimed[] = $head;
+            }
+        };
+        $request = new BuildTaskRequest('widgets', 7, $this->forge, PushScenario::BRANCH, $this->scenario->repository->path, 'intakt-job:test', headClaim: $claim);
+
+        $outcome = $this->stepOf($this->scenario->push())->outcomeOf($request, new AcceptedChange($this->accepted(), $this->text()));
+
+        self::assertInstanceOf(PushedBranch::class, $outcome);
+        self::assertSame([$outcome->head], $claim->claimed);
     }
 
     public function testThePushOpensNoPullRequest(): void

@@ -8,6 +8,7 @@ use DateTimeImmutable;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Git\Contract\BranchHead;
 use Intakt\Core\Git\Contract\ObjectIdMalformed;
+use Intakt\Core\Git\Contract\PushedHeadClaim;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 #[Exclude]
@@ -30,6 +31,8 @@ final readonly class BuildTaskRequest
         public ?string $mustContain = null,
         // Only for the push of a session a limit stopped, because its commits must reach the branch also when main conflicts with them.
         public bool $unfinished = false,
+        // Only in a rework, so no second rework starts on a head this run pushes while it goes on.
+        public ?PushedHeadClaim $headClaim = null,
     ) {
     }
 

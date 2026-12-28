@@ -767,7 +767,7 @@ NODE_PATH="$(npm root --global)" bin/journey-check http://localhost:7781
 
 ## Notices on your phone
 
-Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times. Set three variables (in `.env.local` for the container):
+Intakt pushes a notice to your phone through Home Assistant when only you can act. Today that is a task handed over to you, a stalled blocker, a filed advisory blocker ([The blocker label](#the-blocker-label)) or a [catch-up review](#substitutes) that failed three times or whose task could not be filed for an hour. Set three variables (in `.env.local` for the container):
 
 - `HOME_ASSISTANT_URL`: the address of Home Assistant, `http` or `https`, for example `http://localhost:8123`.
 - `HOME_ASSISTANT_TOKEN`: a long-lived access token from your Home Assistant profile.
@@ -1911,9 +1911,19 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Filing a task from a rejection and showing a catch-up on the dashboard are planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Showing a catch-up on the dashboard is planned.
 
-An approval closes the catch-up, and its follow-ups stay in that event. A review that ends `blocked` or without a verdict is tried once more, on another account of the same provider; the event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
+When the review asks for changes, or approves but still lists a P1, Intakt files one task in the repository the change landed in. It names the merged pull request and holds the whole review, marked as outside text. It has no label, so nothing is built from it until a person with write access adds one. The ledger gets a `catch_up_task_settled` event with the issue's number.
+
+When GitHub cannot take the task, or the project's `github` key names another repository by then, the worker's log gives the reason and Intakt tries again every minute for the first hour after the review, then once an hour. The review does not run again for it. Restart the workers after you change the key back.
+
+Each failed try after the first hour is a `catch_up_task_unfiled` event with the reason. With Home Assistant set up, the first one also sends you one [notice on your phone](#notices-on-your-phone) that names the merged pull request and the reason, for example a missing permission. Once you fixed it, Intakt files the task within about an hour and sends no second notice.
+
+If GitHub never said whether it stored the task and Intakt finds none, it files no second one. You get the same notice after an hour, and the warning in the log repeats once an hour. Look for the task in the repository then; the findings are in the `catch_up_ended` event.
+
+Intakt removes credentials it recognizes and then scans the text for secrets. A very long review is shortened to fit one issue, and the scan reads the parts left out too. When the scan still finds a secret, nothing is filed. The `catch_up_task_settled` event then holds the `refusal` instead of a number, and the run counts as failed.
+
+An approval closes the catch-up, and its follow-ups stay in the `catch_up_ended` event. A failed run, one that ends `blocked`, without a verdict or with such a refusal, is tried once more, on another account of the same provider; that event's `account` names the one it used. The retry waits until such an account is free, so with a single account it waits until you add another.
 
 While no Codex account has a login file Intakt can read, a catch-up review on Codex waits too. It starts once you copy a login in, and the wait uses up no try.
 
@@ -2171,6 +2181,10 @@ Once a round is judged, or its verdict step has failed for good (after the worke
   Retrying stops when the verdict is recorded as published, or when the pull request is listed at another head or is no longer open; a retry already queued for the old head then writes nothing. It never starts in a replay project, and in `live` mode only for a pull request [handed to Intakt](#pull-requests-handed-to-intakt). A round judged by an earlier release has no stored time and is retried on the next pass.
 
   A round that a restart stranded before it was judged is taken up the same way, on the same pauses: a reviewer whose message was lost is asked again, a round whose reviewers are all in is completed, and a lost judging is queued again. A judging that failed for good, or one still waiting in the queue, is not queued again, and a round of an older head, or an older round of the same head, is left alone.
+
+  The withdrawal of a round that ended without a verdict (its judging failed for good, or it ran out of time) is posted again too, on the same pauses, when GitHub refused it. So an earlier approval's `pending` does not go on saying that you will be asked. It stops once the withdrawal is recorded, a later round of the head is judged, or a new head is listed.
+
+  The withdrawal of a round that can still get a verdict is not posted again before that: the round then publishes its withdrawal instead of its verdict.
 
   A reviewer is not asked again while its message still waits in the queue (for example behind a paused or full review start), while a worker holds it, or while it waits for the network.
 
@@ -2624,11 +2638,13 @@ Intakt asks only when nothing but your approval is missing: CI is green on that 
 
 A later review of the head that failed for good, or ran out of time, no longer counts as running. When it fails after you were asked, the status goes on saying that the head waits for you.
 
-The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you.
+The status is `error` with "Intakt could not review this head." instead when a reviewer of the failed review asked for changes, or when the head's latest approval, or a review after it, was withdrawn. That also counts while GitHub has not accepted the withdrawal yet; the label and the card then still say that the head waits for you. A withdrawal GitHub accepts only after that `error` replaces it with `failure`.
 
-A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it.
+A later review that was withdrawn, for example because the head did not start, ends the wait: Intakt asks you only after a new review of the head approves it. When GitHub refuses that withdrawal and the later review ended without a verdict, Intakt [posts it again](#reviewer-for-loop-mode), so the status stops saying that you will be asked.
 
-Every reviewer must approve too. When the project's quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
+The project's quorum must be met, and no reviewer may ask for changes. When the quorum approves but one reviewer asks for changes, also in a later review that failed or ran out of time, you are not asked, and the status says "Intakt approves this head, but a reviewer asks for changes, so the owner is not asked about it." Push a fix, or approve the head yourself.
+
+A reviewer that gave no verdict, for example because its AI vendor rejected your key, approves nothing. When the quorum is met without it, you are asked and the head waits for you, however long that takes. When it is not met and no reviewer asks for changes, you are not asked, and the status is `error` with "Intakt could not review this head."
 
 When a review approves the head on a split vote, possible from the second reviewed head on (see [Reading a verdict](#reading-a-verdict)), the reviewer that asked for changes counts as approving, so it does not hold the request and you are asked, even while its P2 findings are still open.
 
@@ -2672,7 +2688,11 @@ Before its own command, every job checks that what it was told it can do works: 
 
 The proxy comes from its own image, which belongs to the release. Intakt builds it on the machine that runs Docker when the first job needs it, and again after an update that changes it ([how](../architecture/job-containers.md#the-proxy-image)). That job starts a few minutes later. You build nothing.
 
-The build downloads from Docker Hub and Debian's mirrors. When it fails, the job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
+The build downloads from Docker Hub and Debian's mirrors. When it fails, a build or check job fails with the reason and the exact `docker build` command to run by hand, and the next job tries again.
+
+Reviews that run in a container wait instead. While the image is missing, no round with such a reviewer starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and such a queued reviewer is asked again after a minute. A round whose reviewers all run without a container starts as usual. A background worker builds the image meanwhile. Start a refused review again yourself.
+
+The board then shows **Reviews in containers wait** with the same command and a button that copies it. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed. The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command.
 
 Every image is named `intakt-egress-proxy:<digest>`. Images of earlier releases, and one you built by hand before as `intakt-egress-proxy`, stay on the engine unused; remove them with `docker rmi`.
 
@@ -3025,7 +3045,7 @@ When no usage reading of an account has arrived for 3 hours, Intakt writes one w
 
 Intakt also records the outage as a notice, and the dashboard's Waiting on you page lists it until a newer reading of the account arrives (see [The dashboard](#the-dashboard)). Intakt keeps the time of that reading as the end of the outage, so the outage stays off the page even if the reading is removed later.
 
-The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers and given-up catch-up reviews are ([Notices on your phone](#notices-on-your-phone)).
+The reading and the end are saved together: if saving the end fails, the reading is not kept either, the outage stays on the page, and the next reading ends it. Only an outage that ended before Intakt kept these ends can show up again when its reading is removed. These outage notices are not sent to your phone yet; only hand-overs, stalled blockers, filed advisory blockers, given-up catch-up reviews and unfiled catch-up tasks are ([Notices on your phone](#notices-on-your-phone)).
 
 Only you place a pause or a drain, with `intakt:pause` or `intakt:drain` (below).
 
@@ -4007,13 +4027,17 @@ A question that breaks the question rule fails the step. So does one that holds 
 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
-<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. `intakt:team` shows the hand-off.
+<a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
 
-The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost.
+The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
 
 With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
+
+After a rejected login Intakt tries no other account in that run, also when the account had just taken over from one at its limit.
+
+If the build then fails and the run had already pushed commits, the failure says so: `the build stopped at a usage limit of the account it ran on and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch`. The commits stay on the branch, and the next run goes on from them.
 
 A build can send Claude several requests at once, and the answers can arrive out of order. A reached limit or a rejected login counts until Claude answers a request that the build sent after it. A late answer to an earlier request does not clear it.
 
@@ -4129,7 +4153,7 @@ The review lane's queue hands a change at its review cycle limit to the Maintain
 
 It prints `rework accepted: run <n> of 3`, or `rework accepted: a merge of main ...` for a head held by a blocker that has merged, then the input line and the steps below, or `rework refused (<reason>): ...` with the reason `not_open`, `not_opened_by_intakt`, `past_split_tier`, `nothing_to_rework`, `review_budget_reached`, `held`, `run_limit_reached` or `already_running`, and exits with 1 for a refusal.
 
-`already_running` means an accepted rework of the same head is still going, so no second build starts. The refusal counts no run and hands nothing over, also during the third run. Ask again once that run ended.
+`already_running` means an accepted rework of the same head, or one that pushed this head, is still going, so no second build starts. A rework can push a new head before it ends, when an account reaches its limit. The refusal counts no run and hands nothing over, also during the third run. Ask again once that run ended.
 
 A run whose process was killed no longer blocks its head, so the next request is checked at once like any other. The killed run still counts toward the run limit, unless it was the merge of main after a blocker, which counts as no run. After a killed third run, a request that would start a fourth gets `run_limit_reached`, and the task goes to a person.
 

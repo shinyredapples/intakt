@@ -20,6 +20,8 @@ use UnexpectedValueException;
 final readonly class EgressProxyImage
 {
     private const float POLL_SECONDS = 1.0;
+    // Short, because the board asks on every load and an engine that hangs must not hang the page.
+    private const float LOOK_SECONDS = 3.0;
 
     public function __construct(
         private DockerEngine $engine,
@@ -35,7 +37,7 @@ final readonly class EgressProxyImage
     public function ready(): string
     {
         $sources = EgressProxySources::in($this->directory);
-        $image = $this->name.':'.$sources->digest();
+        $image = $this->nameOf($sources);
 
         try {
             if (!$this->engine->hasImage($image)) {
@@ -46,6 +48,19 @@ final readonly class EgressProxyImage
         }
 
         return $image;
+    }
+
+    // Only looks, for a caller that must neither build nor wait; the image's name when the engine lacks it, null when it is there.
+    public function missing(): ?string
+    {
+        $image = $this->nameOf(EgressProxySources::in($this->directory));
+
+        return $this->engine->hasImage($image, self::LOOK_SECONDS) ? null : $image;
+    }
+
+    private function nameOf(EgressProxySources $sources): string
+    {
+        return $this->name.':'.$sources->digest();
     }
 
     // One build at a time, because the first jobs after an update start together; tried again in pauses instead of a blocking wait, because a worker's keepalive signal would break that off. The wait ends with the other build, or with its process.

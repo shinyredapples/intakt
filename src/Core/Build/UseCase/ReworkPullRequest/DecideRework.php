@@ -19,7 +19,6 @@ use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\OpenChange;
 use Intakt\Plugin\Forge\Contract\OpenChanges;
 use Symfony\Component\Lock\LockFactory;
-use Symfony\Component\Lock\LockInterface;
 use Throwable;
 
 // Decides and records only, because the command builds and hands over around it: nothing here merges, reviews, labels or schedules (#4394, D5).
@@ -201,7 +200,7 @@ final readonly class DecideRework
         }
     }
 
-    // Before every other answer, because a refusal at a limit would hand the task over while its last run still builds; only an accepted run keeps the lock.
+    // Before every other answer, because a refusal at a limit would hand the task over while its last run still builds; only an accepted run keeps its locks.
     /**
      * @param Closure(): ReworkDecision $decision
      *
@@ -213,7 +212,7 @@ final readonly class DecideRework
     {
         $run = $this->running->start($request, $change);
 
-        if (!$run instanceof LockInterface) {
+        if (!$run instanceof ReworkHeadLocks) {
             return $this->refuse($request, $change, ReworkRefusal::AlreadyRunning);
         }
 
@@ -223,7 +222,7 @@ final readonly class DecideRework
             $decided = $this->unlessStopped($request, $change, $decision);
             $accepted = !$decided->refusal instanceof ReworkRefusal;
 
-            return $accepted ? $decided->holdingItsHead($run) : $decided;
+            return $accepted ? $decided->holdingItsHeads($run) : $decided;
         } finally {
             if (!$accepted) {
                 $run->release();

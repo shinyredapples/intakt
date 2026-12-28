@@ -1,0 +1,2 @@
+## Symfony components
+| HttpKernel `Log\Logger` behind a build's failure boundaries | the `logger` service, Symfony's own logger without Monolog, reports a cooldown, a hand-off note or an account hand-off that a build could not store; when the logger throws too, the report goes to PHP's error log and the build goes on | in progress | #4169, #6193 (part 2 of #6191), `src/Core/Build/UseCase/RunBuildJob/BuildErrorLog.php`, `src/Core/Build/UseCase/BuildTask/NextBuildAccount.php`, `config/services.yaml` |

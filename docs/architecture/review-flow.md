@@ -10,6 +10,7 @@ Worth knowing:
 
 - A round is refused before it opens when a tier it needs is not mapped.
 - While the network is offline, the start gate refuses a new round with the cause `offline`, and a queued reviewer waits in the queue instead of starting; a reviewer already running goes on ([Network outages](network-outages.md#starts-wait-while-offline)).
+- While the engine lacks this release's egress proxy image, a round with a reviewer that would run in a container is refused before it opens, and such a queued reviewer waits ([The proxy image](job-containers.md#the-proxy-image)).
 - A finding that quotes code is dropped before the verdict step when none of its quoted code fragments is in the change (the quote check). A finding without a checkable quote, or with at least one quote that is in the change, is kept, and so is a moved claim ([A repeated claim on a new head](#a-repeated-claim-on-a-new-head)).
 - A finding whose `search_target` is set (kind `name`, `file` or `test`) skips the quote check, because its quote is the target it says is absent; the declaration check runs on it instead ([Declaration check](#declaration-check)). A moved claim skips both.
 - `Domain\ReviewersAgree` tells when the Code reviewers' verdict step needs no model call: the same decision, P1 and P2 findings, each passing the quote check. Findings are the same when severity, file and text match; case counts; white space collapses only before the first backtick and after the last. A text with a fence or an indented line is compared exactly. A P3, follow-up, failed review, empty round or changes without findings prevents it.
@@ -243,9 +244,9 @@ That is the round that sent the head to landing (#6157), so a round that judges 
 
 The handler reads the latest decided round of the reviewed head when the landing names no round (a person handed the head over, or the release before queued it or [started its attempt again](merge.md#the-tables) after a rollback), or names a round of another head.
 
-The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
+The task lists every finding on the act list and every deferred one, by severity, each redacted on one line inside an `<!-- external -->` block. Lines that together pass 60,000 characters are each shortened to an equal share. The secret scan also reads them before that cut, and a hit files nothing (#6147). The key is the project, the pull request and the reviewed head, so a repeated delivery finds the first task.
 
-The task goes only to the repository whose pull request landed (#6158). On every delivery, before any forge call, the handler compares `ConfiguredRepositories::nameOf()` with the pull request's `ChangeAddress::repository()`, case aside. When the project names another repository by then, or none, it files nothing and fails with `Project "alpha" names acme/gadget now, not the repository <pull request> landed in.` A repository renamed since the landing counts as another one.
+The task goes only to the repository whose pull request landed (#6158). On every delivery, before any forge call, `LandedRepository` compares `ConfiguredRepositories::nameOf()` with the pull request's `ChangeAddress::repository()`, case aside. When the project names another repository by then, or none, the handler files nothing and fails with `Project "alpha" names acme/gadget now, not the repository <pull request> landed in.` A repository renamed since the landing counts as another one.
 
 A rate limit brings the filing back at the reset. Any other failed call and a repository that does not match bring it back every minute for an hour after the landing, with the reason in the worker's log; then the message reaches the failure transport with that reason. Tests: `FileBudgetFollowUpTest`.
 
@@ -939,6 +940,8 @@ It asks `handedOver()` first without locks, then under the round's and the chang
 
 `EscalateRecurringP1Handler` runs that start, together with the round's and the change's locks and their transaction, inside `Budget\Contract\DeployReviewAdmission::startWhileOpen()`, so the round-start lock is given back only after the re-review has committed. While a deploy that found the install idle holds rounds back, or the round-start lock is busy, it starts nothing and throws `ReReviewHeldBack`, a recoverable failure, so the escalation comes back later and starts the re-review once the drain is lifted ([Lanes](lanes.md#a-deploy-closes-review-admission-at-its-final-idle-check)).
 
+When the re-review's own panel needs the release's proxy image and the engine lacks it, the round's start refuses. `ReReviewHeldBack` then holds the re-review back the same way ([The proxy image](job-containers.md#the-proxy-image)).
+
 It starts nothing for a round without a source or a readable head, and nothing when the start is refused as `RoundNotNext` (another rejection or a newer head started it).
 It also starts nothing when an earlier round of the change on the same head already had a rejection this handler settled, because that rejection started the head's re-review. An `escalation_reviewed` rejection recorded before re-reviews existed started none, but it still counts and uses up the head's re-review.
 
@@ -1091,6 +1094,20 @@ The same file builds the application's Doctrine transport (`doctrine://default`)
 
 Also `WatchPullRequestsHandlerTest` (every open pull request on every pass) and `tests/Application/ReviewRoundPublicationRetryMigrationTest.php`.
 
+**Retrying a lost withdrawal** (issue #6176, part 1 of #6173). A round that ended without a judgment is never the newest judged round, so `RecoverVerdictPublication` looks for its withdrawal apart, after the verdict. A withdrawal the forge refused on every delivery is retried on the same schedule, by the same claim. Without it, a `pending` status of an earlier approval would go on saying that the owner will be asked.
+
+It takes the newest round of the listed head (`ofEverySpelling()`) that was judged or whose withdrawal is final. Final means marked stale, and either recorded as published or given up on (`UnjudgedRounds::endedUnjudged()`: the judging's failure is recorded, or the wait ceiling passed). It queues `PublishVerdict` only when that round is unjudged, its withdrawal is not recorded, it is no replay and its deadline has passed.
+
+All of this is checked again under the row lock, also that the round is still the newest such round of the head. When a newer one was judged or withdrawn for good between the read and the claim, the older round's deadline is not claimed and nothing is queued for it.
+
+So a newer judgment, or a newer recorded withdrawal, leaves an older lost one alone. A newer round that still runs does not, because it has not changed the status yet. Neither does one whose judging failed for good: its `error` is no recorded publication, so the withdrawal's `failure` replaces it.
+
+When the verdict before the withdrawal is due in the same pass, it is queued first, so the withdrawal's `failure` is meant to stay.
+
+A stale round that can still be reviewed or judged is left out, and its deadline is not claimed. `RecoverReviewRound` below shares that deadline and would otherwise find it taken. Such a round's judging queues the withdrawal again; a round that never gets there is taken here once its wait ceiling passed. A round past its ceiling is claimed here first, and goes back to `RecoverReviewRound` once the withdrawal is recorded.
+
+Tests: `RecoverVerdictPublicationTest` (two passes and an earlier one, live mode, a round one second before its ceiling, a round not withdrawn, a replay, a newer judgment, a newer recorded withdrawal, a newer running round, another head, and, forced between the read and the claim, its withdrawal recorded, a newer round judged, withdrawn or only started) and `FinalAskTest` ([Handed to Intakt](handed-to-intakt.md#intakts-review-counts)).
+
 **Recovering a round stranded before judgment** (issue #5352, part 2 of #5193). `ReviewRounds::open()` arms the same deadline (`armPublicationRetry()`) when the round opens, and the judging arms it again, so one deadline and one counter serve a round until its verdict is published. Every watcher pass also calls `Review/Contract/ReviewRoundRecovery::recoverFor()` for each open change (`StatusMirrors`, a failure of its own).
 
 `RecoverReviewRound` acts only in `reviewer-for-loop` mode. It takes the newest round of the listed head (`ofEverySpelling()`), skips a replay and a judged round (the publication recovery's), and when the deadline has passed claims it under the round's row lock and its change's lock (`withLockedRoundAndChange()`, a judging's order), checks again that it is due and still the newest round of the head, and queues in the same transaction.
@@ -1185,6 +1202,8 @@ An approval of a head that needs the owner also gives way to a later round marke
 
 A later decided round of another head does not drop it, so in the order A, B, A the returning A's withdrawal still replaces A's old `success`. The watcher's `SettleHead` sends `MarkVerdictsStale` for the round already started on a head that `BootGate` refuses (the head fails to boot while main boots), on every refusal; `BootGate` boots, and so refuses, only a head whose pull request author is trusted ([Boot step](boot-step.md#in-the-watcher)).
 
+When the forge refuses the withdrawal of a round that ended without a judgment on every delivery, the watcher's pass queues it again ([A verdict step that failed for good](#a-verdict-step-that-failed-for-good), Retrying a lost withdrawal).
+
 Tests: `tests/Core/Review/UseCase/MarkVerdictsStale/MarkVerdictsStaleTest.php` and `tests/Core/Review/UseCase/PublishVerdict/PublishVerdictTest.php` (`persistence` group; a stale round of a replay project keeps the replay `error`, the A, B, A order, a later round of the same head, and the forced order where a later round of the same head is decided, marked stale and withdrawn while the first approval is on the way).
 
 The refusal itself happens in the watcher, before a round of the head opens, or when a head with a round is listed again: the installed `HeadGate` is `BootGate`, so a trusted author's green head that fails to boot while main boots goes back as `head_red` with `cause` `boot_failed` and no round is queued ([Boot step](boot-step.md#in-the-watcher)).
@@ -1253,7 +1272,7 @@ Tests: `StartReviewAtHeadHandlerTest`, which also covers `ClosedPullRequestStop`
 
 `GitHubForgeVerdictDeliveriesTest` (a merged or closed pull request gets no write and is logged, also one merged while its comments are read; an unknown state fails as a write; for an answer that needs the current head, a moved head gets no write and a missing or malformed head fails as a write) and `EscalateRecurringP1Test`.
 
-`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again.
+`RoundStartsTest`: a merged pull request queues no start and logs why; the open read happens outside the transaction, and the start is not asked to read again; a head waits unread while the proxy image that every panel needs is missing, and starts once it is there; a round refused for its own panel stores nothing, and the image's build is queued after the rollback.
 
 **An empty diff.** `LocalChangeReview::startAt()` reads the change at the pinned head. When `ChangeAddress::pullRequestNumber()` names a pull request and the trimmed patch is empty, it throws the reportable `Forge\Contract\ForgeReadFailed` before `panelFor()` and `keepSnapshotOf()`, so no snapshot or round is stored. The watcher records `head_failed` and backs the head off. A binary or mode-only change is not empty; a local branch keeps its path. Test: `WatchTickOverRecordedGitHubTest::testAnOpenPullRequestWithAnEmptyDiffRecordsAnInputErrorWithoutAReviewFinding`.
 
