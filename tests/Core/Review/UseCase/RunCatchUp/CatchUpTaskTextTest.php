@@ -49,6 +49,7 @@ final class CatchUpTaskTextTest extends TestCase
             false,
             'The task asks for it.',
             new Evidence('tests/CartProbe.php', "1 failure\nexpected 9"),
+            regression: true,
             gate_gap: true,
             title: 'A cart loses its discount',
             kind: FindingKind::Logic,
@@ -69,6 +70,7 @@ final class CatchUpTaskTextTest extends TestCase
               - Requirement: The task asks for it.
               - Searched for: test testDiscount
               - Fixable by: developer
+              - Regression: yes
               - Gap in a gate that passed: yes
               - Probe: tests/CartProbe.php
               - Probe output: 1 failure expected 9
@@ -77,6 +79,16 @@ final class CatchUpTaskTextTest extends TestCase
 
             This is the only task filed for this review. It carries no label, so nothing is built from it until a person with write access labels it.
             BODY, $this->taskOf([$finding], 'Name the constant.')->body);
+    }
+
+    public function testAFindingThatIsNoRegressionGetsNoRegressionLine(): void
+    {
+        $finding = new Finding('A', Severity::P1, 'src/Cart.php', 12, null, 'The discount is lost.', FixableBy::Developer, false, 'The task asks for it.', null);
+
+        $body = $this->taskOf([$finding], 'One.')->body;
+
+        self::assertStringContainsString("  - Fixable by: developer\n", $body);
+        self::assertStringNotContainsString('Regression', $body);
     }
 
     public function testSearchesForANameAFileAndATestSpelledTheSameAreToldApart(): void
