@@ -734,6 +734,15 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         return [$first, $second, $pushed];
     }
 
+    private function rework(string $clone): CommandTester
+    {
+        $kernel = self::$kernel ?? self::bootKernel();
+        $tester = new CommandTester(new Application($kernel)->find('intakt:build:rework'));
+        $tester->execute(['project' => 'acme', 'number' => '10', '--remote' => $this->remote->path, '--directory' => $this->folder.'/'.$clone, '--image' => 'intakt-job-acme:1']);
+
+        return $tester;
+    }
+
     /**
      * @param Closure(): void $first
      */
@@ -756,15 +765,6 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
                 return $this->jobs->run($spec, $watcher);
             }
         };
-    }
-
-    private function rework(string $clone): CommandTester
-    {
-        $kernel = self::$kernel ?? self::bootKernel();
-        $tester = new CommandTester(new Application($kernel)->find('intakt:build:rework'));
-        $tester->execute(['project' => 'acme', 'number' => '10', '--remote' => $this->remote->path, '--directory' => $this->folder.'/'.$clone, '--image' => 'intakt-job-acme:1']);
-
-        return $tester;
     }
 
     private function given(string $file): string

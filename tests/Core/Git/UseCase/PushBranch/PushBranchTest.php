@@ -178,27 +178,16 @@ final class PushBranchTest extends TestCase
 
     public function testTheSignedHeadIsClaimedBeforeTheRemoteHoldsIt(): void
     {
-        $claim = new class($this->scenario->remoteTip(...)) implements PushedHeadClaim {
-            /** @var list<array{string, ?string}> */
-            public array $claimed = [];
-
-            /**
-             * @param Closure(): ?string $remoteTip
-             */
-            public function __construct(private readonly Closure $remoteTip)
-            {
-            }
-
-            public function claim(string $head): void
-            {
-                $this->claimed[] = [$head, ($this->remoteTip)()];
-            }
-        };
+        $claimed = [];
+        $claim = self::createStub(PushedHeadClaim::class);
+        $claim->method('claim')->willReturnCallback(function (string $head) use (&$claimed): void {
+            $claimed[] = [$head, $this->scenario->remoteTip()];
+        });
 
         $pushed = $this->scenario->push()->push($this->claimedBy($claim));
 
         self::assertInstanceOf(PushedBranch::class, $pushed);
-        self::assertSame([[$pushed->head, null]], $claim->claimed);
+        self::assertSame([[$pushed->head, null]], $claimed);
     }
 
     public function testAHeadWhoseClaimFailsIsNeitherRecordedNorPushed(): void
@@ -206,12 +195,9 @@ final class PushBranchTest extends TestCase
         $claim = self::createStub(PushedHeadClaim::class);
         $claim->method('claim')->willThrowException(BranchNotPushed::because('the head is taken'));
 
-        try {
+        $this->assertRefused(function () use ($claim): void {
             (void) $this->scenario->push()->push($this->claimedBy($claim));
-            self::fail('A head that cannot be claimed must not be pushed.');
-        } catch (BranchNotPushed $refused) {
-            self::assertStringContainsString('the head is taken', $refused->getMessage());
-        }
+        });
 
         self::assertNull($this->scenario->remoteTip());
         self::assertSame([], $this->scenario->ledger->kinds());

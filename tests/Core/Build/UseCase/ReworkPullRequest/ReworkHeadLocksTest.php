@@ -57,8 +57,7 @@ final class ReworkHeadLocksTest extends TestCase
     {
         $store = self::createStub(PersistingStoreInterface::class);
         $store->method('save')->willThrowException(new LockStorageException('the disk is full'));
-        $this->expectException(BranchNotPushed::class);
-        $this->expectExceptionMessage('The branch was not pushed: the run lock of the new head failed: ');
+        $this->expectExceptionObject(BranchNotPushed::because('the run lock of the new head failed: Failed to acquire the "rework-subject-head" lock.'));
 
         new ReworkHeadLocks(new LockFactory($store), 'rework-subject')->claim('head');
     }
