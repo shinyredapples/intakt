@@ -71,9 +71,11 @@ A later review that was withdrawn ends the wait, and Intakt asks only after a ne
 
 The earlier approval then writes no request, status or review comment, and is not looked at again (`ReviewRounds::lookNoMore()`). Its own withdrawal is still written once it is marked stale itself. A head that needs no owner is published as before.
 
+So only the later round's withdrawal corrects the `pending` status. When the forge refused it and that round ended unjudged, the watcher's pass queues it again ([Review flow](review-flow.md#a-verdict-step-that-failed-for-good), Retrying a lost withdrawal).
+
 A later round that ended unjudged can also fail after the request. Its `error`, `Intakt could not review this head.`, is then not written, because it would replace the waiting status for good (`OwnerAsks::outlastFailureOf()`, read under the change's publication lock). Only the label is reconciled. With a reviewer that asked for changes the `error` is written, and so is the withdrawal of a round marked stale.
 
-This holds only while the wait stands (`LaterRounds::leavesTheWaitStanding()`). The newest published round of the head is `pending` and not marked stale (`HeadVerdict::stillWaitsForTheOwner()`), and no round of the head after it is marked stale, whether or not its withdrawal is published. So a withdrawal GitHub refuses does not hide the `error` of the next failed review. A mark from before a newer published approval does not count.
+This holds only while the wait stands (`LaterRounds::leavesTheWaitStanding()`). The newest published round of the head is `pending` and not marked stale (`HeadVerdict::stillWaitsForTheOwner()`), and no round of the head after it is marked stale, whether or not its withdrawal is published. So a withdrawal GitHub refuses does not hide the `error` of the next failed review; once sent again, its `failure` replaces that `error`. A mark from before a newer published approval does not count.
 
 The `owner_asked` line outlives a withdrawal, so it does not decide alone. After a withdrawal the `error` is written, because the status would otherwise go on promising a review that already failed.
 
@@ -156,6 +158,8 @@ It also covers a head decided before the hand-over published once recognized, an
 `FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a split approval, a dependency bot's head and an ordinary head. It also covers a review that fails after a withdrawal GitHub refused.
 
 It also covers a later review that failed (before or after the request, or after the asked review was withdrawn), stalled, was withdrawn or ended with an objection, with the status each leaves, a head replaced right after the forge reads, a secret in a protected file name of a deferred head, and the build slot that the head's task held and the wait leaves free. `FinalAskReadsTest` covers the two GitHub reads behind it.
+
+`FinalAskTest` also forces the lost withdrawal of a later review, failed or stalled: refused on all three deliveries, written once by the next due pass, and then never again. On an ordinary head it follows the lost approval before it, and it replaces the `error` of a review that failed after it.
 
 `FinalAskOnMigratedInstallTest` (group `persistence`) proves the same path on the tables the migrations build. The container's watcher, publisher and GitHub adapters run over recorded answers, and the protected paths come from a mirror of a temporary bare remote. Run it with `vendor/bin/phpunit --testdox tests/Core/Review/UseCase/PublishVerdict/FinalAskOnMigratedInstallTest.php`.
 
