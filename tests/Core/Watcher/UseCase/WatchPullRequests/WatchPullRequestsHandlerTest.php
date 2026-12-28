@@ -2922,6 +2922,36 @@ final class WatchPullRequestsHandlerTest extends KernelTestCase
         self::assertSame(0, $this->titleReads);
     }
 
+    public function testAnUntrustedAuthorsRoundCarriesTheTrustNoticeReasonBesideAnUnchangedTask(): void
+    {
+        $this->authorTrusted = false;
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame(RequestedRound::UNCONFIRMED_TRUST, $this->commands->started[0]->start->round->publishedTextLeftOut);
+        self::assertSame('Review it.', $this->commands->started[0]->start->task);
+    }
+
+    public function testARoundWhoseTrustCheckFailsCarriesTheSameTrustNoticeReason(): void
+    {
+        $this->trustCheckDown = true;
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertSame(RequestedRound::UNCONFIRMED_TRUST, $this->commands->started[0]->start->round->publishedTextLeftOut);
+    }
+
+    public function testATrustedAuthorsRoundCarriesNoTrustNoticeReason(): void
+    {
+        $this->listing->opens('alpha', RecordedForge::change('7', self::GREEN, '2026-11-02T09:00:00Z'));
+
+        $this->tick();
+
+        self::assertNull($this->commands->started[0]->start->round->publishedTextLeftOut);
+    }
+
     public function testARoundWhoseTrustCheckFailsStartsWithTheConfiguredInstructionAloneAndReadsNoTitle(): void
     {
         $this->trustCheckDown = true;

@@ -61,9 +61,11 @@ With the live connection down, a list still shows everything written down. A run
 
   A table above the rounds, **Merged at the review budget**, lists each change that used up its reviewed versions and merged with findings still open. It shows the project, the change, the reviewed commit and the time it merged, newest first. You have nothing to approve.
 
-  Above the rounds, under "Pull requests that failed", a card for each pull request that failed when Intakt last tried it names it, says whether Intakt waits to retry or handed it to the Maintainer, then why it failed (in red), how often in a row, and the next try; a card saying "CI cancelled" gives the recorded reason instead. It goes once its pull request moves on or closes.
+  **Catch-up reviews** lists merged changes a substitute reviewed, for the usual reviewer to check: waiting ones first, then results. A failed one says why and how often it was tried. An approval's smaller suggestions appear here too.
 
-  At the top, "Forge budget this hour" shows, for each GitHub installation, how many calls Intakt has used and has left this hour, and says when the reserve is in force, that is when Intakt holds back its routine reads so the calls it cannot do without still have room.
+  Under "Pull requests that failed", above the rounds, each card says whether Intakt will retry or handed it to the Maintainer, why it failed (in red), how often in a row and the next try; a "CI cancelled" card gives the recorded reason instead. It goes once its pull request moves on or closes.
+
+  At the top, "Forge budget this hour" shows each GitHub installation's calls used and left, and when the reserve holds back routine reads so essential calls still have room.
 - **Components** (`/components`): every building block, in the light and dark look side by side, with a button to switch the look. It shows what a button, card or banner should look like, and the team's drawings (a meerkat for the code reviewer, an owl for the Code reviewers' verdict step, a tortoise for the maintainer, a beaver for the developer, a hedgehog for the security engineer, the octopus in four poses). The link at the bottom of Settings opens it.
 - **Settings** (`/settings`): every setting in force and where its value comes from, in four groups: **General** (the dashboard, the project file, usage ceilings, model prices, disk floors, dependency rules, AI accounts and Codex), **Project defaults** (each project's watch, tiers, review panel, review job, mode, build and branch rules), **Notifications** and **Danger zone** (pausing, removing a project).
 
@@ -211,7 +213,7 @@ Every task in flight is a card, and its column says where it is now. **Waiting o
 
 Each change under review is one card: **In review** while its latest round runs, **Done** once checked. Once published, card and [`status:` label](steering-intakt.md#the-status-label-of-a-reviewed-pull-request) follow the status stored with the verdict, so requested changes or red CI on the newest commit keep it in **In review**. The open board moves the cards by itself, also after a new commit or your recorded approval.
 
-Once its latest round has ended, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows its project, its round (point at the word for what a round is), its reviewers and its cost, and a click on it opens its review page.
+Once its latest round ends, a card leads with how it ended (**Approved**, **Changes requested**, **Blocked** or **Failed**, with its icon, above the title). Each card shows project, round (point at the word to learn it), reviewers and cost, and opens its review page. It also says why a title and description were left out.
 
 Each round of a demo project, a recording played back rather than a real review (the [demo walkthrough](demo-walkthrough.md) shows how to play one), is marked on its own, because one change can have a real round and then a replayed one.
 

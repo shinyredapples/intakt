@@ -27,6 +27,9 @@ final readonly class ReviewStarted
         // Left out when null, because a start without labels has nothing that steered its panel.
         #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
         public ?Labels $labels = null,
+        // Left out when null, because a start whose task holds the pull request text, or has none to hold, has no reason to show.
+        #[Context(normalizationContext: [AbstractObjectNormalizer::SKIP_NULL_VALUES => true])]
+        public ?string $publishedTextLeftOut = null,
     ) {
     }
 }

@@ -2,6 +2,7 @@
         {text: reviewed.round, mono: true},
         {icon: 'clock', text: 'Started ' ~ reviewed.startedAt|date('Y-m-d H:i:s', 'UTC') ~ ' UTC'},
     ]}, with_context = false) }}
+    {% if reviewed.publishedTextLeftOutNotice is not null %}<p class="muted round-text-left-out">{{ reviewed.publishedTextLeftOutNotice }}</p>{% endif %}
 
     {% set unfinished = not reviewed.isChecked %}
     <p id="round-{{ reviewed.round }}-state">{% if not unfinished %}Checked.{% else %}{{ reviewed.outcomes|filter(o => o.progress.name != 'Running')|length }} of {{ reviewed.reviewers }} reviewers finished.{% endif %}</p>

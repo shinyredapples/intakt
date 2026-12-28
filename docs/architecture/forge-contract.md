@@ -561,6 +561,10 @@ Such a task is over the ceiling, so the review cuts it like any long task: `Fenc
 
 A trust check that throws anyway counts as untrusted too: `WatchedProject` logs the warning `The pull request title and description stay out of the task, because the trust check failed.` and the round starts with the `watch.task` alone.
 
+Either way the `WatchedTask` carries `publishedTextLeftOut` = `RequestedRound::UNCONFIRMED_TRUST` (`unconfirmed_trust`), one value because the check answers only yes or no (#6211). It stays apart from the task text, which the verdict identity holds. `WatchedProject::startAt()` puts it into `RequestedRound`, and `ReviewChangeInput` and `LocalChangeReview` keep it.
+
+`RoundLedger::reviewStarted()` writes it as `published_text_left_out` of the `review_started` row, left out when null. `ReviewStarts::startNextOf()` and `HolderReReviews` copy it with the task they reuse. The [board and the Full record](dashboard.md) show it.
+
 The `WatchedTask` is a PHP lazy proxy (`ReflectionClass::newLazyProxy()`): it asks the trust check and reads the title and description on its first use, so a head with no earlier round and no start asks and reads nothing.
 
 For an admitted head whose round would start, `StaleVerdicts::readForAFreshRound()` initializes it (`ReflectionClass::initializeLazyObject()`) before the moved-head check, and reads the text a second time when an [own section write](#open-pull-request-listing) may have crossed the first read (#6179).
@@ -611,7 +615,9 @@ Also `GitHubAuthorTrustTest` (a pull request a GitHub App opened whose branch ac
 
 `WatchTickOverRecordedGitHubTest` shows the same over one tick of recorded GitHub answers (#4967, #5102, #6210), once each for a head the App, a person with write access and another App pushed: the boot gate asks to boot the recorded head of #8 and does not skip it, and after the queued start runs through `StartReviewAtHeadHandler` and the configured review, the `task` column of the stored `review_round` holds its title and description.
 
-Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title).
+Also `WatchPullRequestsHandlerTest` (the boot gate and the task share one trust check, so an untrusted author's round, and one whose check throws, starts with the instruction alone and reads no title; both carry `unconfirmed_trust`, a trusted round carries none).
+
+`WatchTickOverRecordedGitHubTest` also records `unconfirmed_trust` in the `review_started` of a head a reader pushed, and stores the instruction alone.
 
 `OwnOpenFindingsKeepTheApprovalTest` (group `persistence`) runs the installed watcher and publication over one scripted pull request: the approval stands after Intakt wrote or replaced its section, and falls after each kind of edit named above. It also forces a look of the watcher into the publication, before and after the `PATCH`. `PullRequestOpenFindingsTest` forces the changes and failures between the two reads.
 
