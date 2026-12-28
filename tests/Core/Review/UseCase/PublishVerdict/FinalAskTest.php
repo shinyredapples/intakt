@@ -794,7 +794,7 @@ final class FinalAskTest extends KernelTestCase
         $this->passAfterMinutes(120);
 
         self::assertSame([1, [[$roundId, 'protected_paths']], ReviewStatus::WaitingOnYou], [$this->askComments(), $this->ownerAsks(), $this->shownStatus()]);
-        self::assertSame([self::WAITS], array_values(array_unique($this->descriptions())));
+        self::assertSame([self::WAITS, self::WAITS], $this->descriptions());
         // The section only a split approval writes, so a plain approval cannot pass for one here.
         self::assertStringContainsString('**Open P2 findings** (head '.substr(SampleIdentity::HEAD, 0, 12).')', json_encode($this->github->pull, JSON_THROW_ON_ERROR));
     }
