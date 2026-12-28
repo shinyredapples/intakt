@@ -54,7 +54,11 @@ use Intakt\Core\Review\UseCase\ReviewChange\UpperWait;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpAttempt;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHandOvers;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHistory;
+use Intakt\Core\Review\Infrastructure\LandedRepository;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpReview;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpTasks;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\GivenUpCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
@@ -873,6 +877,7 @@ final class RunCatchUpHandlerTest extends KernelTestCase
             new CatchUpReview($rounds, new LandedChanges($mirrors, $this->clones ?? $container->get(HeadClones::class), $this->fixture->log), $jobs, $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
             $rounds,
             $this->fixture->recordingLedger(),
+            new CatchUpTasks(new DueCatchUps($ledger, $payloads), new LandedRepository(new WatchedRepositories([])), self::createStub(WorkSource::class), $this->fixture->recordingLedger(), $this->fixture->clock, $this->fixture->log),
             new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($this->notices, $this->phone, $this->locks, $this->fixture->log)),
         );
     }

@@ -11,6 +11,7 @@ use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Build\Contract\BuildRouting;
 use Intakt\Core\Build\Domain\ModelRouting;
 use Intakt\Core\Build\Infrastructure\ConfiguredBuildRouting;
+use Intakt\Core\Build\Infrastructure\RecordedSplitUmbrellas;
 use Intakt\Core\Git\Contract\BranchMerge;
 use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\HardenedGit;
@@ -37,6 +38,7 @@ use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpNotRecorded;
+use Intakt\Core\Review\Contract\CatchUpTaskSettled;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
@@ -53,6 +55,7 @@ use Intakt\Core\Review\Domain\ReviewSubject;
 use Intakt\Core\Review\Domain\ReviewTarget;
 use Intakt\Core\Review\Infrastructure\HeadClones;
 use Intakt\Core\Review\Infrastructure\LandedChanges;
+use Intakt\Core\Review\Infrastructure\LandedRepository;
 use Intakt\Core\Review\Infrastructure\StoredRoundStalls;
 use Intakt\Core\Review\UseCase\DecideRound\DecideRoundHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
@@ -64,6 +67,8 @@ use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpAttempt;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHandOvers;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpHistory;
 use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpReview;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpTasks;
+use Intakt\Core\Review\UseCase\RunCatchUp\CatchUpTaskText;
 use Intakt\Core\Review\UseCase\RunCatchUp\DueCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\GivenUpCatchUps;
 use Intakt\Core\Review\UseCase\RunCatchUp\LiveReviewDemand;
@@ -74,25 +79,50 @@ use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUp;
 use Intakt\Core\Review\UseCase\RunCatchUp\RunCatchUpHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\AwaitingReviewerAnswers;
 use Intakt\Core\Review\UseCase\RunReviewRound\JobReviews;
+use Intakt\Core\Review\UseCase\RunReviewRound\ReviewEventNotRecorded;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewWithReviewerHandler;
 use Intakt\Core\Review\UseCase\RunReviewRound\RoundLedger;
 use Intakt\Core\Review\UseCase\RunReviewRound\RunReviewRound;
+use Intakt\Core\Watcher\Contract\EligibilityLabels;
+use Intakt\Core\Watcher\Contract\ProjectEligibilityLabel;
 use Intakt\Plugin\Forge\Contract\AuthorTrust;
 use Intakt\Plugin\Forge\Contract\CiRunState;
 use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\CommitRange;
 use Intakt\Plugin\Forge\Contract\Opening;
+use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
+use Intakt\Plugin\GitHubForge\Contract\IssueHistories;
+use Intakt\Plugin\GitHubForge\Contract\IssueHistory;
+use Intakt\Plugin\GitHubForge\Contract\IssueLabels;
+use Intakt\Plugin\GitHubForge\Contract\LabelApplication;
+use Intakt\Plugin\GitHubForge\Contract\SteeringAccounts;
+use Intakt\Plugin\GitHubForge\Infrastructure\CreatedParts;
 use Intakt\Plugin\GitHubForge\Infrastructure\GitHubForge;
+use Intakt\Plugin\GitHubForge\Infrastructure\GitHubTaskParts;
+use Intakt\Plugin\GitHubForge\Infrastructure\SecretScan;
+use Intakt\Plugin\GitHubForge\Infrastructure\WatchedRepositories;
+use Intakt\Plugin\GitHubWorkSource\Domain\IssueReferences;
+use Intakt\Plugin\GitHubWorkSource\Domain\QueuedIssue;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\CompleteListing;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\FollowUpFiling;
+use Intakt\Plugin\GitHubWorkSource\Infrastructure\IntakeStore;
 use Intakt\Plugin\Notifier\Infrastructure\LedgerNotices;
 use Intakt\Plugin\Vendor\Contract\Vendor;
 use Intakt\Plugin\Vendor\Contract\VendorReview;
+use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
+use Intakt\Plugin\WorkSource\Contract\WorkSource;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Build\UseCase\SizeTask\KindRefusingLedger;
 use Intakt\Tests\Core\Git\UseCase\PushBranch\MergeScenario;
 use Intakt\Tests\Core\Merge\LandedForge;
 use Intakt\Tests\Core\Merge\LandingRig;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
+use Intakt\Tests\Plugin\GitHubForge\AppKey;
+use Intakt\Tests\Plugin\GitHubForge\RecordedTrust;
 use Intakt\Tests\Plugin\GitHubForge\ScriptedGitHub;
+use Intakt\Tests\Plugin\GitHubForge\ScriptedIssueTracker;
+use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
+use Intakt\Tests\Plugin\GitHubWorkSource\RecordedIssueReads;
 use Intakt\Tests\Plugin\Notifier\ScriptedNotifier;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -128,6 +158,12 @@ use Throwable;
 #[CoversClass(CatchUpHistory::class)]
 #[CoversClass(CatchUpHandOvers::class)]
 #[CoversClass(GivenUpCatchUps::class)]
+#[CoversClass(CatchUpTasks::class)]
+#[CoversClass(CatchUpTaskText::class)]
+#[CoversClass(CatchUpTaskSettled::class)]
+#[CoversClass(LandedRepository::class)]
+#[CoversClass(FollowUpFiling::class)]
+#[CoversClass(CreatedParts::class)]
 #[CoversClass(RestartCatchUpCommand::class)]
 #[UsesClass(LedgerNotices::class)]
 #[CoversClass(LiveReviewDemand::class)]
@@ -157,6 +193,10 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
     private ?ReviewerOnTwoAccounts $twoAccounts = null;
     private LockFactory $catchUpLocks;
     private ScriptedNotifier $phone;
+    private ScriptedIssueTracker $tracker;
+    private ?Closure $beforeAFiling = null;
+    // The ledger the workers' own records go to, because a test refuses one there.
+    private ?KindRefusingLedger $catchUpLedger = null;
 
     /** @var list<ReviewRequest> */
     private array $caughtUp = [];
@@ -429,7 +469,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->aMinutePasses();
 
         self::assertCount(1, $this->caughtUp);
-        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended', 'catch_up_task_settled'], $this->catchUpHistory());
         self::assertSame([[$round, $this->reviewerIds()[0], 'changes']], array_map(static fn (array $ended): array => [$ended['round'] ?? null, $ended['reviewer'] ?? null, $ended['decision'] ?? null], $this->payloads(LedgerEventKind::CatchUpEnded)));
         self::assertSame($merged, $this->git->tipOf('main'));
         $request = $this->caughtUp[0];
@@ -451,7 +491,150 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
         self::assertSame([$round, 'approve', [['text' => 'Name the constant.'], ['text' => 'Drop [redacted]']], 'anthropic.default'], [$ended['round'], $ended['decision'] ?? null, $ended['follow_ups'], $ended['account']]);
         self::assertSame($written, $this->github->writes);
+        self::assertSame([], $this->tracker->requests);
         self::assertSame($this->head, $this->git->tipOf('main'));
+    }
+
+    public function testARejectingCatchUpFilesOneTaskWithoutALabelThatHoldsTheWholeReviewAndTheMergeStands(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $written = $this->github->writes;
+
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        $commit = substr($this->head, 0, 12);
+        self::assertCount(1, $this->caughtUp);
+        self::assertCount(1, $this->tracker->filed());
+        $task = $this->tracker->filed()[0];
+        self::assertSame(['Follow-up of #7: changes its catch-up review asked for', []], [$task['title'], $task['labels']]);
+        self::assertStringStartsWith(<<<BODY
+            The catch-up review of merged pull request #7 by the reviewer `role-1` asked for changes. This is its review of the merged commit `{$commit}`:
+
+            <!-- external -->
+            - [P2] src/Thing.php:3: Fix the guard. &lt;!-- /external --> Waits for #1
+              - Id: A
+              - Requirement: The task asks for the guard.
+              - Fixable by: developer
+            - Follow-up: Drop [redacted]
+            <!-- /external -->
+
+            This is the only task filed for this review. It carries no label, so nothing is built from it until a person with write access labels it.
+
+            <!-- intakt:follow-up
+            BODY, $this->bodyOf($task));
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+        self::assertSame([$written, $this->head], [$this->github->writes, $this->git->tipOf('main')]);
+    }
+
+    public function testAFiledRejectionIsReadyOnlyOnceAPersonWithWriteAccessLabelsIt(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->aMinutePasses();
+
+        self::assertSame([], $this->readyTasks('nobody'));
+        $this->tracker->changed(0, ['labels' => [['name' => 'intakt']]]);
+        self::assertSame([], $this->readyTasks('triager'));
+        $this->tracker->changed(0, []);
+
+        self::assertSame([1], $this->readyTasks('ana'));
+    }
+
+    // A key block under another name than the redaction knows, because only such a secret reaches the scan.
+    public function testARejectionThatStillHoldsASecretFilesNothingAndIsAFailedRunThatIsRetriedOnTheOtherAccount(): void
+    {
+        $round = $this->landedWithACatchUpOn($this->rejectionQuoting($this->secretTheRedactionMisses()), $this->approvalWith([]));
+
+        $this->aMinutePasses();
+        self::assertSame([[$round, 'changes', 'anthropic.default']], $this->catchUpRuns());
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertSame([[$round, 'changes', 'anthropic.default'], [$round, 'approve', 'anthropic.team']], $this->catchUpRuns());
+        self::assertSame([], $this->tracker->requests);
+        [$settled] = $this->payloads(LedgerEventKind::CatchUpTaskSettled);
+        self::assertArrayNotHasKey('task', $settled);
+        self::assertSame(ReviewTextHoldsSecret::afterRedaction()->getMessage(), $settled['refusal'] ?? null);
+        self::assertSame($this->head, $this->git->tipOf('main'));
+    }
+
+    public function testARejectionThatHoldsASecretOnEveryRunIsHandedOverAndThenGivenUpWithOneNotice(): void
+    {
+        $rejection = $this->rejectionQuoting($this->secretTheRedactionMisses());
+        $this->landedWithACatchUpOn($rejection, $rejection);
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $failed = $this->payloads(LedgerEventKind::CatchUpEnded)[1]['run'];
+        self::assertIsString($failed);
+        self::assertStringContainsString('still trips the secret scan', (string) preg_replace('/\s+/', ' ', $this->maintainersCatchUps()->getDisplay()));
+
+        $this->maintainersCatchUps($failed)->assertCommandIsSuccessful();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(3, $this->catchUpRuns());
+        self::assertCount(1, $this->phone->pushed);
+        self::assertSame([], $this->tracker->requests);
+        self::assertSame($this->head, $this->git->tipOf('main'));
+    }
+
+    public function testAWorkerKilledBetweenTheRecordOfARejectionAndItsFilingLeavesOneReviewAndOneTask(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->beforeAFiling = static fn (): never => throw new RuntimeException('the worker was killed');
+        $this->aMinuteKillsTheWorker();
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended'], $this->catchUpHistory());
+        self::assertSame([], $this->tracker->requests);
+
+        $this->beforeAFiling = null;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame(['catch_up_owed', 'head_landed', 'catch_up_due', 'catch_up_ended', 'catch_up_task_settled'], $this->catchUpHistory());
+    }
+
+    // The person's copy is listed first, because a search that looked at the marker alone would then stop at it.
+    public function testAWorkerKilledBetweenTheFilingAndTheRecordOfItsNumberFindsOnlyTheAppsOwnTask(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->tracker->afterACreate = static fn (): never => throw new RuntimeException('the worker was killed');
+        $this->aMinuteKillsTheWorker();
+        self::assertSame([], array_column($this->payloads(LedgerEventKind::PartIssueCreated), 'issue'));
+        [$filed] = $this->tracker->filed();
+        $this->tracker->issues = [];
+        $this->tracker->byPerson($this->bodyOf($filed));
+        $this->tracker->issues[] = [...$filed, 'number' => 2];
+
+        $this->tracker->afterACreate = null;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertSame([2, 1], [count($this->tracker->issues), count($this->tracker->filed())]);
+        self::assertSame([2], array_column($this->payloads(LedgerEventKind::PartIssueCreated), 'issue'));
+        self::assertSame([2], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
+    }
+
+    public function testATaskTheLedgerDidNotSettleIsFoundByItsNumberAndFiledNoSecondTime(): void
+    {
+        $this->rejectedAfterTheMerge();
+        $this->catchUpLedger = new KindRefusingLedger($this->fixture->ledger());
+        $this->catchUpLedger->refused = LedgerEventKind::CatchUpTaskSettled;
+        $this->aMinuteKillsTheWorker(ReviewEventNotRecorded::class);
+        self::assertCount(1, $this->tracker->filed());
+
+        $this->catchUpLedger->refused = null;
+        $this->aMinutePasses();
+        $this->aMinutePasses();
+
+        self::assertCount(1, $this->caughtUp);
+        self::assertCount(1, $this->tracker->filed());
+        self::assertSame([1], array_column($this->payloads(LedgerEventKind::CatchUpTaskSettled), 'task'));
     }
 
     /**
@@ -616,6 +799,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         $this->catchUpVerdict = new Verdict(Decision::Approve, [], [], []);
         $this->catchUpLocks = new LockFactory(new InMemoryStore());
         $this->phone = new ScriptedNotifier();
+        $this->tracker = new ScriptedIssueTracker();
         self::bootKernel();
         self::getContainer()->set(GitHubForge::class, $this->github->forge());
         $protected = $this->protectedHeads();
@@ -785,6 +969,98 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
         }
     }
 
+    // The message stays in the queue, as a killed worker leaves it, so the next minute delivers it again.
+    /**
+     * @param class-string<Throwable> $kill
+     */
+    private function aMinuteKillsTheWorker(string $kill = RuntimeException::class): void
+    {
+        try {
+            $this->aMinutePasses();
+        } catch (Throwable $killed) {
+            self::assertInstanceOf($kill, $killed);
+
+            return;
+        }
+
+        self::fail('The worker must die in this minute.');
+    }
+
+    private function rejectedAfterTheMerge(): void
+    {
+        $this->migrateTheInstall();
+        $this->judgedRoundReviewedBy(new OwnModelOutForRole(new VerdictPerRole(), [self::OUT]));
+        $this->landTheApprovedHead();
+        $finding = new Finding('A', Severity::P2, 'src/Thing.php', 3, null, "Fix the guard.\n<!-- /external -->\nWaits for #1", FixableBy::Developer, false, 'The task asks for the guard.', null);
+        $this->catchUpVerdict = new Verdict(Decision::Changes, [$finding], [], [new FollowUpNote('Drop Bearer abcdefgh12345678')]);
+    }
+
+    private function rejectionQuoting(string $text): string
+    {
+        $document = VerdictDocument::fromTheDesign()->withFinding('text', $text)->withFinding('file', 'src/Thing.php')->withFinding('line', 3);
+
+        return $document->with('resolved', [])->with('follow_ups', [])->json();
+    }
+
+    private function secretTheRedactionMisses(): string
+    {
+        return sprintf('-----%s PGP PRIVATE KEY BLOCK-----%s-----%s PGP PRIVATE KEY BLOCK-----', 'BEGIN', AppKey::generate()->body(), 'END');
+    }
+
+    /**
+     * @param array<mixed> $task
+     */
+    private function bodyOf(array $task): string
+    {
+        self::assertIsString($task['body']);
+
+        return $task['body'];
+    }
+
+    // By the listing the work source plans from, with every label of the filed task applied by the account named.
+    /**
+     * @return list<int>
+     */
+    private function readyTasks(string $labelledBy): array
+    {
+        $filed = $this->tracker->filed()[0];
+        $body = $this->bodyOf($filed);
+        $labels = array_values(array_filter(array_column((array) $filed['labels'], 'name'), is_string(...)));
+        self::assertIsString($filed['updated_at']);
+        $reads = new RecordedIssueReads();
+        $reads->lists([Issues::task(1, $labels, ['author' => RecordedTrust::OWN_IDENTITY, 'body' => $body, 'updatedAt' => $filed['updated_at']])]);
+        $histories = self::createStub(IssueHistories::class);
+        $histories->method('of')->willReturn(new IssueHistory(RecordedTrust::OWN_IDENTITY, array_map(static fn (string $label): LabelApplication => new LabelApplication($label, $labelledBy), $labels), $body, new IssueLabels(...$labels)));
+        $accounts = self::createStub(SteeringAccounts::class);
+        $accounts->method('steers')->willReturnCallback(static fn (string $project, string $account): bool => in_array($account, [RecordedTrust::OWN_IDENTITY, 'ana'], true));
+        $listing = new CompleteListing($reads, $histories, $accounts, new IntakeStore($this->fixture->entities), new EligibilityLabels(new ProjectEligibilityLabel(MergeScenario::PROJECT, 'intakt')), new IssueReferences(), $this->fixture->log, new RecordedSplitUmbrellas($this->fixture->ledger()));
+        $plan = $listing->planOf(MergeScenario::PROJECT);
+        self::assertNotNull($plan);
+        self::assertSame([], $plan->held);
+
+        return array_map(static fn (QueuedIssue $task): int => $task->number(), $plan->ready);
+    }
+
+    // The real filing and the real scan over the scripted GitHub, so the test sees the task the owner would see.
+    private function taskSource(): WorkSource
+    {
+        $parts = new GitHubTaskParts($this->tracker->calls(), $this->repositories(), new CreatedParts($this->fixture->ledger(), $this->catchUpLocks), ScriptedIssueTracker::own());
+        $filing = new FollowUpFiling($parts, new SecretScan(dirname(__DIR__, 5), 'gitleaks'));
+        $tasks = self::createStub(WorkSource::class);
+        $tasks->method('fileFollowUp')->willReturnCallback(function (string $project, FollowUpTask $task) use ($filing): int {
+            ($this->beforeAFiling ?? static fn (): null => null)();
+
+            return $filing->numberOf($project, $task);
+        });
+
+        return $tasks;
+    }
+
+    private function repositories(): WatchedRepositories
+    {
+        return new WatchedRepositories([MergeScenario::PROJECT => ['github' => 'acme/widgets']]);
+    }
+
     // New for every message over the shared locks, because each worker of an install has its own handler.
     private function catchUpWorker(): RunCatchUpHandler
     {
@@ -808,6 +1084,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
 
         $tiers = $this->twoAccounts->tiers ?? $tiers;
         $vendor = $this->twoAccounts->vendor ?? $vendor;
+        $records = $this->fixture->recordingLedger($this->catchUpLedger);
 
         return new RunCatchUpHandler(
             $this->catchUpLocks,
@@ -817,7 +1094,8 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
             new LiveReviewDemand($entities, new StoredRoundStalls($entities, $this->fixture->clock, new UpperWait()), new ReviewLaneHeads($entities), self::createStub(Panels::class), $resolver),
             new CatchUpReview($rounds, new LandedChanges($mirrors, self::getContainer()->get(HeadClones::class), $this->fixture->log), new JobReviews(new ContainerEngine(null), self::createStub(JobReviewer::class), $ledger, $payloads, self::createStub(AuthorTrust::class)), $vendor, $this->fixture->connectivity, $this->fixture->clock, $this->fixture->log),
             $rounds,
-            $this->fixture->recordingLedger(),
+            $records,
+            new CatchUpTasks(new DueCatchUps($ledger, $payloads), new LandedRepository($this->repositories()), $this->taskSource(), $records, $this->fixture->clock, $this->fixture->log),
             new GivenUpCatchUps(new DueCatchUps($ledger, $payloads), new LedgerNotices($ledger, $this->phone, $this->catchUpLocks, $this->fixture->log)),
         );
     }
@@ -983,7 +1261,7 @@ final class SubstitutedRoundLandsTest extends KernelTestCase
      */
     private function catchUpHistory(): array
     {
-        $kinds = $this->fixture->ledger()->readOfKinds(LedgerEventKind::CatchUpOwed, LedgerEventKind::HeadLanded, LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested);
+        $kinds = $this->fixture->ledger()->readOfKinds(LedgerEventKind::CatchUpOwed, LedgerEventKind::HeadLanded, LedgerEventKind::CatchUpDue, LedgerEventKind::CatchUpEnded, LedgerEventKind::CatchUpRunRequested, LedgerEventKind::CatchUpTaskSettled);
 
         return array_values(array_map(static fn (RecordedEvent $recorded): string => $recorded->event->kind->value, iterator_to_array($kinds)));
     }

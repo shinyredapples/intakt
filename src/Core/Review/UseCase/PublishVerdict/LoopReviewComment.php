@@ -106,6 +106,12 @@ final readonly class LoopReviewComment
             |> self::withoutCommentOpener(...);
     }
 
+    // Any other text of a model, protected as a finding line is; shared with the task of a rejecting catch-up review for the same reason.
+    public static function protectedLine(string $text): string
+    {
+        return new Redaction()->redact(self::oneLine($text)) |> self::withoutCommentOpener(...);
+    }
+
     private static function placeOf(Finding $finding): string
     {
         if (null === $finding->file) {
@@ -154,10 +160,5 @@ final readonly class LoopReviewComment
             'verdict' => $redaction->redact($reviewer->verdict->value),
             'highest' => $reviewer->highest instanceof Severity ? $redaction->redact($reviewer->highest->value) : null,
         ];
-    }
-
-    private static function protectedLine(string $text): string
-    {
-        return new Redaction()->redact(self::oneLine($text)) |> self::withoutCommentOpener(...);
     }
 }

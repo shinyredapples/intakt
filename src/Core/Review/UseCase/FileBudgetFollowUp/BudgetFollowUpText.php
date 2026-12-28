@@ -33,6 +33,23 @@ final readonly class BudgetFollowUpText
         );
     }
 
+    // Shared with the task of a rejecting catch-up review, because both must fit one issue. Each line gets an equal share when they do not, so a long finding is shortened instead of pushing another one out.
+    /**
+     * @param list<string> $lines
+     *
+     * @return list<string>
+     */
+    public static function fitted(array $lines): array
+    {
+        if (mb_strlen(implode("\n", $lines)) <= self::LISTED_CHARACTERS) {
+            return $lines;
+        }
+
+        $share = intdiv(self::LISTED_CHARACTERS, count($lines)) - 2;
+
+        return array_map(static fn (string $line): string => mb_strlen($line) <= $share ? $line : mb_substr($line, 0, $share).'…', $lines);
+    }
+
     /**
      * @param list<Finding> $open
      */
@@ -60,23 +77,6 @@ final readonly class BudgetFollowUpText
         usort($open, static fn (Finding $one, Finding $other): int => $one->severity->value <=> $other->severity->value);
 
         return array_values(array_unique(array_map(static fn (Finding $finding): string => '- '.LoopReviewComment::lineOf($finding), $open)));
-    }
-
-    // Each line gets an equal share when they do not fit, so a long finding is shortened instead of pushing another one out.
-    /**
-     * @param list<string> $lines
-     *
-     * @return list<string>
-     */
-    private static function fitted(array $lines): array
-    {
-        if (mb_strlen(implode("\n", $lines)) <= self::LISTED_CHARACTERS) {
-            return $lines;
-        }
-
-        $share = intdiv(self::LISTED_CHARACTERS, count($lines)) - 2;
-
-        return array_map(static fn (string $line): string => mb_strlen($line) <= $share ? $line : mb_substr($line, 0, $share).'…', $lines);
     }
 
     // The pull request in its one canonical form and the reviewed head, encoded as a list so no part can end where another begins; never the message, because a second delivery of the outcome must find the first one's task.

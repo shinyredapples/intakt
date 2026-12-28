@@ -6,6 +6,8 @@ namespace Intakt\Core\Review\UseCase\RunCatchUp;
 
 use Intakt\Core\Review\Contract\CatchUpDue;
 use Intakt\Core\Review\Contract\CatchUpEnded;
+use Intakt\Core\Review\Contract\CatchUpTaskSettled;
+use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\FailedCatchUp;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
@@ -22,13 +24,22 @@ final readonly class CatchUpHistory
     /**
      * @param list<CatchUpEnded|null> $runs
      * @param list<string>            $answeredRuns
+     * @param list<CatchUpTaskSettled> $settledTasks
      */
     public function __construct(
         public CatchUpDue $due,
         private array $runs,
         // Named by the failed run each request answers, because a request must not count for a later failure.
         private array $answeredRuns,
+        // Without a row this release cannot read, because filing that task again finds the one filed before.
+        private array $settledTasks,
     ) {
+    }
+
+    // The rejection whose task is neither filed nor refused.
+    public function unsettledRejection(): ?CatchUpEnded
+    {
+        return array_find($this->runs, fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && Decision::Changes === $run->decision && !$this->settledTaskOf($run) instanceof CatchUpTaskSettled);
     }
 
     // Null while there is nothing Intakt may start. A run the Maintainer asked for may use any account, because a person looked at the failure and only the retry must prove that no account was at fault.
@@ -47,7 +58,7 @@ final readonly class CatchUpHistory
         $failed = $this->lastRun();
         $waits = $this->hasOnlyFailed() && count($this->runs) >= self::AUTOMATIC_RUNS && !$this->isGivenUp() && !$this->isAnswered();
 
-        return $waits && $failed instanceof CatchUpEnded ? new FailedCatchUp($this->due->project, $this->due->change, $this->due->role, $failed->run, $failed->reason) : null;
+        return $waits && $failed instanceof CatchUpEnded ? new FailedCatchUp($this->due->project, $this->due->change, $this->due->role, $failed->run, $failed->reason ?? $this->settledTaskOf($failed)?->refusal) : null;
     }
 
     public function isGivenUp(): bool
@@ -58,7 +69,13 @@ final readonly class CatchUpHistory
     // A run whose row cannot be read closes the catch-up, because it may hold a verdict and a review nobody asked for costs an account.
     private function hasOnlyFailed(): bool
     {
-        return array_all($this->runs, static fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && $run->failed());
+        return array_all($this->runs, fn (?CatchUpEnded $run): bool => $run instanceof CatchUpEnded && $this->hasFailed($run));
+    }
+
+    // Also a rejection whose text may not be filed, because nobody would ever read that review.
+    private function hasFailed(CatchUpEnded $run): bool
+    {
+        return $run->failed() || null !== $this->settledTaskOf($run)?->refusal;
     }
 
     private function lastRun(): ?CatchUpEnded
@@ -69,5 +86,10 @@ final readonly class CatchUpHistory
     private function isAnswered(): bool
     {
         return in_array($this->lastRun()?->run, $this->answeredRuns, true);
+    }
+
+    private function settledTaskOf(CatchUpEnded $run): ?CatchUpTaskSettled
+    {
+        return array_find($this->settledTasks, static fn (CatchUpTaskSettled $settled): bool => $settled->run === $run->run);
     }
 }

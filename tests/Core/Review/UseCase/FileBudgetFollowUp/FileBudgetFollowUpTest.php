@@ -22,6 +22,7 @@ use Intakt\Core\Review\Contract\FindingTag;
 use Intakt\Core\Review\Contract\FixableBy;
 use Intakt\Core\Review\Contract\Severity;
 use Intakt\Core\Review\Contract\Verdict;
+use Intakt\Core\Review\Infrastructure\LandedRepository;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\BudgetFollowUpText;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\FileBudgetFollowUpHandler;
 use Intakt\Core\Review\UseCase\FileBudgetFollowUp\FollowUpNotFiled;
@@ -55,6 +56,7 @@ use Symfony\Component\Clock\MockClock;
 #[CoversClass(BudgetFollowUpText::class)]
 #[CoversClass(FollowUpNotFiled::class)]
 #[CoversClass(FollowUpFiling::class)]
+#[CoversClass(LandedRepository::class)]
 #[CoversClass(AttemptRecords::class)]
 #[CoversClass(LandingTurns::class)]
 #[CoversClass(ChangeLanded::class)]
@@ -481,7 +483,7 @@ final class FileBudgetFollowUpTest extends KernelTestCase
     {
         $configured = new WatchedRepositories(null === $this->repository ? [] : ['alpha' => ['github' => $this->repository]]);
 
-        return new FileBudgetFollowUpHandler($this->review->transactions(), $this->ledgerReading(), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger(), $configured);
+        return new FileBudgetFollowUpHandler($this->review->transactions(), $this->ledgerReading(), $this->review->findingStore(), $tasks ?? $this->filing(), $this->clock, new NullLogger(), new LandedRepository($configured));
     }
 
     private function ledgerReading(): RoundLedgerReading

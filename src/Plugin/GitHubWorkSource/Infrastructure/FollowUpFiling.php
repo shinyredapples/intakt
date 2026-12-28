@@ -17,8 +17,6 @@ use Intakt\Plugin\WorkSource\Contract\FollowUpTask;
 // Through the filing of split parts, because it already finds an issue whose create answer was lost and holds a lock across the lookup and the create.
 final readonly class FollowUpFiling
 {
-    private const string MARKER = '<!-- intakt:follow-up %s -->';
-
     public function __construct(
         private TaskParts $parts,
         private OutgoingTextScan $secrets,
@@ -38,6 +36,6 @@ final readonly class FollowUpFiling
             throw ReviewTextHoldsSecret::afterRedaction();
         }
 
-        return $this->parts->fileOnce($project, new PartIssue($task->title, $task->body, sprintf(self::MARKER, hash('sha256', $task->key)), new IssueLabels(), $task->since));
+        return $this->parts->fileOnce($project, new PartIssue($task->title, $task->body, PartIssue::FOLLOW_UP_OPENS.hash('sha256', $task->key).' -->',new IssueLabels(), $task->since));
     }
 }
