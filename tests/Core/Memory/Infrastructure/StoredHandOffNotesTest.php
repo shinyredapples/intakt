@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Memory\Infrastructure;
 
 use Doctrine\DBAL\Connection;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
+use Doctrine\DBAL\Types\Types;
 use Intakt\Core\Memory\Contract\HandOffNote;
 use Intakt\Core\Memory\Domain\HandOffNoteRecord;
 use Intakt\Core\Memory\Infrastructure\StoredHandOffNotes;
@@ -13,6 +14,7 @@ use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\UuidV7;
 
@@ -63,6 +65,55 @@ final class StoredHandOffNotesTest extends KernelTestCase
         self::assertSame('The note of app.', $this->notes->of('app', 42)?->text);
     }
 
+    public function testANoteTheReleaseBeforeDroppedStaysUnreadOnceTheOtherSpellingKeepsItsOwn(): void
+    {
+        $this->notes->keep($this->noteOf('App', 4));
+        $this->writtenByTheReleaseBefore('App', '', 6);
+
+        $this->notes->keep($this->noteOf('app', 1));
+
+        self::assertNull($this->notes->of('App', 42));
+        self::assertSame('The note of app.', $this->notes->of('app', 42)?->text);
+    }
+
+    public function testARunBeforeTheOneOfTheReleaseBeforeIsStillRefusedOnceTheOtherSpellingKeptItsNote(): void
+    {
+        $this->writtenByTheReleaseBefore('App', '', 6);
+        $this->notes->keep($this->noteOf('app', 1));
+
+        $this->notes->keep($this->noteOf('App', 5));
+
+        self::assertNull($this->notes->of('App', 42));
+    }
+
+    #[TestWith([''], 'a dropped note')]
+    #[TestWith(['Newer.'], 'a kept note')]
+    public function testARunBetweenTheStoredOneAndTheOneOfTheReleaseBeforeChangesNothing(string $text): void
+    {
+        $this->notes->keep($this->noteOf('App', 4));
+        $this->writtenByTheReleaseBefore('App', $text, 6);
+        $stored = $this->rows();
+
+        $this->notes->keep($this->noteOf('App', 5));
+        $this->notes->drop('App', 42, 5);
+
+        self::assertEquals($stored, $this->rows());
+        self::assertNull($this->notes->of('App', 42));
+    }
+
+    #[TestWith([6], 'the same run')]
+    #[TestWith([7], 'the next run')]
+    public function testARunNotBeforeTheOneOfTheReleaseBeforeKeepsItsNote(int $runNumber): void
+    {
+        $this->notes->keep($this->noteOf('App', 4));
+        $this->writtenByTheReleaseBefore('App', '', 6);
+
+        $this->notes->keep($this->noteOf('App', $runNumber));
+
+        self::assertSame($runNumber, $this->notes->of('App', 42)?->runNumber);
+        self::assertCount(1, $this->rows());
+    }
+
     protected function setUp(): void
     {
         self::bootKernel();
@@ -81,8 +132,26 @@ final class StoredHandOffNotesTest extends KernelTestCase
         $definition = $this->connection->fetchOne("SELECT sql FROM sqlite_master WHERE type = 'table' AND name = ?", [HandOffNoteRecord::TABLE]);
         self::assertIsString($definition);
         $this->connection->executeStatement('DROP TABLE '.HandOffNoteRecord::TABLE);
-        $this->connection->executeStatement(str_replace('project VARCHAR(255)', 'project VARCHAR(255) COLLATE NOCASE', $definition, $replaced));
-        self::assertSame(1, $replaced);
+        $this->connection->executeStatement(str_replace(['project VARCHAR(255)', 'project_name VARCHAR(255)'], ['project VARCHAR(255) COLLATE NOCASE', 'project_name VARCHAR(255) COLLATE NOCASE'], $definition, $replaced));
+        self::assertSame(2, $replaced);
+    }
+
+    // Under the name and without a project name, because that release knows neither the digest nor the column.
+    private function writtenByTheReleaseBefore(string $project, string $text, int $runNumber): void
+    {
+        $this->connection->insert(
+            HandOffNoteRecord::TABLE,
+            ['project' => $project, 'task' => 42, 'note' => $text, 'conversation' => new UuidV7()->toRfc4122(), 'run_number' => $runNumber],
+            ['note' => Types::JSON],
+        );
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function rows(): array
+    {
+        return $this->connection->fetchAllAssociative(sprintf('SELECT * FROM %s ORDER BY project', HandOffNoteRecord::TABLE));
     }
 
     private function noteOf(string $project, int $runNumber = 1): HandOffNote
