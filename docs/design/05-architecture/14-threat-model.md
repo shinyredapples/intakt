@@ -442,6 +442,10 @@ The Maintainer (`maintainer`, formerly the maintainer agent).
 
   The section Intakt wrote does not withdraw the approval it belongs to (#6155). The markers prove nothing, since a person can write between them: the approval stays only when the whole description matches Intakt's own record of its write byte for byte. The watcher counts the record only once the publication has ended, so a copy a person inserts just before the write does not pass for Intakt's. Every other edit on the same head withdraws it.
 
+  A section that an earlier round of the same head wrote passes by the same byte-for-byte check against that round's record (#6179), and only when the text that write replaced is the one the newest round reviewed. Records of other heads never count.
+
+  The head's next round starts only on a read of the text after which no record of the head's rounds was left, so a person who pastes back a section Intakt wrote before that read does not pass for Intakt.
+
 ## Writing project memory
 
 Once a review round completes, a worker indexes the findings it resolved into project memory. This is plain code, not a model role: which findings count is decided by the change's finding ledger (a resolved claim from a failed review, or one another reviewer of the round reported again, does not count), and the text, cause and probe output of each are kept with the round when it completes. Reviewers never reach the indexing side; they only read memory, fenced, through the briefing.

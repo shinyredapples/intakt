@@ -98,6 +98,11 @@ final readonly class RoundStarts
         return $this->rounds->canWaitForAdmission($project->name, $change);
     }
 
+    public function startsAfresh(WatchedProject $project, OpenChange $change): bool
+    {
+        return $this->rounds->startsAfresh($project->name, $change);
+    }
+
     // On every admitted head and not only on one that waited, because main may have booted since the last look, which ends the wait (issue #6133); by the admission and not by the commit, so a boot that ended late never decides for a newer entry or a later look. A head the lane did not admit was not booted, and the lane ended its wait when it left it out.
     public function noteWaitForMain(HeadDecision $decision, ?AdmittedReviewHead $admitted): void
     {
