@@ -447,11 +447,11 @@ final class BootResultsTest extends KernelTestCase
         self::assertSame([0, []], [$this->alerts(), $this->bannerReasons()]);
 
         $winner->ofMain($this->at('a'), 'tools-1');
+        self::assertSame([2, 1, 1], [count($bus->booted), count($slow->booted), $this->alerts()], 'The next ask is the one retry.');
+
         $this->clock->modify('+1 day');
         $winner->ofMain($this->at('a'), 'tools-1');
-
-        self::assertSame([2, 1], [count($bus->booted), count($slow->booted)]);
-        self::assertSame(1, $this->alerts());
+        self::assertSame([2, 1], [count($bus->booted), $this->alerts()], 'The second timeout is kept for good.');
     }
 
     #[DataProvider('temporaryResults')]
