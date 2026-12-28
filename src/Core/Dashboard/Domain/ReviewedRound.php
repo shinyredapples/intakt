@@ -10,6 +10,7 @@ use Intakt\Core\Review\Contract\ChangeAddress;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReplayMark;
+use Intakt\Core\Review\Contract\RequestedRound;
 use Intakt\Core\Review\Contract\RoundEnding;
 use Intakt\Core\Review\Contract\RoundEnds;
 use Intakt\Plugin\SymfonyAiVendor\Contract\TokenFigures;
@@ -63,6 +64,7 @@ final readonly class ReviewedRound
         public ?QuorumPolicy $quorum,
         public ?RoundEnding $ending = null,
         public ?float $speedFactor = null,
+        public ?string $publishedTextLeftOut = null,
     ) {
         $this->round = $start->round;
         $this->project = $start->project;
@@ -90,6 +92,14 @@ final readonly class ReviewedRound
     public function title(): string
     {
         return '' === $this->change ? 'Round '.$this->round : $this->change;
+    }
+
+    // One sentence names both causes, because the trust check answers only yes or no.
+    public function publishedTextLeftOutNotice(): ?string
+    {
+        return RequestedRound::UNCONFIRMED_TRUST === $this->publishedTextLeftOut
+            ? 'The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.'
+            : null;
     }
 
     // A replay shows like a live round, so the pages mark it, because its verdicts were never given on the change.

@@ -25,6 +25,8 @@ use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Lanes\Contract\ClosedChangeCleanup;
 use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Maintainer\Contract\MainAudits;
 use Intakt\Core\Platform\Contract\Redactor;
 use Intakt\Core\Review\Contract\BootHandOverRecovery;
@@ -728,6 +730,34 @@ final class WatchTickOverRecordedGitHubTest extends KernelTestCase
         yield 'the App itself' => ['activity_app_pushed_titled.json'];
         yield 'a person with write access after the App' => ['activity_app_then_writer_titled.json'];
         yield 'another App after the App' => ['activity_app_then_other_app_titled.json'];
+    }
+
+    public function testAReadersPushStoresTheTrustNoticeReasonWithTheRoundStartAndTheInstructionAlone(): void
+    {
+        $this->appAuthored = true;
+        $this->branchActivity = 'activity_app_then_reader_titled.json';
+        $checkout = new TemporaryRepository();
+        $checkout->commitFile('README.md', "base\n");
+        $checkout->checkoutNewBranch('feature');
+        $head = $checkout->commitFile('src/Part.php', "<?php\n");
+        $checkout->checkout('main');
+        $this->repository = $checkout->path;
+        $commands = new RecordingCommandBus();
+
+        try {
+            $this->handler($commands)(new WatchPullRequests('alpha'));
+            $queued = $this->startRoundOf($commands->started, $head);
+            $tasks = $this->entities->getConnection()->fetchFirstColumn('SELECT task FROM review_round');
+            new LocalGitForge(LocalRepository::existingAt($checkout->path, 'main'), new NameStatusParser())->removeSnapshot($queued->checkoutRoot);
+        } finally {
+            $checkout->remove();
+        }
+
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+        $starts = array_map(static fn (RecordedEvent $row): mixed => json_decode($row->event->payload, true, flags: JSON_THROW_ON_ERROR), iterator_to_array($ledger->readOfKind(LedgerEventKind::ReviewStarted), false));
+        self::assertSame(['unconfirmed_trust'], array_column($starts, 'published_text_left_out'));
+        self::assertSame(['Review it.'], $tasks);
     }
 
     // Evidence E1 of #5088 on the production path: the recorded listing still names #8 open and green, and it is merged before the tick's own state read, so the tick dispatches no start, which is the only step that reads a diff.

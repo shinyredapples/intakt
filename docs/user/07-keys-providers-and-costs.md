@@ -75,9 +75,9 @@ A Claude subscription does not tell Intakt, but the build hands back `usage.log`
 
 ## When a provider says "slow down"
 
-When a provider limits a call, its account cools down until the reset time, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
+When a provider limits a call, its account cools down until the reset, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
-Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A stream cut later isn't continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise, even if recording fails.
+Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise, even if cooldown or recording fails.
 
 With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts fully; the reviewer [catches up](../reference/user-manual.md#substitutes) after merging, shown on **Reviews**. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 

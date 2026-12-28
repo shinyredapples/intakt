@@ -142,6 +142,8 @@ Both exceptions are caught.
 
 With no Codex login left at all, such a call is refused the same way instead of going over every listed account: by `TierPlatform`, by `invoke()` when the last login goes away after the selection, and by `EnvironmentAccountLogins` for a review job, which throws `NoAccountEnabled` only without an `except`.
 
+The login of a job (`AccountLogins::claudeCode()` and `codex()`, for a review and for a [build at its limit](build-task.md#a-build-at-its-accounts-limit)) is never the `except` account either, and its wait counts the other accounts only. But `LoginPick` reads that account with the others and records it as left out while a cooldown or a ceiling holds it, so the recorded pick names the earliest reset (#6194).
+
 `AccountPlatform` takes the option out before the provider's platform sees it and writes the account into `AccountChoice::$used` before each send. So a failed call names its account too. `TierInvoker::answering()` and `secondsUntilFree()` take the `except` key as well, so a model free only on that account is judged out and a pinned fallback another account can serve is chosen. Only a [catch-up review](review-rounds.md) sets it.
 
 `AccountLimitedVendor` passes the same key when it reads the wait after a started call failed. So a retry whose own account is limited or fails names that account's wait, also while the account it leaves out is free.

@@ -45,13 +45,15 @@ final readonly class WatchedProject
 
     public function startAt(OpenChange $open, WatchedTask $task, Labels $labels = new Labels()): StartReviewAtHead
     {
-        return new StartReviewAtHead(new StartReview($this->name, $task->text, new RequestedRound($open->id->value, null, $this->source), $labels), $open->head);
+        $round = new RequestedRound($open->id->value, null, $this->source, publishedTextLeftOut: $task->publishedTextLeftOut);
+
+        return new StartReviewAtHead(new StartReview($this->name, $task->text, $round, $labels), $open->head);
     }
 
     // Only a trusted author's title and description count, else, or when trust cannot be checked, the instruction alone, because the text steers a reviewer: docs/design/05-architecture/14-threat-model.md
     private function watchedTask(OpenChange $open): WatchedTask
     {
-        return $this->authorTrusted($open) ? $this->taskOf($this->publishedTextOf($open)) : new WatchedTask($this->task);
+        return $this->authorTrusted($open) ? $this->taskOf($this->publishedTextOf($open)) : new WatchedTask($this->task, publishedTextLeftOut: RequestedRound::UNCONFIRMED_TRUST);
     }
 
     private function authorTrusted(OpenChange $open): bool

@@ -721,6 +721,27 @@ final class ShowBoardControllerTest extends DashboardPageTestCase
         self::assertSame('beta', $card->filter('.card .pname')->text());
     }
 
+    public function testACardExplainsByItsTrustNoticeWhyTheLatestRoundLeftTheTitleAndDescriptionOut(): void
+    {
+        $this->ledger->startRoundWithPublishedTextLeftOutOf('42', 'round-1', 1);
+
+        $card = $this->column($this->browser->request('GET', '/'), 'In review')->filter('a.card');
+
+        self::assertSame(['The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.'], $card->filter('.blocker')->each(static fn (Crawler $notice): string => $notice->text()));
+    }
+
+    public function testANewerTrustedRoundClearsTheTrustNoticeFromTheCard(): void
+    {
+        $this->ledger->startRoundWithPublishedTextLeftOutOf('42', 'round-1', 1);
+        $this->ledger->judgeRound('round-1');
+        $this->ledger->startRecordedRoundOf('42', 'round-2', 2);
+
+        $card = $this->column($this->browser->request('GET', '/'), 'In review')->filter('a.card');
+
+        self::assertCount(1, $card);
+        self::assertStringNotContainsString('left out', $card->text());
+    }
+
     public function testACardLinksToTheReviewOfItsLatestRound(): void
     {
         $this->ledger->startRoundOf('42', 'round-1', 1);
