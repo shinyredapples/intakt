@@ -187,6 +187,12 @@ final readonly class TierPlatform implements TierInvoker
         return $model !== $own && $model->isPinnedFallbackOf($own);
     }
 
+    // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
+    private function secondsUntilStart(?PlatformInterface $platform, ResolvedModel $model): int
+    {
+        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
+    }
+
     /**
      * @param non-empty-list<ResolvedModel>                   $models
      * @param Closure(?PlatformInterface, ResolvedModel): int $firstWait
@@ -196,21 +202,22 @@ final readonly class TierPlatform implements TierInvoker
     private function firstFree(array $models, ?string $except, Closure $firstWait): ResolvedModel
     {
         $outages = [];
+        $waits = [];
 
         foreach ($models as $model) {
             $key = $model->provider->value;
-            $isJudgedAgain = array_key_exists($key, $outages);
             // A provider is judged once by its first model, except the own provider, which is judged per model because each pin has its own window.
-            if ($isJudgedAgain && $model->provider !== $models[0]->provider) {
+            if (array_key_exists($key, $outages) && $model->provider !== $models[0]->provider) {
                 continue;
             }
 
-            // A provider judged again records no other refused start, so one selection records at most one per provider.
-            $outage = $this->outageOf($model, $except, $isJudgedAgain ? $this->secondsUntilFreeOver(...) : $firstWait);
+            $outage = $this->outageOf($model, $except, $waits[$key] ?? $firstWait);
             if (!$outage instanceof ProviderOutage) {
                 return $model;
             }
 
+            // A provider judged again records no other refused start, so one selection records at most one per provider.
+            $waits[$key] = $this->secondsUntilFreeOver(...);
             $outages[$key] = $this->shorter($outages[$key] ?? null, $outage);
         }
 
@@ -262,12 +269,6 @@ final readonly class TierPlatform implements TierInvoker
     private function beside(?string $except, Provider $provider, ?PlatformInterface $platform): ?PlatformInterface
     {
         return $platform instanceof AccountFailoverPlatform ? $platform->without($except) ?? throw EveryAccountCoolingDown::besideTheRefusedOne($provider) : $platform;
-    }
-
-    // The provider's own platform reads each account's window together with the model's pinned router provider and ranks the free accounts by measured room (AccountFailoverPlatform) in one read, so a pin that outlasts its account window or a provider whose every account is at its ceiling still keeps the model out, and a window that ends while the platform is built is not kept by an earlier provider-wide read; the account windows alone decide for a platform that cannot tell.
-    private function secondsUntilStart(?PlatformInterface $platform, ResolvedModel $model): int
-    {
-        return $platform instanceof AccountFailoverPlatform ? $platform->secondsUntilStart($model->model) : $this->cooldowns->secondsUntilAnAccountIsFree($model->provider);
     }
 
     // Asked after the wait read and only through positive limit marks, so a cause that was never marked reads as an outage, never as a limit (issue #4437); like the wait, through the provider's own platform when it can tell a model's pin. Only windows saved no later than the instant before the wait read count, because a window still running then was running throughout the read and so is what the read saw, while one that ended and was replaced since, even by a limit of the same length, is not.
