@@ -173,7 +173,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
     private function ownerStateOn(string $project, string $change, string $head): ?ProtectedAskState
     {
         $state = $this->heads->protectedAskStateAt($project, $change, $head);
-        $isReviewed = $state instanceof ProtectedAskState && (true === $this->heads->protectedAskAt($project, $change, $head)?->isRequest() ||HeadStatus::Pending === $this->rounds->verdictAt($project, $change, new CommitId($head))->status);
+        $isReviewed = $state instanceof ProtectedAskState && (true === $this->heads->protectedAskAt($project, $change, $head)?->isRequest() || HeadStatus::Pending === $this->rounds->verdictAt($project, $change, new CommitId($head))->status);
 
         return $isReviewed ? $state : null;
     }

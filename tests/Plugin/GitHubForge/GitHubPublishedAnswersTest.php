@@ -83,7 +83,16 @@ final class GitHubPublishedAnswersTest extends TestCase
 
     private function question(string $decision, string $text): PublishedVerdict
     {
-        return new PublishedVerdict(new CommitId(self::HEAD), HeadStatus::Pending, 'Waiting for the owner.', null, new ReviewToken('ask-'.hash('sha256', $decision)), new CommentBodies($text), statusPublication: StatusPublication::Never, askedDecision: $decision);
+        return new PublishedVerdict(
+            new CommitId(self::HEAD),
+            HeadStatus::Pending,
+            'Waiting for the owner.',
+            null,
+            new ReviewToken('ask-'.hash('sha256', $decision)),
+            new CommentBodies($text),
+            statusPublication: StatusPublication::Never,
+            askedDecision: $decision,
+        );
     }
 
     private function answer(): PublishedVerdict
