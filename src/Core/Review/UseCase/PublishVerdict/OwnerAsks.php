@@ -82,10 +82,10 @@ final readonly class OwnerAsks
             && !$this->isRecordedFor($round);
     }
 
-    // Whether the head's request stands although this later round ended unjudged, because such a round says nothing of the head unless one of its reviewers asked for changes. Read under the change's publication lock, where the request is recorded too.
+    // Whether the head's request stands although this later round ended unjudged, because such a round says nothing of the head unless one of its reviewers asked for changes. Not by the request's line alone, because it outlives the withdrawal of the review it asked about. Read under the change's publication lock, where the request is recorded too.
     public function outlastFailureOf(ReviewRound $round): bool
     {
-        return $this->later->endedWithoutObjection($round) && $this->isRecordedFor($round);
+        return $this->isRecordedFor($round) && $this->later->leavesTheWaitStanding($round);
     }
 
     /**

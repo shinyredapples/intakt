@@ -20,6 +20,7 @@ use Intakt\Core\Review\Contract\ChangeDecision;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
 use Intakt\Core\Review\Contract\FixableBy;
+use Intakt\Core\Review\Contract\HeadVerdict;
 use Intakt\Core\Review\Contract\QuorumPolicy;
 use Intakt\Core\Review\Contract\ReviewStatus;
 use Intakt\Core\Review\Contract\Severity;
@@ -90,6 +91,7 @@ use Symfony\Component\Uid\Uuid;
 #[CoversClass(OwnerAskText::class)]
 #[CoversClass(FinalAskReadiness::class)]
 #[CoversClass(LaterRounds::class)]
+#[CoversClass(HeadVerdict::class)]
 #[CoversClass(UnjudgedRounds::class)]
 #[CoversClass(PublishVerdictHandler::class)]
 #[CoversClass(RecoverVerdictPublication::class)]
@@ -322,6 +324,32 @@ final class FinalAskTest extends KernelTestCase
         self::assertSame([1, [[$first, 'protected_paths']]], [$this->askComments(), $this->ownerAsks()]);
     }
 
+    // The request's ledger line outlives the withdrawal, so only the withdrawn round tells that nobody waits for the owner any more.
+    public function testALaterReviewThatFailsAfterTheAskedOneWasWithdrawnShowsItsError(): void
+    {
+        $first = $this->approvedRound();
+        $this->publish($first);
+        $this->markStale($first);
+        $this->publish($first);
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([['pending', 'failure', 'error'], self::UNREVIEWED], [$this->states(), array_last($this->descriptions())]);
+        self::assertSame([1, 1, ReviewStatus::InReview], [$this->askComments(), count($this->ownerAsks()), $this->shownStatus()]);
+    }
+
+    // The withdrawal still queued, so the forge and the kept status go on saying pending.
+    public function testALaterReviewThatFailsBeforeTheAskedOnesWithdrawalIsPublishedShowsItsError(): void
+    {
+        $first = $this->approvedRound();
+        $this->publish($first);
+        $this->markStale($first);
+
+        $this->failJudgingOf($this->reviewedRound(new VerdictPerRole()));
+
+        self::assertSame([self::WAITS, self::UNREVIEWED], $this->descriptions());
+    }
+
     public function testALaterReviewWithAnObjectionThatFailsAfterTheRequestStillShowsItsError(): void
     {
         $this->publish($this->approvedRound());
@@ -335,7 +363,7 @@ final class FinalAskTest extends KernelTestCase
     {
         $this->publish($this->approvedRound());
         $second = $this->reviewedRound(new VerdictPerRole());
-        $this->fixture->transactions()->withLockedRound(Uuid::fromString($second), static fn (ReviewRound $round) => $round->markVerdictsStale());
+        $this->markStale($second);
 
         $this->failJudgingOf($second);
 
@@ -766,6 +794,11 @@ final class FinalAskTest extends KernelTestCase
     private function roundOf(QuorumPolicy $quorum, string $role, Verdict $verdict): string
     {
         return $this->judged($this->fixture->startAtHeadUnder(self::PULL, SampleIdentity::HEAD, $quorum), new VerdictPerRole([$role => $verdict]));
+    }
+
+    private function markStale(string $roundId): void
+    {
+        $this->fixture->transactions()->withLockedRound(Uuid::fromString($roundId), static fn (ReviewRound $round) => $round->markVerdictsStale());
     }
 
     // Every reviewer in and the judging still open, because only such a round can fail its judging.

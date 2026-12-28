@@ -34,9 +34,12 @@ final readonly class LaterRounds
         };
     }
 
-    public function endedWithoutObjection(ReviewRound $round): bool
+    // Whether this later round ended without a word on the head while the approval before it still waits for the owner, because a withdrawn approval leaves nothing that the later round's failure could wrongly replace.
+    public function leavesTheWaitStanding(ReviewRound $round): bool
     {
-        return $this->endedUnjudged($round) && !$this->verdicts->asksForChanges($round);
+        return $this->endedUnjudged($round)
+            && !$this->verdicts->asksForChanges($round)
+            && $this->rounds->verdictAt($round->project(), $round->change(), $round->identity()->commits->head)->stillWaitsForTheOwner();
     }
 
     /**
