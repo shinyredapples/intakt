@@ -808,7 +808,11 @@ exec 8>&-
     fi
     if [ "$cli" = codex ]; then
         # A home of its own, so no login or setting of the image is read; the provider is set on the command line, which ranks above every settings file.
-        mkdir -p -- "${TMPDIR:-/work}/codex-home" 2>> "$log" || exit 1
+        # Without -p, because mkdir then refuses a folder or a link that stands there already and could hold a login.
+        if ! mkdir -m 700 -- "${TMPDIR:-/work}/codex-home" 2>> "$log"; then
+            echo 'codex got no new home of its own' >> "$log"
+            exit 1
+        fi
         export CODEX_HOME="${TMPDIR:-/work}/codex-home" INTAKT_GATEWAY_PASS="$pass"
         exec setsid codex exec --json --ephemeral --ignore-user-config --dangerously-bypass-approvals-and-sandbox --model "$model" \
             --config 'model_provider="intakt"' --config 'model_providers.intakt.name="intakt"' --config "model_providers.intakt.base_url=\"$gateway/backend-api/codex\"" \

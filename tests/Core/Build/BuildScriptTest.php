@@ -2788,6 +2788,26 @@ final class BuildScriptTest extends TestCase
         self::assertStringContainsString('no usage is handed back', $this->outputFile('build.log'));
     }
 
+    #[TestWith([false], 'a folder')]
+    #[TestWith([true], 'a link to a folder')]
+    public function testCodexNeverStartsInAHomeThatHeldALoginBeforeTheSession(bool $linked): void
+    {
+        $this->givenTheCodexCli('touch "$RECORD/ran"');
+        $this->gateway = ['http://egress-proxy:3129', 'the-pass', 'codex'];
+        $home = $linked ? $this->work.'/earlier-home' : $this->work.'/codex-home';
+        mkdir($home);
+        file_put_contents($home.'/auth.json', 'dummy login');
+        if ($linked) {
+            symlink($home, $this->work.'/codex-home');
+        }
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertFileDoesNotExist($this->history->folder.'/ran');
+        self::assertFileDoesNotExist($this->output.'/handback.bundle');
+        self::assertStringContainsString("codex got no new home of its own\n", $this->outputFile('build.log'));
+    }
+
     public function testABuildWithoutALoginLeavesTheCliTheLoginOfTheImage(): void
     {
         $this->givenTheCli('printf "%s\n" "${CLAUDE_CODE_OAUTH_TOKEN-unset}" > "$RECORD/environment"');
