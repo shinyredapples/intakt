@@ -151,7 +151,7 @@ Tests: `PublishVerdictTest` (group `persistence`: a handed-over pull request in 
 
 It also covers a head decided before the hand-over published once recognized, an unchanged head handed over before publications were queued published on the next tick, the lookup left to a worker, no round, only the round of the listed head also when another spelling numbers its rounds higher, a listed head not yet decided, a protected file name holding a secret, and a retry whose protected paths changed.
 
-`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head and an ordinary head.
+`FinalAskTest` (group `persistence`) covers when the owner is asked: each missing readiness condition, the look every five minutes, one request over later rounds and a refused line, an approval withdrawn after and before the request, an early answer, a review that starts during the forge reads, an outvoted and a missing reviewer, a dependency bot's head and an ordinary head. It also covers a review that fails after a withdrawal GitHub refused.
 
 It also covers a later review that failed (before or after the request, or after the asked review was withdrawn), stalled, was withdrawn or ended with an objection, with the status each leaves, a head replaced right after the forge reads, a secret in a protected file name of a deferred head, and the build slot that the head's task held and the wait leaves free. `FinalAskReadsTest` covers the two GitHub reads behind it.
 
