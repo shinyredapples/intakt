@@ -386,7 +386,9 @@ Call tests: `PinnedProviderRetryAfterHeaderTest.php` (a real 429 through the gen
 
 Its forced orders within a call are a pin that ends between the reads of two accounts through `ClockMovingAfterARead`, the first free account's pin cooling during the scan through `PinCoolingAfterARead`, a fallback pin that cools while the first account is tried, and one that ends again while the last account is tried.
 
-Its forced failures are an account window or a zero reset's pin the cache refuses, a one-second pin that ends between its save and the read after sending, an untried account's pin that sets the wait while the limited account's is not saved, `RefusingPool` beside a rejected key or a freed account, and an account window the cache refuses for an unpinned model. `AccountLimitedVendorTest.php` also tests the model's own wait, a wait no store holds and, on two accounts, the wait of a retry that leaves one out.
+Its forced failures are an account window or a zero reset's pin the cache refuses, a one-second pin that ends between its save and the read after sending, an untried account's pin that sets the wait while the limited account's is not saved, `RefusingPool` beside a rejected key or a freed account, and an account window the cache refuses for an unpinned model.
+
+`AccountLimitedVendorTest.php` also tests the model's own wait, a wait no store holds and, on two accounts, the wait of a retry that leaves one out.
 
 **Rejected keys.** `AccountPlatform` also cools its account down on a Platform `AuthenticationException` (a revoked or wrong key) through `AccountCooldowns::coolDownRejected()`: the same 60-second cooldown, plus a marker `account-cooldown-rejected-<account key>` in the same pool that expires with the running window, so `isRejected()` holds exactly while the account cools down after a rejection.
 

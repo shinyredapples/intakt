@@ -14,7 +14,7 @@ final readonly class StartedCall
     public function __construct(
         public string $project,
         public Tier $tier,
-        // An account key (AccountChoice); null while the call may go to any account.
+        // An account key (AccountChoice), so null means the call may go to any account.
         public ?string $except = null,
     ) {
     }
