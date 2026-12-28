@@ -29,9 +29,6 @@ final readonly class HandOffNoteRecord
         public string $conversation,
         #[ORM\Column]
         public int $runNumber,
-        // The name behind the digest, because migrating down has to put a note back under it; null in a row of the release before, which does not know the column.
-        #[ORM\Column(length: 255, nullable: true)]
-        public ?string $projectName,
     ) {
     }
 

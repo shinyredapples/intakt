@@ -20,27 +20,21 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     ) {
     }
 
-    // Refused also for a later run the release before recorded under this name during a rollback, because that run knows more about the task.
+    // The row under the name goes, because the release before would start a build from that older note after a rollback.
     #[Override]
     public function keep(HandOffNote $note): void
     {
-        $named = $this->rowUnderTheNameOf($note);
-
-        if (null !== $named && $named['project'] === $note->project && (int) $named['run_number'] > $note->runNumber) {
-            return;
-        }
-
-        if ($this->written($note) && null !== $named) {
-            $this->retire($named, $note);
+        if ($this->replaced($note) || (!$this->isHeldByALaterRun($note) && $this->added($note))) {
+            $this->connection->delete(HandOffNoteRecord::TABLE, ['project' => $note->project, 'task' => $note->task]);
         }
     }
 
-    // None when the release before wrote about the task during a rollback, because this note is then outdated and the row under the name can be about another spelling's project; the migration's copy has the conversation of the row it was made from.
+    // None beside a later row under the name, because the release before then wrote about the task during a rollback and this note is outdated.
     #[Override]
     public function of(string $project, int $task): ?HandOffNote
     {
         $row = $this->connection->fetchAssociative(
-            sprintf('SELECT note, conversation, run_number FROM %1$s kept WHERE project = ? AND task = ? AND NOT EXISTS (SELECT 1 FROM %1$s named WHERE named.project = ? AND named.task = kept.task AND named.run_number >= kept.run_number AND named.conversation <> kept.conversation)', HandOffNoteRecord::TABLE),
+            sprintf('SELECT note, conversation, run_number FROM %1$s kept WHERE project = ? AND task = ? AND NOT EXISTS (SELECT 1 FROM %1$s named WHERE named.project = ? AND named.task = kept.task AND named.run_number > kept.run_number)', HandOffNoteRecord::TABLE),
             [HandOffNoteRecord::projectKey($project), $task, $project],
         );
 
@@ -52,26 +46,6 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     public function drop(string $project, int $task, int $runNumber): void
     {
         $this->keep(new HandOffNote($project, $task, '', new UuidV7(), $runNumber));
-    }
-
-    // The database compares the name, so on MySQL and MariaDB the row can be of another spelling.
-    /**
-     * @return array{project: string, conversation: string, run_number: int|string}|null
-     */
-    private function rowUnderTheNameOf(HandOffNote $note): ?array
-    {
-        /** @var array{project: string, conversation: string, run_number: int|string}|false $row */
-        $row = $this->connection->fetchAssociative(
-            sprintf('SELECT project, conversation, run_number FROM %s WHERE project = ? AND task = ?', HandOffNoteRecord::TABLE),
-            [$note->project, $note->task],
-        );
-
-        return false === $row ? null : $row;
-    }
-
-    private function written(HandOffNote $note): bool
-    {
-        return $this->replaced($note) || (!$this->isHeldByALaterRun($note) && $this->added($note));
     }
 
     private function replaced(HandOffNote $note): bool
@@ -98,7 +72,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         try {
             $this->connection->insert(
                 HandOffNoteRecord::TABLE,
-                ['project' => HandOffNoteRecord::projectKey($note->project), 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber, 'project_name' => $note->project],
+                ['project' => HandOffNoteRecord::projectKey($note->project), 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
                 ['note' => Types::JSON],
             );
 
@@ -106,37 +80,6 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         } catch (UniqueConstraintViolationException) {
             return $this->replaced($note);
         }
-    }
-
-    // Deleted, because after another rollback the release before would start a build from it; what it says about the other spellings' notes moves to their rows first, because it is what keeps an outdated one unread. Only the row that was read, because the release before may have written a newer one since.
-    /**
-     * @param array{project: string, conversation: string, run_number: int|string} $named
-     */
-    private function retire(array $named, HandOffNote $written): void
-    {
-        $this->connection->executeStatement(
-            sprintf('UPDATE %s SET note = ? WHERE project_name = ? AND project <> ? AND task = ? AND run_number <= ? AND conversation <> ?', HandOffNoteRecord::TABLE),
-            ['', $written->project, HandOffNoteRecord::projectKey($written->project), $written->task, $named['run_number'], $named['conversation']],
-            [Types::JSON],
-        );
-
-        if ($named['project'] !== $written->project && !$this->isCopied($named, $written->task)) {
-            $this->written(new HandOffNote($named['project'], $written->task, '', new UuidV7(), (int) $named['run_number']));
-        }
-
-        $this->connection->delete(HandOffNoteRecord::TABLE, ['project' => $written->project, 'task' => $written->task, 'conversation' => $named['conversation']]);
-    }
-
-    // Unchanged since the migration copied it, so its project's note is not outdated.
-    /**
-     * @param array{project: string, conversation: string, run_number: int|string} $named
-     */
-    private function isCopied(array $named, int $task): bool
-    {
-        return false !== $this->connection->fetchOne(
-            sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND conversation = ?', HandOffNoteRecord::TABLE),
-            [HandOffNoteRecord::projectKey($named['project']), $task, $named['conversation']],
-        );
     }
 
     // None for a dropped note or a row of another shape, because a build can start without a note but not from one nobody can read.
