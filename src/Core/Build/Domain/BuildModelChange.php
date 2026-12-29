@@ -6,7 +6,7 @@ namespace Intakt\Core\Build\Domain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// A build that went on with another vendor's model, which its task records: docs/design/05-architecture/06-budget-and-model-planner.md#a-limit-never-loses-work
+// Recorded on the task, because a later reader must tell which models did its work: docs/design/05-architecture/06-budget-and-model-planner.md#a-limit-never-loses-work
 #[Exclude]
 final readonly class BuildModelChange
 {

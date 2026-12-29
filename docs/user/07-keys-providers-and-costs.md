@@ -58,7 +58,7 @@ Intakt watches a running build. One over its allowance with no progress for the 
 
 One that goes round in circles is stopped at once: the same command and result four times in a row, the same error three times, or two different actions taking turns six times. A long test run is never one. The ledger names the pattern, as no progress.
 
-The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)). All of this holds for Claude and Codex builds alike.
+The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)). This holds for Claude and Codex builds.
 
 A stopped build's ledger line names why, also when its job then fails. If the runner fails first, no cause is recorded.
 
@@ -77,7 +77,7 @@ A Claude or Codex subscription does not tell Intakt, so the build hands back `us
 
 When a provider limits a call, its account cools down until the reset, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
-Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves to the Claude or Codex account whose room refills soonest, never to a weaker tier. A move to the other company is noted on the task's ledger line, with both models.
+Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A [build](../reference/user-manual.md#a-build-at-a-limit) moves to the Claude or Codex account refilling soonest, never to a weaker tier; its task notes a change of company.
 
 With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts fully; the reviewer [catches up](../reference/user-manual.md#substitutes) after merging, shown on **Reviews**. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 

@@ -84,8 +84,7 @@ final readonly class BuildRun
             'usage' => $ended->usage?->payload(),
             // Only for a build job that handed back its context figures, because rows of older jobs and of other steps have none and readers treat a missing key as no figures.
             ...($ended->context instanceof ContextFigures ? ['context' => $ended->context->payload()] : []),
-            // Only when the build changed its vendor, because a missing key must read as no change, as in rows of older versions.
-            ...([] === $ended->modelChanges ? [] : ['model_changes' => array_map(static fn (BuildModelChange $change): array => $change->payload(), $ended->modelChanges)]),
+            ...$this->modelChangesOf($ended),
             ...$checked,
             // Only when the pull request step follows, because older runs and reworks end at the push and readers tell a finished run by this field.
             ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome && !$this->rework instanceof Rework ? ['next' => BuildStep::PullRequest->value] : []),
@@ -121,5 +120,14 @@ final readonly class BuildRun
     public function startLockKey(): string
     {
         return 'build-run-start-'.hash('sha256', strlen($this->project).':'.$this->project.':'.$this->task);
+    }
+
+    // Only when the build changed its vendor, because a missing key must read as no change, as in rows of older versions.
+    /**
+     * @return array{model_changes?: list<array{from: array{provider: string, model: string, tier: string}, to: array{provider: string, model: string, tier: string}}>}
+     */
+    private function modelChangesOf(EndedStep $ended): array
+    {
+        return [] === $ended->modelChanges ? [] : ['model_changes' => array_map(static fn (BuildModelChange $change): array => $change->payload(), $ended->modelChanges)];
     }
 }

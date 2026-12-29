@@ -729,28 +729,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($cli.'/codex', 0o755);
     }
 
-    /**
-     * @return array<string, array<string, string>>
-     */
-    private function changeFromClaudeToCodex(): array
-    {
-        return $this->modelChange(['claude_code', 'claude-haiku-5-5', 'light'], ['codex', 'gpt-6.3-astra', 'standard']);
-    }
-
-    /**
-     * @param array{string, string, string} $from
-     * @param array{string, string, string} $to
-     *
-     * @return array<string, array<string, string>>
-     */
-    private function modelChange(array $from, array $to): array
-    {
-        $keys = ['provider', 'model', 'tier'];
-
-        return ['from' => array_combine($keys, $from), 'to' => array_combine($keys, $to)];
-    }
-
-    // As a runner whose record of the job's end fails, which it learns only after the job ran.
+    // Thrown after the job ran, because a runner learns only then that it could not record the job's end.
     private function failTheEndOfTheSecondJob(): void
     {
         $jobs = new ScriptedCliJobRunner(new ScriptedJobRunner($this->folder.'/output'), $this->folder.'/cli');
@@ -861,6 +840,27 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
     private function event(string $type, array $item): string
     {
         return 'printf "%s\n" '.escapeshellarg(json_encode(['type' => $type, 'item' => $item], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * @param array{string, string, string} $from
+     * @param array{string, string, string} $to
+     *
+     * @return array<string, array<string, string>>
+     */
+    private function modelChange(array $from, array $to): array
+    {
+        $keys = ['provider', 'model', 'tier'];
+
+        return ['from' => array_combine($keys, $from), 'to' => array_combine($keys, $to)];
+    }
+
+    /**
+     * @return array<string, array<string, string>>
+     */
+    private function changeFromClaudeToCodex(): array
+    {
+        return $this->modelChange(['claude_code', 'claude-haiku-5-5', 'light'], ['codex', 'gpt-6.3-astra', 'standard']);
     }
 
     // By the line the script itself has just added, because every session of a run gets the same script.

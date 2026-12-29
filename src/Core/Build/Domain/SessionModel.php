@@ -8,7 +8,7 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\Tier;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// The model the orchestrator started a build session with, from the project's tier map and never from what the session said.
+// Taken from the project's tier map when a session starts and never from its output, because a steered session could name any model.
 #[Exclude]
 final readonly class SessionModel
 {

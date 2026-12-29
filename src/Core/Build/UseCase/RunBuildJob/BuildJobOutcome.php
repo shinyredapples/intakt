@@ -59,9 +59,10 @@ final readonly class BuildJobOutcome
         public bool $pushUnconfirmed = false,
         // The head that push tried to put on the branch, because it may be there; null when the push never got that far.
         public ?string $unconfirmedHead = null,
-        // Null only for an outcome no job runner was asked for.
+        // Null only outside RunBuildJob, because only it knows which model it started a job with.
         public ?SessionModel $model = null,
-        /** @var list<BuildModelChange> every change of vendor between the sessions of this run so far, in their order */
+        // Every change of vendor in this run so far, because the run records one row for all its sessions.
+        /** @var list<BuildModelChange> */
         public array $modelChanges = [],
     ) {
     }
