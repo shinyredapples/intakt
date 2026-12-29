@@ -48,7 +48,7 @@ Measured on 2026-12-28 (#6200) in a throwaway copy: `src/platform` of `symfony/a
 
 | `AccountFailoverPlatform` built on | Symfony AI | Failing tests |
 | --- | --- | --- |
-| `FailoverPlatform`, as today | v1.0.0-BETA1 | 0 of 185 |
+| `FailoverPlatform`, as before #6202 | v1.0.0-BETA1 | 0 of 185 |
 | `FailoverPlatform`, its old file kept | `main` | 0 of 185 |
 | `FailoverProvider` | `main` | 8 of 185 |
 | `FailoverProvider`, the provider's error replaced with a neutral one | `main` | 6 of 185 |
@@ -61,6 +61,6 @@ Measured on 2026-12-28 (#6200) in a throwaway copy: `src/platform` of `symfony/a
 - **Any failed read moves on:** a rejected key and an answer that cannot be converted are sent to the next account too. Intakt moves on after a limit only and reports a rejected key as `KeyRejected`.
 - **The answering account is reported another way:** the metadata `AccountPlatform` sets is not on the returned result, so its file reads and the token usage of an answer that fails to convert are lost too. `FailoverRawResult::getAttempts()` names the provider asked last, but the class is marked `@internal`, and the answer can still move to another account while it is read. A variant that copied the name once, before reading, failed 8 of the 185 tests.
 
-What stays in Intakt: the ranking, the cooldowns, the typed errors and the move after a limit read from an answer or from a stream before its first chunk, which `FailoverProvider` does not do for streams. Every variant above kept that step, and its stream test passes in all of them. What can go: `FailoverPlatform` itself. Intakt gives it a limiter that never limits and a logger that logs nothing, so only its loop is used. That loop can replace it before the upgrade, because the tests pass on both versions.
+What stays in Intakt: the ranking, the cooldowns, the typed errors and the move after a limit read from an answer or from a stream before its first chunk, which `FailoverProvider` does not do for streams. Every variant above kept that step, and its stream test passes in all of them. What went: `FailoverPlatform` itself. Intakt gave it a limiter that never limits and a logger that logs nothing, so only its loop was used. Since #6202 Intakt has that loop itself (`src/Core/Ai/Infrastructure/AccountCall.php`), before the upgrade, because the tests pass on both versions.
 
-The upgrade needs a replacement for the removed class. With the loop, `symfony/ai-failover-platform` and the `no_limit` limiter in `failover()` have no use there. Other breaking changes of Symfony AI 1.0 were not looked at.
+So the upgrade needs no replacement for the removed class. `symfony/ai-failover-platform` is a dev dependency, kept for the two reproductions that run against it. Other breaking changes of Symfony AI 1.0 were not looked at.

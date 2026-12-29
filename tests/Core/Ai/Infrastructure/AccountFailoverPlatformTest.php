@@ -15,6 +15,7 @@ use Intakt\Core\Ai\Contract\EveryEndpointUnreachable;
 use Intakt\Core\Ai\Contract\EveryKeyRejected;
 use Intakt\Core\Ai\Contract\KeyRejected;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\AccountCall;
 use Intakt\Core\Ai\Infrastructure\AccountCooldownWindows;
 use Intakt\Core\Ai\Infrastructure\AccountErrorReported;
 use Intakt\Core\Ai\Infrastructure\AccountFailoverPlatform;
@@ -65,6 +66,7 @@ use Throwable;
 
 // On the native clock, because the cooldowns are RateLimiter windows, which read the system time themselves.
 #[CoversClass(AccountFailoverPlatform::class)]
+#[CoversClass(AccountCall::class)]
 #[UsesClass(ModelWaits::class)]
 #[CoversClass(AccountPlatform::class)]
 #[CoversClass(AccountStreamFailures::class)]
@@ -579,6 +581,29 @@ final class AccountFailoverPlatformTest extends TestCase
         } finally {
             self::assertFalse($this->cooldowns->isCoolingDown($this->account(Account::DEFAULT)));
         }
+    }
+
+    // On the whole error, because the judging's failure listener logs what it gets with its message and its chain.
+    public function testACallWhoseEveryAccountFailsWhileSendingCarriesNoTextOfTheProvider(): void
+    {
+        $asked = [];
+        $failing = static function (string $account) use (&$asked): never {
+            $asked[] = $account;
+
+            throw new RuntimeException('bad request with key SENTINEL');
+        };
+
+        $failure = null;
+
+        try {
+            $_ = $this->accounts($this->answering(static fn (): never => $failing('default')), $this->answering(static fn (): never => $failing('team')))->invoke('big', 'Review.');
+        } catch (Throwable $thrown) {
+            $failure = $thrown;
+        }
+
+        self::assertInstanceOf(Throwable::class, $failure);
+        self::assertSame([PlatformRuntimeException::class, 'All platforms failed.', null], [$failure::class, $failure->getMessage(), $failure->getPrevious()]);
+        self::assertSame(['default', 'team'], $asked);
     }
 
     public function testACallWhoseEveryAccountFailsToReachItsEndpointWhileSendingSaysSoWithoutTheTransportText(): void

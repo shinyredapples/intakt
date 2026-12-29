@@ -49,6 +49,8 @@ final readonly class BuildJobOutcome
         public ?string $notHandedOn = null,
         // The login gateway's word and never the job's, because the job could print a rejection itself.
         public bool $loginRejected = false,
+        // Beside the pushed head, because that one stays an earlier session's, and a push can land although its step failed.
+        public bool $pushUnconfirmed = false,
     ) {
     }
 
@@ -142,6 +144,11 @@ final readonly class BuildJobOutcome
     public function notHandedOn(string $reason): self
     {
         return clone($this, ['notHandedOn' => $reason]);
+    }
+
+    public function withoutAConfirmedPush(string $reason): self
+    {
+        return clone($this, ['notHandedOn' => $reason, 'pushUnconfirmed' => true]);
     }
 
     public function of(BuildJob $job): self

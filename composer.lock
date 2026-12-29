@@ -4,7 +4,7 @@
         "Read more about it at https://getcomposer.org/doc/01-basic-usage.md#installing-dependencies",
         "This file is @generated automatically"
     ],
-    "content-hash": "42b033fff0cf10a7a9c95a8d883168a9",
+    "content-hash": "04338784b7d5ef92259268c76be73829",
     "packages": [
         {
             "name": "composer/semver",
@@ -3216,91 +3216,6 @@
             ],
             "support": {
                 "source": "https://github.com/symfony/ai-doctrine-message-store/tree/v1.0.0-BETA1"
-            },
-            "funding": [
-                {
-                    "url": "https://symfony.com/sponsor",
-                    "type": "custom"
-                },
-                {
-                    "url": "https://github.com/fabpot",
-                    "type": "github"
-                },
-                {
-                    "url": "https://github.com/nicolas-grekas",
-                    "type": "github"
-                },
-                {
-                    "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
-                    "type": "tidelift"
-                }
-            ],
-            "time": "2026-10-26T14:03:07+00:00"
-        },
-        {
-            "name": "symfony/ai-failover-platform",
-            "version": "v1.0.0-BETA1",
-            "source": {
-                "type": "git",
-                "url": "https://github.com/symfony/ai-failover-platform.git",
-                "reference": "8ae86c0c76241f3752efb760c8b09ada90b3ac53"
-            },
-            "dist": {
-                "type": "zip",
-                "url": "https://api.github.com/repos/symfony/ai-failover-platform/zipball/8ae86c0c76241f3752efb760c8b09ada90b3ac53",
-                "reference": "8ae86c0c76241f3752efb760c8b09ada90b3ac53",
-                "shasum": ""
-            },
-            "require": {
-                "php": ">=8.2",
-                "symfony/ai-platform": "^1.0",
-                "symfony/clock": "^7.3|^8.0",
-                "symfony/rate-limiter": "^7.3|^8.0"
-            },
-            "require-dev": {
-                "phpstan/phpstan": "^2.1",
-                "phpstan/phpstan-phpunit": "^2.0",
-                "phpstan/phpstan-strict-rules": "^2.0",
-                "phpunit/phpunit": "^11.5.53"
-            },
-            "type": "symfony-ai-platform",
-            "extra": {
-                "thanks": {
-                    "url": "https://github.com/symfony/ai",
-                    "name": "symfony/ai"
-                }
-            },
-            "autoload": {
-                "psr-4": {
-                    "Symfony\\AI\\Platform\\Bridge\\Failover\\": ""
-                }
-            },
-            "notification-url": "https://packagist.org/downloads/",
-            "license": [
-                "MIT"
-            ],
-            "authors": [
-                {
-                    "name": "Christopher Hertel",
-                    "email": "mail@christopher-hertel.de"
-                },
-                {
-                    "name": "Oskar Stark",
-                    "email": "oskarstark@googlemail.com"
-                },
-                {
-                    "name": "Symfony Community",
-                    "homepage": "https://symfony.com/contributors"
-                }
-            ],
-            "description": "Failover platform bridge for Symfony AI",
-            "keywords": [
-                "Bridge",
-                "ai",
-                "platform"
-            ],
-            "support": {
-                "source": "https://github.com/symfony/ai-failover-platform/tree/v1.0.0-BETA1"
             },
             "funding": [
                 {
@@ -14949,6 +14864,92 @@
             ],
             "time": "2026-12-21T06:49:43+00:00",
             "published-time": "2026-12-21T06:50:45+00:00"
+        },
+        {
+            "name": "symfony/ai-failover-platform",
+            "version": "v1.0.0-BETA1",
+            "source": {
+                "type": "git",
+                "url": "https://github.com/symfony/ai-failover-platform.git",
+                "reference": "8ae86c0c76241f3752efb760c8b09ada90b3ac53"
+            },
+            "dist": {
+                "type": "zip",
+                "url": "https://api.github.com/repos/symfony/ai-failover-platform/zipball/8ae86c0c76241f3752efb760c8b09ada90b3ac53",
+                "reference": "8ae86c0c76241f3752efb760c8b09ada90b3ac53",
+                "shasum": ""
+            },
+            "require": {
+                "php": ">=8.2",
+                "symfony/ai-platform": "^1.0",
+                "symfony/clock": "^7.3|^8.0",
+                "symfony/rate-limiter": "^7.3|^8.0"
+            },
+            "require-dev": {
+                "phpstan/phpstan": "^2.1",
+                "phpstan/phpstan-phpunit": "^2.0",
+                "phpstan/phpstan-strict-rules": "^2.0",
+                "phpunit/phpunit": "^11.5.53"
+            },
+            "type": "symfony-ai-platform",
+            "extra": {
+                "thanks": {
+                    "url": "https://github.com/symfony/ai",
+                    "name": "symfony/ai"
+                }
+            },
+            "autoload": {
+                "psr-4": {
+                    "Symfony\\AI\\Platform\\Bridge\\Failover\\": ""
+                }
+            },
+            "notification-url": "https://packagist.org/downloads/",
+            "license": [
+                "MIT"
+            ],
+            "authors": [
+                {
+                    "name": "Christopher Hertel",
+                    "email": "mail@christopher-hertel.de"
+                },
+                {
+                    "name": "Oskar Stark",
+                    "email": "oskarstark@googlemail.com"
+                },
+                {
+                    "name": "Symfony Community",
+                    "homepage": "https://symfony.com/contributors"
+                }
+            ],
+            "description": "Failover platform bridge for Symfony AI",
+            "keywords": [
+                "Bridge",
+                "ai",
+                "platform"
+            ],
+            "support": {
+                "source": "https://github.com/symfony/ai-failover-platform/tree/v1.0.0-BETA1"
+            },
+            "funding": [
+                {
+                    "url": "https://symfony.com/sponsor",
+                    "type": "custom"
+                },
+                {
+                    "url": "https://github.com/fabpot",
+                    "type": "github"
+                },
+                {
+                    "url": "https://github.com/nicolas-grekas",
+                    "type": "github"
+                },
+                {
+                    "url": "https://tidelift.com/funding/github/packagist/symfony/symfony",
+                    "type": "tidelift"
+                }
+            ],
+            "time": "2026-10-26T14:03:07+00:00",
+            "published-time": "2026-10-26T14:10:31+00:00"
         },
         {
             "name": "symfony/ai-mate",

@@ -71,7 +71,7 @@ final class StoppedWorkTest extends TestCase
 
         $stopped = $this->pushedTo($branches, $checkout);
 
-        self::assertSame([self::PUSHED, false], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
+        self::assertSame([self::PUSHED, false, false], [$stopped->pushedHead, $stopped->canBeHandedOn(), $stopped->pushUnconfirmed]);
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the remote is gone', $stopped->failure());
     }
 
@@ -82,7 +82,7 @@ final class StoppedWorkTest extends TestCase
 
         $stopped = $this->pushedTo($branches);
 
-        self::assertSame([null, false], [$stopped->pushedHead, $stopped->canBeHandedOn()]);
+        self::assertSame([null, false, true], [$stopped->pushedHead, $stopped->canBeHandedOn(), $stopped->pushUnconfirmed]);
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the branch moved', $stopped->failure());
     }
 
