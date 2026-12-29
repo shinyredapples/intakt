@@ -11,7 +11,6 @@ use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\ReviewAdmissionClosed;
 use Intakt\Core\Budget\Contract\ReviewAdmissionUnknown;
 use Intakt\Core\Budget\Contract\SharedHold;
-use JsonException;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Lock\LockFactory;
@@ -252,7 +251,8 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
             throw DeployMarkUnusable::unreadable($this->file(), error_get_last()['message'] ?? 'unknown reason');
         }
 
-        return $this->decode($raw);
+        // Anything else at the path is refused instead of read as some state, because a round start must not guess whether a deploy holds rounds back.
+        return DeployMark::parsed($raw) ?? throw DeployMarkUnusable::unreadable($this->file(), 'it is not a mark Intakt wrote');
     }
 
     // A folder this user may not search, the mark's own or one above it, answers every mark as absent, so it is reported instead of read as open admission; the nearest folder that exists decides, because a missing folder below a searchable one is a mark no deploy wrote.
@@ -272,22 +272,6 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
     private function file(): string
     {
         return $this->directory.'/'.self::FILE;
-    }
-
-    // Anything else at the path is refused instead of read as some state, because a round start must not guess whether a deploy holds rounds back.
-    private function decode(string $raw): DeployMark
-    {
-        try {
-            $mark = json_decode($raw, true, 2, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            $mark = null;
-        }
-
-        if (!is_array($mark) || !array_key_exists('drain', $mark) || !is_string($mark['drain']) && null !== $mark['drain'] || !is_bool($mark['closed'] ?? null)) {
-            throw DeployMarkUnusable::unreadable($this->file(), 'it is not a mark Intakt wrote');
-        }
-
-        return new DeployMark($mark['drain'], $mark['closed']);
     }
 
     // Called only after a read found a mark Intakt wrote or nothing; a folder or a link that came since is reported instead of cleared.

@@ -85,7 +85,7 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
         self::assertSame([BuildEnd::Pushed], array_column($this->ended->releases, 1));
     }
 
-    // The deploy looks exactly between the build's marker and its question, the one moment the two could miss each other.
+    // The deploy looks between the build's marker and its question, because that is the one moment the two could miss each other.
     public function testABuildThatTookItsMarkerBeforeTheFinalIdleReadRunsAndKeepsTheDeployWaiting(): void
     {
         $drain = $this->admission->placeTheDeploysDrain(OwnerHoldEnd::last());
@@ -172,11 +172,6 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
         return new SlotClaim($build->project, $build->issue, $build->slot, $build->claimedAt);
     }
 
-    private function build(): BuildClaimedTask
-    {
-        return new BuildClaimedTask('alpha', 7, 1, new DateTimeImmutable('2026-12-15T09:00:00Z'));
-    }
-
     private function heldBack(): ClaimedBuildHeldBack
     {
         try {
@@ -186,6 +181,20 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
         }
 
         self::fail('The queued build was not held back.');
+    }
+
+    private function assertNothingOfTheBuildHappened(): void
+    {
+        self::assertSame([], $this->ledger->payloads());
+        self::assertSame([], $this->clonedInto);
+        self::assertSame([], $this->ended->releases);
+        self::assertFalse($this->finished()->finished($this->build()));
+        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($this->claim()));
+    }
+
+    private function finished(): FinishedClaims
+    {
+        return new FinishedClaims($this->connection, new MockClock());
     }
 
     private function handler(DeployReviewAdmission $admission): BuildClaimedTaskHandler
@@ -199,18 +208,9 @@ final class QueuedBuildDuringADeployTest extends KernelTestCase
         return new BuildClaimedTaskHandler($this->buildTask($this->ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), $claims, $this->finished(), new NewestBuildStep($this->ledger), new ClaimRunLock($this->locks), $this->ended, $admission);
     }
 
-    private function finished(): FinishedClaims
+    private function build(): BuildClaimedTask
     {
-        return new FinishedClaims($this->connection, new MockClock());
-    }
-
-    private function assertNothingOfTheBuildHappened(): void
-    {
-        self::assertSame([], $this->ledger->payloads());
-        self::assertSame([], $this->clonedInto);
-        self::assertSame([], $this->ended->releases);
-        self::assertFalse($this->finished()->finished($this->build()));
-        self::assertFalse(new ClaimRunLock($this->locks)->isRunning($this->claim()));
+        return new BuildClaimedTask('alpha', 7, 1, new DateTimeImmutable('2026-12-15T09:00:00Z'));
     }
 
     /**
