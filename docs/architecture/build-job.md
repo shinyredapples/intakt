@@ -22,9 +22,9 @@ An automated build signs in with the login of one account of its tier's provider
 
 1. **Model:** `TierResolver::resolve(<project>, <tier>)` picks the model from the project's tier map ([Capability tiers](capability-tiers.md)); the tier is the caller's choice (`--tier`, `standard` by default, for `intakt:build:run`; the routing rules' choice for `intakt:build:task`). A tier on a provider outside `BuildProviders::ALL` (`claude_code` and `codex`) is `UnsupportedBuildProvider`; a tier that cannot be resolved (`TierResolutionFailure`) is thrown as it is. No job starts in either case.
 
-   For `codex`, `BuildCli` also needs a login the proxy can sign in with, whose access token has no space around it, or throws `BuildLoginNotProtected`; so `intakt:build:run`, which passes no login, refuses a `codex` tier.
+   For `codex`, `BuildCli` also needs a login the proxy can sign in with, or throws `BuildLoginNotProtected`: its access token and account id must each be printable text on one line, without space around it. So `intakt:build:run`, which passes no login, refuses a `codex` tier.
 
-   The script then gets `codex` as its last argument. It makes a new folder `$TMPDIR/codex-home` for the CLI's `CODEX_HOME` and runs `codex exec` against the gateway. When a file, folder or link already stands at that path, it could hold a login, so the script logs `codex got no new home of its own` and does not start the CLI.
+   The script then gets `codex` as its last argument and makes a new folder `$TMPDIR/codex-home` for the CLI's `CODEX_HOME`. When a file, folder or link already stands at that path, it could hold a login, so the script logs `codex got no new home of its own` and does not start the CLI. Otherwise it runs `codex exec` against the gateway.
 
    A Codex session hands back the commits and the pull request text or question, but no usage, progress, context figures or conversation yet. The turn limit and the tool time limit do not reach it, so only the allowance and the job's limits bound the session.
 2. **Clone:** `<clone>` is a [build clone](build-clone.md) made with `intakt:build:clone` (resolved with `realpath`); a path that is no folder is a `BuildCloneIsNoFolder`. The job gets the build clone, never the mirror, so it sees main, the task's branch and a verified source and no other branch.

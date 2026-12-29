@@ -496,6 +496,18 @@ final class RunBuildJobTest extends TestCase
         (void) $this->useCase($runner, new ResolvedModel(Provider::Codex, 'gpt-6.3-astra'))->run($this->jobHolding(new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-file', new CodexSignIn('dummy-account', $padded))));
     }
 
+    #[TestWith(['dummy-account', "PLANT\x07access"], 'a control character inside the access token')]
+    #[TestWith(["dummy\naccount", 'PLANT-access'], 'a newline in the account id')]
+    public function testACodexSignInThatIsNotPrintableTextOnOneLineStartsNoJob(string $accountId, string $accessToken): void
+    {
+        $runner = $this->createMock(JobRunner::class);
+        $runner->expects(self::never())->method('run');
+
+        $this->expectExceptionObject(BuildLoginNotProtected::for(Provider::Codex));
+
+        (void) $this->useCase($runner, new ResolvedModel(Provider::Codex, 'gpt-6.3-astra'))->run($this->jobHolding(new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-file', new CodexSignIn($accountId, $accessToken))));
+    }
+
     public function testACloneThatIsNoFolderIsRefused(): void
     {
         $this->expectExceptionObject(BuildCloneIsNoFolder::at($this->folder.'/missing'));

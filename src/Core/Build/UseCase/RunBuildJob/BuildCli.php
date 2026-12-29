@@ -8,6 +8,7 @@ use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Contract\JobRefused;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
 // Everything that differs by vendor in one place, so the login, the one host the job may reach and the script's arguments cannot disagree (docs/design/05-architecture/14-threat-model.md, "The login of a build").
@@ -56,7 +57,12 @@ final readonly class BuildCli
     {
         $signIn = $login->codex ?? throw BuildLoginNotProtected::for(Provider::Codex);
 
-        $sent = new EgressLogin($host, $signIn->accessToken(), $signIn->accountId);
+        // Translated, because to the build an unusable Codex login is one the proxy cannot protect, whichever of its fields is malformed.
+        try {
+            $sent = new EgressLogin($host, $signIn->accessToken(), $signIn->accountId);
+        } catch (JobRefused) {
+            throw BuildLoginNotProtected::for(Provider::Codex);
+        }
 
         // Refused, because the returned work is searched for the token as the login file holds it, and the gateway would send another form of it.
         if ($sent->token() !== $signIn->accessToken()) {
