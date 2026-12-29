@@ -205,7 +205,7 @@ Nothing in the code waits for the check: an automated build (#5976) and a Claude
 5. Run `curl -i -H "Authorization: Bearer <pass>" http://127.0.0.1:3129/v1/models` and expect that 403. Then stop the container and delete the file.
 6. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
 
-**With a Codex login,** steps 1 and 6 are the same. In step 2 the file has three lines: a pass, the access token and the account id from the login file. The gateway's address is `https://chatgpt.com`.
+**With a Codex login,** steps 1 and 6 are the same. In step 2 the file has three lines: a pass, the access token and the account id from the login file. The vendor's address that ends the command is `https://chatgpt.com`.
 
 In step 3, set `INTAKT_GATEWAY_PASS` to the pass and `CODEX_HOME` to a new empty folder. Then run the command below. It leaves out the job's `--dangerously-bypass-approvals-and-sandbox`, because no container surrounds it.
 
