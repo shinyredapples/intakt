@@ -13,7 +13,7 @@ final class PersistencePartTest extends SandboxTestCase
 {
     private const string SCRIPT = __DIR__.'/../../.github/ci/persistence-part.sh';
 
-    // Lists the files of `listed` as PHPUnit does; any other call records its arguments in `ran` and ends with the code in `code`.
+    // Records the run in `ran`, because a part that wrongly starts must be told apart from one that fails first.
     private const string FAKE_PHPUNIT = <<<'BASH'
         #!/usr/bin/env bash
         if [ "$*" = '--group persistence --list-test-files' ]; then

@@ -1,6 +1,6 @@
 ## Persistence
 
-SQLite by default (`DATABASE_URL` in `.env`). MySQL, MariaDB and PostgreSQL are supported targets: the `persistence-engine` job in `.github/workflows/ci.yml` runs `vendor/bin/phpunit --group persistence` on MySQL, MariaDB and PostgreSQL, in the versions `.github/ci/databases.Dockerfile` pins. It is a matrix of one job per engine, and two for PostgreSQL that share its test files between them (`.github/ci/persistence-part.sh`), each with only its own service container, its data directory on a tmpfs, reached by the service name `database`, no password; one step runs the engine through `.github/ci/persistence-engines.sh`.
+SQLite by default (`DATABASE_URL` in `.env`). MySQL, MariaDB and PostgreSQL are supported targets: the `persistence-engine` job in `.github/workflows/ci.yml` runs `vendor/bin/phpunit --group persistence` on MySQL, MariaDB and PostgreSQL, in the versions `.github/ci/databases.Dockerfile` pins. It is a matrix of one job per engine, and two for PostgreSQL that share its test files (`.github/ci/persistence-part.sh`), each with only its own service container, its data directory on a tmpfs, reached by the service name `database`, no password; one step runs the engine through `.github/ci/persistence-engines.sh`.
 
 The `persistence` job is the one required status and fails when any engine job does not succeed.
 
