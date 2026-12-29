@@ -7,7 +7,6 @@ namespace Intakt\Tests\Core\Lanes\UseCase\LookAtQueuedHead;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Lanes\Contract\HeadWait;
 use Intakt\Core\Lanes\Domain\HeadLook;
 use Intakt\Core\Lanes\Domain\MissedCiStart;
@@ -347,8 +346,7 @@ final class LookAtQueuedHeadTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
     }
 

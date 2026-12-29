@@ -9,7 +9,6 @@ use DateTimeImmutable;
 use Doctrine\DBAL\Exception\DriverException;
 use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\ORM\EntityManagerInterface;
-use Doctrine\ORM\Tools\SchemaTool;
 use Intakt\Core\Budget\Contract\StartDecision;
 use Intakt\Core\Budget\Contract\StartRefused;
 use Intakt\Core\Lanes\Contract\AdmittedBy;
@@ -1181,8 +1180,7 @@ final class AdmitToReviewLaneTest extends KernelTestCase
 
     protected function setUp(): void
     {
-        EmptyDatabase::in(self::getContainer());
-        new SchemaTool($this->manager())->createSchema($this->manager()->getMetadataFactory()->getAllMetadata());
+        EmptyDatabase::rowsIn(self::getContainer());
         $this->clock = new MockClock('2026-12-06 10:00:00 UTC');
         $this->recordInMemory(PHP_INT_MAX);
         $this->cyclesCompleted([]);

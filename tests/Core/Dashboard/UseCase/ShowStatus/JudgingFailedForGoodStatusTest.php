@@ -155,8 +155,10 @@ final class JudgingFailedForGoodStatusTest extends KernelTestCase
         $clock = $container->get(ClockInterface::class);
         self::assertInstanceOf(PinnableClock::class, $clock);
         $clock->pinAt('2026-11-20T12:00:00+00:00');
+        // Stopped when empty and not after a time limit, because on PostgreSQL an idle worker waits for a notification up to its limit read against this pinned clock, which made each wait a full minute. The short real sleep lets the retries, delayed on the real clock, fall due.
         $clock->workOnEachSleep(static function () use ($console): void {
-            new CommandTester($console->find('messenger:consume'))->execute(['receivers' => ['async'], '--time-limit' => 1, '--sleep' => 0.1, '--no-reset' => null]);
+            usleep(100_000);
+            new CommandTester($console->find('messenger:consume'))->execute(['receivers' => ['async'], '--stop-when-empty' => true, '--no-reset' => null]);
         });
         $tester = new CommandTester($console->find('intakt:review'));
 
