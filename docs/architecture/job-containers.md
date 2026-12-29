@@ -147,7 +147,9 @@ The watcher's `RoundStarts` does not know the panel before it reads the change. 
 
 That check runs inside the start's transaction, whose rollback also removes the queued build. `RoundStarts` and the escalation's re-review (`ReReviewHeldBack`) therefore queue it again after the rollback with `queueBuildAfter()`.
 
-The board shows `ReviewProxy::problem()`, which queues nothing ([Dashboard](dashboard.md)). It goes by the tiers the configured panels can reach, so it also shows while only some changes need the image. It does not show for a queued reviewer or catch-up whose tier no panel reaches any more. Tests: `ReviewProxyCheckTest`, `ReviewProxyAdmissionTest`, `RoundStartsTest`, `EscalateRecurringP1Test`, `RunCatchUpHandlerTest`.
+The board shows `ReviewProxy::problem()`, which queues nothing ([Dashboard](dashboard.md)). It goes by the tiers the configured panels can reach, so it also shows while only some changes need the image. It does not show for a queued reviewer or catch-up whose tier no panel reaches any more.
+
+A refused start and the board name the same `docker build` command, because both take it from `ReviewProxyUnavailable::imageMissing()`. `RefusedReviewOnTheBoardTest` puts one engine that holds only an earlier image behind both (#6095): no round is stored, no reviewer is queued, and the board's button copies the refusal's command. Other tests: `ReviewProxyCheckTest`, `ReviewProxyAdmissionTest`, `ReviewProxyOnTheBoardTest`, `RoundStartsTest`, `EscalateRecurringP1Test`, `RunCatchUpHandlerTest`.
 
 For any other job, a failed build fails the job with `DockerEngineFailed::proxyImageNotBuilt()`: the reason, the build's last 20 lines and the command that builds the image by hand. The next job tries again. The build needs the engine to reach the image registry and Debian's mirrors; what it can reach is in the [threat model](../design/05-architecture/14-threat-model.md#job-image-build-inputs).
 
