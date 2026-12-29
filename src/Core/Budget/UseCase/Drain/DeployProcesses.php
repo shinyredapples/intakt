@@ -10,7 +10,7 @@ use Symfony\Component\Process\Exception\ProcessSignaledException;
 use Symfony\Component\Process\InputStream;
 use Symfony\Component\Process\Process;
 
-// Started through setsid, so the command and every process it starts share one new session and process group that outlive the leader, and each one inherits the marker in its environment. A descendant that leaves the group (a session of its own, or setpgid() within the same session) and also clears its environment carries neither, so the drain cannot find it: a known limit, documented in docs/architecture/lanes.md, not one code can close.
+// Started through setsid, so the command and every process it starts share one new session and process group that outlive the leader, and each one inherits the marker in its environment. The cleanup also stops a descendant that leaves the group with setpgid() but stays in the session. One that starts a session of its own and also clears its environment carries neither, so the drain cannot find it: a known limit, documented in docs/architecture/lanes.md, not one code can close.
 final readonly class DeployProcesses
 {
     public const string MARKER = 'INTAKT_DEPLOY_MARKER';
