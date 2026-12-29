@@ -110,12 +110,12 @@ final class DrainedDeployTest extends KernelTestCase
         self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:02Z'), $this->waiting->now());
     }
 
-    #[TestWith([['sh', '-c', 'exit 3']], 'a command that exits with another code than 0')]
-    #[TestWith([['intakt-no-such-command']], 'a command that cannot be started')]
-    #[TestWith([['sh', '-c', 'kill -9 $$']], 'a command ended by a signal')]
     /**
      * @param non-empty-list<string> $command
      */
+    #[TestWith([['sh', '-c', 'exit 3']], 'a command that exits with another code than 0')]
+    #[TestWith([['intakt-no-such-command']], 'a command that cannot be started')]
+    #[TestWith([['sh', '-c', 'kill -9 $$']], 'a command ended by a signal')]
     public function testACommandThatFailsEndsTheDeployAsFailedAndLiftsItsDrain(array $command): void
     {
         $exit = $this->deploy($command);
@@ -160,11 +160,11 @@ final class DrainedDeployTest extends KernelTestCase
         $this->assertNothingIsHeldBack();
     }
 
-    // The lock store sends the stop as the final idle check gives the round-start lock back, which is after the wait's own last look at the stop.
+    // The lock store sends the stop, because the final idle check gives the round-start lock back after the wait's own last look at the stop.
     public function testAStopThatComesRightAfterTheInstallWasFoundIdleStillStartsNoCommand(): void
     {
-        $store = new class implements PersistingStoreInterface {
-            private readonly InMemoryStore $locks;
+        $store = new readonly class implements PersistingStoreInterface {
+            private InMemoryStore $locks;
 
             public function __construct()
             {
@@ -270,6 +270,11 @@ final class DrainedDeployTest extends KernelTestCase
         parent::tearDown();
     }
 
+    private function markFile(): string
+    {
+        return $this->directory.'/review-admission-closed';
+    }
+
     /**
      * @param non-empty-list<string> $command
      */
@@ -302,11 +307,6 @@ final class DrainedDeployTest extends KernelTestCase
         $running->method('isRunning')->willReturnCallback($buildRuns);
 
         return new DeployIdle($claims, $running, $locks ?? $this->locks, $this->admission, $this->waiting);
-    }
-
-    private function markFile(): string
-    {
-        return $this->directory.'/review-admission-closed';
     }
 
     private function started(): string

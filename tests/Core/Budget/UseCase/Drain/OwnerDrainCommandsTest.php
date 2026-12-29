@@ -180,10 +180,8 @@ final class OwnerDrainCommandsTest extends KernelTestCase
         $kernel = self::$kernel;
         self::assertNotNull($kernel);
         $output = new BufferedOutput();
-        $application = new Application($kernel);
-        $application->setAutoExit(false);
 
-        $exit = $application->run(new ArgvInput(['bin/console', 'intakt:drain', ...$words]), $output);
+        $exit = new Application($kernel)->find('intakt:drain')->run(new ArgvInput(['bin/console', 'intakt:drain', ...$words]), $output);
 
         self::assertSame([Command::FAILURE, StartDecision::Start], [$exit, $this->decide()]);
         self::assertStringContainsString($reason, preg_replace('/\s+/', ' ', $output->fetch()) ?? '');
