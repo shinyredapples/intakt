@@ -15,6 +15,7 @@ final readonly class HandOffNoteRecord
     public const string TABLE = 'memory_hand_off_note';
 
     public function __construct(
+        // The key projectKey() makes, or the name as written in a row of the release before, because that release finds its rows by the name.
         #[ORM\Id]
         #[ORM\Column(length: 255)]
         public string $project,
@@ -29,5 +30,11 @@ final readonly class HandOffNoteRecord
         #[ORM\Column]
         public int $runNumber,
     ) {
+    }
+
+    // A digest, because the column inherits the engine's collation, and the MySQL and MariaDB default holds `App` and `app` for one name; prefixed, so the release before, which asks for a name, finds none of these rows after a rollback.
+    public static function projectKey(string $project): string
+    {
+        return 'name-sha256/'.hash('sha256', $project);
     }
 }
