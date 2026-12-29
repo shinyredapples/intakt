@@ -32,26 +32,19 @@ final readonly class DeployProcessScan
         }
 
         $scan = new DeploySessionScan($session);
-        $leadsAnotherSession = [];
+        $inOtherSessions = [];
         foreach (array_map(intval(...), array_filter($entries, ctype_digit(...))) as $pid) {
             $status = $this->statusOf($pid);
             if ($status instanceof DeployProcessStatus && $status->session !== $session && !$status->isBeingReaped()) {
-                $leadsAnotherSession[$pid] = $status->session === $pid;
-                if ($pid === $session || $status->group === $session) {
-                    $scan = $scan->withItsIdInAnotherSession();
-                }
+                $inOtherSessions[$pid] = $status;
 
                 continue;
-            }
-
-            if ($status?->session === $session) {
-                $scan = $scan->withAProcess($pid, $status);
             }
 
             $scan = $this->withTheFindingOf($pid, $status, $scan);
         }
 
-        return $scan->withTheOtherSessions($leadsAnotherSession);
+        return $scan->withTheOtherSessions($inOtherSessions);
     }
 
     // The status is read again right before the signal, so a pid another process took since the scan gets none, and only a signal kill(2) delivered counts as sent; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
@@ -89,6 +82,10 @@ final readonly class DeployProcessScan
     {
         if (true === $status?->isBeingReaped()) {
             return $scan->withAVanished($pid);
+        }
+
+        if ($status instanceof DeployProcessStatus) {
+            $scan = $scan->withAProcess($pid, $status);
         }
 
         if (!$this->mayBeAlive($pid, $status)) {

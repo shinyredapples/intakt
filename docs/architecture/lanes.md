@@ -246,7 +246,7 @@ A descendant that leaves the group with `setpgid()` but stays in the session is 
 
 The grace starts only with a `SIGTERM` that `kill(2)` delivered, and the clock is read right after it, so a slow scan, status read or signal before it does not shorten the grace. If the signal is refused, or the status read right before it fails, the next scan that finds the process tries `SIGTERM` again, so `SIGKILL` is never its first signal.
 
-`DeploySessionStop` sends these signals and remembers, for that cleanup only, each outsider and whether a group `SIGKILL` found no process (`ESRCH`): such a group gets no further signal, because a process can join only a group that still has a member.
+`DeploySessionStop` sends these signals and remembers, for that cleanup only, each process it read in the session, each outsider's `SIGTERM` and whether a group `SIGKILL` found no process (`ESRCH`): such a group gets no further signal, because a process can join only a group that still has a member.
 
 Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::signalTheSame()` reads its status again and signals it only if it is live, still in the deploy's session and with the start time the scan recorded, so a pid another process took since the scan gets no signal.
 
@@ -257,7 +257,9 @@ Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::si
 - A process that an earlier trusted scan of this cleanup read in the session is still there, with the same start time.
 - Nothing is seen with the id: no process of the session, no process of another session that has the id as its pid or its group, none whose status is unknown, and no pid that may have forked before its read (the last two rules of the confirming scan below, compared with the scan before).
 
-Otherwise the round sends no signal, neither to the group nor to an outsider, and the next one scans again. The first scan has nothing to compare with, so it is trusted. This is conservative: if every process the cleanup knew ended between two rounds and left a new child behind, that child gets no signal, and the end is `not_cleaned_up` unless the child ends by itself in time. The same holds for the group's `SIGKILL` while the process table cannot be listed.
+Otherwise the round sends no signal, neither to the group nor to an outsider, and the next one scans again. The first scan has nothing to compare with, so it is trusted.
+
+This is conservative: if every process the cleanup knew ended between two rounds and left a new child behind, that child gets no signal, and the end is `not_cleaned_up` unless the child ends by itself in time. The same holds for the group's `SIGKILL` while the process table cannot be listed.
 
 The result is conservative:
 
@@ -313,7 +315,7 @@ The forced orders: a change the stand-in prepares enters the table when a given 
 
 An outsider that appears with the group `SIGKILL` before the confirming scan gets `SIGTERM` and, after 1 second, `SIGKILL`. One that takes every signal and is gone only at the deadline ends `not_cleaned_up`.
 
-A process that forks after the listing in both scans of the first round, and is gone, a zombie, being reaped or in a session of its own at its read, costs one more round, which finds and kills its last child. A process of another session that ends during the confirming scan costs none.
+A process that forks after the listing in both scans of the first round, and is gone, a zombie, being reaped or in a session of its own at its read, costs one more round, which finds and kills its last child, because a zombie the first scan read is still in the session. A process of another session that ends during the confirming scan costs none.
 
 A new session that has the deploy's id in the round after the last outsider's `SIGKILL` gets no signal and ends `not_cleaned_up`: with its leader, with only a child left, or with that child first hidden by a process gone at its read. A job of another session whose group took the group's id gets no `SIGKILL`. A new session leader elsewhere costs an empty session one round.
 

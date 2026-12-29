@@ -74,7 +74,7 @@ final class DeploySessionStop
         $this->remember($scan);
         $this->stopTheOutsiders($scan);
 
-        if ($scan->groupMayBeAlive &&$this->clock->now() < $this->afterTheGrace($started)) {
+        if ($scan->groupMayBeAlive && $this->clock->now() < $this->afterTheGrace($started)) {
             return false;
         }
 
@@ -121,15 +121,15 @@ final class DeploySessionStop
         }
     }
 
-    private function afterTheGrace(DateTimeImmutable $found): DateTimeImmutable
-    {
-        return $found->modify('+'.self::SECONDS_BEFORE_SIGKILL.' seconds');
-    }
-
     // The session can end between two rounds and its id go to a new one, so a round signals only if a process read earlier in the session is still there, because it keeps the id from being reused, or if nothing is seen with the id. Otherwise the round sends no signal and is not trusted, also when the processes are the deploy's after all, because the scan cannot tell them apart.
     private function isStillTheDeploys(DeploySessionScan $scan): bool
     {
         return $scan->hasOneOf($this->known) || $scan->showsTheIdUnused($this->last);
+    }
+
+    private function afterTheGrace(DateTimeImmutable $found): DateTimeImmutable
+    {
+        return $found->modify('+'.self::SECONDS_BEFORE_SIGKILL.' seconds');
     }
 
     // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan after a delivered group SIGKILL can be trusted, because a killed member forks no more.
