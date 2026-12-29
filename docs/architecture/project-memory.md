@@ -38,7 +38,7 @@ Project memory keeps short notes about a project's files and the findings a judg
   - Migrating down discards the notes this release wrote.
   - When two spellings both have the same issue number and a rollback happened in between, one of them can start a build without its note or with an outdated one.
 
-  `Build\UseCase\BuildTask\KeptHandOffs` is the only writer. The note holds Intakt's own facts: the issue number, the branch and its pushed head, what is left, and the open findings of a rework. What the stopped session's model said goes through the `Redactor` into the Agent's message store as one assistant message; the note holds only its id.
+  `Build\UseCase\BuildTask\KeptHandOffs` is the only writer. The note holds Intakt's own facts: the issue number, the branch and its pushed head, what is left, and the open findings of a rework. When the push of the session's commits is [not confirmed](build-task.md#a-build-at-its-accounts-limit), it says so instead of naming a head. What the stopped session's model said goes through the `Redactor` into the Agent's message store as one assistant message; the note holds only its id.
 
   Every build of the task reads both. The note is dropped once a build job of the task finishes its work. The conversation expires with [the reviewers' conversations](reviewer-agent.md), and a note whose conversation is gone is read alone.
 

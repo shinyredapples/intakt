@@ -8,6 +8,7 @@ use Closure;
 use DateTimeImmutable;
 use DateTimeZone;
 use Doctrine\DBAL\Connection;
+use Doctrine\DBAL\Platforms\SQLitePlatform;
 use Doctrine\Persistence\ManagerRegistry;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
@@ -142,6 +143,8 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
     private const string TEAM_LOGIN = 'dummy team login for a scripted cli';
 
     private const string COOLDOWN_FAILED = 'Cooling claude_code.default down at its limit, or picking the next account, failed.';
+
+    private const string UNCONFIRMED = 'Done: it handed back commits, but their push is not confirmed; the branch feat/42 shows what arrived.';
 
     // Beside the login, so a job that got more would show one.
     private const array OTHER_CREDENTIALS = ['ANTHROPIC_API_KEY' => 'PLANT-api-key', 'GITHUB_APP_PRIVATE_KEY' => 'PLANT-forge-key', 'CLAUDE_CODE_OAUTH_TOKEN_TEAM' => self::TEAM_LOGIN];
@@ -461,6 +464,64 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame(['Bearer '.self::TEAM_LOGIN], array_column($this->vendorRequests(), 'authorization'));
         self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH).'.', $this->storedNote()->text);
         self::assertEquals($stored, $this->storedNote());
+    }
+
+    public function testAPushThatLandsButIsNotRecordedIsNotedAsUnconfirmedAndNeverAsNoCommitPushed(): void
+    {
+        $this->limit(self::LOGIN);
+        $this->scriptAStoppedSessionAndThen('exit 1');
+        $this->refusePushRecordsAfter(0);
+
+        $stopped = $this->build();
+
+        self::assertStringContainsString('its work could not be handed on: The branch was not pushed: the ledger did not record "branch_pushed"', $this->oneLine($stopped->getDisplay()));
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertSame([], $this->payloadsOf(LedgerEventKind::BranchPushed));
+        self::assertStringContainsString("\n".self::UNCONFIRMED."\n", $this->storedNote()->text);
+        self::assertStringNotContainsString('pushed no commit', $this->storedNote()->text);
+    }
+
+    public function testASecondSessionsUnconfirmedPushIsNotedWithoutTheHeadTheFirstSessionPushed(): void
+    {
+        $this->answerLogins([self::LOGIN => ['retry-after' => '3600'], self::TEAM_LOGIN => ['retry-after' => '3600']]);
+        $this->scriptAStoppedSessionAndThen('commit "test: go on with task 42" c.txt', 'exit 1');
+        $this->refusePushRecordsAfter(1);
+
+        $this->build();
+
+        self::assertSame("feat: start task 42\ntest: go on with task 42", $this->onTheRemote('log', '--reverse', '--format=%s', 'HEAD..'.self::BRANCH));
+        self::assertSame([$this->onTheRemote('rev-parse', self::BRANCH.'^')], array_column($this->payloadsOf(LedgerEventKind::BranchPushed), 'head'));
+        self::assertStringContainsString("\n".self::UNCONFIRMED."\n", $this->storedNote()->text);
+        self::assertStringNotContainsString($this->onTheRemote('rev-parse', self::BRANCH.'^'), $this->storedNote()->text);
+    }
+
+    public function testALaterRunContinuesFromTheNoteOfAnUnconfirmedPushAndTheCommitsThatArrived(): void
+    {
+        $this->limit(self::LOGIN);
+        $this->scriptAStoppedSessionAndThen('commit "test: finish task 42" c.txt', 'text "Adds the thing."');
+        $this->refusePushRecordsAfter(0);
+        $this->build();
+
+        $this->connection()->executeStatement('DROP TRIGGER refuse_push_record');
+        new Filesystem()->remove($this->folder.'/clone-42');
+        $later = $this->build();
+
+        self::assertSame(Command::SUCCESS, $later->getStatusCode(), $later->getDisplay());
+        self::assertStringContainsString(self::UNCONFIRMED, $this->given('received/prompt.md'));
+        self::assertStringNotContainsString('Its commits are on the branch you start from', $this->given('received/prompt.md'), 'the words around the note must not contradict it');
+        self::assertStringContainsString('The test is next.', $this->given('received/prompt.md'));
+        self::assertSame("feat: start task 42\ntest: finish task 42", $this->onTheRemote('log', '--reverse', '--format=%s', 'HEAD..'.self::BRANCH));
+    }
+
+    public function testCommitsTheHandBackCheckRefusedAreNotNotedAsNoCommitPushed(): void
+    {
+        $this->limit(self::LOGIN);
+        $this->scriptTheCli(sprintf('printf "%%s\n" "%s" > notes.txt', self::LOGIN), 'commit "feat: start task 42"', $this->askTheVendor(), 'exit 1');
+
+        $this->build();
+
+        self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
+        self::assertStringContainsString("\n".self::UNCONFIRMED."\n", $this->storedNote()->text);
     }
 
     public function testARejectedLoginAfterALimitReportsTheWorkAlreadyPushedAndEndsTheRun(): void
@@ -803,6 +864,16 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(HandOffNotes::class, $notes);
 
         return $notes->of('acme', 42) ?? self::fail('The task has no hand-off note.');
+    }
+
+    // Only this kind and only the insert, because git push has to land and every other row of the build must still be written.
+    private function refusePushRecordsAfter(int $recorded): void
+    {
+        if (!$this->connection()->getDatabasePlatform() instanceof SQLitePlatform) {
+            self::markTestSkipped('The trigger that refuses the record of the push is written in SQLite.');
+        }
+
+        $this->connection()->executeStatement(sprintf("CREATE TRIGGER refuse_push_record BEFORE INSERT ON ledger_event WHEN NEW.kind = '%1\$s' AND (SELECT COUNT(*) FROM ledger_event WHERE kind = '%1\$s') >= %2\$d BEGIN SELECT RAISE(ABORT, 'refused'); END", LedgerEventKind::BranchPushed->value, $recorded));
     }
 
     // Only the hand-off's ledger and logger fail, because the picks, the cooldown and the usage of the same build must still reach SQLite.
