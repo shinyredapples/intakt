@@ -51,7 +51,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     {
         return 0 < $this->connection->executeStatement(
             sprintf('UPDATE %s SET note = ?, conversation = ?, run_number = ? WHERE project = ? AND task = ? AND run_number <= ?', HandOffNoteRecord::TABLE),
-            [$this->storedForm($note), $note->conversation->toRfc4122(),$note->runNumber, HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
+            [$this->storedForm($note), $note->conversation->toRfc4122(), $note->runNumber, HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
             [Types::JSON],
         );
     }

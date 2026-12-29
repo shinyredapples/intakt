@@ -85,7 +85,7 @@ final readonly class BundleTrees
         $start = new CloneHead($this->hardened)->of($clone);
 
         // No template, so nothing of the system's template folder, such as an info/attributes, reaches the scratch repository.
-        if (null === $start || null ===$this->output($this->processOf($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), []))) {
+        if (null === $start || null === $this->output($this->processOf($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), []))) {
             return '';
         }
 

@@ -158,7 +158,16 @@ final class StoppedWorkTest extends TestCase
         $work = new StoppedWork(new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PushStep($branches, $checkout), $checkout);
 
         return $work->pushedOf(
-            new BuildTaskRequest('acme', 42, 'remote', 'feat/42', $this->folder.'/clone', 'image', mustContain: self::CHECKED, headClaim: $claim),
+            new BuildTaskRequest(
+                'acme',
+                42,
+                'remote',
+                'feat/42',
+                $this->folder.'/clone',
+                'image',
+                mustContain: self::CHECKED,
+                headClaim: $claim,
+            ),
             new BuildJobOutcome(BuildVerdict::NoPullRequestText, 'a bundle')->limitedBy(new AccountLimit(null, '')),
         );
     }
