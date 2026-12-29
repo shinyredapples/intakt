@@ -516,6 +516,56 @@ final class DeployProcessesOnTheInstallTest extends TestCase
     }
 
     /**
+     * @return iterable<string, array{string}>
+     */
+    public static function unreadableProcessesOfASessionFromBeforeTheLaunch(): iterable
+    {
+        yield 'an unreadable environment' => ['unreadable-in-an-older-session'];
+        yield 'an empty environment' => ['empty-in-an-older-session'];
+        yield 'the older member has ended and is not reaped yet' => ['unreadable-in-an-older-session-of-a-zombie'];
+    }
+
+    // No process can join a session, so one with a member from before the launch holds nothing the deploy started.
+    #[DataProvider('unreadableProcessesOfASessionFromBeforeTheLaunch')]
+    public function testAnUnreadableProcessOfASessionFromBeforeTheLaunchGetsNoSignalAndCostsNoTime(string $process): void
+    {
+        $deploy = $this->fakeTable($process, '--cleanup-synthetic=4243', '--cleanup-running-before-the-launch=300');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('0', $this->clockMoved($deploy));
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function unreadableProcessesNoOlderSessionClears(): iterable
+    {
+        yield 'another process took the pid of the older member' => ['unreadable-in-an-older-session', '299'];
+        yield 'the older member left the session' => ['unreadable-in-a-session-its-older-member-left', '300'];
+        yield 'a session of its own, while an older one lives on' => ['unreadable-in-a-new-session', '300'];
+    }
+
+    #[DataProvider('unreadableProcessesNoOlderSessionClears')]
+    public function testAnUnreadableProcessWithoutAProvenOlderSessionEndsAsNotCleanedUp(string $process, string $start): void
+    {
+        $deploy = $this->fakeTable($process, '--cleanup-synthetic=4243', '--cleanup-running-before-the-launch='.$start);
+
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('', $this->signalsTo($deploy));
+        self::assertSame('10000', $this->clockMoved($deploy));
+    }
+
+    // A process of an older session can get the marker from someone who hands it on, so a readable environment still decides.
+    public function testAMarkedProcessOfASessionFromBeforeTheLaunchIsStillStopped(): void
+    {
+        $deploy = $this->fakeTable('marked-in-an-older-session', '--cleanup-synthetic=4243', '--cleanup-running-before-the-launch=300');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4243:15 4243:9', $this->signalsTo($deploy));
+    }
+
+    /**
      * @return iterable<string, array{string, string}>
      */
     public static function detachedPidsTakenBeforeASignal(): iterable

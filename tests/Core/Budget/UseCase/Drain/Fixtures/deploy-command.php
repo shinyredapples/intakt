@@ -237,7 +237,16 @@ if ('fake-members' === $mode) {
     $inTheConfirmingListing = '/.on-4240-0/.on-4240-0/4242';
     $afterTheConfirmingListing = '/.on-4240-0/.on-4240-0/.on-4240-0/4243';
     $lateChild = ['/4240' => [$outsider(4240, 'Z')], $afterTheConfirmingListing => [$elsewhere(4243), $marked."\0"]];
+    // Session 4194305 is the one deploy-owner.php puts 4242 in before the launch, with start time 300 when the test says so, and 4243 comes into it, or into one of its own, after the launch.
+    $older = static fn (int $pid, int $start, string $state = 'S'): string => $statLine($pid, $state, 4194305, 4194305, 1, $start);
+    $member = ['/4242' => [$older(4242, 300)]];
     $detached = match ($arguments[3]) {
+        'unreadable-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), null]],
+        'empty-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), '']],
+        'unreadable-in-an-older-session-of-a-zombie' => ['/4242' => [$older(4242, 300, 'Z'), ''], '/4243' => [$older(4243, 400), null]],
+        'unreadable-in-a-session-its-older-member-left' => ['/4242' => [$statLine(4242, 'S', 4242, 4242, 1, 300)], '/4243' => [$older(4243, 400), null]],
+        'unreadable-in-a-new-session' => [...$member, '/4243' => [$statLine(4243, 'S', 4243, 4243, 1, 400), null]],
+        'marked-in-an-older-session' => [...$member, '/4243' => [$older(4243, 400), $marked."\0"]],
         'detached' => ['/4242' => [$elsewhere(4242), "A=1\0".$marked."\0B=2\0"]],
         'detached-of-another-run' => ['/4242' => [$elsewhere(4242), 'INTAKT_DEPLOY_MARKER='.str_repeat('0', 32)."\0"]],
         'detached-with-a-longer-value' => ['/4242' => [$elsewhere(4242), $marked."0\0"]],
