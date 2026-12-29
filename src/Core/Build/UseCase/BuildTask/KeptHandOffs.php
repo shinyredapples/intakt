@@ -106,7 +106,11 @@ final readonly class KeptHandOffs
     // Only what Intakt itself knows, so nothing the stopped session wrote can pass for Intakt's word.
     private function noteOf(BuildRun $run, string $branch, BuildJobOutcome $stopped): string
     {
-        $done = null === $stopped->pushedHead ? 'it pushed no commit before it stopped' : sprintf('its commits are pushed, the branch %s is at %s', $branch, $stopped->pushedHead);
+        $done = match (true) {
+            $stopped->pushUnconfirmed => sprintf('it handed back commits, but their push is not confirmed; the branch %s shows what arrived', $branch),
+            null === $stopped->pushedHead => 'it pushed no commit before it stopped',
+            default => sprintf('its commits are pushed, the branch %s is at %s', $branch, $stopped->pushedHead),
+        };
         $findings = $run->rework instanceof Rework ? array_map(static fn (Finding $finding): string => $finding->listEntry(), $run->rework->actList) : [];
 
         return implode("\n", [

@@ -53,6 +53,8 @@ final readonly class BuildJobOutcome
         public bool $loginRejected = false,
         // Beside the pushed head, because that alone would not say whether a limit or a rejected login made the run push before its end.
         public bool $ranOnAFreshLogin = false,
+        // Beside the pushed head, because that one stays an earlier session's, and a push can land although its step failed.
+        public bool $pushUnconfirmed = false,
     ) {
     }
 
@@ -158,6 +160,11 @@ final readonly class BuildJobOutcome
     public function onAFreshLogin(): self
     {
         return clone($this, ['ranOnAFreshLogin' => true]);
+    }
+
+    public function withoutAConfirmedPush(string $reason): self
+    {
+        return clone($this, ['notHandedOn' => $reason, 'pushUnconfirmed' => true]);
     }
 
     public function of(BuildJob $job): self

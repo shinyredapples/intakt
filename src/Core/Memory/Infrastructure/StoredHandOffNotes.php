@@ -20,31 +20,21 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     ) {
     }
 
-    // Replaced once more after a conflict, because another run may write the task's row before the insert, and enough, because no run deletes a row; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
     #[Override]
     public function keep(HandOffNote $note): void
     {
-        if ($this->replaced($note) || $this->isHeldByALaterRun($note)) {
-            return;
-        }
-
-        try {
-            $this->connection->insert(
-                HandOffNoteRecord::TABLE,
-                ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
-                ['note' => Types::JSON],
-            );
-        } catch (UniqueConstraintViolationException) {
-            $this->replaced($note);
+        if ($this->replaced($note) || (!$this->isHeldByALaterRun($note) && $this->added($note))) {
+            $this->deleteTheRowUnderTheName($note);
         }
     }
 
+    // None beside a later row under the name, because the release before then wrote about the task during a rollback and this note is outdated.
     #[Override]
     public function of(string $project, int $task): ?HandOffNote
     {
         $row = $this->connection->fetchAssociative(
-            sprintf('SELECT note, conversation, run_number FROM %s WHERE project = ? AND task = ?', HandOffNoteRecord::TABLE),
-            [$project, $task],
+            sprintf('SELECT note, conversation, run_number FROM %1$s kept WHERE project = ? AND task = ? AND NOT EXISTS (SELECT 1 FROM %1$s named WHERE named.project = ? AND named.task = kept.task AND named.run_number > kept.run_number)', HandOffNoteRecord::TABLE),
+            [HandOffNoteRecord::projectKey($project), $task, $project],
         );
 
         return false === $row ? null : $this->noteIn($project, $task, $row);
@@ -61,7 +51,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     {
         return 0 < $this->connection->executeStatement(
             sprintf('UPDATE %s SET note = ?, conversation = ?, run_number = ? WHERE project = ? AND task = ? AND run_number <= ?', HandOffNoteRecord::TABLE),
-            [$note->text, $note->conversation->toRfc4122(), $note->runNumber, $note->project, $note->task, $note->runNumber],
+            [$note->text, $note->conversation->toRfc4122(), $note->runNumber, HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
             [Types::JSON],
         );
     }
@@ -71,7 +61,32 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     {
         return false !== $this->connection->fetchOne(
             sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND run_number > ?', HandOffNoteRecord::TABLE),
-            [$note->project, $note->task, $note->runNumber],
+            [HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
+        );
+    }
+
+    // Replaced once more after a conflict, because another run may write the task's row before the insert, and enough, because no run deletes a row with a digest key; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
+    private function added(HandOffNote $note): bool
+    {
+        try {
+            $this->connection->insert(
+                HandOffNoteRecord::TABLE,
+                ['project' => HandOffNoteRecord::projectKey($note->project), 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
+                ['note' => Types::JSON],
+            );
+
+            return true;
+        } catch (UniqueConstraintViolationException) {
+            return $this->replaced($note);
+        }
+    }
+
+    // Deleted, because the release before would start a build from that older note after a rollback; a later row of this very name stays, because it is what hides this note in of(). REPLACE tells the spellings apart, because it matches letter case on all four databases and the column's comparison does not.
+    private function deleteTheRowUnderTheName(HandOffNote $note): void
+    {
+        $this->connection->executeStatement(
+            sprintf("DELETE FROM %s WHERE project = ? AND task = ? AND (run_number <= ? OR REPLACE(project, ?, '') <> '')", HandOffNoteRecord::TABLE),
+            [$note->project, $note->task, $note->runNumber, $note->project],
         );
     }
 

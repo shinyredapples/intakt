@@ -228,6 +228,10 @@ The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account
 
 A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries.
 
+**Unconfirmed push (#6229).** `PushBranch` also reports `BranchNotPushed` after a `git push` that landed, when the record of the push or the release of the lock fails ([Pushing the branch](branch-push.md)). So for commits that were handed back and whose check or push failed, `StoppedWork` sets `BuildJobOutcome::$pushUnconfirmed`.
+
+The note then says that their push is not confirmed and that the branch shows what arrived. It names no head, also not one an earlier session of the run pushed. A push that succeeded stays confirmed when only the refresh of the clone fails after it.
+
 When the vendor rejects the login of the next account and its session does not finish the work, the step fails too, no other session starts, and the note stays for a later run. If this run already pushed commits, the failure is `BuildJobOutcome::AT_A_LIMIT`, then ` and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: <reason>`. Without a push it is the last session's reason alone.
 
 A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off or a refreshed login the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
