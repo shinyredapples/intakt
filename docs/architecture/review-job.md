@@ -118,7 +118,7 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 
 ### Container engine errors
 
-When the runner throws a `DockerEngineFailed` (a proxy that did not get ready, a refused call), `ReviewJob` throws a new one in its place (#6054). Its message and `keySafeReason` are the original message without the login, the gateway's pass and any other secret shape `Redaction` knows. The original is not kept as the previous exception, because a log prints that one's message too.
+When the runner throws a `DockerEngineFailed` (a proxy that did not get ready, a refused call), `ReviewJob` throws a new one in its place (#6054). Its message and `keySafeReason` are the original message without the login, the gateway's pass and any other secret shape `Redaction` knows. `ReviewJobRequest::withoutAnySecret()` looks for all of them in the original message at once, so a longer secret that starts with the login is hidden whole. The original is not kept as the previous exception, because a log prints that one's message too.
 
 When the engine also refuses to remove the proxy or the job's container, PHP throws that refusal and keeps the first failure as its previous exception. The reason then holds the message of every `DockerEngineFailed` in that chain, each redacted the same way, the first failure first and joined with ` Then: `. A previous exception of another class is left out. `refusedTheContainer()` still answers for the last failure alone.
 

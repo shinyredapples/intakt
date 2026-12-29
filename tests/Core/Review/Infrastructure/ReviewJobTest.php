@@ -887,6 +887,31 @@ final class ReviewJobTest extends TestCase
         self::assertSame('The Docker Engine refused containers/create with status 400: PASS=[redacted] TOKEN=[redacted] at https://[redacted]@registry.example Then: The Docker Engine refused containers/proxy with status 500: busy', $failure->keySafeReason);
     }
 
+    // A held value replaced first would end the bearer's shape at its marker and leave the rest of that credential in the reason.
+    public function testAnEngineFailureHidesTheWholeOfASecretThatOnlyStartsWithTheLoginOrTheGatewaysPass(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec): never {
+            $withPass = sprintf('Bearer %s-PLANT-rest refused', (string) $spec->egress->login?->pass);
+
+            throw EngineFailureInCleanup::replacing(DockerEngineFailed::refused('containers/create', 400, 'Bearer PLANT-login-token-PLANT-rest refused'), DockerEngineFailed::refused('containers/proxy', 500, $withPass));
+        });
+
+        $failure = $this->engineFailureFrom($runner, $this->requestWithLogin());
+
+        $reason = 'The Docker Engine refused containers/create with status 400: [redacted] refused Then: The Docker Engine refused containers/proxy with status 500: [redacted] refused';
+        self::assertSame([$reason, $reason, [$reason]], [$failure->getMessage(), $failure->keySafeReason, array_column(array_column($logger->cleanLogs(), 2), 'reason')]);
+    }
+
+    public function testAnEngineFailureHidesTheWholeOfASecretThatOnlyStartsWithATokenOfACodexLogin(): void
+    {
+        $failure = $this->engineFailureOf(DockerEngineFailed::refused('containers/create', 400, 'Bearer PLANT-codex-access-PLANT-rest refused'), $this->requestWithCodexLogin());
+
+        self::assertSame('The Docker Engine refused containers/create with status 400: [redacted] refused', $failure->keySafeReason);
+    }
+
     // The last failure alone answers, as it did before its reason named the earlier ones, because a caller runs the job again on this answer.
     #[TestWith(['containers/create', 'containers/proxy', false])]
     #[TestWith(['containers/proxy', 'containers/create', true])]

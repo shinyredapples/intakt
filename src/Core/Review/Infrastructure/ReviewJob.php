@@ -27,7 +27,6 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
-use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
@@ -330,7 +329,7 @@ final readonly class ReviewJob
     // Here, because only the job knows its login and its gateway's pass, and the usage row and the round's row are both written from what it throws; every other secret shape too, because the engine's words end up in the ledger, which no publication redacts later.
     private function loggedWithoutTheLogin(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobSpec $spec, #[SensitiveParameter] DockerEngineFailed $failed): DockerEngineFailed
     {
-        $reasons = array_map(static fn (string $message): string => new Redaction()->redact($request->withoutLogin($message), (string) $spec->egress->login?->pass), $this->engineMessagesOf($failed));
+        $reasons = array_map(static fn (string $message): string => $request->withoutAnySecret($message, (string) $spec->egress->login?->pass), $this->engineMessagesOf($failed));
         $keySafe = $failed->withKeySafeReason(implode(' Then: ', $reasons));
         new ReviewJobWarnings($this->logger)->ofAFailedEngine($request, $keySafe);
 

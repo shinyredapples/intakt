@@ -72,6 +72,20 @@ final class ReviewJobRequestTest extends TestCase
         self::assertSame('it is [redacted]', $this->codexRequest('PLANT-plain-login')->withoutLogin('it is PLANT-plain-login'));
     }
 
+    public function testATextWithoutAnySecretHidesTheLoginAnotherHeldValueAndASecretShapeButKeepsTheRest(): void
+    {
+        $text = 'api PLANT-access via PLANT-pass at https://user:PLANT-word@registry.example, Bearer PLANT-access-and-more ended';
+
+        self::assertSame('api [redacted] via [redacted] at https://[redacted]@registry.example, [redacted] ended', $this->codexRequest(self::CODEX_LOGIN)->withoutAnySecret($text, 'PLANT-pass'));
+    }
+
+    public function testATextOfARunWithoutALoginStillLosesTheOtherHeldValueAndASecretShape(): void
+    {
+        $request = new ReviewJobRequest('demo', 'checkout', str_repeat('a', 40), 'correctness', new ResolvedModel(Provider::Codex, 'gpt-5.5'), 'prompt');
+
+        self::assertSame('PLANT-access via [redacted] and [redacted]', $request->withoutAnySecret('PLANT-access via PLANT-pass and Bearer PLANT-other', 'PLANT-pass'));
+    }
+
     public function testAClaudeCodeLoginIsRedactedAsAWholeAndNotReadAsCodexJson(): void
     {
         $login = '{"tokens":{"access_token":"kept-part"}}';
