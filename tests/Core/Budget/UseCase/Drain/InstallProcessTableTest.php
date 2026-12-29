@@ -33,7 +33,7 @@ final class InstallProcessTableTest extends TestCase
         self::assertContains($ofTheInstall, $listed);
         self::assertNotContains($ofAnotherInstall, $listed);
         self::assertNotContains($ofTheMachine, $listed);
-        self::assertContains($ofTheMachine, scandir('/proc') ?: [], 'The process should run while the table leaves it out.');
+        self::assertContains($ofTheMachine, $this->listed('/proc'), 'The process should run while the table leaves it out.');
     }
 
     // The parent reports its child only once the child shows the state Z and never reaps it, so the zombie is surely there.
@@ -81,8 +81,11 @@ final class InstallProcessTableTest extends TestCase
     /**
      * @return list<string>
      */
-    private function listed(): array
+    private function listed(string $table = InstallProcessTable::SCHEME.':///proc'): array
     {
-        return scandir(InstallProcessTable::SCHEME.':///proc') ?: [];
+        $entries = scandir($table);
+        self::assertNotFalse($entries);
+
+        return $entries;
     }
 }
