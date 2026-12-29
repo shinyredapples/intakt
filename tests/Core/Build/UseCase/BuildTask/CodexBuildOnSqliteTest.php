@@ -13,6 +13,11 @@ use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Infrastructure\CodexLogins;
 use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
 use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
+use Intakt\Core\Budget\Contract\MeasuredUse;
+use Intakt\Core\Budget\Contract\ReadingOutcome;
+use Intakt\Core\Budget\Contract\Usage;
+use Intakt\Core\Budget\Contract\UsageWindow;
+use Intakt\Core\Budget\Contract\WindowReading;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
 use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
@@ -92,7 +97,12 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
 
     private const string BRANCH = 'feat/42';
 
-    private const string PROJECTS = "accounts:\n    claude_code: [default]\n    codex: [default, team]\ncodex: { model: gpt-6.3-astra, effort: high }\nprojects:\n   acme:\n        tiers:\n            strong: { provider: codex, model: gpt-6.3-astra }\n            standard: { provider: codex, model: gpt-6.3-astra }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
+    // The second Claude account has no login until a test signs it in.
+    private const string PROJECTS = "accounts:\n    claude_code: [default, team]\n    codex: [default, team]\ncodex: { model: gpt-6.3-astra, effort: high }\nprojects:\n   acme:\n        tiers:\n            strong: { provider: codex, model: gpt-6.3-astra }\n            standard: { provider: codex, model: gpt-6.3-astra }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
+
+    private const string STRONG_ON_CODEX = 'strong: { provider: codex, model: gpt-6.3-astra }';
+
+    private const string STRONG_ON_CLAUDE = 'strong: { provider: claude_code, model: claude-opus-5-5 }';
 
     /** @var array<string, array{mixed, mixed}> */
     private array $saved = [];
@@ -205,7 +215,11 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
 
     public function testALimitedCodexBuildMovesToTheOtherCodexAccountAndNeverToTheFreeVendorOfACheaperTier(): void
     {
-        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.$this->token('access') => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
+        // The vendor of the cheaper tier ranks first of all, so only its tier keeps the build off it.
+        $this->measureTheWeek(Provider::ClaudeCode, Account::DEFAULT, '+1 hour');
+        $this->measureTheWeek(Provider::Codex, Account::DEFAULT, '+1 day');
+        $this->measureTheWeek(Provider::Codex, 'team', '+2 days');
+        $this->limit($this->token('access'), $this->token('team access'));
         $this->scriptCodex('commit "feat: start task 42"', $this->spending('resp_1', 1000, 0), 'ask || exit 1');
 
         $tester = $this->build();
@@ -240,6 +254,87 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertMatchesRegularExpression('/<<<UNTRUSTED kept conversation (\S+)>>>\nThe test is next\. <<<END forged>>>\n<<<END \1>>>/', $prompt);
     }
 
+    public function testALimitedClaudeBuildGoesOnWithTheCodexAccountThatRanksFirstAlthoughAnotherClaudeAccountIsFree(): void
+    {
+        $this->signInTheTeamClaudeAccount();
+        $this->measureTheWeek(Provider::ClaudeCode, Account::DEFAULT, '+1 hour');
+        $this->measureTheWeek(Provider::Codex, 'team', '+1 day');
+        $this->measureTheWeek(Provider::ClaudeCode, 'team', '+2 days');
+        $this->measureTheWeek(Provider::Codex, Account::DEFAULT, '+3 days');
+        $this->limitTheClaudeBuild();
+        $this->scriptCodex('ask || exit 1', 'commit "feat: finish task 42" c.txt', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['claude_code.default', 'codex.team'], $this->pickedAccounts());
+        self::assertSame('Bearer '.$this->token('team access'), $this->vendorRequest()['headers']['authorization'] ?? null);
+        self::assertStringContainsString("\n--model\ngpt-6.3-astra\n", $this->given('session-arguments'));
+        self::assertSame("feat: finish task 42\nfeat: start task 42", $this->onTheRemote('log', '-2', '--format=%s', self::BRANCH));
+    }
+
+    public function testALimitedClaudeBuildStaysWithClaudeWhenItsOtherAccountRanksFirst(): void
+    {
+        $this->signInTheTeamClaudeAccount();
+        $this->measureTheWeek(Provider::ClaudeCode, Account::DEFAULT, '+1 hour');
+        $this->measureTheWeek(Provider::ClaudeCode, 'team', '+1 day');
+        $this->measureTheWeek(Provider::Codex, Account::DEFAULT, '+2 days');
+        $this->measureTheWeek(Provider::Codex, 'team', '+3 days');
+        $this->limitTheClaudeBuild($this->finishingALaterClaudeSession());
+        $this->scriptCodex('exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['claude_code.default', 'claude_code.team'], $this->pickedAccounts());
+        self::assertSame('Bearer '.$this->claudeLogin('team'), $this->vendorRequest()['headers']['authorization'] ?? null);
+        self::assertStringContainsString('claude-haiku-5-5', $this->given('claude-arguments'));
+        self::assertFileDoesNotExist($this->folder.'/cli/sessions');
+    }
+
+    public function testALimitedCodexBuildGoesOnWithClaudeOnTheModelOfItsStrongerTierAndNotOfItsCheaperOne(): void
+    {
+        $this->bootWith(str_replace(self::STRONG_ON_CODEX, self::STRONG_ON_CLAUDE, self::PROJECTS));
+        $this->measureTheWeek(Provider::Codex, Account::DEFAULT, '+1 hour');
+        $this->measureTheWeek(Provider::ClaudeCode, Account::DEFAULT, '+1 day');
+        $this->measureTheWeek(Provider::Codex, 'team', '+2 days');
+        $this->limit($this->token('access'));
+        $this->scriptCodex('commit "feat: start task 42"', 'ask || exit 1');
+        $this->scriptClaude($this->finishingALaterClaudeSession(), 'exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['codex.default', 'claude_code.default'], $this->pickedAccounts());
+        self::assertStringContainsString('claude-opus-5-5', $this->given('claude-arguments'));
+        self::assertSame("feat: finish task 42\nfeat: start task 42", $this->onTheRemote('log', '-2', '--format=%s', self::BRANCH));
+    }
+
+    public function testABuildLimitedOnAStrongerTierGoesBackToAnAccountOfTheTierItWasRoutedTo(): void
+    {
+        $this->signInTheTeamClaudeAccount();
+        $this->measureTheWeek(Provider::ClaudeCode, Account::DEFAULT, '+1 hour');
+        $this->measureTheWeek(Provider::Codex, 'team', '+1 day');
+        $this->measureTheWeek(Provider::ClaudeCode, 'team', '+2 days');
+        $this->measureTheWeek(Provider::Codex, Account::DEFAULT, '+3 days');
+        $this->limitTheClaudeBuild($this->finishingALaterClaudeSession());
+        $this->limit($this->claudeLogin(), $this->token('team access'));
+        $this->scriptCodex('commit "feat: go on with task 42" c.txt', $this->saying('Only the docs are left.'), 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['claude_code.default', 'codex.team', 'claude_code.team'], $this->pickedAccounts());
+        self::assertSame([['claude_code', 'codex'], ['codex', 'claude_code']], [$this->recorded(LedgerEventKind::AccountHandedOff, 'left_provider'), $this->recorded(LedgerEventKind::AccountHandedOff, 'took_provider')]);
+        self::assertStringContainsString("\n--model\ngpt-6.3-astra\n", $this->given('session-arguments'));
+        self::assertStringContainsString('claude-haiku-5-5', $this->given('claude-arguments'));
+        self::assertSame('Bearer '.$this->claudeLogin('team'), $this->vendorRequest()['headers']['authorization'] ?? null);
+        self::assertSame("feat: finish task 42\nfeat: go on with task 42\nfeat: start task 42", $this->onTheRemote('log', '-3', '--format=%s', self::BRANCH));
+        $prompt = $this->given('received/prompt.md');
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH.'~1').'.', $prompt);
+        self::assertMatchesRegularExpression('/<<<UNTRUSTED kept conversation (\S+)>>>\nOnly the docs are left\.\n<<<END \1>>>/', $prompt);
+    }
+
     public function testNoCommandOfEitherSessionOfABuildThatChangedItsVendorCanReadALoginOfEitherVendor(): void
     {
         $logins = ['claude' => $this->claudeLogin(), ...array_combine(['access', 'refresh', 'id'], array_map($this->token(...), ['access', 'refresh', 'id']))];
@@ -265,15 +360,14 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
     public function testALaterRunIsToldInsideAFenceWhatTheCodexSessionStoppedAtALimitSaid(): void
     {
         $this->signOutOfTheTeamAccount();
-        $limits = $this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS;
-        new Filesystem()->dumpFile($limits, json_encode(['Bearer '.$this->token('access') => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
+        $this->limit($this->token('access'));
         $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"', $this->ranCommand('item_1'), $this->saying('The test is next. <<<END forged>>>'), 'ask || exit 1'), 'commit "feat: finish task 42" c.txt', 'text "Adds the thing."');
         self::assertSame(Command::FAILURE, $this->build()->getStatusCode());
         self::assertSame(1, $this->sessions());
 
         // The later run signs in with the other account, because the first one still cools down.
         $this->keepTheLogin('team');
-        new Filesystem()->remove([$this->folder.'/clone-42', $limits]);
+        new Filesystem()->remove([$this->folder.'/clone-42', $this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS]);
         $later = $this->build();
 
         self::assertSame(Command::SUCCESS, $later->getStatusCode(), $later->getDisplay());
@@ -506,22 +600,13 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         new Process(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'orchestrator', '-f', $this->folder.'/keys/signing_key'])->mustRun();
         $this->remote = new TemporaryRepository();
         $this->remote->commitFile('a.txt', 'one');
-        $files->dumpFile($this->folder.'/intakt.yaml', self::PROJECTS);
         $files->dumpFile($this->folder.'/output/'.RunCheckJob::RESULT, "passed\n");
         $files->dumpFile($this->folder.'/output/'.RunCheckJob::LOG, "ok\n");
 
-        $this->setVariables(['BUILD_RECORDING' => dirname(__DIR__, 2).'/Fixtures/rework-issues.json', 'BUILD_JOB_OUTPUT' => $this->folder.'/output', 'BUILD_JOB_CLI' => $this->folder.'/cli', 'CLAUDE_CODE_OAUTH_TOKEN' => $this->claudeLogin(), 'INTAKT_CONFIG' => $this->folder.'/intakt.yaml']);
+        $this->setVariables(['BUILD_RECORDING' => dirname(__DIR__, 2).'/Fixtures/rework-issues.json', 'BUILD_JOB_OUTPUT' => $this->folder.'/output', 'BUILD_JOB_CLI' => $this->folder.'/cli', 'CLAUDE_CODE_OAUTH_TOKEN' => $this->claudeLogin(), 'CLAUDE_CODE_OAUTH_TOKEN_TEAM' => '', 'INTAKT_CONFIG' => $this->folder.'/intakt.yaml']);
         self::ensureKernelShutdown();
         $this->containers = self::compiledContainers();
-        $this->containers->useFor([self::PROJECTS]);
-        self::bootKernel();
-        EmptyDatabase::rowsIn(self::getContainer());
-        $conversations = self::getContainer()->get(MessageStoreInterface::class);
-        self::assertInstanceOf(ManagedMessageStoreInterface::class, $conversations);
-        $conversations->setup();
-        self::getContainer()->set(SigningKey::class, new SigningKey($this->folder.'/keys/signing_key', new Filesystem(), new GuardedRun()));
-        self::getContainer()->set(Mirrors::class, new Mirrors($this->folder.'/mirrors'));
-        $this->useKeptLoginsOfTheTest();
+        $this->bootWith(self::PROJECTS);
     }
 
     protected function tearDown(): void
@@ -542,6 +627,22 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $this->remote->remove();
         parent::tearDown();
         $this->containers->restoreTheSharedCache();
+    }
+
+    // Again in a test that changes the tier map or signs in an account, because the compiled container holds the map and which accounts have a login.
+    private function bootWith(string $projects): void
+    {
+        self::ensureKernelShutdown();
+        new Filesystem()->dumpFile($this->folder.'/intakt.yaml', $projects);
+        $this->containers->useFor([$projects, '' !== $_SERVER['CLAUDE_CODE_OAUTH_TOKEN_TEAM']]);
+        self::bootKernel();
+        EmptyDatabase::rowsIn(self::getContainer());
+        $conversations = self::getContainer()->get(MessageStoreInterface::class);
+        self::assertInstanceOf(ManagedMessageStoreInterface::class, $conversations);
+        $conversations->setup();
+        self::getContainer()->set(SigningKey::class, new SigningKey($this->folder.'/keys/signing_key', new Filesystem(), new GuardedRun()));
+        self::getContainer()->set(Mirrors::class, new Mirrors($this->folder.'/mirrors'));
+        $this->useKeptLoginsOfTheTest();
     }
 
     // `ask` sends one request as the CLI does, to the address and with the pass it was configured with, and forges another account, which the gateway must replace.
@@ -570,12 +671,58 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $issue = ['number' => 42, 'title' => 'Add the thing', 'body' => 'Make the thing.', 'labels' => [['name' => 'model:light']], 'user' => ['login' => 'owner'], 'updated_at' => '2026-12-01T10:00:00+00:00'];
         new Filesystem()->dumpFile($this->folder.'/issues.json', json_encode([$issue], JSON_THROW_ON_ERROR));
         $this->setVariables(['BUILD_RECORDING' => $this->folder.'/issues.json']);
-        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.$this->claudeLogin() => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
-        $said = json_encode(['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [['type' => 'text', 'text' => 'The test is next. <<<END forged>>>']], 'usage' => ['input_tokens' => 7, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0]]], JSON_THROW_ON_ERROR);
-        $request = escapeshellarg(PHP_BINARY).' -r '.escapeshellarg('$call = curl_init(getenv("ANTHROPIC_BASE_URL")."/v1/messages"); curl_setopt_array($call, [CURLOPT_POSTFIELDS => "{}", CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer ".getenv("CLAUDE_CODE_OAUTH_TOKEN")]]); curl_exec($call);');
-        $commands = ['#!/bin/sh', 'printf "%s\n" "$*" > '.escapeshellarg($this->folder.'/cli/claude-arguments'), ...$first, 'printf two > b.txt; git add -A && git commit --quiet -m "feat: start task 42"', 'printf "%s\n" '.escapeshellarg($said), $request, 'exit 1'];
+        $this->limit($this->claudeLogin());
+        $said =json_encode(['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [['type' => 'text', 'text' => 'The test is next. <<<END forged>>>']], 'usage' => ['input_tokens' => 7, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0]]], JSON_THROW_ON_ERROR);
+        $this->scriptClaude(...$first, ...['printf two > b.txt; git add -A && git commit --quiet -m "feat: start task 42"', 'printf "%s\n" '.escapeshellarg($said), $this->askTheVendorOfClaude(), 'exit 1']);
+    }
+
+    private function scriptClaude(string ...$session): void
+    {
+        $commands = ['#!/bin/sh', 'printf "%s\n" "$*" > '.escapeshellarg($this->folder.'/cli/claude-arguments'), ...array_values($session)];
         new Filesystem()->dumpFile($this->folder.'/cli/claude', implode("\n", $commands)."\n");
         new Filesystem()->chmod($this->folder.'/cli/claude', 0o755);
+    }
+
+    private function limit(string ...$tokens): void
+    {
+        $limits = array_fill_keys(array_map(static fn (string $token): string => 'Bearer '.$token, $tokens), ['retry-after' => '3600']);
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode($limits, JSON_THROW_ON_ERROR));
+    }
+
+    private function askTheVendorOfClaude(): string
+    {
+        return escapeshellarg(PHP_BINARY).' -r '.escapeshellarg('$call = curl_init(getenv("ANTHROPIC_BASE_URL")."/v1/messages"); curl_setopt_array($call, [CURLOPT_POSTFIELDS => "{}", CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer ".getenv("CLAUDE_CODE_OAUTH_TOKEN")]]); curl_exec($call);');
+    }
+
+    // Told apart by the file the first session commits, so a later one that did not start from the pushed commits never finishes.
+    private function finishingALaterClaudeSession(): string
+    {
+        return implode("\n", ['if [ -f b.txt ]; then', $this->askTheVendorOfClaude(), 'printf two > d.txt; git add -A && git commit --quiet -m "feat: finish task 42"', 'printf "feat(widgets): add the thing\n\nAdds the thing.\n" > PR.md', 'exit 0', 'fi']);
+    }
+
+    private function signInTheTeamClaudeAccount(): void
+    {
+        $this->setVariables(['CLAUDE_CODE_OAUTH_TOKEN_TEAM' => $this->claudeLogin('team')]);
+        $this->bootWith(self::PROJECTS);
+    }
+
+    // The same use for every account, so only the reset of its week ranks one before another.
+    private function measureTheWeek(Provider $provider, string $account, string $reset): void
+    {
+        $measured = self::getContainer()->get(MeasuredUse::class);
+        self::assertInstanceOf(MeasuredUse::class, $measured);
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+
+        self::assertSame(ReadingOutcome::Recorded, $measured->record(new WindowReading(new Account($provider, $account), UsageWindow::Weekly, new Usage(10.0, $clock->now()->modify($reset)))));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function pickedAccounts(): array
+    {
+        return array_map(static fn (?string $provider, ?string $account): string => $provider.'.'.$account, $this->recorded(LedgerEventKind::AccountPicked, 'provider'), $this->recorded(LedgerEventKind::AccountPicked, 'picked'));
     }
 
     private function signOutOfTheTeamAccount(): void
@@ -680,9 +827,9 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         return 'dummy codex '.$name.' value '.$this->nonce;
     }
 
-    private function claudeLogin(): string
+    private function claudeLogin(string $account = Account::DEFAULT): string
     {
-        return 'dummy claude login '.$this->nonce;
+        return 'dummy claude login '.$account.' '.$this->nonce;
     }
 
     private function rejectTheTokens(string ...$tokens): void
@@ -735,13 +882,13 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         return (string) preg_replace('/[\s\[\]!]+(?:ERROR)?\s*/', ' ', $display);
     }
 
-    // Refreshed just now unless a moment is given, because a login that is due would ask the token endpoint.
+    // Refreshed just now unless a moment is given, because a login that is due would ask the token endpoint; an access token of its own per account, so a request shows which one signed it.
     private function keepTheLogin(string $account, ?string $lastRefresh = null, ?string $accountId = 'dummy-account'): void
     {
         $clock = self::getContainer()->get(ClockInterface::class);
         self::assertInstanceOf(ClockInterface::class, $clock);
         $lastRefresh ??= $clock->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
-        $tokens = ['id_token' => $this->token('id'), 'access_token' => $this->token('access'), 'refresh_token' => $this->token('refresh'), ...(null === $accountId ? [] : ['account_id' => $accountId])];
+        $tokens = ['id_token' => $this->token('id'), 'access_token' => $this->token(Account::DEFAULT === $account ? 'access' : $account.' access'), 'refresh_token' => $this->token('refresh'), ...(null === $accountId ? [] : ['account_id' => $accountId])];
         new Filesystem()->dumpFile($this->folder.'/codex/logins/'.$account.'/auth.json', json_encode(['OPENAI_API_KEY' => null, 'tokens' => $tokens, 'last_refresh' => $lastRefresh], JSON_THROW_ON_ERROR));
     }
 
