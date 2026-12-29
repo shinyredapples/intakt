@@ -411,6 +411,11 @@ final class LookAtQueuedHeadTest extends KernelTestCase
         return new LookAtQueuedHead($forge, $this->heads(), $this->clock, new NullLogger(), new HandleMissedCiStart(new RecordedPullRequest(), $this->heads(), self::createStub(Ledger::class), new NullLogger()), new SendBackRedCi(new UncountedFailedJobs(), $this->heads(), self::createStub(Ledger::class), self::createStub(ChangeRequests::class), self::createStub(PublicationHolds::class), StoredSerializerFactory::create(), new NullLogger(), NoTransientRetries::create($this->manager()), NoMainToHold::create()), $this->listingTheHead(), NoBlockerDetection::create(), NoBlockerDetection::holding(), NoMainConflicts::create($this->heads()));
     }
 
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
+    }
+
     private function listingTheHead(): ChangeHeads
     {
         $changes = self::createStub(ChangeHeads::class);
@@ -455,11 +460,6 @@ final class LookAtQueuedHeadTest extends KernelTestCase
     private function heads(): ReviewLaneHeads
     {
         return new ReviewLaneHeads($this->manager());
-    }
-
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
     }
 
     private function failing(): HeadChecks

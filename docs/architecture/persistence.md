@@ -30,7 +30,9 @@ On PostgreSQL it keeps the tables as well (`tests/Application/KeptPostgresqlSche
 
 Its fingerprint file is the one MySQL uses (`tests/Application/SchemaFingerprintFile.php`), which also names the run: the mapping can only change between two runs, and building its create statements took three quarters of a reset.
 
-Otherwise it truncates only the tables whose file holds a page (`pg_relation_size()`), together with the tables that reference them, and restarts every sequence. A stored row takes at least one page and a truncate leaves none, so one catalog query finds them; asking every table for a row took a quarter of each reset, all of it planning. The whole test database belongs to the tests: a rebuild drops the tables of every schema in it, so a truncate that follows a foreign key into another schema empties nothing a rebuild would keep.
+Otherwise it truncates only the tables whose file holds a page (`pg_relation_size()`), together with the tables that reference them, and restarts every sequence. A stored row takes at least one page and a truncate leaves none, so one catalog query finds them; asking every table for a row took a quarter of each reset, all of it planning.
+
+The whole test database belongs to the tests: a rebuild drops the tables of every schema in it, so a truncate that follows a foreign key into another schema empties nothing a rebuild would keep.
 
 On MySQL, MariaDB and PostgreSQL, `SchemaRebuildTime` (`tests/Application/SchemaRebuildTime.php`) times each rebuild with `hrtime()`, a monotonic counter that a wall-clock step cannot skew, and appends the microseconds to a temporary file named in `INTAKT_SCHEMA_REBUILD_TIME`, so isolated tests in their own process add to the same total.
 

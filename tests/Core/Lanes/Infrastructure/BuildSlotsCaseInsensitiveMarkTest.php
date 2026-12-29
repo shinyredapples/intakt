@@ -71,14 +71,14 @@ final class BuildSlotsCaseInsensitiveMarkTest extends KernelTestCase
         }
     }
 
-    private function manager(): EntityManagerInterface
-    {
-        return self::getContainer()->get(EntityManagerInterface::class);
-    }
-
     private function connection(): Connection
     {
         return $this->manager()->getConnection();
+    }
+
+    private function manager(): EntityManagerInterface
+    {
+        return self::getContainer()->get(EntityManagerInterface::class);
     }
 
     private function comparingProjectsWithoutCase(): void
