@@ -2,7 +2,7 @@
 
 ### In short
 
-Project memory keeps short notes about a project's files and the findings a judge or an escalation review rejected. A reviewer is briefed on both for the files of its diff, inside one byte cap; a rejected finding is given only while the file it was judged on is unchanged in the head under review. Beside it, a hand-off note says where one task's build stopped at a usage limit; only that task reads it.
+Project memory keeps short notes about a project's files and the findings a judge or an escalation review rejected. A reviewer is briefed on both for the files of its diff, inside one byte cap; a rejected finding is given only while the file it was judged on is unchanged in the head under review. Beside it, a hand-off note says where one task's build stopped at a usage limit or a rejected login; only that task reads it.
 
 ### Details
 

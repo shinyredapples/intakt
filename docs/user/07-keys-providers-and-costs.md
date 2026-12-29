@@ -14,7 +14,7 @@ Your first live review ran on one key. Now you want the real setup: two labs on 
 | `openai` | GPT through the API | `OPENAI_API_KEY` |
 | `openai_compatible` | any endpoint that speaks the OpenAI API, Hugging Face among them | `OPENAI_COMPATIBLE_BASE_URL` and `OPENAI_COMPATIBLE_API_KEY` |
 | `claude_code` | a reviewer, the verdict step or a build on a Claude subscription | `CLAUDE_CODE_OAUTH_TOKEN` |
-| `codex` | a reviewer or another caller on a Codex subscription | a login file, see the reference |
+| `codex` | a reviewer, another caller or a build on a Codex subscription | a login file, see the reference |
 
 A provider without its key is switched off, and Intakt still starts. Step 3 of the setup wizard, **Add an AI account**, lists each one, for example: Provider "openai" is disabled: set OPENAI_API_KEY to enable it.
 
@@ -112,7 +112,7 @@ The page changes nothing itself: each row says how to change it today, or that i
 
 A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-A build's commands cannot read the token, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)).
+A build's commands cannot read the login, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)). A Codex build shows no usage or progress yet, and a usage limit ends it.
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 

@@ -187,9 +187,18 @@ The build that met the rejection usually fails, because the job made no commit. 
 
 **A rejected Codex login** may only hold an access token the vendor expired early, so the account stays in at first. `NextBuildAccount::refreshedAfter()` refreshes the login (`AccountLogins::codexRefreshed()`). `ContinuedBuildJob` then runs an unfinished session once more on the same account; a finished build is kept as it is. The time of both sessions counts toward the per-task total.
 
+First the commits of the rejected session go through `StoppedWork` and `KeptHandOffs`, as [at a limit](#a-build-at-its-accounts-limit) (steps 2 and 3), so the second session starts at the pushed head with a note, and its failure cannot lose them. A session without a commit pushes and notes nothing.
+
+The failure then starts with `BuildJobOutcome::AT_A_REJECTED_LOGIN`:
+
+- ` and its commits are pushed, then the session with the refreshed login ended with: <reason>` when the second session does not finish the work;
+- `, and its work could not be handed on: <reason>` when the check or push refuses the commits, or the second session cannot run (also a fresh token the proxy [cannot use](build-job.md#the-steps)).
+
+A second session that stops at the account's limit fails with `AT_A_LIMIT` instead.
+
 The account is taken out as above only when the vendor refuses the refresh or rejects the fresh token too. A refresh that fails for another reason is logged as an error and leaves the account in, and the build ends with its first session.
 
-No further account is tried in the same run, also when an earlier session of it stopped at a usage limit. When that run fails and had already pushed commits, `BuildJobOutcome::failure()` names the limit and the push before the last session's own reason ([A build at its account's limit](#a-build-at-its-accounts-limit)).
+No further account is tried in the same run, also when an earlier session of it stopped at a usage limit. When that run fails and had already pushed commits at a limit, `BuildJobOutcome::failure()` names the limit and the push before the last session's own reason ([A build at its account's limit](#a-build-at-its-accounts-limit)).
 
 `UseCase/BuildTask/WeeklyShareOfBuild` measures what the build used of that account's week (issue #4607, [Weekly build shares](measured-use.md#weekly-build-shares)). It takes the account from `BuildJob::$login`, never from a new pick, keeps the weekly reading just before the job, and records the share after it, for a first build and a rework alike. `ContinuedBuildJob` calls it.
 
@@ -205,7 +214,7 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
 2. **Commits:** `StoppedWork` takes the session's bundle through the same `HandBackCheck` and signed `PushStep` as a finished build's, without the pre-push check and without a pull request. A conflict with main, or a merge of main the rework still owes, does not stop this push (`BuildTaskRequest::ofUnfinishedWork()`); both still hold for the finished head. Then it refreshes the mirror and moves the clone to the pushed head. A session without a commit pushes nothing; uncommitted work is lost.
 3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A store that fails there is logged and never ends the build, also when the logger fails (`BuildErrorLog` then writes to PHP's error log): the next session gets both from memory, and only a later run misses them.
 
-   A session without a commit writes neither when its job already carries a hand-off, from an earlier session or an earlier run. That hand-off then goes to the next session unchanged and stays in the store.
+   A session without a commit writes neither when its job already carries a hand-off, from an earlier session or an earlier run, and nothing was pushed since. That hand-off then goes to the next session unchanged and stays in the store.
 4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again, which records its `account_picked` row, and then records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)). A hand-off that cannot be recorded, also when the logger fails too, is reported through `BuildErrorLog`, and the next session starts all the same (#6193).
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
@@ -215,13 +224,13 @@ A push or check that refuses the session's work adds `, and its work could not b
 
 When the vendor rejects the login of the next account and its session does not finish the work, the step fails too, no other session starts, and the note stays for a later run. If this run already pushed commits, the failure is `BuildJobOutcome::AT_A_LIMIT`, then ` and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: <reason>`. Without a push it is the last session's reason alone.
 
-A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
+A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off or a refreshed login the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
 
 A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
 A build continues on Claude Code accounts only, so its model never changes: a [Codex build](build-job.md#the-steps) hands back no conversation yet, so at a limit it cools its account down, pushes its commits and ends. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
+Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
 
 ## The push step
 
