@@ -68,6 +68,19 @@ final class GitHubPublishedAnswersTest extends TestCase
         self::assertSame([self::HEAD, null, null], array_map(static fn (string $decision): ?string => $answers->headAskedAbout(new ChangeId(self::PULL), $decision)?->hash, ['protected_paths:one', 'protected_paths:two', 'protected_paths:three']));
     }
 
+    // Anyone who may comment can copy the marker, so only this App's own comment names a head.
+    public function testAnotherAccountsCopyOfAQuestionNamesNoHead(): void
+    {
+        $copy = '**Waiting for the owner** (head '.self::HEAD.")\n\n<!-- intakt-owner-decision: protected_paths:one part 1 -->";
+        $this->github->recorded['/repos/acme/widgets/issues/7/comments'] = json_encode([['body' => $copy, 'performed_via_github_app' => null], ['body' => $copy, 'performed_via_github_app' => ['id' => 54321]]], JSON_THROW_ON_ERROR);
+
+        self::assertNull($this->github->publishedAnswers()->headAskedAbout(new ChangeId(self::PULL), 'protected_paths:one'));
+
+        $this->github->recorded = [];
+        $this->github->commentedBefore($copy);
+        self::assertSame(self::HEAD, $this->github->publishedAnswers()->headAskedAbout(new ChangeId(self::PULL), 'protected_paths:one')?->hash);
+    }
+
     public function testWithoutAnAppNoQuestionWasAsked(): void
     {
         $answers = $this->github->publishedAnswers(new GitHubForges(app: new GitHubAppSetting('', new NullLogger())));

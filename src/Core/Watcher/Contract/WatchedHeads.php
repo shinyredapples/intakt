@@ -61,7 +61,7 @@ final readonly class WatchedHeads
         };
     }
 
-    // Null while the owner decided nothing here, because a decision counts for exactly one head.
+    // Null while the owner decided nothing here, because this reads one head alone; an approval of the same owner decision on another head counts only for the ask, in protectedAskStateAt().
     public function ownerDecisionOn(ListedHead $listed): ?OwnerHeadDecision
     {
         return $this->ownerLinesOf($listed)->standing();
@@ -104,7 +104,7 @@ final readonly class WatchedHeads
         return ProtectedAskState::Open === $state && !$this->isAskedAbout($lines, $head) ? null : $state;
     }
 
-    // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because an ask and an approval write the pull request's address with different escaping, and only few lines name one head.
+    // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because only few lines name one head; the ask is found by the pull request's address, in both spellings.
     private function ownerLinesOf(ListedHead $listed, LedgerEventKind ...$others): OwnerDecisionLines
     {
         $lines = $this->ledger->readOfKindsMentioning(new Mentions($listed->head), LedgerEventKind::OwnerApprovedHead, LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided, ...array_values($others));

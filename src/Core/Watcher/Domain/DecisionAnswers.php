@@ -61,14 +61,14 @@ final readonly class DecisionAnswers
         return [] === $moments ? null : max($moments);
     }
 
-    // A send-back from every head that showed the decision or may have shown it, because it needs no question to count; an approval only from the heads whose approval carries.
+    // An approval only from the heads whose approval carries. From every other head that showed the decision or may have shown it the newest send-back, also under a later approval of that head, because that approval counts for the head alone and the send-back had ended the older ones.
     /**
      * @param list<string> $approvable
      */
     private function countingOn(string $head, array $approvable, ?DateTimeImmutable $until): ?OwnerHeadDecision
     {
-        $standing = $this->decisions->answersOn($head)->standing($until);
+        $answers = $this->decisions->answersOn($head);
 
-        return OwnerDecisionKind::Changes === $standing?->kind || in_array($head, $approvable, true) ? $standing : null;
+        return in_array($head, $approvable, true) ? $answers->standing($until) : $answers->newestSendBack();
     }
 }

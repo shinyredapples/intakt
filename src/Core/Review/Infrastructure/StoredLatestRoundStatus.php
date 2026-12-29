@@ -156,7 +156,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return $sentBack || $this->heads->isListedHeadRedSince($listed, $round) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
     }
 
-    // Pending alone proves neither an ask nor an approval, so the ledger's lines of the listed head decide: waiting on the owner from the ask until the owner's decision on that head is recorded, then approved like any approval, or with the builder once the owner sent it back; neither an ask nor a decision (a head not ready for the owner yet, a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
+    // Pending alone proves neither an ask nor an approval, so the ledger's lines decide: waiting on the owner from the ask until the owner approved the listed head, or the same decision on another head, then approved like any approval, or with the builder once the owner sent the listed head back; neither an ask nor a decision (a head not ready for the owner yet, a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
     private function protectedStatusOf(string $project, string $change): ReviewStatus
     {
         $head = $this->listedHeadOf($project, $change);

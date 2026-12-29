@@ -300,6 +300,55 @@ final class WatchedHeadsTest extends TestCase
         self::assertSame(ProtectedAskState::Open, $heads->protectedAskStateAt('widget', self::FIX, 'c'));
     }
 
+    // The owner answered on a head they saw before the watcher read it or recorded the question, so the place of the approval's line does not end its carry.
+    public function testAnApprovalOfAHeadFirstReadAfterTheQuestionCarriesAlsoWhenItsLineStandsBeforeIt(): void
+    {
+        $heads = $this->after([
+            self::shows('a', 'protected_paths:one'),
+            self::approved('b', '10:00:00'),
+            [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']],
+            self::shows('b', 'protected_paths:one'),
+            self::shows('c', 'protected_paths:one'),
+        ]);
+
+        self::assertSame(ProtectedAskState::Approved, $heads->protectedAskStateAt('widget', self::FIX, 'c'));
+    }
+
+    // On a fresh head, on the approved head listed again and on head b itself, whose later approval counts for b alone and must not hide that b was sent back.
+    /**
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $before
+     * @param list<array{LedgerEventKind, array<string, mixed>}> $after
+     */
+    #[DataProvider('readingsOfAHeadWhoseApprovalDoesNotCarry')]
+    public function testASendBackStillEndsOlderApprovalsWhenALaterApprovalOfItsHeadDoesNotCarry(array $before, array $after): void
+    {
+        $heads = $this->after([
+            self::shows('a', 'protected_paths:one'),
+            ...$before,
+            [LedgerEventKind::OwnerAsked, ['decision' => 'protected_paths:one']],
+            ...$after,
+            self::approved('a', '10:00:00'),
+            [LedgerEventKind::OwnerSentBackHead, ['head' => 'b', 'decided_at' => '2026-12-20T11:00:00+00:00']],
+            self::approved('b', '12:00:00'),
+            self::shows('c', 'protected_paths:one'),
+        ]);
+
+        self::assertSame(
+            [ProtectedAskState::Open, ProtectedAskState::Open, ProtectedAskState::Approved],
+            array_map(static fn (string $head): ?ProtectedAskState => $heads->protectedAskStateAt('widget', self::FIX, $head), ['c', 'a', 'b']),
+        );
+    }
+
+    /**
+     * @return iterable<string, array{list<array{LedgerEventKind, array<string, mixed>}>, list<array{LedgerEventKind, array<string, mixed>}>}>
+     */
+    public static function readingsOfAHeadWhoseApprovalDoesNotCarry(): iterable
+    {
+        yield 'a head nobody read' => [[], []];
+        yield 'a head read before the question' => [[self::shows('b', 'protected_paths:one')], []];
+        yield 'a head whose newest reading dropped the decision' => [[], [self::shows('b', 'protected_paths:one'), self::shows('b')]];
+    }
+
     /**
      * @return array{LedgerEventKind, array<string, mixed>}
      */
