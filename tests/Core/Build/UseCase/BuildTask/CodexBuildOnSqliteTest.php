@@ -827,12 +827,6 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         return 'dummy codex '.$name.' value '.$this->nonce;
     }
 
-    // One per account, so a request shows which account signed it.
-    private function accessToken(string $account = Account::DEFAULT): string
-    {
-        return $this->token(Account::DEFAULT === $account ? 'access' : $account.' access');
-    }
-
     private function claudeLogin(string $account = Account::DEFAULT): string
     {
         return 'dummy claude login '.$account.' '.$this->nonce;
@@ -881,6 +875,12 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertIsArray($request['headers'] ?? null);
 
         return ['method' => $request['method'] ?? null, 'path' => $request['path'] ?? null, 'headers' => $request['headers']];
+    }
+
+    // One per account, so a request shows which account signed it.
+    private function accessToken(string $account = Account::DEFAULT): string
+    {
+        return $this->token(Account::DEFAULT === $account ? 'access' : $account.' access');
     }
 
     private function oneLine(string $display): string
