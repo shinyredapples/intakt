@@ -3183,9 +3183,21 @@ A running deploy keeps its drain. Before it lifts anything, undrain takes the de
 
 A drain takes the same lock before it writes its end, so a drain during a deploy is refused the same way: `intakt:drain` fails at once with `The deploy lock is busy` and exit code 1, and the deploy's drain keeps its end. Run it again once that deploy has ended.
 
-A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`. The deploy command itself is planned (`intakt:drain --wait`).
+A deploy takes the same lock before it drains and waits up to two seconds for it: one that starts during an undrain drains after the lift, and one that finds another deploy holding the lock fails with `Another deploy is running`.
 
-Once drained, a deploy is to wait only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. Intakt can already tell the two apart; the command that waits on it is planned.
+You run a deploy with the command after `--`; without `--`, nothing is drained and the exit code is 1:
+
+```bash
+php bin/console intakt:drain --wait -- <command>
+```
+
+It drains the install, waits until no build runs, runs the command, then lifts its drain. An earlier drain of yours is replaced and ends with it. The exit code is 0 only when the command succeeded and the drain was lifted.
+
+Once drained, a deploy waits only for builds that run: a slot kept for parked work, such as a rework waiting for its turn, does not hold it up. After 4 hours, or on Ctrl-C while it waits, it lifts the drain and exits 1 without starting the command.
+
+The command has no time limit, but the drain ends by itself after a day. The command's process group and every process that keeps the deploy's mark end before the drain ends; a process the command detaches with a cleared environment is not tracked.
+
+When Intakt cannot confirm that they ended, or the deploy itself is stopped while the command runs, the drain stays: check what still runs, then run `intakt:undrain`.
 
 Your own drain lets reviews go on. A deploy's drain differs once the deploy finds the install idle: from then on no new review round starts until the deploy has ended and that drain is lifted (or ends); the head waits in the review queue and starts on a later tick. A time limit or a stop reached during that last look wins, and reviews go on.
 

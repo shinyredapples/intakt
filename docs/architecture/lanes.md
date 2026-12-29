@@ -153,7 +153,7 @@ A round start that probes the lock for a stale mark holds it shared for that pro
 
 A deploy takes the lock with `DeployOwnership::claim()` and places its drain inside the work. An undrain holds the lock only through its delete and mark removal, so `claim()` retries every 50 ms for up to two seconds on the `MonotonicClock`: a deploy that starts during the lift drains after it.
 
-Each sleep is capped at the time left; after it the claim always tries once more, even when the sleep overshot the deadline, and is refused only if the lock is still held then. A lock still held throws `DeployInProgress` (`Another deploy is running`); one that cannot be checked fails at once. Its caller, the deploy command (`intakt:drain --wait`), is planned.
+Each sleep is capped at the time left; after it the claim always tries once more, even when the sleep overshot the deadline, and is refused only if the lock is still held then. A lock still held throws `DeployInProgress` (`Another deploy is running`); one that cannot be checked fails at once. Its caller is `DrainedDeploy`, the deploy command (`intakt:drain --wait`).
 
 `DeployDrainTest` runs separate processes (`Fixtures/deploy-owner.php`) on one SQLite file and one share directory: an owner on the container's `DeployOwnership`, a deploy that claims and drains, and a lift that holds the lock until the test's word. The test waits for each one's report, so the order is forced.
 
@@ -165,7 +165,7 @@ It covers undrain against a live owner or deploy and after a kill (also with a r
 
 Built in issue #5130 (part 1 of #4969, plan T69). `Budget\UseCase\Drain\DeployIdle::isIdle()` reads every held claim through `Lanes\Contract\CurrentBuildClaims::held()` and asks `Build\Contract\RunningBuildClaims::isRunning()` about each. A held slot whose build is not running, such as a slot kept for a parked rework, counts as idle.
 
-`closeReviewAdmissionOnceIdle(<seconds>, <token>, <stop>)` reads again every second on the `MonotonicClock` until no held claim's build runs, then closes review admission ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)) and answers `IdleWaitEnd::Idle`. A failed read or check ends the wait with its failure. Its caller, the deploy command (`intakt:drain --wait`), is planned (#4970).
+`closeReviewAdmissionOnceIdle(<seconds>, <token>, <stop>)` reads again every second on the `MonotonicClock` until no held claim's build runs, then closes review admission ([below](#a-deploy-closes-review-admission-at-its-final-idle-check)) and answers `IdleWaitEnd::Idle`. A failed read or check ends the wait with its failure. Its caller is `DrainedDeploy`, the deploy command (`intakt:drain --wait`) (#4970).
 
 **The held claims.** `Infrastructure\SlotCurrentBuildClaims` reads slot, project, task and claim moment (`claimed_at` back to a UTC time to the microsecond) of every held slot in one transaction. On PostgreSQL, MySQL and MariaDB it takes the admission lock first (`BuildSlots::lockAdmission()`), so an admission still open commits or rolls back before the read.
 
@@ -212,7 +212,11 @@ Each caller wraps its whole start, so the lock is given back only after the roun
 
 `EscalateRecurringP1Handler` turns the refusal into `ReReviewHeldBack`, a forced recoverable Messenger failure, so the escalation comes back and starts its re-review once the drain is lifted. The dashboard shows the message as an error line, and `intakt:review` and the MCP tool print it as a refusal (`StartReviewControllerTest`; `EscalateRecurringP1Test::testARejectionWhileADeployHoldsRoundsBackStartsNoReReviewAndComesBackLater`; `ReviewChangeTest::testALocalReviewWhileADeployHoldsRoundsBackOpensNoRoundAndSaysWhy`).
 
-**Where the lock lives.** The round-start lock is a Symfony Lock `FlockStore` lock, a file under `var/locks` of the install (`config/services.yaml`), not under `%kernel.share_dir%`. A deploy's final idle check therefore guards round starts only when it runs where the watcher's and the workers' `var/locks` is, as for the other file locks ([Queue recovery](queue-recovery.md)). The public deploy command that runs it is planned (#4970).
+**Where the lock lives.** The round-start lock is a Symfony Lock `FlockStore` lock, a file under `var/locks` of the install (`config/services.yaml`), not under `%kernel.share_dir%`. A deploy's final idle check therefore guards round starts only when it runs where the watcher's and the workers' `var/locks` is, as for the other file locks ([Queue recovery](queue-recovery.md)). The deploy command below runs it.
+
+**The deploy command** (issue #5185, part 2 of #4970). `intakt:drain --wait -- <command>` runs `DrainedDeploy::run()`: inside `claim()` it places a one-day drain, waits up to 4 hours for idle, runs `DeployProcesses`, then calls `liftTheDeploysDrain(<token>)`, which lifts nothing once the mark names another drain.
+
+A failed command, the deadline and a stop (`DeployStop`: SIGINT or SIGTERM during the wait) lift the drain and exit 1. `not_cleaned_up` or a thrown failure exits 1 with the drain left for `intakt:undrain` (`DrainedDeployTest`).
 
 `DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a read that reaches the deadline and outlives the drain, a stop during the mark's write, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none leaves a closed mark.
 
@@ -228,7 +232,7 @@ It also kills a forked process that places an owner's drain after the drain land
 
 ### A deploy runs its command in a process group of its own
 
-Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started, and `not_cleaned_up` when the group, or a process that left it, could not be shown to be gone), the process group's id and the marker. No command calls it yet: its caller, the deploy command (`intakt:drain --wait`), is planned (#4970).
+Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started, and `not_cleaned_up` when the group, or a process that left it, could not be shown to be gone), the process group's id and the marker. Its caller is `DrainedDeploy`.
 
 **Launch.** Symfony Process starts `sh -c 'read -r _ && exec setsid -- "$@"' sh <command...>`, with the command as separate arguments and no time limit, because a deploy runs as long as it needs. `--` keeps a command whose name starts with a dash from being read as an option of `setsid`. The command inherits Intakt's environment plus `INTAKT_DEPLOY_MARKER`, a fresh random token per run; its output goes to `<output>`.
 

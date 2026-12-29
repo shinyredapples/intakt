@@ -26,6 +26,8 @@ use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
 use Intakt\Core\Budget\Infrastructure\DoctrineHolds;
 use Intakt\Core\Budget\Infrastructure\OwnerHolds;
 use Intakt\Core\Budget\UseCase\Drain\DrainCommand;
+use Intakt\Core\Budget\UseCase\Drain\DrainInput;
+use Intakt\Core\Budget\UseCase\Drain\DrainInputRefused;
 use Intakt\Core\Budget\UseCase\Pause\PauseCommand;
 use Intakt\Core\Budget\UseCase\Resume\ResumeCommand;
 use Intakt\Core\Budget\UseCase\Undrain\UndrainCommand;
@@ -41,12 +43,16 @@ use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Bundle\FrameworkBundle\Console\Application;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Input\ArgvInput;
+use Symfony\Component\Console\Output\BufferedOutput;
 use Symfony\Component\Console\Tester\CommandTester;
 use Symfony\Component\EventDispatcher\EventDispatcher;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[Group('persistence')]
 #[CoversClass(DrainCommand::class)]
+#[CoversClass(DrainInput::class)]
+#[CoversClass(DrainInputRefused::class)]
 #[CoversClass(UndrainCommand::class)]
 #[CoversClass(OwnerHoldEnd::class)]
 #[CoversClass(OwnerHoldEndRefused::class)]
@@ -156,6 +162,31 @@ final class OwnerDrainCommandsTest extends KernelTestCase
 
         self::assertSame([Command::FAILURE, StartDecision::Start], [$drain->getStatusCode(), $this->decide()]);
         self::assertStringContainsString('UTC', $drain->getDisplay());
+    }
+
+    /**
+     * @param list<string> $words
+     */
+    #[TestWith([['--wait', 'true'], 'after "--"'], 'a deploy without the separator')]
+    #[TestWith([['--wait', '+2 hours'], 'after "--"'], 'an end word without the separator')]
+    #[TestWith([['--wait'], 'after "--"'], 'a deploy without anything')]
+    #[TestWith([['--wait', '--'], 'no command follows'], 'a separator without a command')]
+    #[TestWith([['+2 hours', '--wait', '--', 'true'], '--wait takes no end'], 'an end before the separator')]
+    #[TestWith([['+2 hours', '--', 'true'], 'a drain takes only its end'], 'a command without --wait')]
+    #[TestWith([['+2', 'hours'], 'a drain takes only its end'], 'an end without quotes')]
+    #[TestWith([[], 'give the end of the drain'], 'nothing at all')]
+    public function testTheDrainCommandRefusesWordsItCannotTellApartAndDrainsNothing(array $words, string $reason): void
+    {
+        $kernel = self::$kernel;
+        self::assertNotNull($kernel);
+        $output = new BufferedOutput();
+        $application = new Application($kernel);
+        $application->setAutoExit(false);
+
+        $exit = $application->run(new ArgvInput(['bin/console', 'intakt:drain', ...$words]), $output);
+
+        self::assertSame([Command::FAILURE, StartDecision::Start], [$exit, $this->decide()]);
+        self::assertStringContainsString($reason, preg_replace('/\s+/', ' ', $output->fetch()) ?? '');
     }
 
     public function testTheUndrainCommandSucceedsWhenNoDrainIsInEffect(): void
