@@ -94,6 +94,8 @@ For each distinct tip that `bundle unbundle` printed, at most 8, `ChangedFiles` 
 
 The gaps: the session's failing tests never reach the job's output, so no observation reports any; a running fingerprint is the report's (the stripped content of the changed files at the branch head), not the bundle's, so the two are never compared; a process the builder leaves in the background counts as a running command until it is older than the tool time limit; and an ended job's observation reports no check running.
 
+In a [Codex session](build-job.md#a-codex-session) such a process counts only while the shell that started it runs, because only the leader of its own session counts there.
+
 Two stop timings are known gaps that touch only the label or the logged status: an unrelated `SIGKILL` that reaches the session leader between the trap's `live_leader` check and its group kill, while a child still holds the group, is recorded as `no_progress`; and when `SIGUSR1` interrupts the wait and the trap's kill fails, a session that then exits with 127 is logged as 138, with no cause recorded.
 
 ## The classes

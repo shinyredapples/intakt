@@ -1845,7 +1845,7 @@ With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes t
 
 `resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
 
-A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for its next account, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
+A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for each account it tries next, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -1983,7 +1983,7 @@ A Developer provider other than `claude_code` or `codex` is marked `(the build r
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
 
-After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. It can be missing here only when Intakt could not save its pause, or the pause was already over.
+After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. When a build moved to the other company, the line stands under the provider it moved to. The limited account can be missing here only when Intakt could not save its pause, or the pause was already over.
 
 After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
 
@@ -3045,7 +3045,7 @@ Intakt can also keep how much of its account's week each build used: the weekly 
 
 A build keeps no share, rather than a zero, when one of the two readings is missing or more than 30 minutes old, or when the week reset in between. The share counts everything the account did between the two readings, also work beside the build.
 
-The forecast and the typical build together give the pool's expiring room, which can lift [the in-flight limit](#the-in-flight-limit). Codex accounts do not count yet, because a Codex build reports no usage. For each enabled Claude Code account, Intakt divides the forecast by the account's own typical build, then adds the results up: 65% of a week left at 10% a build is room for 6.5 builds.
+The forecast and the typical build together give the pool's expiring room, which can lift [the in-flight limit](#the-in-flight-limit). Codex accounts do not count, because their room takes no build of a Claude Code tier. For each enabled Claude Code account, Intakt divides the forecast by the account's own typical build, then adds the results up: 65% of a week left at 10% a build is room for 6.5 builds.
 
 An account without a forecast, without a kept share, or whose typical build used nothing adds nothing. When no account adds anything, the room is unknown, not zero.
 
@@ -4078,7 +4078,9 @@ With no such account, or with every one cooling down or at a ceiling, the build 
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` or `codex` provider.
 
-A `codex` tier signs in with one of your Codex logins in the same protected way and never switches to a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job. A Codex build shows no usage or progress yet, and a usage limit ends it without a hand-off.
+A `codex` tier signs in with one of your Codex logins in the same protected way and never starts on a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job.
+
+A Codex build reports its usage and progress like a Claude build. At a usage limit another account goes on with it in the same way ([below](#a-build-at-a-limit)).
 
 The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
@@ -4091,6 +4093,12 @@ A question that breaks the question rule fails the step. So does one that holds 
 Otherwise it fails with the reason `intakt:build:run` gives (for example `the build made no commit on the task's branch`), or with `the build job had no pass for its login gateway` when the job got the address its proxy signs it in at without the pass that address asks for. A project without a `build:` section also fails this step.
 
 <a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. It is never the account that just reached its limit, also when Intakt could not save that account's pause.
+
+The next account can belong to the other company: Intakt ranks your Claude and Codex accounts together and does not prefer the company the build started on. So a Claude build can move to Codex while another Claude account is free, when the Codex account's room refills sooner.
+
+It takes only a provider your project maps to the task's tier or a stronger one. When a provider has several of these tiers, the build runs the model of the cheapest one. So a build on `strong` never goes on with a provider mapped only to `light`. After another limit, the choice starts from the task's own tier again. The task does not name the new model yet (planned).
+
+An account whose login does not work right now, such as a Codex login that cannot be refreshed, is passed over for the next one. Intakt logs why.
 
 `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
 
@@ -4416,7 +4424,7 @@ The reason for the setting, measured on Developers that ran without such limits:
 
 Intakt also gives the build session a tool time limit: one command the Developer runs (its `bin/check --fast`, for example) may run up to 1500 seconds (25 minutes) inside its own tool call. This is the time limit of the Claude Code command-line tool's Bash tool, not the session's watchdog (the 3000 seconds above): a command that runs past it does not end the session, but it no longer finishes inside the call that started it (in the measurement above, such commands went to the background). The build job sets both `BASH_DEFAULT_TIMEOUT_MS` and `BASH_MAX_TIMEOUT_MS` to that limit in milliseconds when it starts the session, so the Developer gets that limit by default for a command and as the most one command may ask for. It exports them as environment variables and also passes them to the command-line tool as command-line settings (`--settings` with both values in its `env`), because Claude Code applies the `env` of the project's own `.claude/settings.json` and `.claude/settings.local.json` after it starts, and command-line settings rank above those files: a project cannot raise the limit that way, so the Developer cannot ask for more. To change it, set `intakt.build.tool_time_limit_seconds` under `parameters:` in `config/services.yaml` (a whole number of seconds, at least 1 and below the session's 3000 seconds) and run `php bin/console cache:clear`; any other value, including one that is not a whole number such as `true`, stops a build before its job starts, with a message that names the rule. The reason is the same measurement as above: with three Developers on 12 processors one `bin/check --fast` took 7 to 9 minutes, close to or past the tool's 10-minute default. Checks past it went to the background, and the Developers then polled for them: over 12 builds they waited 146 minutes on their own checks and 15 minutes on the model.
 
-<a id="the-build-limits"></a>Five build limits are set under `parameters:` in `config/services.yaml`. Intakt looks at a running build every 30 seconds: a build over its allowance that shows no progress for the idle limit is stopped. Its session ends, and the commits it made are kept and handed back as after a cut. `build.log` says `claude stopped by the orchestrator, its commits are kept`, and the `build_job` ledger line names the cause.
+<a id="the-build-limits"></a>Five build limits are set under `parameters:` in `config/services.yaml`. Intakt looks at a running build every 30 seconds: a build over its allowance that shows no progress for the idle limit is stopped. Its session ends, and the commits it made are kept and handed back as after a cut. `build.log` says `claude stopped by the orchestrator, its commits are kept` (`codex` for a Codex build), and the `build_job` ledger line names the cause.
 
 A running build shows progress when a commit changes content (spaces, blank lines and where a line breaks do not count, a line moved to another place does) and while a command the Developer started runs, a long check or test run included. A process it left in the background stops counting once it is older than the tool time limit.
 
@@ -4446,13 +4454,15 @@ Intakt checks them when its container is built, so after a change run `php bin/c
 
 <a id="what-a-build-spent"></a>After each build job, Intakt reads the tokens the session spent from the job's `usage.log`. The Claude Code tool writes each message as the session runs into a stream that stays in the job's work area, tool results included; the job keeps only the id and usage of each message from it, with the image's `awk`, and writes them into the file it hands back while the session runs.
 
-So a job stopped at its deadline has still handed back what it spent until then. After a session it survives, the job writes that file again from the stream. So `build.log`, which the console shows the end of when a build fails, holds only the tool's errors and the job's own lines, never a tool result.
+The Codex tool keeps what each request spent in session files of its own, also in the work area. The job reads them every 10 seconds while the session runs, so a killed job can miss the last seconds.
+
+So a job stopped at its deadline has still handed back what it spent until then. After a session it survives, the job writes that file again from the stream or those files. So `build.log`, which the console shows the end of when a build fails, holds only the tool's errors and the job's own lines, never a tool result.
 
 Intakt adds up the usage of every message (input, output, cache read and cache write tokens), counting each message once by its id, so a session cut at its time limit still counts what it spent. The file is the Developer's to write, so Intakt reads it in a separate process without its own settings or credentials.
 
 It refuses a file over 4 MiB (every count of that build is then lost) or a line over 1 MiB, and stops the reader after 5 seconds or 64 MiB of memory.
 
-The `build_job` ledger line records the counts in its `usage` field, or why there are none: `not_reported` (no message with usage, for example a session that failed before its first answer, or no `usage.log` because the image has no `awk` in its system folders or the stream could not be filtered), `malformed`, `too_large`, `line_too_long` or `reader_failed`.
+The `build_job` ledger line records the counts in its `usage` field, or why there are none: `not_reported` (no message with usage, for example a session that failed before its first answer, or no `usage.log` because the image has no `awk` in its system folders or the stream or session files could not be filtered), `malformed`, `too_large`, `line_too_long` or `reader_failed`.
 
 For the per-task totals, Intakt can add up the task's earlier build jobs from the ledger: the token counts in the `usage` of their `build_job` lines, and the time between the moments Intakt itself wrote each job's `clone` and `build_job` lines, never a time from the job's own files. An earlier job without those moments counts as one full session (3000 seconds); a run whose clone failed counts nothing. A build reads these sums when it starts.
 

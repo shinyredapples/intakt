@@ -18,6 +18,19 @@ enum Tier: string
         return str_starts_with($label, self::LABEL_PREFIX) ? self::tryFrom(substr($label, strlen(self::LABEL_PREFIX))) : null;
     }
 
+    // The cheapest first and never a cheaper one than this, because a job given a tier needs a model at least as strong.
+    /**
+     * @return non-empty-list<self>
+     */
+    public function andStronger(): array
+    {
+        return match ($this) {
+            self::Strong => [self::Strong],
+            self::Standard => [self::Standard, self::Strong],
+            self::Light => [self::Light, self::Standard, self::Strong],
+        };
+    }
+
     // Because a full verdict with its findings must fit, and the strong tier writes the longest reviews.
     /**
      * @return positive-int

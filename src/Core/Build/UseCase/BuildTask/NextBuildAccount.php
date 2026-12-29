@@ -8,9 +8,6 @@ use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\AccountLogins;
-use Intakt\Core\Ai\Contract\EveryAccountCoolingDown;
-use Intakt\Core\Ai\Contract\EveryKeyRejected;
-use Intakt\Core\Ai\Contract\NoAccountEnabled;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Budget\Contract\AccountHandOff;
 use Intakt\Core\Budget\Contract\AccountPicks;
@@ -51,17 +48,13 @@ final readonly class NextBuildAccount
     }
 
     // Null when no other account can take the build, because its commits are pushed by then and a later run of the task continues it.
-    public function after(AccountLogin $limited): ?AccountLogin
+    /**
+     * @param list<Provider> $allowed
+     */
+    public function after(AccountLogin $limited, array $allowed): ?AccountLogin
     {
-        // A build moves between Claude Code accounts only, because no other vendor's session hands back its conversation yet.
-        if (Provider::ClaudeCode !== $limited->account->provider) {
-            return null;
-        }
-
         try {
-            $next = $this->logins->claudeCode($limited->account->key());
-        } catch (EveryAccountCoolingDown|EveryKeyRejected|NoAccountEnabled) {
-            return null;
+            $next = $this->logins->firstFreeOf($allowed, $limited->account->key());
             // Boundary: the stopped sessions' usage, which must be recorded also when the store the pick reads is down.
         } catch (Throwable $unread) {
             $this->report($limited->account, $unread);
@@ -69,7 +62,7 @@ final readonly class NextBuildAccount
             return null;
         }
 
-        if ($next->account->key() === $limited->account->key()) {
+        if (!$next instanceof AccountLogin || $next->account->key() === $limited->account->key()) {
             return null;
         }
 

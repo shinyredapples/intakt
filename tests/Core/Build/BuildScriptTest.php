@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build;
 
 use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\CommandShape;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\ContextReading;
@@ -2785,7 +2786,7 @@ final class BuildScriptTest extends TestCase
         self::assertSame("the-pass\ncodex-home\nlocalhost,egress-proxy\nunset\n", (string) file_get_contents($this->history->folder.'/environment'));
         self::assertSame('', (string) file_get_contents($this->history->folder.'/home'));
         self::assertStringContainsString("model_providers.intakt.base_url=\"http://egress-proxy:3129/backend-api/codex\"\n", (string) file_get_contents($this->history->folder.'/arguments'));
-        self::assertStringContainsString('no usage is handed back', $this->outputFile('build.log'));
+        self::assertStringContainsString("no usage is handed back: the session's files could not be filtered\n", $this->outputFile('build.log'));
     }
 
     public function testCodexRunsTheModelWithTheGatewayAsItsProviderAndThePromptOnItsInput(): void
@@ -2797,7 +2798,7 @@ final class BuildScriptTest extends TestCase
 
         self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
         self::assertSame([
-            'exec', '--json', '--ephemeral', '--ignore-user-config', '--dangerously-bypass-approvals-and-sandbox',
+            'exec', '--json', '--ignore-user-config', '--dangerously-bypass-approvals-and-sandbox',
             '--model', 'gpt-6.3-astra',
             '--config', 'model_provider="intakt"',
             '--config', 'model_providers.intakt.name="intakt"',
@@ -2809,6 +2810,225 @@ final class BuildScriptTest extends TestCase
             '-',
         ], file($this->history->folder.'/arguments', FILE_IGNORE_NEW_LINES));
         self::assertSame("Build the task.\n", (string) file_get_contents($this->history->folder.'/input'));
+    }
+
+    public function testACodexSessionsUsageCountsEachRequestOfItsSessionFilesOnceWithTheCachedTokensTakenOffTheInput(): void
+    {
+        $this->givenTheCodexSession(
+            $this->sessionFile(
+                'main',
+                ['type' => 'response_item', 'payload' => ['type' => 'custom_tool_call_output', 'output' => json_encode($this->request('planted', [900, 0, 0, 900]), JSON_THROW_ON_ERROR)]],
+                $this->request('resp_1', [1000, 400, 50, 10]),
+                $this->request('resp_2', [2000, 2000, 0, 20]),
+            ),
+            // With a request of the main file in it too, because a sub-agent can start from a copy of its history.
+            $this->sessionFile('sub-agent', $this->request('resp_1', [1000, 400, 50, 10]), $this->request('resp_3', [7, 0, 0, 1])),
+            $this->printed(['type' => 'turn.completed', 'usage' => ['input_tokens' => 3000, 'cached_input_tokens' => 2400, 'output_tokens' => 30]]),
+        );
+
+        $run = $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame(
+            ['input_tokens' => 550 + 7, 'output_tokens' => 10 + 20 + 1, 'cache_read_input_tokens' => 400 + 2000, 'cache_creation_input_tokens' => 50],
+            array_diff_key(SessionLog::usageIn($this->outputFile('usage.log'))->payload(), ['reading' => true]),
+        );
+        self::assertStringNotContainsString('planted', $this->outputFile('usage.log'));
+        self::assertStringNotContainsString('no usage is handed back', $this->outputFile('build.log'));
+    }
+
+    /**
+     * @param array<string, mixed> $payload
+     */
+    #[TestWith([['response_id' => null]], 'no id')]
+    #[TestWith([['response_id' => 'resp "x"']], 'an id of another form')]
+    #[TestWith([['usage' => null]], 'no usage')]
+    #[TestWith([['usage' => ['input_tokens' => 1.5, 'cached_input_tokens' => 0, 'cache_write_input_tokens' => 0, 'output_tokens' => 1]]], 'a fraction')]
+    #[TestWith([['usage' => ['input_tokens' => 1, 'cached_input_tokens' => 0, 'cache_write_input_tokens' => 0, 'output_tokens' => -1]]], 'a negative count')]
+    #[TestWith([['usage' => ['input_tokens' => 1, 'cached_input_tokens' => 0, 'output_tokens' => 1]]], 'a missing count')]
+    #[TestWith([['usage' => ['input_tokens' => 9, 'cached_input_tokens' => 5, 'cache_write_input_tokens' => 5, 'output_tokens' => 1]]], 'more cached than sent')]
+    #[TestWith([['usage' => ['nested' => ['input_tokens' => 1, 'cached_input_tokens' => 0, 'cache_write_input_tokens' => 0, 'output_tokens' => 1]]]], 'counts one level too deep')]
+    #[TestWith([['usage' => ['input_tokens' => BuildUsage::MOST + 1, 'cached_input_tokens' => 0, 'cache_write_input_tokens' => 0, 'output_tokens' => 1]]], 'a count past the most')]
+    public function testACodexRequestWithoutAnIdOrWithCountsThatCannotBeRightMakesTheUsageMalformed(array $payload): void
+    {
+        $broken = $this->request('resp_2', [1, 0, 0, 1]);
+        $broken['payload'] = [...$broken['payload'], ...$payload];
+        $this->givenTheCodexSession($this->sessionFile('main', $this->request('resp_1', [10, 0, 0, 1]), $broken));
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    public function testACodexCountOfExactlyTheMostTheReaderAcceptsIsCounted(): void
+    {
+        $this->givenTheCodexSession($this->sessionFile('main', $this->request('resp_1', [BuildUsage::MOST, 0, 0, 0])));
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(BuildUsage::MOST, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->inputTokens);
+    }
+
+    #[TestWith(['', UsageReading::Read], 'as its file\'s last line')]
+    #[TestWith(['\n{"type":"event_msg"}\n', UsageReading::Malformed], 'with a line after it')]
+    public function testACodexRequestCutBeforeItsEndIsNotCountedOnlyAsItsFilesLastLine(string $after, UsageReading $reading): void
+    {
+        $this->givenTheCodexSession(
+            $this->sessionFile('a', $this->request('resp_1', [10, 0, 0, 1])),
+            'printf \'{"type":"token_usage_record","payload":{"response_id":"resp_2","usage":{"input_tokens":5'.$after.'\' >> "$CODEX_HOME/sessions/a.jsonl"',
+            $this->sessionFile('b', $this->request('resp_3', [20, 0, 0, 1])),
+        );
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        $usage = SessionLog::usageIn($this->outputFile('usage.log'));
+        self::assertSame([$reading, UsageReading::Read === $reading ? 32 : null], [$usage->reading, $usage->usage?->total()]);
+    }
+
+    public function testOnlyRegularFilesOfACodexSessionAreReadForItsUsageAndAPlantedOneIsReplaced(): void
+    {
+        $this->givenTheCodexSession(
+            $this->sessionFile('main', $this->request('resp_1', [10, 0, 0, 1])),
+            'mkfifo "$CODEX_HOME/sessions/pipe.jsonl"',
+            'cp "$CODEX_HOME/sessions/main.jsonl" "$RECORD/elsewhere"; sed -i s/resp_1/resp_2/ "$RECORD/elsewhere"; ln -s "$RECORD/elsewhere" "$CODEX_HOME/sessions/link.jsonl"',
+            'echo planted > "$INTAKT_JOB_OUTPUT/usage.log"',
+        );
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(
+            '{"type":"assistant","message":{"id":"resp_1","usage":{"input_tokens":10,"output_tokens":1,"cache_read_input_tokens":0,"cache_creation_input_tokens":0}}}'."\n",
+            $this->outputFile('usage.log'),
+        );
+    }
+
+    public function testAJobKilledDuringACodexSessionHasAlreadyHandedBackTheUsageOfTheLastReport(): void
+    {
+        // The kill follows the record only once the output holds it, so the order is forced.
+        $this->givenTheCodexSession(
+            $this->sessionFile('main', $this->request('resp_1', [10, 4, 0, 1])),
+            $this->waitUntil('grep -q resp_1 "$INTAKT_JOB_OUTPUT/usage.log"'),
+            'kill -s KILL "$PPID"',
+        );
+
+        try {
+            $this->whenTheBuildRuns('task', 'gpt-6.3-astra', allowance: 15);
+            self::fail('The script was not killed.');
+        } catch (ProcessSignaledException $killed) {
+            self::assertSame(9, $killed->getSignal());
+        }
+
+        self::assertSame(11, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->total());
+    }
+
+    public function testTheProgressReportOfACodexSessionFingerprintsItsCommandsAndNeverHoldsTheirText(): void
+    {
+        $command = fn (string $id, string $output, int $exit): string => $this->printed(
+            ['type' => 'item.started', 'item' => ['id' => 'wrap_'.$id, 'type' => 'tool_call', 'tool' => 'exec']],
+            ['type' => 'item.started', 'item' => ['id' => $id, 'type' => 'command_execution', 'command' => 'bash -lc \'SYNTHETIC_PRIVATE "x"\'', 'aggregated_output' => '', 'exit_code' => null, 'status' => 'in_progress']],
+            ['type' => 'item.completed', 'item' => ['id' => $id, 'type' => 'command_execution', 'command' => 'bash -lc \'SYNTHETIC_PRIVATE "x"\'', 'aggregated_output' => $output, 'exit_code' => $exit, 'status' => 0 === $exit ? 'completed' : 'failed']],
+            ['type' => 'item.completed', 'item' => ['id' => 'wrap_'.$id, 'type' => 'tool_call', 'tool' => 'exec']],
+            ['type' => 'item.completed', 'item' => ['id' => 'said_'.$id, 'type' => 'agent_message', 'text' => 'SYNTHETIC_PRIVATE said']],
+        );
+        $this->givenTheCodexSession(
+            $command('item_1', "SYNTHETIC_PRIVATE {\n", 0),
+            $command('item_2', "SYNTHETIC_PRIVATE {\n", 0),
+            $command('item_3', "SYNTHETIC_PRIVATE {\n", 3),
+            'printf \'{"type":"item.started","item":{"id":"item_4","type":"command_execution","command":"half\'',
+            $this->waitUntil('[ "$(grep -c . "$INTAKT_JOB_OUTPUT/progress")" = 7 ]'),
+            'cp "$INTAKT_JOB_OUTPUT/progress" "$RECORD/progress"',
+        );
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        $report = (string) file_get_contents($this->history->folder.'/progress');
+        self::assertMatchesRegularExpression('/\A\n(?:running|idle)\ncall ([0-9a-f]{40})\nresult ([0-9a-f]{40})\ncall \1\nresult \2\ncall \1\nerror (?!\2)[0-9a-f]{40}\n\z/', $report);
+        self::assertStringNotContainsString('SYNTHETIC_PRIVATE', $report.$this->outputFile('build.log'));
+    }
+
+    public function testCodexStepsWhoseEventsLeaveOutWhatTheyDidNeverLookLikeARepeatedStep(): void
+    {
+        $edit = static fn (string $event, int $step, string $status): array => ['type' => 'item.'.$event, 'item' => ['id' => 'item_'.$step, 'type' => 'file_change', 'changes' => [['path' => 'src/a.php', 'kind' => 'update']], 'status' => $status]];
+        $events = [];
+        foreach (range(1, 4) as $step) {
+            $events[] = $edit('started', $step, 'in_progress');
+            $events[] = $edit('completed', $step, 'failed');
+        }
+        $this->givenTheCodexSession(
+            $this->printed(...$events),
+            $this->waitUntil('[ "$(grep -c . "$INTAKT_JOB_OUTPUT/progress")" = 9 ]'),
+            'cp "$INTAKT_JOB_OUTPUT/progress" "$RECORD/progress"',
+        );
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        preg_match_all('/^(call|error) ([0-9a-f]{40})$/m', (string) file_get_contents($this->history->folder.'/progress'), $found, PREG_SET_ORDER);
+        $entries = array_map(static fn (array $entry): array => [$entry[1], $entry[2]], $found);
+        self::assertCount(8, $entries);
+        self::assertNull(RecentToolSteps::paired($entries)->stuckPattern());
+    }
+
+    public function testACodexCommandCountsAsRunningInItsOwnSessionWhileAHelperInTheClisSessionDoesNot(): void
+    {
+        // The report is awaited with builtins and one command at a time, because each look waits for the state it expects.
+        $this->givenTheCodexSession(
+            'sleep 30 & helper=$!',
+            $this->waitUntil('[ -f "$INTAKT_JOB_OUTPUT/progress" ]'),
+            $this->waitUntil('grep -qx idle "$INTAKT_JOB_OUTPUT/progress"'),
+            'echo "idle with a helper" >> "$RECORD/seen"',
+            'setsid sleep 30 & command=$!',
+            $this->waitUntil('grep -qx running "$INTAKT_JOB_OUTPUT/progress"'),
+            'echo "running with a command" >> "$RECORD/seen"',
+            'kill "$command"; wait "$command"',
+            $this->waitUntil('grep -qx idle "$INTAKT_JOB_OUTPUT/progress"'),
+            'echo "idle again" >> "$RECORD/seen"',
+            'kill "$helper"',
+        );
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame("idle with a helper\nrunning with a command\nidle again\n", (string) file_get_contents($this->history->folder.'/seen'));
+    }
+
+    public function testTheConversationOfACodexSessionHoldsItsCompletedMessagesInOrderAndNothingElse(): void
+    {
+        $this->givenTheCodexSession($this->printed(
+            ['type' => 'turn.started'],
+            ['type' => 'item.completed', 'item' => ['id' => 'item_0', 'type' => 'reasoning', 'text' => 'SYNTHETIC_PRIVATE']],
+            ['type' => 'item.started', 'item' => ['id' => 'item_1', 'type' => 'agent_message', 'text' => 'I read']],
+            ['type' => 'item.completed', 'item' => ['id' => 'item_1', 'type' => 'agent_message', 'text' => "I read \"a.txt\".\nNext: {the test}."]],
+            ['type' => 'item.completed', 'item' => ['id' => 'item_2', 'type' => 'command_execution', 'command' => 'SYNTHETIC_PRIVATE', 'aggregated_output' => '{"type":"agent_message","text":"SYNTHETIC_PRIVATE"}', 'exit_code' => 0, 'status' => 'completed']],
+            ['type' => 'item.completed', 'item' => ['id' => 'item_3', 'type' => 'agent_message', 'text' => 'The test fails as it should.']],
+            ['type' => 'turn.failed', 'error' => ['message' => 'SYNTHETIC_PRIVATE']],
+        ), 'exit 1');
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame("I read \"a.txt\".\nNext: {the test}.\n\nThe test fails as it should.", SessionConversation::fromHandedBack($this->outputFile('conversation.log')));
+        self::assertFileDoesNotExist($this->output.'/context.log');
+    }
+
+    public function testTheConversationOfACodexSessionKeepsItsNewestPartWithinItsBound(): void
+    {
+        $this->givenTheCodexSession($this->printed(...array_map(
+            static fn (string $said): array => ['type' => 'item.completed', 'item' => ['id' => 'item_'.$said, 'type' => 'agent_message', 'text' => $said.' '.str_repeat('x', 30000)]],
+            ['first', 'second', 'third'],
+        )));
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        $kept = $this->outputFile('conversation.log');
+        self::assertLessThanOrEqual(SessionConversation::MOST_BYTES, strlen($kept));
+        self::assertSame(['"second', '"third'], array_map(static fn (string $line): string => explode(' ', $line)[0], explode("\n", trim($kept))));
+    }
+
+    public function testACodexStreamTheSessionReplacedByALinkHandsNoConversationBack(): void
+    {
+        $this->givenTheCodexSession('rm "$TMPDIR/session.jsonl"; ln -s "$RECORD/elsewhere" "$TMPDIR/session.jsonl"; echo \'"planted"\' > "$INTAKT_JOB_OUTPUT/conversation.log"');
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertFileDoesNotExist($this->output.'/conversation.log');
     }
 
     #[TestWith([false], 'a folder')]
@@ -2829,6 +3049,23 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->history->folder.'/ran');
         self::assertFileDoesNotExist($this->output.'/handback.bundle');
         self::assertStringContainsString("codex got no new home of its own\n", $this->outputFile('build.log'));
+    }
+
+    #[TestWith([false], 'a folder')]
+    #[TestWith([true], 'a link to a folder')]
+    public function testSessionFilesInAHomeThatStoodBeforeTheBuildAreNotHandedBackAsItsUsage(bool $linked): void
+    {
+        $this->givenTheCodexSession('touch "$RECORD/ran"');
+        $home = $linked ? $this->work.'/earlier-home' : $this->work.'/codex-home';
+        new Filesystem()->dumpFile($home.'/sessions/old.jsonl', json_encode($this->request('resp_old', [10, 0, 0, 1]), JSON_THROW_ON_ERROR)."\n");
+        if ($linked) {
+            symlink($home, $this->work.'/codex-home');
+        }
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertFileDoesNotExist($this->output.'/usage.log');
+        self::assertStringContainsString("no usage is handed back: codex did not run\n", $this->outputFile('build.log'));
     }
 
     public function testABuildWithoutALoginLeavesTheCliTheLoginOfTheImage(): void
@@ -2869,6 +3106,40 @@ final class BuildScriptTest extends TestCase
     {
         file_put_contents($this->bin.'/codex', "#!/bin/sh\n".$script."\n");
         chmod($this->bin.'/codex', 0o755);
+    }
+
+    // As Codex 0.179.0 writes it, with the running total beside the request's own counts, because a filter could take the one for the other; the counts are the input, cached, cache write and output tokens.
+    /**
+     * @param array{int, int, int, int} $counts
+     *
+     * @return array{timestamp: string, ordinal: int, type: string, payload: array<string, mixed>}
+     */
+    private function request(string $id, array $counts): array
+    {
+        [$input, $cached, $stored, $output] = $counts;
+        $usage = ['input_tokens' => $input, 'cached_input_tokens' => $cached, 'cache_write_input_tokens' => $stored, 'output_tokens' => $output, 'reasoning_output_tokens' => 0, 'total_tokens' => $input + $output];
+
+        return ['timestamp' => '2026-12-29T09:30:22.501Z', 'ordinal' => 16, 'type' => 'token_usage_record', 'payload' => ['thread_id' => 't', 'response_id' => $id, 'model' => 'gpt-6.3-astra', 'usage' => $usage, 'thread_token_usage' => [...$usage, 'input_tokens' => 999999]]];
+    }
+
+    /**
+     * @param array<string, mixed> ...$records
+     */
+    private function sessionFile(string $name, array ...$records): string
+    {
+        return sprintf("mkdir -p \"\$CODEX_HOME/sessions\"\n{\n%s\n} > \"\$CODEX_HOME/sessions/%s.jsonl\"", $this->printed(...$records), $name);
+    }
+
+    private function givenTheCodexSession(string ...$steps): void
+    {
+        $this->givenTheCodexCli(implode("\n", $steps));
+        $this->gateway = ['http://egress-proxy:3129', 'the-pass', 'codex'];
+    }
+
+    // Bounded, so a state that never comes fails its test instead of holding the script until its time limit.
+    private function waitUntil(string $condition): string
+    {
+        return sprintf("tries=0\nuntil { %s; } 2> /dev/null || [ \"\$tries\" -ge 60 ]; do\n    tries=\$((tries + 1))\n    sleep 0.1\ndone\n{ %s; } 2> /dev/null || exit 1", $condition, $condition);
     }
 
     /**
