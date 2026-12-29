@@ -116,6 +116,14 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
 What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule as for a call in Intakt's own process ([AI providers](ai-providers.md)). As for Codex below, a line that is no event is skipped, and a logger that throws is ignored.
 
+### Container engine errors
+
+When the runner throws a `DockerEngineFailed` (a proxy that did not get ready, a refused call), `ReviewJob` throws a new one in its place (#6054). Its message and `keySafeReason` are the original message without the login, the gateway's pass and any other secret shape `Redaction` knows. The original is not kept as the previous exception, because a log prints that one's message too.
+
+`ReviewJobWarnings` logs it at warning level as `The container engine failed the review job of {project}: {reason}`, with the `reviewer` and the new failure. A logger that throws is ignored, so the engine's failure still reaches the caller.
+
+`UsageLedger` and the review round write only `keySafeReason` to the ledger, never the message. It is null on a failure no caller made key-safe, which is then recorded by its class alone ([Vendor](vendor.md), [Review rounds](review-rounds.md)).
+
 ### Account errors of a job
 
 **Spent Claude Code plan** (#5990). When a `claude_code` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `JobAccountErrors::after()` asks `ReviewJobAnswer::showsASpentClaudeCodePlan()`, which reads the last `result` event of `answer`. Only `is_error` true together with `api_error` `usage_limit_reached` counts, as in a captured result (`tests/Core/Review/Infrastructure/fixtures/claude-code-spent-plan.jsonl`). The text, the `subtype` (`success` here too) and the HTTP status alone decide nothing.
@@ -444,6 +452,8 @@ A `codex` job that approves uncited is asked once more, told to cite: a cited ap
 With probes, `ReviewJobInContainerTest` also shows that the proxy still allows the vendor alone and the probe folder is a read-only mount, and that a probe the running job writes is handed to the sandbox and answered in that folder.
 
 For Claude Code errors, `ReviewJobTest` shows the reason logged with the project, the reviewer and the unchanged failure, also with a line that is no event beside it and when the CLI exited with 0. The login is redacted from it, a result without a reported error logs nothing, and the failure keeps its usage and stage when the logger throws.
+
+For container engine errors, `ReviewJobTest` shows the reason logged and thrown without the login or the gateway's pass, none of it in the cause or the trace, and the failure kept when the logger throws. `SpentPlanInReviewJobTest` runs a whole round over the scripted engine: a proxy still starting after 30 seconds leaves the same reason in the log, the `reviewer_failed` row and the unsettled usage row, and one that echoes a login of either CLI leaves it nowhere.
 
 For a spent Claude Code plan, `ReviewJobAnswerTest` recognizes the captured result and refuses each near miss (the limit's text alone, another API error, an error flag that is not true, an earlier result). `ReviewJobTest` shows the cooldown and the limit beside the unchanged words, usage and stage, also when the CLI exited with 0. A job without a login, another error and a cooldown that was not stored carry no limit.
 
