@@ -155,7 +155,7 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // The cleanup's options force orders a real race cannot time, on a clock that moves only when the cleanup or a slow signal sleeps, because a deadline then passes at once and the test reads how far the clock moved. A synthetic pid gets no real signal, because it may belong to a process of the machine.
+                // The cleanup's options force orders a real race cannot time, on a clock that moves only when the cleanup or a slow signal sleeps, because a deadline then passes at once and the test reads how far the clock moved. A synthetic pid gets no real signal, because no process of the machine has it and the kernel would answer each one with ESRCH.
                 $mock = new MockClock();
                 $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
                 $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
@@ -175,7 +175,7 @@ if (array_key_exists('deploy', $options)) {
                     {
                         $this->clock->sleep($seconds);
                         if ($this->clock->now() >= $this->started->modify('+10 seconds')) {
-                            new Filesystem()->remove($this->table.'/4242');
+                            new Filesystem()->remove($this->table.'/4194312');
                         }
                     }
 
@@ -213,7 +213,7 @@ if (array_key_exists('deploy', $options)) {
                         new Filesystem()->remove($taken);
                     }
 
-                    // A synthetic pid may belong to a real process on the machine, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
+                    // No real process has a synthetic pid, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
                     if (in_array($target, $synthetic, true)) {
                         if ($slowSigterm && 15 === $signal) {
                             $clock->sleep(1);
