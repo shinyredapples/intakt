@@ -10,6 +10,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginNotProtected;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Job\Contract\JobRefused;
 use Symfony\Component\Clock\ClockInterface;
@@ -68,18 +69,18 @@ final readonly class ContinuedBuildJob
 
     private function session(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
     {
-        $outcome = $this->ranWithAFreshLoginIfNeeded($job);
+        $outcome = $this->ranWithAFreshLoginIfNeeded($request, $run, $job);
         $this->accounts->coolDown($outcome);
 
         if ($outcome->built()) {
             $this->handOffs->drop($run);
         }
 
-        return $outcome->stoppedAtALimit() ? $this->work->pushedOf($request, $outcome) : $outcome;
+        return $outcome->canBeHandedOn() ? $this->work->pushedOf($request, $outcome) : $outcome;
     }
 
     // Once more only, because a vendor that rejects a token it has just given out means the account and not the token's age.
-    private function ranWithAFreshLoginIfNeeded(BuildJob $job): BuildJobOutcome
+    private function ranWithAFreshLoginIfNeeded(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
     {
         $startedAt = $this->clock->now()->getTimestamp();
         $rejected = $this->builds->run($job);
@@ -90,16 +91,30 @@ final readonly class ContinuedBuildJob
             return $rejected;
         }
 
-        $again = $this->builds->run($job->after($rejected, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($fresh, $job->brief->handOff));
+        // Before the second session, because its outcome takes the place of this one and would take the commits with it.
+        $kept = $this->work->pushedOf($request, $rejected);
+
+        if (null !== $kept->notHandedOn) {
+            return $kept;
+        }
+
+        $handOff = null === $kept->bundle ? $job->brief->handOff : $this->handOffs->keep($run, $request->branch, $kept);
+
+        try {
+            $again = $this->builds->run($job->after($kept, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($fresh, $handOff));
+        } catch (BuildCloneIsNoFolder|BuildLoginNotProtected|JobRefused|IOException|BuildJobEndFailed $failure) {
+            return $this->endedBy($failure, $kept);
+        }
+
         $this->accounts->takeOutWhenRejectedAgain($again);
 
-        return $again->includingUsage($rejected->usage);
+        return $again->includingUsage($kept->usage)->onAFreshLogin();
     }
 
     // Neither written again nor replaced, because a session without a commit left the task where its hand-off says and has less to tell than the one before it.
     private function stillStanding(BuildJob $job, BuildJobOutcome $ended): ?HandOff
     {
-        return null === $ended->bundle ? $job->brief->handOff : null;
+        return null === $ended->bundle && $ended->pushedHead === $job->pushedHead ? $job->brief->handOff : null;
     }
 
     private function keptOf(BuildTaskRequest $request, BuildRun $run, BuildJobOutcome $ended): ?HandOff
@@ -112,7 +127,7 @@ final readonly class ContinuedBuildJob
         return $ended->login instanceof AccountLogin && $ended->canBeHandedOn() ? $this->accounts->after($ended->login) : null;
     }
 
-    private function endedBy(BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure, BuildJobOutcome $stopped): BuildJobOutcome
+    private function endedBy(BuildCloneIsNoFolder|BuildLoginNotProtected|JobRefused|IOException|BuildJobEndFailed $failure, BuildJobOutcome $stopped): BuildJobOutcome
     {
         return $stopped->stoppedFor($failure instanceof BuildJobEndFailed ? $failure->stopCause : null)->notHandedOn($failure->getMessage());
     }

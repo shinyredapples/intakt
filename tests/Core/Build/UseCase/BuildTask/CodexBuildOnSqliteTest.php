@@ -20,6 +20,7 @@ use Intakt\Core\Build\UseCase\BuildTask\ContinuedBuildJob;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
 use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildCli;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Domain\Mirrors;
@@ -32,6 +33,8 @@ use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\PayloadFields;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Memory\Contract\HandOffNote;
+use Intakt\Core\Memory\Contract\HandOffNotes;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\ChangeOpening;
 use Intakt\Plugin\Forge\Contract\OpenedChange;
@@ -60,6 +63,7 @@ use Symfony\Component\HttpClient\Response\JsonMockResponse;
 use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 use Symfony\Component\Process\Process;
+use Symfony\Component\Uid\UuidV7;
 
 // The whole command with SQLite, the real build script and the real login gateway, so a Codex login is followed from its kept file to the vendor and back through the checks.
 #[Group('persistence')]
@@ -243,6 +247,79 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertLoggedError('error', 'The login of codex.default was not refreshed after the vendor rejected it in a build.');
     }
 
+    public function testTheCommitsOfARejectedSessionStayOnTheBranchWhenTheSessionWithTheFreshLoginMakesNone(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"', 'ask || exit 1'));
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(2, $this->sessions());
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertStringContainsString("build_job failed: the vendor rejected the login the build ran on and its commits are pushed, then the session with the refreshed login ended with: the build made no commit on the task's branch", $this->oneLine($tester->getDisplay()));
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH), (string) $this->notes()->of('acme', 42)?->text);
+    }
+
+    public function testTheSessionWithTheFreshLoginGoesOnFromTheCommitsOfTheRejectedOne(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"', 'ask || exit 1'), 'commit "feat: finish task 42" c.txt', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame("feat: finish task 42\nfeat: start task 42", $this->onTheRemote('log', '-2', '--format=%s', self::BRANCH));
+        self::assertStringContainsString('stopped when the vendor rejected the login it ran on', $this->given('received/prompt.md'));
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH.'~1'), $this->given('received/prompt.md'));
+        self::assertNull($this->notes()->of('acme', 42));
+    }
+
+    public function testTheCommitsOfARejectedSessionThatHoldTheLoginAreNotPushedAndStartNoSecondSession(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex(sprintf('printf "%%s\n" "%s" > notes.txt', $this->token('refresh')), 'commit "feat: start task 42"', 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(1, $this->sessions());
+        self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
+        self::assertStringContainsString('build_job failed: the vendor rejected the login the build ran on, and its work could not be handed on: a file or file name the bundle adds holds the value of a credential', $this->oneLine($tester->getDisplay()));
+    }
+
+    public function testTheCommitsOfARejectedSessionStayOnTheBranchWhenTheFreshLoginCannotBeProtected(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh').' ']));
+        $this->scriptCodex('commit "feat: start task 42"', 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(1, $this->sessions());
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertStringContainsString('the vendor rejected the login the build ran on, and its work could not be handed on: No build job runs on "codex"', $this->oneLine($tester->getDisplay()));
+    }
+
+    public function testALimitOfTheFreshLoginReplacesAnOlderNoteWithTheHeadTheRejectedSessionPushed(): void
+    {
+        $this->notes()->keep(new HandOffNote('acme', 42, 'A note of an older run.', new UuidV7(), 0));
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.$this->token('access') => [':status' => '401'], 'Bearer '.$this->token('fresh') => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"'), 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(2, $this->sessions());
+        self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT, $this->oneLine($tester->getDisplay()));
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH), (string) $this->notes()->of('acme', 42)?->text);
+    }
+
     public function testAFinishedBuildWhoseTokenExpiredIsNotRunAgainAndLeavesAFreshLoginForTheNext(): void
     {
         $this->rejectTheTokens($this->token('access'));
@@ -376,6 +453,20 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
             SH;
         new Filesystem()->dumpFile($cli.'/codex', $script.implode("\n", $session)."\n");
         new Filesystem()->chmod($cli.'/codex', 0o755);
+    }
+
+    // By the line the script itself has just added, because every session of a run gets the same script.
+    private function inTheFirstSession(string ...$commands): string
+    {
+        return sprintf("if [ \"\$(grep -c started '%s/cli/sessions')\" -eq 1 ]; then\n%s\nfi", $this->folder, implode("\n", $commands));
+    }
+
+    private function notes(): HandOffNotes
+    {
+        $notes = self::getContainer()->get(HandOffNotes::class);
+        self::assertInstanceOf(HandOffNotes::class, $notes);
+
+        return $notes;
     }
 
     private function build(): CommandTester

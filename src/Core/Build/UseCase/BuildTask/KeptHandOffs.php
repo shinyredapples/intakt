@@ -7,6 +7,7 @@ namespace Intakt\Core\Build\UseCase\BuildTask;
 use Closure;
 use Intakt\Core\Build\Contract\HandOff;
 use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\UseCase\RunBuildJob\AccountLimit;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildErrorLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Ledger\Contract\Ledger;
@@ -109,7 +110,7 @@ final readonly class KeptHandOffs
         $findings = $run->rework instanceof Rework ? array_map(static fn (Finding $finding): string => $finding->listEntry(), $run->rework->actList) : [];
 
         return implode("\n", [
-            sprintf('The build of issue %d stopped at a usage limit of the account it ran on.', $run->task),
+            sprintf('The build of issue %d stopped %s.', $run->task, $stopped->limit instanceof AccountLimit ? 'at a usage limit of the account it ran on' : 'when the vendor rejected the login it ran on'),
             sprintf('Done: %s.', $done),
             'Left: what the task asks and the branch does not hold yet, and the pull request text.',
             sprintf('Open findings: %s', [] === $findings ? 'none.' : "\n\n".implode("\n\n", $findings)),

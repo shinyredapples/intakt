@@ -13,11 +13,11 @@ use Intakt\Core\Git\Contract\PushedBranch;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Plugin\Forge\Contract\ChangeText;
 
-// The commits of a session its account's limit stopped, through the same hand-back check and signed push as a finished build's, because a commit nobody finished is as untrusted as any other.
+// The commits of a session its account's limit or a rejected login stopped, through the same hand-back check and signed push as a finished build's, because a commit nobody finished is as untrusted as any other.
 final readonly class StoppedWork
 {
     // Fixed words the forge never shows, because this push opens no pull request.
-    private const string TITLE = 'chore: work of a build stopped at a usage limit';
+    private const string TITLE = 'chore: work of a build that stopped unfinished';
 
     public function __construct(
         private HandBackCheck $handBacks,
