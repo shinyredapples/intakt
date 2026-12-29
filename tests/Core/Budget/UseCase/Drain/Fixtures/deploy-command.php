@@ -96,15 +96,60 @@ if ('leave-the-group' === $mode || 'leave-the-session' === $mode) {
     exit(0);
 }
 
-// A marked process that leads a session of its own and, once RacingLeaderProcessTable has captured the listing it is in, forks a child and exits before its status is read. It ignores SIGTERM, because the cleanup may find it before that listing, and the child does not, so it ends without a grace.
+// The leader of the race reports only once its session and its ignored SIGTERM are set, before the launched command exits.
 if ('leave-a-racing-leader' === $mode) {
     $leader = proc_open(
-        [PHP_BINARY, '-r', 'posix_setsid(); pcntl_signal(SIGTERM, SIG_IGN); file_put_contents($argv[1]."/leader", (string) getmypid()); echo "ready\n"; while (!is_file($argv[1]."/fork")) { usleep(1000); clearstatcache(); } if (0 === pcntl_fork()) { pcntl_signal(SIGTERM, SIG_DFL); file_put_contents($argv[1]."/child.part", (string) getmypid()); rename($argv[1]."/child.part", $argv[1]."/child"); sleep(60); exit; } while (!is_file($argv[1]."/child")) { usleep(1000); clearstatcache(); }', '--', $arguments[2]],
+        [PHP_BINARY, __FILE__, 'lead-a-race', $arguments[2]],
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
     );
     assert(false !== $leader);
     fgets($pipes[1]);
+
+    exit(0);
+}
+
+// A marked process that leads a session of its own and, once RacingLeaderProcessTable has captured the listing it is in, forks a child and exits before its status is read. It ignores SIGTERM, because the cleanup may find it before that listing, and the child does not, so it ends without a grace. Its waits end after a while, because no SIGTERM stops it if the test fails before the race.
+if ('lead-a-race' === $mode) {
+    if (-1 === posix_setsid()) {
+        exit(3);
+    }
+
+    pcntl_signal(SIGTERM, SIG_IGN);
+    $race = $arguments[2];
+    $waitFor = static function (string $file): void {
+        $until = hrtime(true) + 30 * 1_000_000_000;
+
+        while (!is_file($file)) {
+            if (hrtime(true) >= $until) {
+                exit(3);
+            }
+
+            usleep(1000);
+            clearstatcache();
+        }
+    };
+
+    file_put_contents($race.'/leader', (string) getmypid());
+    echo "ready\n";
+    $waitFor($race.'/fork');
+
+    $forked = pcntl_fork();
+    if (-1 === $forked) {
+        exit(3);
+    }
+
+    if (0 === $forked) {
+        pcntl_signal(SIGTERM, SIG_DFL);
+        // Renamed into place, because the test must not read a pid that is half written.
+        file_put_contents($race.'/child.part', (string) getmypid());
+        rename($race.'/child.part', $race.'/child');
+        sleep(60);
+
+        exit(0);
+    }
+
+    $waitFor($race.'/child');
 
     exit(0);
 }
