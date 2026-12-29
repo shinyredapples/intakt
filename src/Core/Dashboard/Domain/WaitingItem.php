@@ -64,9 +64,13 @@ final readonly class WaitingItem
     // The Maintainer, because a drain belongs to an update of the install; it waits from the moment it became a notice, not from the drain's start.
     public static function ofLongDrain(DrainNotice $notice): self
     {
+        $end = $notice->until instanceof DateTimeImmutable
+            ? 'until the drain ends at '.$notice->until->format('Y-m-d H:i').' UTC'
+            : 'until the drain is lifted, by the deploy that placed it or by intakt:undrain';
+
         return new self(
             'A drain has held new builds since '.$notice->placedAt->format('Y-m-d H:i').' UTC, more than two hours',
-            'No free build slot takes a task until the drain ends at '.$notice->until->format('Y-m-d H:i').' UTC; builds already running finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until intakt:undrain lifts the drain. A drain is meant to let work finish before an update, so check whether the update it was placed for has stalled.',
+            'No free build slot takes a task '.$end.'; builds already running finish, and so do review rounds already started. Once a deploy finds the install idle, it holds new review rounds back until intakt:undrain lifts the drain. A drain is meant to let work finish before an update, so check whether the update it was placed for has stalled.',
             $notice->noticedAt,
             'See the queue on the board',
             null,

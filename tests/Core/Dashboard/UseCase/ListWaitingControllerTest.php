@@ -91,6 +91,15 @@ final class ListWaitingControllerTest extends DashboardPageTestCase
         self::assertSame('1', $page->filter('.rail a.nav[data-k="waiting"] .count')->text());
     }
 
+    public function testALongDrainWithoutAnEndOfItsOwnSaysWhatLiftsIt(): void
+    {
+        $this->noticesAre(new DrainNotice(new DateTimeImmutable('2026-11-02T08:00:00+00:00'), null, new DateTimeImmutable('2026-11-02T10:00:00+00:00')));
+
+        $page = $this->browser->request('GET', '/waiting');
+
+        self::assertStringContainsString('No free build slot takes a task until the drain is lifted, by the deploy that placed it or by intakt:undrain; builds already running finish', $page->filter('.wait-item .conseq')->text());
+    }
+
     // No disclosure and no command to copy, because an overview page leads to one tap and details live on their own page (UX2).
     public function testAWaitingCardOffersNoCopyButtonNoCommandAndNoWhyDisclosure(): void
     {

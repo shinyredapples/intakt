@@ -19,7 +19,7 @@ final readonly class DeployReport
 
     public function waitingForIdle(int $hours): void
     {
-        $this->io->writeln(sprintf('Drained for this deploy: no build starts and no approved head merges. Waiting until no build runs, for at most %d hours; Ctrl-C ends the wait and lifts the drain.', $hours));
+        $this->io->writeln(sprintf('Drained for this deploy: no build starts and no approved head merges. Waiting until no build runs, for at most %d hours; Ctrl-C ends the wait and lifts the drain, but a killed deploy leaves it until intakt:undrain.', $hours));
     }
 
     public function commandStarts(): void
@@ -64,7 +64,7 @@ final readonly class DeployReport
 
     public function drainWasNoLongerInEffect(): void
     {
-        $this->io->error('The deploy\'s drain was no longer in effect when it was to be lifted: it reached its end after a day, or its mark was changed by hand, so builds may have started during the deploy. If a drain is still in effect, intakt:undrain lifts it.');
+        $this->io->error('The deploy\'s drain was no longer in effect when it was to be lifted: it or its mark was changed by hand, so builds may have started during the deploy. If a drain is still in effect, intakt:undrain lifts it.');
     }
 
     public function drainMayStay(): void

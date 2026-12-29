@@ -5,12 +5,12 @@ declare(strict_types=1);
 namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Closure;
+use Intakt\Core\Budget\Domain\OwnerHoldEnd;
 use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployLockUnreadable;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
 use Intakt\Core\Budget\Infrastructure\DeployReviewAdmissionMark;
-use Symfony\Component\Clock\ClockInterface;
 use Symfony\Component\Console\Command\Command;
 use Symfony\Component\Console\Style\SymfonyStyle;
 use Throwable;
@@ -21,15 +21,11 @@ final readonly class DrainedDeploy
     // Longer than a build and its checks take, so only a stuck build reaches it and the owner's terminal does not wait forever.
     private const int SECONDS_TO_WAIT_FOR_IDLE = 4 * 3600;
 
-    // A drain needs an end, as every owner control does; one day, because the command has no time limit and builds must not start under a long one, while a killed deploy still frees the install without anyone.
-    private const string DRAIN = '+1 day';
-
     public function __construct(
         private DeployOwnership $deploys,
         private DeployReviewAdmissionMark $admission,
         private DeployIdle $idle,
         private DeployProcesses $processes,
-        private ClockInterface $clock,
     ) {
     }
 
@@ -56,7 +52,8 @@ final readonly class DrainedDeploy
         $stop->listen();
 
         try {
-            $drain = $this->admission->placeTheDeploysDrain($this->clock->now()->modify(self::DRAIN));
+            // The last end there is, because the command has no time limit and builds must not start under it or under what a killed deploy left running; the owner sees a drain that stays on Waiting on you after two hours.
+            $drain = $this->orSayTheDrainMayStay(fn (): string => $this->admission->placeTheDeploysDrain(OwnerHoldEnd::last()), $report);
             $end = $this->orSayTheDrainMayStay(fn (): IdleWaitEnd => $this->waitForIdle($drain, $stop, $report), $report);
         } finally {
             $stop->giveBack();

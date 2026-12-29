@@ -214,9 +214,11 @@ Each caller wraps its whole start, so the lock is given back only after the roun
 
 **Where the lock lives.** The round-start lock is a Symfony Lock `FlockStore` lock, a file under `var/locks` of the install (`config/services.yaml`), not under `%kernel.share_dir%`. A deploy's final idle check therefore guards round starts only when it runs where the watcher's and the workers' `var/locks` is, as for the other file locks ([Queue recovery](queue-recovery.md)). The deploy command below runs it.
 
-**The deploy command** (issue #5185, part 2 of #4970). `intakt:drain --wait -- <command>` runs `DrainedDeploy::run()`: inside `claim()` it places a one-day drain, waits up to 4 hours for idle, runs `DeployProcesses`, then calls `liftTheDeploysDrain(<token>)`, which lifts nothing once the mark names another drain.
+**The deploy command** (issue #5185, part 2 of #4970). `intakt:drain --wait -- <command>` runs `DrainedDeploy::run()`: inside `claim()` it places a drain that ends at `OwnerHoldEnd::last()` (9999-12-31 23:59:59 UTC), waits up to 4 hours for idle, runs `DeployProcesses`, then calls `liftTheDeploysDrain(<token>)`, which lifts nothing once the mark names another drain.
 
 A failed command, the deadline and a stop (`DeployStop`: SIGINT or SIGTERM during the wait) lift the drain and exit 1. `not_cleaned_up` or a thrown failure exits 1 with the drain left for `intakt:undrain` (`DrainedDeployTest`).
+
+The drain has no end of its own, because the command has no time limit and builds must not start under it, nor under a process an unconfirmed cleanup or a killed deploy left. A forgotten one is a [long drain notice](measured-use.md) after two hours. `OwnerDrainCommandsTest` runs the command through the console.
 
 `DeployIdleTest` (on `MockClock`) covers the deadline and the stop reached during the idle read, a read that reaches the deadline and outlives the drain, a stop during the mark's write, a deadline while a build runs, a round start holding the lock through the wait, and a failed read that gives the lock back; none leaves a closed mark.
 
