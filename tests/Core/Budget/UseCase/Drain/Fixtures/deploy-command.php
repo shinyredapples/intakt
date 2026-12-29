@@ -123,6 +123,7 @@ if ('hide-a-live-child' === $mode) {
 
 // A process table of its own for the cleanup, with members the command writes before it exits: none, what a live process looks like, one whose status line cannot be read, one listed without a folder, a zombie alone, a zombie next to a live process, and a process in state Z or X whose main thread exited while a second thread still runs; or processes of the session outside the group. For an unlistable table it writes nothing, so the folder does not exist.
 if ('fake-members' === $mode) {
+    // The fixed pids of every table, except the session leader 4194305, start at 4194310, because Linux gives none above 4194304: this command can never run under one of them, nor can the ids derived from its pid reach them.
     if ('unlistable' === $arguments[3]) {
         exit(0);
     }
@@ -136,7 +137,7 @@ if ('fake-members' === $mode) {
     // A listed entry that is no folder stands for a live process whose metadata cannot be read.
     if ('listed-without-folder' === $arguments[3]) {
         mkdir($arguments[2], 0777, true);
-        touch($arguments[2].'/4242');
+        touch($arguments[2].'/4194312');
 
         exit(0);
     }
@@ -164,16 +165,15 @@ if ('fake-members' === $mode) {
 
     // A change under .on-<target>-<signal> is moved into the table by deploy-owner.php when that signal goes to that target, because only then is the point of the cleanup at which a pid is taken by a process of another session, or a process appears, forced; the listing skips the dot folder.
     $outsiders = match ($arguments[3]) {
-        'outsider', 'outsider-at-the-group-kill' => [4242 => $outsider(4242)],
-        'outsider-without-a-start-time' => [4242 => substr($outsider(4242), 0, -strlen(" 0 100\n"))."\n"],
-        'outsider-zombie' => [4242 => $outsider(4242, 'Z')],
-        'outsider-zombie-with-two-threads' => [4242 => $outsider(4242, 'Z', 2)],
-        'outsider-dead-with-two-threads' => [4242 => $outsider(4242, 'X', 2)],
-        'outsiders-replaced-at-the-sigterm', 'outsiders-replaced-at-the-sigkill', 'outsiders-replaced-with-the-same-start-at-the-sigterm', 'outsiders-replaced-with-the-same-start-at-the-sigkill', 'outsiders-unreadable-at-the-sigterm' => [4241 => $outsider(4241), 4242 => $outsider(4242)],
+        'outsider', 'outsider-at-the-group-kill' => [4194312 => $outsider(4194312)],
+        'outsider-without-a-start-time' => [4194312 => substr($outsider(4194312), 0, -strlen(" 0 100\n"))."\n"],
+        'outsider-zombie' => [4194312 => $outsider(4194312, 'Z')],
+        'outsider-zombie-with-two-threads' => [4194312 => $outsider(4194312, 'Z', 2)],
+        'outsider-dead-with-two-threads' => [4194312 => $outsider(4194312, 'X', 2)],
+        'outsiders-replaced-at-the-sigterm', 'outsiders-replaced-at-the-sigkill', 'outsiders-replaced-with-the-same-start-at-the-sigterm', 'outsiders-replaced-with-the-same-start-at-the-sigkill', 'outsiders-unreadable-at-the-sigterm' => [4194311 => $outsider(4194311), 4194312 => $outsider(4194312)],
         default => null,
     };
 
-    // The pids of this table start at 4194310, because Linux gives none above 4194304: this command can never run under one of them, nor can the ids derived from its pid reach them.
     $begin = $outsider(4194310, 'Z');
     $chain = match ($arguments[3]) {
         // Each parent forks after a scan's listing and ends or leaves the session before its read: 4194310 in the scan the cleanup begins with, 4194311 in the first round's, and its child, which brings 4194313, in the confirming one. A signal-zero kill of that scan brings the child, because the listing is over by then.
@@ -216,15 +216,15 @@ if ('fake-members' === $mode) {
             $write($folder.'/'.$pid, $line);
         }
 
-        // A process of another session takes pid 4242, because a pid freed after the scan can go to any process: with another start time, or with the same one, because a start time counts clock ticks and a process can also leave the session with setsid() and keep it.
-        $ofAnotherSession = static fn (int $start): string => $statLine(4242, 'S', $anotherSession, $anotherSession, 1, $start);
-        // Or the status line of 4242 cannot be read at the SIGTERM to 4241, right before its own SIGTERM, and can again from the SIGKILL to 4241 on.
+        // A process of another session takes pid 4194312, because a pid freed after the scan can go to any process: with another start time, or with the same one, because a start time counts clock ticks and a process can also leave the session with setsid() and keep it.
+        $ofAnotherSession = static fn (int $start): string => $statLine(4194312, 'S', $anotherSession, $anotherSession, 1, $start);
+        // Or the status line of 4194312 cannot be read at the SIGTERM to 4194311, right before its own SIGTERM, and can again from the SIGKILL to 4194311 on.
         $changes = match ($arguments[3]) {
-            'outsiders-replaced-at-the-sigterm' => ['/.on-4241-15/4242' => $ofAnotherSession(200)],
-            'outsiders-replaced-at-the-sigkill' => ['/.on-4241-9/4242' => $ofAnotherSession(200)],
-            'outsiders-replaced-with-the-same-start-at-the-sigterm' => ['/.on-4241-15/4242' => $ofAnotherSession(100)],
-            'outsiders-replaced-with-the-same-start-at-the-sigkill' => ['/.on-4241-9/4242' => $ofAnotherSession(100)],
-            'outsiders-unreadable-at-the-sigterm' => ['/.on-4241-15/4242' => "4242 (a b\n", '/.on-4241-9/4242' => $outsider(4242)],
+            'outsiders-replaced-at-the-sigterm' => ['/.on-4194311-15/4194312' => $ofAnotherSession(200)],
+            'outsiders-replaced-at-the-sigkill' => ['/.on-4194311-9/4194312' => $ofAnotherSession(200)],
+            'outsiders-replaced-with-the-same-start-at-the-sigterm' => ['/.on-4194311-15/4194312' => $ofAnotherSession(100)],
+            'outsiders-replaced-with-the-same-start-at-the-sigkill' => ['/.on-4194311-9/4194312' => $ofAnotherSession(100)],
+            'outsiders-unreadable-at-the-sigterm' => ['/.on-4194311-15/4194312' => "4194312 (a b\n", '/.on-4194311-9/4194312' => $outsider(4194312)],
             default => [],
         };
         foreach ($changes as $path => $line) {
@@ -234,10 +234,10 @@ if ('fake-members' === $mode) {
         exit(0);
     }
 
-    mkdir($arguments[2].'/4242', 0777, true);
+    mkdir($arguments[2].'/4194312', 0777, true);
 
     if ('unreadable' === $arguments[3]) {
-        mkdir($arguments[2].'/4242/stat');
+        mkdir($arguments[2].'/4194312/stat');
     } else {
         [$state, $threads] = match ($arguments[3]) {
             'zombie', 'zombie-and-live' => ['Z', 1],
@@ -245,12 +245,12 @@ if ('fake-members' === $mode) {
             'dead-with-two-threads' => ['X', 2],
             default => ['S', 1],
         };
-        file_put_contents($arguments[2].'/4242/stat', $format(4242, $state, $threads));
+        file_put_contents($arguments[2].'/4194312/stat', $format(4194312, $state, $threads));
     }
 
     if ('zombie-and-live' === $arguments[3]) {
-        mkdir($arguments[2].'/4243', 0777, true);
-        file_put_contents($arguments[2].'/4243/stat', $format(4243, 'S'));
+        mkdir($arguments[2].'/4194313', 0777, true);
+        file_put_contents($arguments[2].'/4194313/stat', $format(4194313, 'S'));
     }
 
     exit(0);

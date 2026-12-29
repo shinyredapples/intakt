@@ -317,7 +317,7 @@ Synthetic outsiders (`--cleanup-synthetic`) are never signaled for real; each si
 
 An outsider that a slow group `SIGKILL` brings, or whose own `SIGTERM` is slow, gets `SIGKILL` a full second after its `SIGTERM`. One whose first `SIGTERM` is refused gets it again before any `SIGKILL`.
 
-The forced orders: a change the stand-in prepares enters the table when a given signal goes out. The `SIGTERM`, or the `SIGKILL`, to outsider 4241 hands pid 4242 to a process of another session, with another start time or the same one, after the scan found it. The new process gets no signal: in the first case 4242 is never signaled, in the second only the outsider that had the pid before got its `SIGTERM`.
+The forced orders: a change the stand-in prepares enters the table when a given signal goes out. The `SIGTERM`, or the `SIGKILL`, to outsider 4194311 hands pid 4194312 to a process of another session, with another start time or the same one, after the scan found it. The new process gets no signal: in the first case 4194312 is never signaled, in the second only the outsider that had the pid before got its `SIGTERM`.
 
 An outsider that appears with the group `SIGKILL` before the confirming scan gets `SIGTERM` and, after 1 second, `SIGKILL`. One that takes every signal and is gone only at the deadline ends `not_cleaned_up`.
 
