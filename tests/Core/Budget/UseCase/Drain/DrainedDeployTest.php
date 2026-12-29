@@ -274,7 +274,7 @@ final class DrainedDeployTest extends KernelTestCase
         self::assertFalse($this->ownership()->isTaken());
     }
 
-    // A folder at the mark's path fails the placement for every user, root too.
+    // A folder at the mark's path, because it fails the placement for every user, root too.
     public function testAPlacementThatFailsSaysThatADrainMayStayAndStartsNoCommand(): void
     {
         new Filesystem()->mkdir($this->markFile());

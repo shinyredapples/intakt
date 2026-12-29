@@ -67,13 +67,6 @@ final readonly class DrainedDeploy
             : $this->undrainWithoutTheCommand($end, $drain, $report), $report);
     }
 
-    private function waitForIdle(string $drain, DeployStop $stop, DeployReport $report): IdleWaitEnd
-    {
-        $report->waitingForIdle(intdiv(self::SECONDS_TO_WAIT_FOR_IDLE, 3600));
-
-        return $this->idle->closeReviewAdmissionOnceIdle(self::SECONDS_TO_WAIT_FOR_IDLE, $drain, $stop->isAsked(...));
-    }
-
     /**
      * @template T
      *
@@ -91,6 +84,13 @@ final readonly class DrainedDeploy
 
             throw $failure;
         }
+    }
+
+    private function waitForIdle(string $drain, DeployStop $stop, DeployReport $report): IdleWaitEnd
+    {
+        $report->waitingForIdle(intdiv(self::SECONDS_TO_WAIT_FOR_IDLE, 3600));
+
+        return $this->idle->closeReviewAdmissionOnceIdle(self::SECONDS_TO_WAIT_FOR_IDLE, $drain, $stop->isAsked(...));
     }
 
     /**
