@@ -170,7 +170,7 @@ With the pass, it forwards only what the login's CLI needs and answers every oth
 
 The list is `OPERATIONS` in the gateway, and no setting changes it. The method and the path must match exactly as sent: another letter case, an encoded letter, a slash more or a `..` is refused. A query such as the CLI's `?beta=true` is forwarded and not judged. Neither is the body.
 
-The two of Claude Code come from its version 2.1.354, the version of the job image, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login. A review session of the same version, through `review.sh`, sent `POST /v1/messages` alone.
+The two of Claude Code come from its version 2.1.354, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login. A review session of the same version, through `review.sh`, sent `POST /v1/messages` alone.
 
 The gateway answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
