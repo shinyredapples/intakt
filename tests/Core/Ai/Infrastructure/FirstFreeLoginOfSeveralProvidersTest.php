@@ -196,23 +196,14 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
         self::assertSame('claude_code.team', $this->takenFrom(self::BOTH));
     }
 
-    public function testNoAccountWhoseLoginCanBeHandedOverGivesNoLoginAfterOneTryEach(): void
+    #[TestWith([401, 0], 'refused, with cooldowns that are not kept')]
+    #[TestWith([503, 2], 'failed, so nothing cools down')]
+    public function testLoginsThatCannotBeRefreshedEndThePickAfterOneTryPerAccount(int $status, int $logged): void
     {
+        $this->expectThePassedOverLogged($logged, CodexLoginUnusable::class);
         $this->keepCodexLogin('default', self::DUE);
         $this->keepCodexLogin('team', self::DUE);
-        $this->tokenEndpoint = new MockHttpClient(static fn (): JsonMockResponse => new JsonMockResponse(['error' => 'unavailable'], ['http_code' => 503]));
-
-        $this->expectThePassedOverLogged(2, CodexLoginUnusable::class);
-
-        self::assertNull($this->takenFrom([Provider::Codex]));
-        self::assertSame(2, $this->tokenEndpoint->getRequestsCount());
-    }
-
-    public function testRefusedRefreshesWhoseCooldownsAreNotKeptEndAfterOneTryPerAccount(): void
-    {
-        $this->keepCodexLogin('default', self::DUE);
-        $this->keepCodexLogin('team', self::DUE);
-        $this->tokenEndpoint = new MockHttpClient(static fn (): JsonMockResponse => new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => 401]));
+        $this->tokenEndpoint = new MockHttpClient(static fn (): JsonMockResponse => new JsonMockResponse(['error' => 'invalid_grant'], ['http_code' => $status]));
 
         self::assertNull($this->logins(self::createStub(AccountCooldowns::class))->firstFreeOf([Provider::Codex], 'claude_code.default'));
         self::assertSame(2, $this->tokenEndpoint->getRequestsCount());

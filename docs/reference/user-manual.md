@@ -4110,7 +4110,7 @@ The open findings in the note are always those of the run that reads it. A later
 
 The note and those words belong to one issue of one project. Projects whose names differ only in letter case, such as `App` and `app`, each keep their own, whichever database Intakt uses.
 
-With no other account free on those tiers, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
+With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
 
 In that case the note says that the commits were handed back, that their push is not confirmed, and that the branch shows what arrived. A push can reach the branch and still count as failed, for example when Intakt could not record it. The next run goes on from what the branch holds. When a push was tried and did not arrive, that run starts without the note.
 
