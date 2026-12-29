@@ -4094,7 +4094,9 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 
 <a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. It is never the account that just reached its limit, also when Intakt could not save that account's pause.
 
-The next account can belong to the other company: Intakt ranks your Claude and Codex accounts together. It takes only a provider your project maps to the task's tier or a stronger one, and runs that tier's model. So a build on `strong` never goes on with a provider mapped only to `light`. The task does not name the new model yet (planned).
+The next account can belong to the other company: Intakt ranks your Claude and Codex accounts together and does not prefer the company the build started on. So a Claude build can move to Codex while another Claude account is free, when the Codex account's room refills sooner.
+
+It takes only a provider your project maps to the task's tier or a stronger one. When a provider has several of these tiers, the build runs the model of the cheapest one. So a build on `strong` never goes on with a provider mapped only to `light`. After another limit, the choice starts from the task's own tier again. The task does not name the new model yet (planned).
 
 An account whose login does not work right now, such as a Codex login that cannot be refreshed, is passed over for the next one. Intakt logs why.
 
