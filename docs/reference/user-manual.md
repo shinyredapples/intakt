@@ -2827,7 +2827,7 @@ When Docker itself failed the job, for example because the job's proxy did not g
 - [The log](#the-log) has a warning, `The container engine failed the review job of <project>: <reason>`, which also names the reviewer.
 - `php bin/console intakt:ledger:events` shows the same `reason` beside the `failure` in the reviewer's `reviewer_failed` event and in the `usage_recorded` event that ends its call.
 
-For example: `The egress proxy intakt-egress-review-<id> did not get ready, because it was still starting after 30 seconds; the job was not started.` When the network was out right after, the reviewer waits instead of failing, so there is no `reviewer_failed` event; the other two still hold the reason.
+For example: `The egress proxy intakt-egress-review-<id> did not get ready, because it was still starting after 30 seconds; the job was not started.` When Docker then refused to remove a container too, the reason goes on with ` Then: ` and that refusal. When the network was out right after, the reviewer waits instead of failing, so there is no `reviewer_failed` event; the other two still hold the reason.
 
 A job that runs out of time or memory, or whose tool exits with an error, fails its reviewer at once with a short fixed reason, also while the network is out, and is not tried again. A rate limit or a quota that ends a job counts the same, because waiting for a cooled-down account applies only to reviewers inside Intakt for now.
 

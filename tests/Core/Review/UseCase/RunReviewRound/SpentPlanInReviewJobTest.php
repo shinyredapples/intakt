@@ -81,6 +81,7 @@ use Intakt\Tests\Core\Ai\Infrastructure\NoPinnedProviderCooldowns;
 use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
 use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
+use Intakt\Tests\Core\Job\EngineFailureInCleanup;
 use Intakt\Tests\Core\Job\FakeDockerEngine;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Core\Job\ShippedEgressProxyImage;
@@ -166,6 +167,8 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
     private array $accounts = [Account::DEFAULT];
 
     private ?FakeDockerEngine $engine = null;
+
+    private bool $proxyIsKept = false;
 
     private ?DockerEngineFailed $engineFailure = null;
 
@@ -343,6 +346,38 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([ReviewerState::Failed, DockerEngineFailed::class], [$this->fixture->reviewer($message->reviewerId)->state(), $this->fixture->reviewer($message->reviewerId)->failure()]);
     }
 
+    public function testAProxyStillStartingWhoseRemovalTheEngineRefusesLeavesBothReasonsInTheLogAndInBothLedgerRows(): void
+    {
+        $this->engine = new FakeDockerEngine();
+        $this->proxyIsKept = true;
+        $this->jobLog = new BufferingLogger();
+        $message = $this->startedClaudeCodeReviewer('');
+
+        $this->fixture->deliver($message, $this->vendor([]));
+
+        [$failed, $usage] = $this->failureRowsOf($message);
+        self::assertIsString($failed['reason']);
+        self::assertMatchesRegularExpression('/\AThe egress proxy intakt-egress-review-\w+ did not get ready, because it was still starting after 30 seconds; the job was not started\. Then: The Docker Engine refused containers\/\w+ with status 500: could not remove container: device or resource busy\z/', $failed['reason']);
+        self::assertSame([$failed['reason'], [$failed['reason']]], [$usage['reason'], array_column($this->warnings(), 'reason')]);
+        self::assertSame([DockerEngineFailed::class, DockerEngineFailed::class], [$failed['failure'], $usage['failure']]);
+    }
+
+    #[TestWith([Provider::ClaudeCode, 'job-login'])]
+    #[TestWith([Provider::Codex, 'access-1'])]
+    public function testALoginEchoedBeforeARefusedRemovalIsInNeitherTheLogNorTheLedger(Provider $cli, string $login): void
+    {
+        $this->cli = $cli;
+        $this->jobLog = new BufferingLogger();
+        $this->engineFailure = EngineFailureInCleanup::replacing(DockerEngineFailed::proxyNotReady('intakt-egress-1', 'its gateway refused '.$login), DockerEngineFailed::refused('containers/1', 500, 'busy'));
+        $message = $this->startedReviewer();
+
+        $this->fixture->deliver($message, $this->vendor([]));
+
+        $reason = 'The egress proxy intakt-egress-1 did not get ready, because its gateway refused [redacted]; the job was not started. Then: The Docker Engine refused containers/1 with status 500: busy';
+        self::assertSame([$reason, $reason, [$reason]], [...array_column($this->failureRowsOf($message), 'reason'), array_column($this->warnings(), 'reason')]);
+        self::assertStringNotContainsString($login, $this->wholeLedger());
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -420,6 +455,9 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
             }
             if ($this->engine instanceof FakeDockerEngine) {
                 $this->engine->proxyHealth($spec->id->value, 'starting');
+                if ($this->proxyIsKept) {
+                    $this->engine->refuseProxyRemoval($spec->id->value);
+                }
 
                 return $this->containerRunner($this->engine)->run($spec);
             }

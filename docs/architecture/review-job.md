@@ -120,6 +120,8 @@ What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule
 
 When the runner throws a `DockerEngineFailed` (a proxy that did not get ready, a refused call), `ReviewJob` throws a new one in its place (#6054). Its message and `keySafeReason` are the original message without the login, the gateway's pass and any other secret shape `Redaction` knows. The original is not kept as the previous exception, because a log prints that one's message too.
 
+When the engine also refuses to remove the proxy or the job's container, PHP throws that refusal and keeps the first failure as its previous exception. The reason then holds the message of every `DockerEngineFailed` in that chain, each redacted the same way, the first failure first and joined with ` Then: `. A previous exception of another class is left out. `refusedTheContainer()` still answers for the last failure alone.
+
 `ReviewJobWarnings` logs it at warning level as `The container engine failed the review job of {project}: {reason}`, with the `reviewer` and the new failure. A logger that throws is ignored, so the engine's failure still reaches the caller.
 
 `UsageLedger` and the review round write only `keySafeReason` to the ledger, never the message. It is null on a failure no caller made key-safe, which is then recorded by its class alone ([Vendor](vendor.md), [Review rounds](review-rounds.md)).
@@ -453,7 +455,9 @@ With probes, `ReviewJobInContainerTest` also shows that the proxy still allows t
 
 For Claude Code errors, `ReviewJobTest` shows the reason logged with the project, the reviewer and the unchanged failure, also with a line that is no event beside it and when the CLI exited with 0. The login is redacted from it, a result without a reported error logs nothing, and the failure keeps its usage and stage when the logger throws.
 
-For container engine errors, `ReviewJobTest` shows the reason logged and thrown without the login or the gateway's pass, none of it in the cause or the trace, and the failure kept when the logger throws. `SpentPlanInReviewJobTest` runs a whole round over the scripted engine: a proxy still starting after 30 seconds leaves the same reason in the log, the `reviewer_failed` row and the unsettled usage row, and one that echoes a login of either CLI leaves it nowhere.
+For container engine errors, `ReviewJobTest` shows the reason logged and thrown without the login or the gateway's pass, none of it in the cause or the trace, and the failure kept when the logger throws. It also shows a chain's engine messages in order, without secrets or another class's words.
+
+`SpentPlanInReviewJobTest` runs a whole round over the scripted engine: a proxy still starting after 30 seconds leaves the same reason in the log, the `reviewer_failed` row and the unsettled usage row, also when the engine refuses its removal. A login of either CLI that a failure echoes, the first of a chain included, is in none of them.
 
 For a spent Claude Code plan, `ReviewJobAnswerTest` recognizes the captured result and refuses each near miss (the limit's text alone, another API error, an error flag that is not true, an earlier result). `ReviewJobTest` shows the cooldown and the limit beside the unchanged words, usage and stage, also when the CLI exited with 0. A job without a login, another error and a cooldown that was not stored carry no limit.
 

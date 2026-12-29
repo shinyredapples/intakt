@@ -44,6 +44,7 @@ use Intakt\Core\Review\Infrastructure\ReviewJobStage;
 use Intakt\Core\Review\Infrastructure\ReviewJobWarnings;
 use Intakt\Core\Review\Infrastructure\ReviewProbes;
 use Intakt\Core\Review\Infrastructure\UnreadableJobAnswer;
+use Intakt\Tests\Core\Job\EngineFailureInCleanup;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
 use Override;
@@ -846,6 +847,54 @@ final class ReviewJobTest extends TestCase
         $failure = $this->engineFailureOf(DockerEngineFailed::refused('containers/create', 400, 'bad value PLANT-codex-access'), $this->requestWithCodexLogin());
 
         self::assertSame('The Docker Engine refused containers/create with status 400: bad value [redacted]', $failure->keySafeReason);
+    }
+
+    // Two refused removals, because the job's container and its proxy are each removed in a finally of their own.
+    public function testAnEngineFailureKeepsTheReasonsOfTheEngineFailuresItsCleanupReplacedFirstOneFirst(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+        $jobContainerKept = EngineFailureInCleanup::replacing(DockerEngineFailed::unexpected('wait'), DockerEngineFailed::refused('containers/job', 500, 'busy'));
+
+        $failure = $this->engineFailureOf(EngineFailureInCleanup::replacing($jobContainerKept, DockerEngineFailed::refused('containers/proxy', 500, 'busy too')), $this->requestWithLogin());
+
+        $reason = 'The Docker Engine answered wait with an unexpected body. Then: The Docker Engine refused containers/job with status 500: busy Then: The Docker Engine refused containers/proxy with status 500: busy too';
+        self::assertSame([$reason, $reason, [$reason]], [$failure->getMessage(), $failure->keySafeReason, array_column(array_column($logger->cleanLogs(), 2), 'reason')]);
+        self::assertNull($failure->getPrevious());
+    }
+
+    public function testAnEngineFailureLeavesTheWordsOfAReplacedFailureOfAnotherClassOutOfItsReason(): void
+    {
+        $replaced = EngineFailureInCleanup::replacing(DockerEngineFailed::unexpected('wait'), DockerEngineFailed::refused('containers/job', 500, 'busy'));
+        $wrapped = new RuntimeException('words of no engine', previous: $replaced);
+
+        $failure = $this->engineFailureOf(EngineFailureInCleanup::replacing($wrapped, DockerEngineFailed::refused('containers/proxy', 500, 'busy too')), $this->requestWithLogin());
+
+        self::assertSame('The Docker Engine answered wait with an unexpected body. Then: The Docker Engine refused containers/job with status 500: busy Then: The Docker Engine refused containers/proxy with status 500: busy too', $failure->keySafeReason);
+    }
+
+    public function testAnEngineFailureIsThrownWithoutTheSecretsThatAnEarlierFailureOfItsChainEchoes(): void
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(static function (JobSpec $spec): never {
+            $echoed = sprintf('PASS=%s TOKEN=PLANT-login-token at https://user:PLANT-password@registry.example', (string) $spec->egress->login?->pass);
+
+            throw EngineFailureInCleanup::replacing(DockerEngineFailed::refused('containers/create', 400, $echoed), DockerEngineFailed::refused('containers/proxy', 500, 'busy'));
+        });
+
+        $failure = $this->engineFailureFrom($runner, $this->requestWithLogin());
+
+        self::assertSame('The Docker Engine refused containers/create with status 400: PASS=[redacted] TOKEN=[redacted] at https://[redacted]@registry.example Then: The Docker Engine refused containers/proxy with status 500: busy', $failure->keySafeReason);
+    }
+
+    // The last failure alone answers, as it did before its reason named the earlier ones, because a caller runs the job again on this answer.
+    #[TestWith(['containers/create', 'containers/proxy', false])]
+    #[TestWith(['containers/proxy', 'containers/create', true])]
+    public function testAnEngineFailureRefusesTheContainerOnlyWhenTheLastOfItsChainDid(string $firstCall, string $lastCall, bool $refused): void
+    {
+        $failure = $this->engineFailureOf(EngineFailureInCleanup::replacing(DockerEngineFailed::refused($firstCall, 500, 'busy'), DockerEngineFailed::refused($lastCall, 500, 'busy')), $this->request());
+
+        self::assertSame($refused, $failure->refusedTheContainer());
     }
 
     // Scrubbed, because a file name can hold any byte and the ledger's JSON takes only UTF-8.

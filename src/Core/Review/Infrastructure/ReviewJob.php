@@ -44,6 +44,7 @@ use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\Finder\Exception\AccessDeniedException;
 use Symfony\Component\Finder\Finder;
+use Throwable;
 
 final readonly class ReviewJob
 {
@@ -329,10 +330,27 @@ final readonly class ReviewJob
     // Here, because only the job knows its login and its gateway's pass, and the usage row and the round's row are both written from what it throws; every other secret shape too, because the engine's words end up in the ledger, which no publication redacts later.
     private function loggedWithoutTheLogin(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobSpec $spec, #[SensitiveParameter] DockerEngineFailed $failed): DockerEngineFailed
     {
-        $keySafe = $failed->withKeySafeReason(new Redaction()->redact($request->withoutLogin($failed->getMessage()), (string) $spec->egress->login?->pass));
+        $reasons = array_map(static fn (string $message): string => new Redaction()->redact($request->withoutLogin($message), (string) $spec->egress->login?->pass), $this->engineMessagesOf($failed));
+        $keySafe = $failed->withKeySafeReason(implode(' Then: ', $reasons));
         new ReviewJobWarnings($this->logger)->ofAFailedEngine($request, $keySafe);
 
         return $keySafe;
+    }
+
+    // The first failure first, because a container the engine then refuses to remove replaces it with that refusal and keeps it only as the previous one; another class is left out, because nobody vouches for its words.
+    /**
+     * @return non-empty-list<string>
+     */
+    private function engineMessagesOf(#[SensitiveParameter] DockerEngineFailed $failed): array
+    {
+        $messages = [$failed->getMessage()];
+        for ($earlier = $failed->getPrevious(); $earlier instanceof Throwable; $earlier = $earlier->getPrevious()) {
+            if ($earlier instanceof DockerEngineFailed) {
+                array_unshift($messages, $earlier->getMessage());
+            }
+        }
+
+        return $messages;
     }
 
     private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result, DateTimeImmutable $startedAt): ReviewJobAnswer
