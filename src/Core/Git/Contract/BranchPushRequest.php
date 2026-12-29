@@ -23,7 +23,7 @@ final readonly class BranchPushRequest
         public ?string $mustContain = null,
         // Only for the work a usage limit stopped, because it must reach the branch as it is; the session that goes on can still merge main.
         public bool $unfinished = false,
-        // Only in a rework, because its run stays the one run of every head it pushes.
+        // In a rework, because its run stays the one run of every head it pushes, and for the work a usage limit stopped, because a push that is not confirmed must still name its head.
         public ?PushedHeadClaim $headClaim = null,
     ) {
     }

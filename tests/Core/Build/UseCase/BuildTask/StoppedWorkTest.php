@@ -4,6 +4,7 @@ declare(strict_types=1);
 
 namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
 
+use Intakt\Core\Build\UseCase\BuildTask\AttemptedHead;
 use Intakt\Core\Build\UseCase\BuildTask\BuildChangeSize;
 use Intakt\Core\Build\UseCase\BuildTask\BuildTaskRequest;
 use Intakt\Core\Build\UseCase\BuildTask\HandBackCheck;
@@ -20,6 +21,7 @@ use Intakt\Core\Git\Contract\BuildCheckout;
 use Intakt\Core\Git\Contract\BuildCheckoutFailed;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Git\Contract\PushedBranch;
+use Intakt\Core\Git\Contract\PushedHeadClaim;
 use Intakt\Core\HandBack\Contract\AcceptedHandBack;
 use Intakt\Core\HandBack\Contract\HandBackChecks;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -29,6 +31,7 @@ use RuntimeException;
 use Symfony\Component\Filesystem\Filesystem;
 
 #[CoversClass(StoppedWork::class)]
+#[CoversClass(AttemptedHead::class)]
 #[UsesClass(HandBackCheck::class)]
 #[UsesClass(HandBackFile::class)]
 #[UsesClass(PushStep::class)]
@@ -86,6 +89,43 @@ final class StoppedWorkTest extends TestCase
         self::assertSame(BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: the branch moved', $stopped->failure());
     }
 
+    public function testAPushThatFailedAfterItsHeadWasClaimedNamesThatHeadAsUnconfirmed(): void
+    {
+        $stopped = $this->pushedTo($this->claimingThenFailing());
+
+        self::assertSame([null, true, self::PUSHED], [$stopped->pushedHead, $stopped->pushUnconfirmed, $stopped->unconfirmedHead]);
+    }
+
+    public function testAPushThatFailedBeforeItsHeadWasClaimedNamesNoUnconfirmedHead(): void
+    {
+        $branches = self::createStub(BranchPush::class);
+        $branches->method('push')->willThrowException(new BranchNotPushed('another push of this branch is running'));
+
+        $stopped = $this->pushedTo($branches);
+
+        self::assertSame([true, null], [$stopped->pushUnconfirmed, $stopped->unconfirmedHead]);
+    }
+
+    public function testTheClaimOfAReworkStillTakesEachHeadBeforeItIsPushed(): void
+    {
+        $claim = $this->createMock(PushedHeadClaim::class);
+        $claim->expects($this->once())->method('claim')->with(self::PUSHED);
+
+        $stopped = $this->pushedTo($this->claimingThenFailing(), claim: $claim);
+
+        self::assertSame(self::PUSHED, $stopped->unconfirmedHead);
+    }
+
+    public function testAHeadTheClaimOfAReworkRefusesIsNoUnconfirmedHead(): void
+    {
+        $claim = self::createStub(PushedHeadClaim::class);
+        $claim->method('claim')->willThrowException(new BranchNotPushed('another rework run holds the new head'));
+
+        $stopped = $this->pushedTo($this->claimingThenFailing(), claim: $claim);
+
+        self::assertSame([true, null], [$stopped->pushUnconfirmed, $stopped->unconfirmedHead]);
+    }
+
     protected function setUp(): void
     {
         $this->folder = sys_get_temp_dir().'/intakt-stopped-work-'.bin2hex(random_bytes(6));
@@ -96,7 +136,20 @@ final class StoppedWorkTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    private function pushedTo(BranchPush $branches, ?BuildCheckout $checkout = null): BuildJobOutcome
+    // As the push does it when git pushed the head and the ledger did not record it.
+    private function claimingThenFailing(): BranchPush
+    {
+        $branches = self::createStub(BranchPush::class);
+        $branches->method('push')->willReturnCallback(static function (BranchPushRequest $request): never {
+            $request->headClaim?->claim(self::PUSHED);
+
+            throw new BranchNotPushed('the ledger did not record "branch_pushed"');
+        });
+
+        return $branches;
+    }
+
+    private function pushedTo(BranchPush $branches, ?BuildCheckout $checkout = null, ?PushedHeadClaim $claim = null): BuildJobOutcome
     {
         $checkout ??= self::createStub(BuildCheckout::class);
         $checks = self::createStub(HandBackChecks::class);
@@ -105,7 +158,7 @@ final class StoppedWorkTest extends TestCase
         $work = new StoppedWork(new HandBackCheck($checkout, $checks, $files, new BuildChangeSize(new HardenedGit(), __DIR__.'/../../Fixtures/size-within-target.sh')), new PushStep($branches, $checkout), $checkout);
 
         return $work->pushedOf(
-            new BuildTaskRequest('acme', 42, 'remote', 'feat/42', $this->folder.'/clone', 'image', mustContain: self::CHECKED),
+            new BuildTaskRequest('acme', 42, 'remote', 'feat/42', $this->folder.'/clone', 'image', mustContain: self::CHECKED, headClaim: $claim),
             new BuildJobOutcome(BuildVerdict::NoPullRequestText, 'a bundle')->limitedBy(new AccountLimit(null, '')),
         );
     }

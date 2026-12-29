@@ -39,9 +39,10 @@ final readonly class StoppedWork
             return $stopped->withoutAConfirmedPush($this->reasonIn($accepted));
         }
 
-        $pushed = $this->pushes->outcomeOf($request->ofUnfinishedWork(), new AcceptedChange($accepted, new ChangeText(self::TITLE, '')));
+        $attempted = new AttemptedHead($request->headClaim);
+        $pushed = $this->pushes->outcomeOf($request->ofUnfinishedWork($attempted), new AcceptedChange($accepted, new ChangeText(self::TITLE, '')));
 
-        return $pushed instanceof PushedBranch ? $this->takenIntoTheClone($request, $stopped, $pushed->head) : $stopped->withoutAConfirmedPush($this->reasonIn($pushed));
+        return $pushed instanceof PushedBranch ? $this->takenIntoTheClone($request, $stopped, $pushed->head) : $stopped->withoutAConfirmedPush($this->reasonIn($pushed), $attempted->head);
     }
 
     private function reasonIn(EndedStep|string $failed): string

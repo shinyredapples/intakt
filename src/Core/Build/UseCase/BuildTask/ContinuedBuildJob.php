@@ -10,6 +10,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildCloneIsNoFolder;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\CloneHead;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Job\Contract\JobRefused;
 use Symfony\Component\Clock\ClockInterface;
@@ -28,12 +29,15 @@ final readonly class ContinuedBuildJob
         private NextBuildAccount $accounts,
         private WeeklyShareOfBuild $weeklyShares,
         private ClockInterface $clock,
+        private CloneHead $clones,
     ) {
     }
 
     // The last session's outcome with the usage of all of them, because the run records one build job row and the per-task total counts from it.
     public function outcomeOf(BuildTaskRequest $request, BuildRun $run, BuildJob $job): BuildJobOutcome
     {
+        // Before the first session, because each push at a limit moves the clone.
+        $run = $run->startingAt($this->clones->of($request->directory));
         $job = $job->continuing($this->handOffs->of($run));
         $week = $this->weeklyShares->startOf($job);
         $startedAt = $this->clock->now()->getTimestamp();
