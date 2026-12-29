@@ -944,7 +944,7 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         }
     }
 
-    // On the other account and in a new clone, as a run started once an account has room again.
+    // On the other account, because the first one still cools down.
     private function promptOfTheLaterRun(): string
     {
         $this->storeWeeklyUse('team', 10.0, $this->in('+3 days'));

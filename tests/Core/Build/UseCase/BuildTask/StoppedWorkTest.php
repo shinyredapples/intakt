@@ -136,7 +136,7 @@ final class StoppedWorkTest extends TestCase
         new Filesystem()->remove($this->folder);
     }
 
-    // As the push does it when git pushed the head and the ledger did not record it.
+    // The order of the real push, because one the ledger did not record fails only after the claim.
     private function claimingThenFailing(): BranchPush
     {
         $branches = self::createStub(BranchPush::class);

@@ -106,7 +106,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     private function noteIn(string $project, int $task, array $row): ?HandOffNote
     {
         $stored = is_string($row['note'] ?? null) ? json_decode($row['note'], true) : null;
-        // The text alone in a row of the release before, which stored no head.
+        // Also the text alone, because the release before stored no head.
         $stored = is_string($stored) ? ['text' => $stored] : $stored;
         $text = is_array($stored) ? $stored['text'] ?? null : null;
         $head = is_array($stored) ? $stored['head'] ?? null : null;
