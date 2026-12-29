@@ -11,6 +11,7 @@ use Intakt\Core\Dashboard\Infrastructure\FilterProjects;
 use Intakt\Core\Dashboard\Infrastructure\LedgerFailingHeads;
 use Intakt\Core\Dashboard\Infrastructure\LedgerReviews;
 use Intakt\Core\Dashboard\Infrastructure\LivePageRendering;
+use Intakt\Core\Review\Contract\CatchUpStates;
 use Intakt\Core\Review\Contract\LandedBudgetMerges;
 use Intakt\Plugin\Forge\Contract\ForgeBudgets;
 use Symfony\Component\Clock\ClockInterface;
@@ -29,6 +30,7 @@ final readonly class ListReviewsController
         private FilterProjects $filterProjects,
         private ClockInterface $clock,
         private LandedBudgetMerges $budgetMerges,
+        private CatchUpStates $catchUps,
     ) {
     }
 
@@ -43,6 +45,7 @@ final readonly class ListReviewsController
         return new Response($this->pages->render($request, 'dashboard/reviews.html.twig', [
             'reviews' => $this->rows(),
             'budget_merges' => $this->budgetMerges->newestFirst(),
+            'catch_ups' => $this->catchUps->queueFirst(),
             'failing' => $failing,
             'cancelled' => $cancelled,
             'forge_budgets' => $this->forgeBudgets->thisHour(),

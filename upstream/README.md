@@ -4,7 +4,7 @@ One folder per likely bug in a library Intakt uses (Symfony AI, the PHP MCP SDK,
 
 ## Found and fixed upstream
 
-Building Intakt led to 19 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 20 of the bugs below (`symfony/ai#2875` fixes two); five more, `symfony/ai#2851` (checked on GitHub on 2026-11-29), `symfony/ai#3083` and `symfony/ai#3282` (both checked 2026-12-28), `symfony/symfony#69995` (checked 2026-12-23) and `phpstan/phpstan-src` commit 9009ca679 (checked 2026-12-24), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
+Building Intakt led to 20 pull requests of this project merged upstream in Symfony, Symfony AI and Doctrine, which fix 21 of the bugs below (`symfony/ai#2875` fixes two); five more, `symfony/ai#2851` (checked on GitHub on 2026-11-29), `symfony/ai#3083` and `symfony/ai#3282` (both checked 2026-12-28), `symfony/symfony#69995` (checked 2026-12-23) and `phpstan/phpstan-src` commit 9009ca679 (checked 2026-12-24), are other authors' fixes. One row per reproduction in this folder, merged first. *Intakt's* marks a pull request or issue this project sent; *fixed upstream* marks a bug Intakt reproduced and others fixed; *already reported* marks an issue others filed first.
 
 | Project | Bug | Upstream |
 | --- | --- | --- |
@@ -28,13 +28,13 @@ Building Intakt led to 19 pull requests of this project merged upstream in Symfo
 | symfony/symfony | [Messenger, Amazon SQS: a stopped worker hides the rest of its fetched batch](messenger-sqs-stopped-worker-hides-fetched-batch/) | `symfony/symfony#69523` Intakt's, merged (8.3, FIFO queues only, not released, checked 2026-12-28) |
 | symfony/symfony | [Messenger: a parallel worker drops the stamps of a failed dispatch](messenger-parallel-worker-drops-failure-stamps/) | `symfony/symfony#70596` Intakt's, merged (8.2, not released, checked 2026-12-28) |
 | symfony/ai | [Failover retries a failed platform](ai-failover-platform-retries-a-failed-platform/) | `symfony/ai#2890` Intakt's, merged; the class was replaced the same day by `symfony/ai#3282` (not released, checked 2026-12-28) |
+| symfony/ai | [Claude Code: a failed run is reported as "success"](ai-claude-code-platform-failure-reason/) | `symfony/ai#3303` Intakt's, merged (not released, checked 2026-12-28) |
 | symfony/ai | [`Provider` keeps a resolved model](ai-platform-provider-keeps-resolved-model/) | [#2851](https://github.com/symfony/ai/pull/2851) fixed upstream, merged |
 | symfony/ai | [Failover misses a deferred 429](ai-failover-platform-deferred-rate-limit/) | `symfony/ai#2944` Intakt's, reported; fixed upstream by `symfony/ai#3282`, merged (not released, checked 2026-12-28) |
 | symfony/ai | [Typed answer of a multi-part reply missed](ai-structured-output-multi-part-answers/) | `symfony/ai#2945` Intakt's, reported; fixed upstream by `symfony/ai#3083`, merged (not released, checked 2026-12-28) |
 | symfony/symfony | [`WordCount` counts punctuation marks as words](validator-word-count-counts-punctuation/) | `symfony/symfony#69995` fixed upstream, merged (7.4, not released, checked 2026-12-23) |
 | PHPStan | [Template argument inferred as its union bound](phpstan-template-union-bound-inference/) | `phpstan/phpstan-src` commit 9009ca679 fixed upstream, released in 2.4.1 (checked 2026-12-24) |
 | symfony/ai | [Codex: unreachable `event_msg` tool call parsing](codex-unreachable-event-msg/) | [#3111](https://github.com/symfony/ai/pull/3111) Intakt's, open <!-- upstream-link: the index links each pull request this project sent --> |
-| symfony/ai | [Claude Code: a failed run is reported as "success"](ai-claude-code-platform-failure-reason/) | `symfony/ai#3303` Intakt's, open (filed on 2026-12-28) |
 | symfony/ai | [Claude Code: response format passed as `Array`](ai-claude-code-platform-structured-output/) | [#2962](https://github.com/symfony/ai/issues/2962) Intakt's, reported |
 | symfony/ai | [Failed streamed tool run reports no usage](ai-agent-streamed-tool-call-cut-stream/) | [comment on #2617](https://github.com/symfony/ai/pull/2617#issuecomment-6876304595) Intakt's, reported |
 | PHPStan | [Trait alias and visibility change in one `use`](phpstan-trait-alias-drops-visibility/) | [phpstan#16010](https://github.com/phpstan/phpstan/issues/16010) Intakt's, reported |

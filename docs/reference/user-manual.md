@@ -142,6 +142,8 @@ The card shows the change's number and its project. Once the latest round has an
 
 The card then shows "Review of" the change, its round (with the word's explanation when you point at it), the number of reviewers and the cost so far, and opens the review page of its latest round. A round from before Intakt recorded its change shows its round id instead.
 
+When the latest round left the pull request's title and description out for want of trust, the card says why in one sentence (see the watched round's task under [Capability tiers per project](#capability-tiers-per-project)).
+
 A card whose latest round (the one it shows and opens) was stored as a replay (a recording played back for the demo) carries a **Replay** label beside its project: that round's verdicts were never given on the change and never count as one.
 
 Each round keeps its own mark: a round started before its project was marked as a replay stays live, so a card whose latest round is live has no label. A replay round started after a live round of the same change gives its card the label.
@@ -384,6 +386,8 @@ The project filter is hidden on a phone, so every project is shown (History is t
   The whole row is one link to the round's review, at least 44 px tall. The round id is below the link in small type; one click selects it for copying. `/reviews?project=<name>` chooses that project in the top bar's project filter (below); each project on the first page links there.
 
   Above the rounds, under "Merged at the review budget", a table lists every completed merge of a head the [round budget](#reviewing-a-branch) marked `merge`: the project, the change, the reviewed commit and when it merged (UTC), newest first. A head that has not landed, or that landing refused, is not listed. The project filter applies to it, and the section is absent while there is no such merge.
+
+  Under it, "Catch-up reviews" lists the [catch-up reviews](#substitutes) that are due or done. The project filter applies to it too, and the section is absent while none is due.
 
   Also above the rounds, under "Pull requests that failed", a card for each watched pull request whose head failed last time it was tried names the pull request and whether it is backing off or was handed over to the Maintainer ("Pull request 7: backing off"), shows the cause in red, then the failures in a row and the next try (UTC).
 
@@ -1915,7 +1919,23 @@ A head that is still open makes no catch-up due, and neither does one its own re
 
 Intakt then runs the due catch-up reviews by itself. Every minute it looks for one whose reviewer's own model has a free account. Changes to sensitive paths go first, then the oldest landing. It runs one at a time on the whole install, and none while a pull request waits for a reviewer on the same model.
 
-The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says. Showing a catch-up on the dashboard is planned.
+The reviewer gets the task and the change as it merged, not the substitute's review. The ledger gets one `catch_up_ended` event for each run, at most three for one catch-up. It holds the decision, the findings and the follow-ups, or the reason there is no verdict. The merge stands whatever it says.
+
+The dashboard's **Reviews** page (`/reviews`) lists them under **Catch-up reviews**. Those still to run come first, in the order they run, then the others with the newest merge first. Each row names the project, the merged pull request and the reviewer, when it merged, its state and how often it was tried.
+
+The states are:
+
+- waiting to run
+- failed, waiting for its retry
+- failed, waiting for the Maintainer
+- failed, one more run asked for
+- failed, given up
+- approved
+- changes asked, task not filed yet
+- changes asked, task filed (with its number)
+- closed, its result cannot be read
+
+A row also gives the reason of a failed try, or why a task was not filed, and an approval's follow-ups, which have no issue. A run in progress still shows the state before it.
 
 When the review asks for changes, or approves but still lists a P1, Intakt files one task in the repository the change landed in. It names the merged pull request and holds the whole review, marked as outside text. It has no label, so nothing is built from it until a person with write access adds one. The ledger gets a `catch_up_task_settled` event with the issue's number.
 
@@ -2106,6 +2126,10 @@ Intakt asks GitHub for a person's write access on each check, so the title and d
 An App's push keeps counting: when an App loses its write access, the heads it already pushed stay trusted, and so do later heads that a person with write access or another App pushes to a branch the author App pushed to before. The App itself can push no new head then.
 
 A head from a fork supplies neither title nor description, for people and Apps alike, even when its author has write access.
+
+A round that left them out for want of this trust shows this sentence on its board card, while it is the latest round, and on its pass in the Full record: `The pull request title and description were left out, because the author or the account that pushed the head is not trusted, or the check could not answer.`
+
+The `task` text is not changed by it. A next round that reuses that task (started from the dashboard, or a re-review) shows the sentence too. Rounds started before Intakt recorded the reason show none.
 
 When the description would make the task longer than 100000 bytes, the `task` text moves up so the reviewers still get it whole, as long as the title and the `task` text together fit within 100000 bytes (a title long enough to push the `task` text past that limit gets it cut like any long task): they get the title, the beginning of the description, the `task` text and a note from Intakt saying how much was left out.
 
