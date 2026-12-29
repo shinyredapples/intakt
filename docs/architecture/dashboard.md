@@ -29,7 +29,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   Keys that rows written before them lack take the value the pages always showed for such a row. `LedgerPayloads::of()` takes them as a `PayloadDefaults`, named by the payload's constructor parameters; a positional value throws `InvalidArgumentException`. It passes them as `AbstractNormalizer::DEFAULT_CONSTRUCTOR_ARGUMENTS`, which apply only to an absent key.
 
-  A `review_started` without `change` or `task` reads them as empty. One without `number`, or with a null `number`, has no number: it is read into `Infrastructure/UnnumberedStart`, whose `number` is optional, so a `number` that is no integer still skips the row. A `review_started` without `quorum` has none (`ReviewStarted::$quorum` is null), while an unknown `quorum` value skips the row.
+  A `review_started` without `change` or `task` reads them as empty. One without `number`, or with a null `number`, has no number: it is read into `Infrastructure/UnnumberedStart`, whose `number` is optional, so a `number` that is no integer still skips the row. A `review_started` without `quorum` has none (`ReviewStarted::$quorum` is null), while an unknown `quorum` value skips the row. `published_text_left_out` is optional: `unconfirmed_trust` gives `ReviewedRound::publishedTextLeftOutNotice()` its sentence, and no value or any other gives none.
 
   A `reviewer_started` without `model` has none (`ReviewerStarted::$model` is null), and a `verdict_received` without `mode` is `Live`. A `judge_done` without `findings`, or with `findings` that is not a list, has no recorded finding text. A `findings` entry without `merged` (every one written before act entries were recorded) reads with none, through the default of `VerdictStepDoneFinding::$merged`.
 - The Ledger contract's `PayloadFields::of()` is a bounded decode (depth 8) shared by readers of several modules, `LedgerFailingHeads`, `LedgerWaitingHeads` and `LedgerBuildSteps` among them here. It reads a line by typed field (`text()`, `number()`, `has()`, `lacks()`, and `within()` for a nested object); a line with invalid JSON or a payload that is not an object has no fields. `LedgerBuildSteps` uses `has()` to tell a `run` written as `null` (left out) from a row written before runs were named.
@@ -566,6 +566,8 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It carries a Meta line of three facts: `Round <n>` as the glossary term `round` (the latest round's number, or the count of rounds when the ledger has none), `<n> reviewers` of the latest round, and `Cost <reading>` (`Review::cost()`); a card whose latest round is a replay also carries the `Replay` chip in its top line (see Replay mark below).
 
+  When the latest round left the pull request's title and description out for want of trust ([the watched task](forge-contract.md#the-task-of-a-watched-round)), the card shows the sentence as its `emphasis` line with the `info` icon. On the Full record, `_round_body.html.twig` shows it in `p.round-text-left-out` under each such round's facts.
+
   That line wraps at every width (`.card .top` is `flex-wrap: wrap`), so when the change, the project and the chip do not fit one line (a 176 px column, or a change named like a branch) the project name and the Replay chip wrap below the change instead of squeezing the change to nothing (#3155, `BoardStylesTest`).
 
   Since #2222 (part 2 of #2186, decisions D1 and D2) `_board_card.html.twig` passes the latest round's `ReviewedRound::reviewOutcome()` as the card's `outcome`, which the card renders as its headline, a `div.outcome` with the `outcome_chip` between the top line and the title, in the same `.card .outcome .chip` type as a review row's lead.
@@ -750,9 +752,17 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   The `GET` routes include `dashboard_list_waiting` at `/waiting` (`UseCase/ListWaiting/ListWaitingController`, see Waiting on you page above), `dashboard_list_projects` at `/projects` (`UseCase/ListProjects/ListProjectsController`) and `dashboard_show_health` at `/projects/health` (`UseCase/ShowHealth/ShowHealthController`, see Health page above), and the routes of the review list, the review page, the board and the status below.
 
-  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round, budget merge and failing head stays on the page, so the filter can switch to any project it offers.
+  `dashboard_list_reviews` at `/reviews` (`UseCase/ListReviews/ListReviewsController`) takes the optional query parameter `project`. The parameter chooses the top bar's project filter, passed to the layout as `linked_project`. When the install lists that name, it also chooses the page's breadcrumb and Projects mark, passed as `project_trail` (App shell, below). Every round, budget merge, catch-up review and failing head stays on the page, so the filter can switch to any project it offers.
 
   `#budget-merges` ("Merged at the review budget") shows `Review\Contract\LandedBudgetMerges::newestFirst()`: project, change, the first 12 characters of the reviewed commit and the landing time, one table row each. The section is left out while the list is empty. What qualifies is on the [review flow page](review-flow.md#the-round-budget). Tests: `BudgetMergesPageTest`.
+
+  `#catch-ups` ("Catch-up reviews", #6036) shows `Review\Contract\CatchUpStates::queueFirst()`, implemented by `RunCatchUp\DueCatchUps`: one table row per due [catch-up review](review-rounds.md). Those with a run still to come stand first, in the order they run, then the others by the newest landing. A row has the project, the merged change (marked `sensitive paths`), the reviewer's role, the landing time, the state, the number of tries and notes.
+
+  `CatchUpHistory::state()` derives the state (`Contract\CatchUpStatus`) from the catch-up's ledger rows by the rules the runs follow. Nothing is stored for the page, so a run in progress still shows the state before it. The notes hold why the last try failed, or why the task was last not filed, and an approval's follow-ups.
+
+  A blocked run shows its recorded `reason`: only a verdict Intakt gave is recorded as `blocked`, so this is Intakt's own sentence for it (`Verdict::blockedReason()`, see "Blocked names its reason" in [Review verdicts](review-verdicts.md)). A failed run with neither a recorded reason nor a refused task shows `No reason was recorded.`
+
+  The section is left out while no catch-up is due. The page reads the five catch-up kinds in one query, without `catch_up_owed`, so a head that has not landed shows nothing. Tests: `CatchUpsPageTest`, `SubstitutedRoundLandsTest`.
 
   The controller reads `LedgerFailingHeads::snapshot()` once, so `failing` and `cancelled` (`Domain/CancelledCiHead`) come from one ledger read and a pull request is never in both. The newest watcher line per project and pull request decides: a `head_red` line with cause `ci_cancelled` shows its recorded `reason` as a "CI cancelled" card in `#failing-heads`, and any later watcher line for that pull request clears it. `in()` and the board banners are unchanged. Tests: `LedgerFailingHeadsTest`, `ListReviewsControllerTest`.
 
@@ -950,7 +960,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   It also adds the configured projects of `Infrastructure/ConfiguredProjects` (the watcher's and `TierResolver::projects()`), so a card's link finds its project before the first review. `PublishProjectFilter` pushes the same options to listening pages when a project's first round opens, see Project filter in [Live updates](live-updates.md).
 
-  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews`, the table row of each budget merge and the `article` around each failing-head card on `/reviews`.
+  The elements it filters carry `data-project` with their project: the `article.pblock` of each project in `#project-cards` on `/projects`, the `li.review-row` of each round on `/reviews`, the table row of each budget merge and catch-up review and the `article` around each failing-head card on `/reviews`.
 
   Beside the rounds and beside the failing-head cards, `reviews.html.twig` renders `_project_empty.html.twig`: a `div[data-project-empty]` with `hidden` around the `column_empty` line ("No review for this project yet", "No failed pull request for this project"). The filter shows it when it hides every row of its section (#1214; `ListReviewsControllerTest`, `shell.test.mjs`).
 
@@ -1450,7 +1460,7 @@ The board's cards read their history by kind instead (#4859): `readOfKindsFrom()
 
   **Limit:** a round that ends otherwise (no outcome in time, or the judging failed) keeps Stop and hides the start until the page is reloaded, because no stream marks that end.
 
-  The route `dashboard_start_review` (`POST /reviews/{round}/start`, `UseCase/StartReview/StartReviewController`) sits under `DashboardRoutes::PREFIX`, so `RefuseForeignHost` covers it. It checks the token first: `400` when missing or wrong, and nothing dispatched. Then `UseCase/StartReview/ReviewStarts` takes project, change, task, repository and base from the ledger, never from the form.
+  The route `dashboard_start_review` (`POST /reviews/{round}/start`, `UseCase/StartReview/StartReviewController`) sits under `DashboardRoutes::PREFIX`, so `RefuseForeignHost` covers it. It checks the token first: `400` when missing or wrong, and nothing dispatched. Then `UseCase/StartReview/ReviewStarts` takes project, change, task, repository, base and left-out reason from the ledger, never from the form.
 
   It dispatches `Review\Contract\StartReview` on `Bus::Command`: project, task and a `RequestedRound`. The round's `number` is the form's hidden `number`, which the page fills with `Review::nextNumber()`. The controller accepts it only as a positive integer, else it answers `400` and dispatches nothing.
 

@@ -42,7 +42,7 @@ So you read five findings instead of fifteen, and each one names a file and a li
 
 ## How well it works
 
-Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a panel on Claude and GPT caught all 5 planted defects in each of 3 runs, 15 of 15. On low-cost open models it caught 11 of 15. The [bench page](../bench.md) shows how it was measured.
+Intakt ships a review bench: small changes with planted defects. On 2026-11-21 a panel on Claude and GPT caught all 5 planted defects in each of 3 runs, 15 of 15. On low-cost open models it caught 11 of 15. The [bench page](../bench.md) explains the measurement.
 
 ## What Intakt is not, yet
 
@@ -50,7 +50,7 @@ Today Intakt reviews branches of a local git repository, from the dashboard, the
 
 It marks each reviewed pull request with a `status:in-review` or `status:waiting-on-you` label for reading only, and places its card on the board from the same status. A changed label is put back by the next watcher pass that writes it successfully.
 
-Watching keeps working as your review history grows over months. Each watcher pass looks up only the pull requests it is checking, and the **Projects** cards it refreshes add up what each project used a slice at a time, so neither runs out of memory on a large history.
+However large your review history grows, each watcher pass looks up only the pull requests it is checking, and the **Projects** cards it refreshes add up usage a slice at a time, so neither runs out of memory.
 
 `status:waiting-on-you` and the Waiting on you column mean you must act on its current version now: a protected change needs only your approval, a review left a finding only you can settle (like evidence you provide), or its builder asked you a question. Once you approve the version or send it back, or a later build clears the question, the label and the card move on at the next watcher pass.
 
@@ -70,7 +70,11 @@ Intakt also builds the tasks you label for it ([chapter 11](11-giving-intakt-a-l
 
 The reviewers of a watched pull request read its title and description first, when its author has write access and its branch is in the project's own repository, then the instruction you set in the project's `watch` section.
 
-A pull request opened by a GitHub App counts the same way when GitHub shows that the App itself pushed the latest commit to the project's repository, which needs write access. The same-repository rule applies to people and Apps alike: a pull request from a fork supplies neither title nor description, even when its author has write access. Otherwise the reviewers read only the instruction you set in the project's `watch` section ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
+Edit the title or description later, and Intakt reviews that version again. The open P2 list Intakt writes there is no edit, even from that version's earlier review.
+
+A GitHub App's pull request counts the same way when GitHub shows that the App itself pushed to its branch, and that it, another App or a person who has write access now pushed the latest commit.
+
+A fork's pull request supplies neither, whoever opened it. Otherwise reviewers read only that instruction, and the card says why ([User manual](../reference/user-manual.md#capability-tiers-per-project)).
 
 A head whose CI fails, or whose changed project does not start, goes back unreviewed and leaves the review queue, except for the dependency audit wait above.
 

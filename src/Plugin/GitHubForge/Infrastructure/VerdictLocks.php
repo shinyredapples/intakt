@@ -38,11 +38,17 @@ final readonly class VerdictLocks
         }
     }
 
-    // For a read of what a publication recorded, because a record can still be taken back until its publication ends; not waited for, because a watcher tick has a time budget and asks again.
+    // For a read or a removal of what a publication recorded, because a record can still be taken back or put back until its publication ends; not waited for, because a watcher tick has a time budget and asks again.
     /**
-     * @param Closure(): string $read
+     * @template T
+     *
+     * @param Closure(): T $work
+     *
+     * @return T
+     *
+     * @throws OpenFindingsStillBeingWritten
      */
-    public function betweenPublications(ReviewToken $round, Closure $read): string
+    public function betweenPublications(ReviewToken $round, Closure $work): mixed
     {
         $lock = $this->lockOf($round);
         if (!$lock->acquire()) {
@@ -50,7 +56,7 @@ final readonly class VerdictLocks
         }
 
         try {
-            return $read();
+            return $work();
         } finally {
             $lock->release();
         }

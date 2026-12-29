@@ -1,6 +1,7 @@
 {#- One review as a board card. A round from before the ledger named its change has no change, so the round names it, as on the review page; the round number falls back to the count of rounds for the same reason. scopes lists the scopes whose shown page holds the card ('' is every project) and off_page says the scope the request shows is not among them (BoardColumnPage::holdsIn(), a strict check), so a card of another page starts off the page. -#}
 {%- set latest = review.latest -%}
 {%- set unnamed = review.change is same as('') -%}
+{%- set left_out = latest.publishedTextLeftOutNotice -%}
 <article data-project="{{ review.project }}" data-scopes="{{ scopes|json_encode }}"{% if off_page %} data-off-page{% endif %}>
     {{ include('dashboard/components/card.html.twig', {
         number: unnamed ? latest.round : review.change,
@@ -14,5 +15,5 @@
             {text: latest.reviewers ~ (latest.reviewers == 1 ? ' reviewer' : ' reviewers')},
             {text: 'Cost ' ~ review.cost.reading},
         ],
-    }, with_context = false) }}
+    }|merge(left_out is null ? {} : {emphasis: {icon: 'info', text: left_out}}), with_context = false) }}
 </article>

@@ -1075,6 +1075,17 @@ final class EscalateRecurringP1Test extends KernelTestCase
         self::assertEquals(new Labels('review:full'), $this->fixture->reviewStarts->starts[0]->start->labels);
     }
 
+    public function testTheReReviewKeepsTheTrustNoticeReasonOfTheRejectedRound(): void
+    {
+        $this->judged($this->readFromARepositoryAt(self::HEAD_A, $this->keyedP1()));
+        $leftOut = $this->fixture->startWithPublishedTextLeftOutAtHead(self::CHANGE, self::HEAD_B);
+        $this->judged($this->delivered($leftOut, new Verdict(Decision::Changes, [$this->repeated($this->keyedP1())], [], [])));
+
+        $this->escalateQueued($this->rejecting());
+
+        self::assertSame(RequestedRound::UNCONFIRMED_TRUST, $this->fixture->reviewStarts->starts[0]->start->round->publishedTextLeftOut);
+    }
+
     public function testAResolvedFindingCarriesNoEscalationIntoTheNextRound(): void
     {
         $this->recurredFromARepository();

@@ -41,6 +41,9 @@ final class ReviewChangeInput
     // Set only by a round the watcher starts, so the console has no option for it.
     public ?Labels $labels = null;
 
+    // Set only by a round started for a pull request whose text stayed out of the task, so the console has no option for it.
+    public ?string $publishedTextLeftOut = null;
+
     public static function startedBy(StartReview $command): self
     {
         $input = new self();
@@ -51,6 +54,7 @@ final class ReviewChangeInput
         $input->repository = $command->source->repository;
         $input->base = $command->source->base;
         $input->labels = $command->labels;
+        $input->publishedTextLeftOut = $command->round->publishedTextLeftOut;
 
         return $input;
     }

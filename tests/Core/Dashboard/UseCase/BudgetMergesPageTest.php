@@ -153,7 +153,7 @@ final class BudgetMergesPageTest extends WebTestCase
         self::assertSame(['alpha', self::PULL, '333333333333', '2026-12-19 10:00:00 UTC'], $row->filter('td')->each(static fn (Crawler $cell): string => $cell->text()));
     }
 
-    // Four of the sixteen exist because the budget merged something: the changes it merged, then the project's landings, merges of main and judged rounds, once each however many merges it has.
+    // Four of the seventeen exist because the budget merged something: the changes it merged, then the project's landings, merges of main and judged rounds, once each however many merges it has.
     public function testMoreMergesAtTheBudgetRunNoMoreQueriesAndLoadNoDiff(): void
     {
         $this->rejectedAtTheBudget(self::PULL);
@@ -166,7 +166,7 @@ final class BudgetMergesPageTest extends WebTestCase
         }
         $ofThreeMerges = $this->queriesOfTheReviewsPage();
 
-        self::assertSame([16, 16, 3], [count($ofOneMerge), count($ofThreeMerges), count($this->listed())]);
+        self::assertSame([17, 17, 3], [count($ofOneMerge), count($ofThreeMerges), count($this->listed())]);
         self::assertSame([], array_values(array_filter($ofThreeMerges, DiffRead::isMadeBy(...))));
     }
 

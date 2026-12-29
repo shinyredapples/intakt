@@ -1,0 +1,4 @@
+[
+  {"id":41202,"node_id":"PSH_kwDOAAB5AM4AAKF2","before":"9999999999999999999999999999999999999999","after":"6666666666666666666666666666666666666666","ref":"refs/heads/feat/12-part-one","timestamp":"2026-11-25T09:40:00Z","activity_type":"push","actor":{"login":"rita","id":107,"node_id":"U_kgDOAAAAaw","type":"User","site_admin":false}},
+  {"id":41201,"node_id":"PSH_kwDOAAB5AM4AAKF1","before":"0000000000000000000000000000000000000000","after":"9999999999999999999999999999999999999999","ref":"refs/heads/feat/12-part-one","timestamp":"2026-11-25T09:30:00Z","activity_type":"branch_creation","actor":{"login":"acme-builder[bot]","id":207,"node_id":"BOT_kgDOAAAAzw","type":"Bot","site_admin":false}}
+]

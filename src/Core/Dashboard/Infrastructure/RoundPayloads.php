@@ -161,6 +161,7 @@ final readonly class RoundPayloads
             $recorded->recordedAt,
             $started->quorum,
             speedFactor: $this->payloads->of($recorded, ReplayedStart::class)?->factor(),
+            publishedTextLeftOut: $started->publishedTextLeftOut,
         );
     }
 
