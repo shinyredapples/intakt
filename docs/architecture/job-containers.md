@@ -159,7 +159,7 @@ A job whose `JobEgress` holds an `EgressLogin` (a build or a Claude Code review 
 
 The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names.
 
-With the pass, it forwards two operations of Claude Code and answers every other request with 403, before it opens a connection to the vendor:
+With the pass, it forwards only what the login's CLI needs and answers every other request with 403, before it opens a connection to the vendor. For a Claude Code login that is two operations:
 
 - `POST /v1/messages`: a turn of the model, also for the CLI's sub-agents and its web search;
 - `POST /v1/messages/count_tokens`: the size of a text, which the CLI asks for before it takes a large file into the session.
@@ -194,7 +194,7 @@ A failure to create the proxy shows no login: `DockerEngine` marks a request's o
 
 Done with a made-up login (Docker Engine 29.6.1, 2026-12-26): in the container of an automated build, a command found the login in no input, environment or command line, while the same search found the branch name. Its request through the gateway came back with the vendor's own `authentication_error`, and nothing was pushed.
 
-No real login has been tried through the gateway, and no session with the real vendor has shown that the two operations are enough. Only the owner can check these.
+No real login has been tried through the gateway, and no session with either real vendor has shown that the operations above are enough. Only the owner can check these.
 
 Nothing in the code waits for the check: an automated build (#5976) and a Claude Code review in a job (#5975) sign in here as soon as an account has a login. So do it before the first of either with a real login:
 
@@ -204,6 +204,22 @@ Nothing in the code waits for the check: an automated build (#5976) and a Claude
 4. Expect an answer with the date, and `login gateway: listens on port 3129` as the gateway's only output. A 502 means that the gateway got no trusted connection to the vendor, a 403 with `the gateway does not forward this operation` that the CLI needs an operation the list lacks, and the output line `login gateway: the vendor rejects the login of the account` that the vendor refused the login.
 5. Run `curl -i -H "Authorization: Bearer <pass>" http://127.0.0.1:3129/v1/models` and expect that 403. Then stop the container and delete the file.
 6. Decide whether the vendor's terms allow this use of the login ([what its documentation says](../design/05-architecture/14-threat-model.md#the-login-of-a-build)).
+
+**With a Codex login,** steps 1 and 6 are the same. In step 2 the file has three lines: a pass, the access token and the account id from the login file. The gateway's address is `https://chatgpt.com`.
+
+In step 3, set `INTAKT_GATEWAY_PASS` to the pass and `CODEX_HOME` to a new empty folder. Then run the command below. It leaves out the job's `--dangerously-bypass-approvals-and-sandbox`, because no container surrounds it.
+
+```sh
+codex exec --skip-git-repo-check --ignore-user-config --model <model> \
+  --config 'model_provider="intakt"' --config 'model_providers.intakt.name="intakt"' \
+  --config 'model_providers.intakt.base_url="http://127.0.0.1:3129/backend-api/codex"' \
+  --config 'model_providers.intakt.env_key="INTAKT_GATEWAY_PASS"' \
+  --config 'model_providers.intakt.wire_api="responses"' \
+  --config 'web_search="disabled"' --config 'analytics.enabled=false' \
+  'Run the command date and tell me its output'
+```
+
+Expect what step 4 says, and the same 403 in step 5.
 
 ### Refused requests
 
