@@ -77,7 +77,7 @@ final readonly class OwnerAsks
         }
 
         $step = $this->stepOf($round, $publication);
-        $asks = OwnerAskStep::Asking === $step ? $this->text->of($verdict->head, $changes, $cause) : new CommentBodies();
+        $asks = OwnerAskStep::Asking === $step ? $this->requestFor($listed, $changes, $cause) : new CommentBodies();
         // Pending, never success, so Intakt's status cannot stand in for the owner's approval.
         $pending = new PublishedVerdict($verdict->head, HeadStatus::Pending, $this->descriptionOf($step, $cause), $verdict->comment, $verdict->token, $asks, $verdict->openFindings);
 
@@ -153,7 +153,7 @@ final readonly class OwnerAsks
         return OwnerAskStep::Asking === $step ? $this->recordedStepOf($round, $head) ?? $step : $step;
     }
 
-    // Impure for the static analysis, because the watcher writes the owner's answer to the ledger while the forge is read, so two calls can differ.
+    // Not covered by its question once the owner sent back an earlier head that showed the same decision, because that answer settles the question and says nothing about this head. Impure for the static analysis, because the watcher writes the owner's answer to the ledger while the forge is read, so two calls can differ.
     /**
      * @phpstan-impure
      */
@@ -165,9 +165,19 @@ final readonly class OwnerAsks
         return match (true) {
             true === $ask?->isRequest() => OwnerAskStep::Asked,
             ProtectedAskState::Approved === $state, ProtectedAskState::SentBack === $state => OwnerAskStep::Answered,
-            $ask instanceof ProtectedAsk => OwnerAskStep::Questioned,
+            $ask instanceof ProtectedAsk && !$this->heads->isSentBackSinceTheQuestion(new ListedHead($round->project(), $round->change(), $head->hash)) => OwnerAskStep::Questioned,
             default => null,
         };
+    }
+
+    private function requestFor(ListedHead $listed, ProtectedChanges $changes, OutcomeCause $cause): CommentBodies
+    {
+        $head = new CommitId($listed->head);
+        $dependencies = OutcomeCause::DependencyChange === $cause
+            ? array_find(array_map(ShownDecision::recorded(...), $this->heads->ownerDecisionsReadAt($listed) ?? []), static fn (ShownDecision $decision): bool => $cause === $decision->cause)
+            : null;
+
+        return $dependencies instanceof ShownDecision ? $this->text->dependencyRequest($head, $dependencies) : $this->text->of($head, $changes, $cause);
     }
 
     private function askAbout(ReviewRound $round): ?ProtectedAsk

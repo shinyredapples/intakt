@@ -30,6 +30,7 @@ use Intakt\Core\Merge\UseCase\FinishLanding\LandedBranch;
 use Intakt\Core\Merge\UseCase\FinishLanding\LandedTask;
 use Intakt\Core\Merge\UseCase\FinishLanding\LandingUnfinished;
 use Intakt\Core\Merge\UseCase\HandReadyHead\HandReadyHead;
+use Intakt\Core\Merge\UseCase\Land\DependencyDecisionOpen;
 use Intakt\Core\Merge\UseCase\Land\Land;
 use Intakt\Core\Merge\UseCase\Land\LandHandler;
 use Intakt\Core\Merge\UseCase\Land\LandingHeld;
@@ -43,6 +44,7 @@ use Intakt\Core\Merge\UseCase\Land\TurnEnd;
 use Intakt\Core\Merge\UseCase\Land\TurnPush;
 use Intakt\Core\Review\Contract\HeadJudgments;
 use Intakt\Core\Review\Contract\LandingCatchUps;
+use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -244,7 +246,7 @@ final class LandingRig implements MessageBusInterface
 
     public function readiness(): LandingReadiness
     {
-        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new SentBackWork($this->ledger, new WatchedHeads($this->ledger)), $this->newerJudgment($this->slots()));
+        return new LandingReadiness($this->world, $this->world, $this->world, $this->slots(), new SentBackWork($this->ledger, new WatchedHeads($this->ledger)), $this->newerJudgment($this->slots()), new DependencyDecisionOpen(new HandedOverChanges($this->ledger), new WatchedHeads($this->ledger)));
     }
 
     public function newerJudgment(LandingSlots $slots): NewerJudgment

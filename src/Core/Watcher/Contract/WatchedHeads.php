@@ -112,6 +112,19 @@ final readonly class WatchedHeads
         };
     }
 
+    // Whether the owner answered a question about a decision of the head by sending back another head that showed it, and nothing newer, because that answer covers no later head and the question alone would leave this one waiting for good.
+    public function isSentBackSinceTheQuestion(ListedHead $listed): bool
+    {
+        return $this->answersFor($listed)->isSentBackSinceTheQuestion($listed->head);
+    }
+
+    // Whether the owner's approval of this very head stands, because an approval of an earlier head that shows the same decision may have been withdrawn there since.
+    public function isApprovedItself(ListedHead $listed): bool
+    {
+        return OwnerDecisionKind::Approval === $this->ownerDecisionOn($listed)?->kind
+            && ProtectedAskState::Approved === $this->protectedAskStateAt($listed->project, $listed->change, $listed->head);
+    }
+
     // Because a settled head needs no further look: it was read, and it is a dependency bot's, the owner decided it, or every decision it shows has its question or the request at the end.
     public function areOwnerDecisionsSettledAt(ListedHead $listed): bool
     {
@@ -171,7 +184,7 @@ final readonly class WatchedHeads
 
     private function decisionLinesOf(ListedHead $listed): DecisionLines
     {
-        $lines = $this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), LedgerEventKind::OwnerDecisionsShown, LedgerEventKind::OwnerAsked);
+        $lines = $this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), LedgerEventKind::OwnerDecisionsShown, LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerSentBackHead);
 
         return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change))));
     }

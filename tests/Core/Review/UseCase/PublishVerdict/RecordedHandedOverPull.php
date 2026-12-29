@@ -24,6 +24,9 @@ final class RecordedHandedOverPull
 
     public bool $mergeable = true;
 
+    // Set by the test, because GitHub names the newest commit of main the head holds as the merge base of its comparison.
+    public string $mainInHead = '';
+
     public string $author = RecordedTrust::OWN_IDENTITY;
 
     public DateTimeImmutable $updatedAt;
@@ -58,6 +61,7 @@ final class RecordedHandedOverPull
             self::REPOSITORY === $path => $this->json(['default_branch' => 'main']),
             self::REPOSITORY.'/pulls' === $path => $this->json([$this->pull()]),
             self::REPOSITORY.'/pulls/4' === $path => $this->json($this->pull()),
+            self::REPOSITORY.'/compare/main...'.$this->head === $path => $this->json(['merge_base_commit' => ['sha' => $this->mainInHead]]),
             self::REPOSITORY.'/actions/runs' === $path => $this->json(['workflow_runs' => str_contains((string) $address->getQuery(), $this->head) ? [$this->run()] : []]),
             self::REPOSITORY.'/commits/'.$this->head.'/check-suites' === $path => $this->json(['check_suites' => []]),
             self::REPOSITORY.'/commits/'.$this->head.'/status' === $path => $this->json(['sha' => $this->head, 'statuses' => array_map(static fn (array $status): array => [...$status, 'context' => 'intakt/review'], array_slice($this->statuses, -1))]),

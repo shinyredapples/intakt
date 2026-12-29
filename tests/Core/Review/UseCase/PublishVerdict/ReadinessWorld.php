@@ -13,6 +13,7 @@ use Intakt\Core\Git\Contract\ProtectedDiff;
 use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\DecisionReadings;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\FinalAskReadiness;
 use Intakt\Core\Review\UseCase\PublishVerdict\LaterRounds;
@@ -31,6 +32,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
+use Intakt\Plugin\Forge\Contract\HeadBases;
 use Intakt\Plugin\Forge\Contract\HeadChecks;
 use Intakt\Plugin\Forge\Contract\HeadConflicts;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
@@ -41,12 +43,14 @@ use Symfony\Component\Lock\LockFactory;
 use Symfony\Component\Lock\Store\InMemoryStore;
 
 // Answers as the forge does for a head that is ready for the owner by default; a test changes one answer, so each case shows the one condition it misses.
-final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorship, DecisionHeads, ForgeWrites
+final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorship, DecisionHeads, ForgeWrites, HeadBases
 {
     /** @var list<CiRunState> */
     public array $ci = [CiRunState::Succeeded];
 
     public ?string $ciHead = null;
+
+    public ?string $mainInHead = null;
 
     public bool $merges = true;
 
@@ -68,15 +72,20 @@ final class ReadinessWorld implements HeadChecks, HeadConflicts, ChangeAuthorshi
         $ledger = $fixture->ledger();
         $later = new LaterRounds($fixture->transactions(), $fixture->unjudgedRounds(), $fixture->verdictsForTheLoop());
 
-        $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), $this, $this, new ChangePublications(new LockFactory(new InMemoryStore())), new OwnerAskText(), $this, new QuestionWorld(), $ledger);
+        $early = new EarlyOwnerAsks(new HandedOverChanges($ledger), new WatchedHeads($ledger), new DecisionReadings(new WatchedHeads($ledger), $this, $this, new ShownLandingBoard(), $ledger), $this, new ChangePublications(new LockFactory(new InMemoryStore())), new OwnerAskText(), $this, new QuestionWorld());
 
         return new OwnerAsks(new HandedOverChanges($ledger), $protected, $this, new WatchedHeads($ledger), new FinalAskReadiness($later, $this, $this, $fixture->log), $later, new OwnerAskText(), $askLedger ?? $ledger, $early);
     }
 
     // A head that shows no decision, so these tests see the request at the end alone.
-    public function of(string $project, string $head): HeadDecisionContent
+    public function of(string $project, string $head, string $newestMainInHead): HeadDecisionContent
     {
         return new HeadDecisionContent(new ProtectedDiff(new Paths(), 'none'), DependencyDecision::of([], [], 'none'));
+    }
+
+    public function newestMainIn(string $project, ChangeId $change, CommitId $head): CommitId
+    {
+        return new CommitId($this->mainInHead ?? $head->hash);
     }
 
     public function postReview(string $project, Change $change, ReviewComment $comment): void

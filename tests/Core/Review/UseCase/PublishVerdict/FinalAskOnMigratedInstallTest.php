@@ -27,6 +27,7 @@ use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdict;
 use Intakt\Core\Review\UseCase\PublishVerdict\PublishVerdictHandler;
 use Intakt\Core\Review\UseCase\PublishVerdict\RecoverVerdictPublication;
 use Intakt\Core\ReviewerForLoop\Infrastructure\ConfiguredProjectModes;
+use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Core\Watcher\Domain\StartedRound;
@@ -285,6 +286,51 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         self::assertSame(1, $this->shown()[0]);
     }
 
+    public function testAReworkAfterASendBackIsPutToTheOwnerOnceItIsReady(): void
+    {
+        $this->openPullOf('bin/check');
+        $this->pull->mergeable = false;
+        $this->passAt('+0 minutes');
+        $this->pull->owner->reviewed('CHANGES_REQUESTED', '2026-11-25T10:04:00Z', ['commit_id' => $this->head, 'body' => 'Stop.']);
+        $this->passAt('+10 minutes');
+        $this->push('src/Thing.php', "reworked\n");
+        $this->reviewed(new VerdictPerRole());
+        $this->passAt('+20 minutes');
+        $asked = ['conflict with main' => [$this->shown()[0], $this->statuses()]];
+        $this->pull->mergeable = true;
+        $this->passAt('+30 minutes');
+        $asked['ready'] = [$this->shown()[0], $this->statuses()];
+        $this->passAt('+40 minutes');
+        $this->passAt('+7 days');
+        $asked['a week later'] = [$this->shown()[0], $this->statuses()];
+
+        self::assertSame([
+            'conflict with main' => [1, [self::DEFERRED]],
+            'ready' => [2, [self::DEFERRED, self::WAITS]],
+            'a week later' => [2, [self::DEFERRED, self::WAITS]],
+        ], $asked);
+        self::assertStringContainsString($this->head, array_last(array_filter($this->pull->conversation->comments, static fn (string $comment): bool => str_starts_with($comment, '**Waiting for the owner**'))) ?? '');
+    }
+
+    // A head like this exists because a landing's merge and GitHub's own "Update branch" bring in a main the mirror was not told of yet.
+    public function testAHeadThatHoldsANewerMainThanTheMirrorIsReadOnlyOnceTheMirrorCaughtUp(): void
+    {
+        $this->openPullOf('src/Thing.php');
+        $this->pull->mergeable = false;
+        $this->pull->mainInHead = $this->scenario->commitOn('main', 'bin/check', "changed on main\n");
+        $this->head = $this->scenario->mergeMainOn('intakt/task');
+        $this->scenario->fetchIntoTheMirror('intakt/task');
+        $this->pull->pushed($this->head);
+        $listed = new ListedHead('alpha', RecordedHandedOverPull::ADDRESS, $this->head);
+        $heads = new WatchedHeads($this->fixture->ledger());
+        $this->passAt('+0 minutes');
+        $behind = [$this->shown(), $heads->ownerDecisionsReadAt($listed)];
+        $this->scenario->updateMainInTheMirror();
+        $this->passAt('+10 minutes');
+
+        self::assertSame([[[0, []], null], [[0, []], []]], [$behind, [$this->shown(), $heads->ownerDecisionsReadAt($listed)]]);
+    }
+
     public function testAnEarlyApprovalWithdrawnAfterTheStatusSaysAnsweredMakesTheStatusWaitAgain(): void
     {
         $this->openPullOf('bin/check');
@@ -457,6 +503,7 @@ final class FinalAskOnMigratedInstallTest extends KernelTestCase
         $this->head = $this->scenario->branch('intakt/task', $path, $content);
         $this->scenario->fetchIntoTheMirror('intakt/task');
         $this->pull = new RecordedHandedOverPull(new RecordedTrust($this->clock), $this->head);
+        $this->pull->mainInHead = $this->scenario->tipOf('main');
         $container = self::getContainer();
         // The head's own terms scripted as unchanged, because the project names no work tree to read them from and a changed task would withdraw the review.
         $container->set(StaleVerdicts::class, new StaleVerdicts(new StandingQueryBus($this->fixture->identityFor(RoundFixture::TASK, $this->head), $this->entities()), $container->get('command.bus'), $container->get(StartedRounds::class), $container->get(WatcherLedger::class), $container->get(OpenFindingsWrites::class)));

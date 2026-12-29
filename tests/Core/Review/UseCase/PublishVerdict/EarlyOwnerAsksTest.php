@@ -7,7 +7,10 @@ namespace Intakt\Tests\Core\Review\UseCase\PublishVerdict;
 use DateTimeImmutable;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Merge\Contract\LandingBoard;
+use Intakt\Core\Merge\Contract\LandingHead;
 use Intakt\Core\Review\UseCase\PublishVerdict\ChangePublications;
+use Intakt\Core\Review\UseCase\PublishVerdict\DecisionReadings;
 use Intakt\Core\Review\UseCase\PublishVerdict\EarlyOwnerAsks;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskNotRecorded;
 use Intakt\Core\Review\UseCase\PublishVerdict\OwnerAskText;
@@ -16,6 +19,7 @@ use Intakt\Core\Watcher\Contract\HandedOverChanges;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
+use Intakt\Core\Watcher\Domain\DecisionAnswers;
 use Intakt\Core\Watcher\Domain\DecisionLines;
 use Intakt\Plugin\Forge\Contract\ChangeId;
 use Intakt\Plugin\Forge\Contract\CommitId;
@@ -32,9 +36,11 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 
 // The passes that go wrong half-way, because each one must neither repeat its reads nor lose the owner's answer.
 #[CoversClass(EarlyOwnerAsks::class)]
+#[CoversClass(DecisionReadings::class)]
 #[CoversClass(ShownDecision::class)]
 #[CoversClass(WatchedHeads::class)]
 #[CoversClass(DecisionLines::class)]
+#[CoversClass(DecisionAnswers::class)]
 #[UsesClass(OwnerAskText::class)]
 #[UsesClass(HandedOverChanges::class)]
 #[UsesClass(ListedHead::class)]
@@ -48,6 +54,8 @@ final class EarlyOwnerAsksTest extends TestCase
     private DashboardLedger $ledger;
 
     private QuestionWorld $world;
+
+    private ShownLandingBoard $landing;
 
     private ChangePublications $publications;
 
@@ -152,6 +160,78 @@ final class EarlyOwnerAsksTest extends TestCase
         self::assertSame($state, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_C));
     }
 
+    // Must stop it, because nobody knows whether the head the branch left unread kept the decision.
+    public function testASendBackOfAHeadThatWasNeverReadStopsAnOlderApproval(): void
+    {
+        $this->passAt(self::HEAD_A);
+        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_A, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->world->isReadable = false;
+        $this->passAt(self::HEAD_B);
+        $this->append(LedgerEventKind::OwnerSentBackHead, self::HEAD_B, ['decided_at' => '2026-12-20T11:00:00+00:00']);
+        $this->world->isReadable = true;
+
+        $this->passAt(self::HEAD_C);
+
+        $listed = new ListedHead('alpha', self::PULL, self::HEAD_C);
+        self::assertSame([ProtectedAskState::Open, true], [$this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_C), $this->heads()->isSentBackSinceTheQuestion($listed)]);
+    }
+
+    public function testAnApprovalBetweenAFailedPostAndTheQuestionCoversThatHeadAlone(): void
+    {
+        $this->world->takesPosts = false;
+        foreach ([self::HEAD_A, self::HEAD_B] as $head) {
+            try {
+                $this->passAt($head);
+                self::fail('A refused question must fail the pass.');
+            } catch (ForgeWriteFailed) {
+            }
+        }
+        $this->append(LedgerEventKind::OwnerApprovedHead, self::HEAD_B, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->world->takesPosts = true;
+        // On the first head again, because its question is posted only now.
+        $this->passAt(self::HEAD_A);
+
+        $this->passAt(self::HEAD_C);
+
+        self::assertSame(ProtectedAskState::Open, $this->heads()->protectedAskStateAt('alpha', self::PULL, self::HEAD_C));
+    }
+
+    #[TestWith([LedgerEventKind::OwnerSentBackHead, self::HEAD_A, true], 'the questioned head sent back')]
+    #[TestWith([LedgerEventKind::OwnerApprovedHead, self::HEAD_A, false], 'the questioned head approved')]
+    public function testOnlyASendBackAfterTheQuestionOpensItAgain(LedgerEventKind $answer, string $on, bool $isSentBack): void
+    {
+        $this->passAt(self::HEAD_A);
+        $unanswered = $this->heads()->isSentBackSinceTheQuestion(new ListedHead('alpha', self::PULL, self::HEAD_A));
+        $this->append($answer, $on, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+
+        $this->passAt(self::HEAD_B);
+
+        self::assertSame([false, $isSentBack], [$unanswered, $this->heads()->isSentBackSinceTheQuestion(new ListedHead('alpha', self::PULL, self::HEAD_B))]);
+    }
+
+    public function testASendBackBeforeTheQuestionLeavesTheQuestionOpen(): void
+    {
+        $this->append(LedgerEventKind::OwnerSentBackHead, self::HEAD_A, ['decided_at' => '2026-12-20T10:00:00+00:00']);
+        $this->passAt(self::HEAD_A);
+
+        $this->passAt(self::HEAD_B);
+
+        self::assertFalse($this->heads()->isSentBackSinceTheQuestion(new ListedHead('alpha', self::PULL, self::HEAD_B)));
+    }
+
+    // Read once the turn ended without landing it, because it is then a head like any other.
+    public function testLandingsOwnMergeOfMainIsNeitherReadNorAskedAboutDuringItsTurn(): void
+    {
+        $this->landing->board = new LandingBoard(new LandingHead(new ChangeId(self::PULL), new CommitId(self::HEAD_A), new DateTimeImmutable('2026-12-20T10:00:00+00:00'), merge: new CommitId(self::HEAD_B)), []);
+        $this->passAt(self::HEAD_B);
+        $during = [$this->world->contentReads, $this->linesOf(LedgerEventKind::OwnerDecisionsShown), $this->world->posted];
+        $this->landing->board = null;
+
+        $this->passAt(self::HEAD_B);
+
+        self::assertSame([[0, 0, []], 1, 2], [$during, $this->world->contentReads, count($this->world->posted)]);
+    }
+
     public function testAHeadAskedAboutAtTheEndWhileItWasUnreadableGetsNoQuestionOnceItIsReadable(): void
     {
         $this->world->isReadable = false;
@@ -182,12 +262,13 @@ final class EarlyOwnerAsksTest extends TestCase
         $this->publications = new ChangePublications(new LockFactory(new InMemoryStore()));
         $this->ledger = new DashboardLedger();
         $this->world = new QuestionWorld();
+        $this->landing = new ShownLandingBoard();
         $this->append(LedgerEventKind::ChangeHandedToIntakt, self::HEAD_A);
     }
 
     private function passAt(string $head): void
     {
-        $asks = new EarlyOwnerAsks(new HandedOverChanges($this->ledger), $this->heads(), $this->world, $this->world, $this->publications, new OwnerAskText(), $this->world, $this->world, $this->ledger);
+        $asks = new EarlyOwnerAsks(new HandedOverChanges($this->ledger), $this->heads(), new DecisionReadings($this->heads(), $this->world, $this->world, $this->landing, $this->ledger), $this->world, $this->publications, new OwnerAskText(), $this->world, $this->world);
         $asks->recoverFor('alpha', new OpenChange(new ChangeId(self::PULL), new CommitId($head), new DateTimeImmutable('2026-12-20T10:00:00+00:00')));
     }
 

@@ -62,17 +62,40 @@ final readonly class DecisionLines
         return [] !== $decisions && array_all($decisions, $this->isAsked(...));
     }
 
-    // The head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before that one was approved for itself alone.
+    // The head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone.
     /**
      * @return list<string>
      */
     public function headsWhoseApprovalCarries(string $decision): array
     {
-        $heads = $this->headsKeeping($decision);
-        $question = array_find($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
-        $first = $question instanceof RecordedEvent ? array_search($this->headOf($question), $heads, true) : false;
+        $question = $this->questionAbout($decision);
+        $from = $this->postedAt($decision);
+        if (!$question instanceof RecordedEvent || null === $from) {
+            return [];
+        }
 
-        return false === $first ? [] : array_slice($heads, $first);
+        $named = $this->headOf($question);
+
+        return array_values(array_filter($this->headsKeeping($decision), fn (string $head): bool => $head === $named || $this->firstReadingOf($head, $decision) > $from));
+    }
+
+    // Beside the heads that keep the decision every head the owner sent back before Intakt could read it, because what it showed is unknown and an older approval must not carry past it.
+    /**
+     * @return list<string>
+     */
+    public function headsWhoseSendBackCounts(string $decision): array
+    {
+        $unread = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->sendsBack($line) && !$this->readingOf($this->headOf($line)) instanceof RecordedEvent);
+
+        return array_values(array_unique([...$this->headsKeeping($decision), ...array_map($this->headOf(...), $unread)]));
+    }
+
+    public function isSentBackAfterItsQuestion(string $decision): bool
+    {
+        $from = $this->postedAt($decision);
+        $heads = $this->headsWhoseSendBackCounts($decision);
+
+        return null !== $from && array_any($this->lines, fn (RecordedEvent $line, int $position): bool => $position > $from && $this->sendsBack($line) && in_array($this->headOf($line), $heads, true));
     }
 
     /**
@@ -85,6 +108,21 @@ final readonly class DecisionLines
         return array_values(array_unique(array_map($this->headOf(...), $showing)));
     }
 
+    private function questionAbout(string $decision): ?RecordedEvent
+    {
+        return array_find($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+    }
+
+    // The place of the question's own line, or of the first reading of the head it named when it was posted by an earlier pass whose record failed, because the owner may have answered between that pass and the line. Null while nothing was asked.
+    private function postedAt(string $decision): ?int
+    {
+        $question = $this->questionAbout($decision);
+
+        return $question instanceof RecordedEvent && PayloadFields::of($question)->has('posted_earlier')
+            ? $this->firstReadingOf($this->headOf($question), $decision)
+            : array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+    }
+
     private function readingOf(string $head): ?RecordedEvent
     {
         return array_last(array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && $head === $this->headOf($line)));
@@ -95,9 +133,19 @@ final readonly class DecisionLines
         return LedgerEventKind::OwnerDecisionsShown === $line->event->kind;
     }
 
+    private function sendsBack(RecordedEvent $line): bool
+    {
+        return LedgerEventKind::OwnerSentBackHead === $line->event->kind;
+    }
+
     private function headOf(RecordedEvent $line): string
     {
         return PayloadFields::of($line)->text('head') ?? '';
+    }
+
+    private function firstReadingOf(string $head, string $decision): ?int
+    {
+        return array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && $head === $this->headOf($line) && in_array($decision, $this->shownIn($line), true));
     }
 
     /**

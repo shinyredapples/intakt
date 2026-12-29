@@ -46,6 +46,12 @@ final readonly class OwnerAskText
         return $this->listing($head, [] === $paths ? $lines : [...$lines, '', self::LISTED], $paths);
     }
 
+    // The request at the end about a dependency change Intakt could read, because it is asked only after a send-back of an earlier head and the owner then needs what the policy found.
+    public function dependencyRequest(CommitId $head, ShownDecision $decision): CommentBodies
+    {
+        return $this->listing($head, [sprintf(self::HEADING, $head->hash), '', self::DEPENDENCY, '', self::FOUND], array_map($this->findingLineOf(...), $decision->findings));
+    }
+
     // Apart from the request at the end, because a question names one decision and carries to later heads.
     public function question(CommitId $head, ShownDecision $decision): CommentBodies
     {

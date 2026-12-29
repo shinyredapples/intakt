@@ -16,6 +16,7 @@ use Intakt\Plugin\Forge\Contract\CommitId;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWriteFailed;
 use Intakt\Plugin\Forge\Contract\ForgeWrites;
+use Intakt\Plugin\Forge\Contract\HeadBases;
 use Intakt\Plugin\Forge\Contract\PublishedAnswers;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewComment;
@@ -23,7 +24,7 @@ use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Plugin\Language\Contract\DependencyFinding;
 
 // Every head shows the same protected diff and the same new package, and the reads are counted, so a test sees what a pass repeats.
-final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrites, PublishedAnswers
+final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrites, PublishedAnswers, HeadBases
 {
     public bool $isReadable = true;
 
@@ -46,7 +47,12 @@ final class QuestionWorld implements DecisionHeads, ChangeAuthorship, ForgeWrite
     /** @var ?Closure(): void */
     public ?Closure $afterThePost = null;
 
-    public function of(string $project, string $head): ?HeadDecisionContent
+    public function newestMainIn(string $project, ChangeId $change, CommitId $head): CommitId
+    {
+        return new CommitId('a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1a1');
+    }
+
+    public function of(string $project, string $head, string $newestMainInHead): ?HeadDecisionContent
     {
         ++$this->contentReads;
 

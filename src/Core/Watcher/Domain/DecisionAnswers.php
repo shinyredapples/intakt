@@ -43,6 +43,11 @@ final readonly class DecisionAnswers
         });
     }
 
+    public function isSentBackSinceTheQuestion(string $head): bool
+    {
+        return array_any($this->decisions->shownAt($head) ?? [], fn (string $decision): bool => OwnerDecisionKind::Changes === $this->newestOn($decision)?->kind && $this->decisions->isSentBackAfterItsQuestion($decision));
+    }
+
     private function isApproved(string $decision): bool
     {
         return OwnerDecisionKind::Approval === $this->newestOn($decision)?->kind;
@@ -51,12 +56,12 @@ final readonly class DecisionAnswers
     private function newestOn(string $decision): ?OwnerHeadDecision
     {
         $approvable = $this->decisions->headsWhoseApprovalCarries($decision);
-        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable), $this->decisions->headsKeeping($decision)));
+        $answers = array_filter(array_map(fn (string $head): ?OwnerHeadDecision => $this->countingOn($head, $approvable), $this->decisions->headsWhoseSendBackCounts($decision)));
 
         return array_reduce($answers, static fn (?OwnerHeadDecision $newest, OwnerHeadDecision $answer): OwnerHeadDecision => !$newest instanceof OwnerHeadDecision || $answer->overrides($newest) ? $answer : $newest);
     }
 
-    // A send-back from every head that keeps the decision, because it needs no question to count; an approval only from the heads whose approval carries.
+    // A send-back from every head that keeps the decision or may keep it, because it needs no question to count; an approval only from the heads whose approval carries.
     /**
      * @param list<string> $approvable
      */
