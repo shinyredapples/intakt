@@ -22,6 +22,7 @@ use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\AlternatingProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\InstallProcessTable;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\RacingLeaderProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -40,7 +41,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:', 'cleanup-slow-group-kill', 'cleanup-slow-sigterm', 'cleanup-first-sigterm-refused', 'cleanup-of-the-machine'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:', 'cleanup-slow-group-kill', 'cleanup-slow-sigterm', 'cleanup-first-sigterm-refused', 'cleanup-of-the-machine', 'cleanup-running-before-the-launch:', 'cleanup-race:'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -155,7 +156,7 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // The cleanup's options force orders a real race cannot time, on a clock that moves only when the cleanup or a slow signal sleeps, because a deadline then passes at once and the test reads how far the clock moved. A synthetic pid gets no real signal, because it may belong to a process of the machine.
+                // The cleanup's options force orders a real race cannot time, on a clock that moves only when the cleanup or a slow signal sleeps, because a deadline then passes at once and the test reads how far the clock moved. A synthetic pid gets no real signal, because no process of the machine has it and the kernel would answer each one with ESRCH.
                 $mock = new MockClock();
                 $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
                 $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
@@ -175,7 +176,7 @@ if (array_key_exists('deploy', $options)) {
                     {
                         $this->clock->sleep($seconds);
                         if ($this->clock->now() >= $this->started->modify('+10 seconds')) {
-                            new Filesystem()->remove($this->table.'/4242');
+                            new Filesystem()->remove($this->table.'/4194312');
                         }
                     }
 
@@ -213,7 +214,7 @@ if (array_key_exists('deploy', $options)) {
                         new Filesystem()->remove($taken);
                     }
 
-                    // A synthetic pid may belong to a real process on the machine, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
+                    // No real process has a synthetic pid, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
                     if (in_array($target, $synthetic, true)) {
                         if ($slowSigterm && 15 === $signal) {
                             $clock->sleep(1);
@@ -273,10 +274,21 @@ if (array_key_exists('deploy', $options)) {
                     $table = AlternatingProcessTable::SCHEME.'://'.$table;
                 }
 
+                // A process of another session whose environment cannot be read, in the table before the launch, so only its start time there tells it from one the deploy started.
+                if (is_string($options['cleanup-running-before-the-launch'] ?? null)) {
+                    new Filesystem()->dumpFile($table.'/4242/stat', sprintf("4242 (a b) S 1 4194305 4194305 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 %d\n", $options['cleanup-running-before-the-launch']));
+                }
+
                 stream_wrapper_register(InstallProcessTable::SCHEME, InstallProcessTable::class);
+                stream_wrapper_register(RacingLeaderProcessTable::SCHEME, RacingLeaderProcessTable::class);
+                // Told through the environment, because PHP builds the table's wrapper itself for every listing.
+                if (is_string($options['cleanup-race'] ?? null)) {
+                    putenv(RacingLeaderProcessTable::RACE.'='.$options['cleanup-race']);
+                }
                 $cleanup = match (true) {
                     array_key_exists('cleanup-proc', $options) => new DeployGroupCleanup($clock, $table, $signal),
                     array_key_exists('cleanup-of-the-machine', $options) => new DeployGroupCleanup(),
+                    array_key_exists('cleanup-race', $options) => new DeployGroupCleanup(processTable: RacingLeaderProcessTable::SCHEME.'://'.InstallProcessTable::SCHEME.':///proc'),
                     // The real processes and signals, but without the machine's other processes, because one that comes or goes in every scan would decide the end.
                     default => new DeployGroupCleanup(processTable: InstallProcessTable::SCHEME.':///proc'),
                 };

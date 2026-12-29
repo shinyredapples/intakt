@@ -34,6 +34,10 @@ final readonly class PublishedStatuses
     {
         $status = ['state' => $verdict->status->value, 'context' => self::CONTEXT, 'description' => $verdict->description];
 
+        if (StatusPublication::Never === $verdict->statusPublication) {
+            return [];
+        }
+
         return StatusPublication::UnlessPublished === $verdict->statusPublication && $this->standsOnTheHead($address, $verdict, $status) ? [] : [$status];
     }
 

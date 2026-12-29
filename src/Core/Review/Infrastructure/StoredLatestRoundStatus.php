@@ -17,7 +17,6 @@ use Intakt\Core\Review\UseCase\DecideRound\UnjudgedRounds;
 use Intakt\Core\Review\UseCase\RunReviewRound\ReviewRounds;
 use Intakt\Core\Watcher\Contract\ListedHead;
 use Intakt\Core\Watcher\Contract\ListedHeads;
-use Intakt\Core\Watcher\Contract\ProtectedAsk;
 use Intakt\Core\Watcher\Contract\ProtectedAskState;
 use Intakt\Core\Watcher\Contract\WatchedHeads;
 use Intakt\Plugin\Forge\Contract\ChangeId;
@@ -157,7 +156,7 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         return $sentBack || $this->heads->isListedHeadRedSince($listed, $round) ? ReviewStatus::WithBuilder : ReviewStatus::WaitingOnYou;
     }
 
-    // Pending alone proves neither an ask nor an approval, so the ledger's lines of the listed head decide: waiting on the owner from the ask until the owner's decision on that head is recorded, then approved like any approval, or with the builder once the owner sent it back; neither an ask nor a decision (a head not ready for the owner yet, a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
+    // Pending alone proves neither an ask nor an approval, so the ledger's lines decide: waiting on the owner from the ask until the owner approved the listed head, or the same decision on another head, then approved like any approval, or with the builder once the owner sent the listed head back; neither an ask nor a decision (a head not ready for the owner yet, a replacement head, an ask the ledger never took) leaves the head in review (docs/architecture/handed-to-intakt.md).
     private function protectedStatusOf(string $project, string $change): ReviewStatus
     {
         $head = $this->listedHeadOf($project, $change);
@@ -170,11 +169,11 @@ final readonly class StoredLatestRoundStatus implements LatestRoundStatus
         };
     }
 
-    // An ask proves that this head was reviewed; a decision without one counts only once a review of this head was published, because the owner may decide on a replacement head while only the head before it has a review.
+    // A request at the end proves that this head was reviewed; a question about a decision it shows, or a decision without an ask, counts only once a review of this head was published, because both may cover a replacement head while only the head before it has a review.
     private function ownerStateOn(string $project, string $change, string $head): ?ProtectedAskState
     {
         $state = $this->heads->protectedAskStateAt($project, $change, $head);
-        $isReviewed = $state instanceof ProtectedAskState && ($this->heads->protectedAskAt($project, $change, $head) instanceof ProtectedAsk || HeadStatus::Pending === $this->rounds->verdictAt($project, $change, new CommitId($head))->status);
+        $isReviewed = $state instanceof ProtectedAskState && (true === $this->heads->protectedAskAt($project, $change, $head)?->isRequest() || HeadStatus::Pending === $this->rounds->verdictAt($project, $change, new CommitId($head))->status);
 
         return $isReviewed ? $state : null;
     }

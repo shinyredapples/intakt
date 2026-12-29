@@ -7,7 +7,7 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 use Closure;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Reads the process table for one deploy session. Its id is the group's id, because setsid made the launcher lead both, and a process can change its group only within its session.
+// Reads the process table for one deploy: its session, whose id is the group's id, because setsid made the launcher lead both and a process can change its group only within its session, and the processes that left the session with the deploy's marker.
 #[Exclude]
 final readonly class DeployProcessScan
 {
@@ -17,7 +17,8 @@ final readonly class DeployProcessScan
      * @param Closure(int, int): int $signal
      */
     public function __construct(
-        private string $processTable,
+        private DeployProcessTable $table,
+        private DeployMarkerCheck $marker,
         private Closure $signal,
     ) {
     }
@@ -25,23 +26,24 @@ final readonly class DeployProcessScan
     // A process table that cannot be listed shows nothing to be gone, so the group stays present until the deadline.
     public function of(int $session): DeploySessionScan
     {
-        $entries = @scandir($this->processTable);
+        $pids = $this->table->pids();
 
-        if (false === $entries) {
+        if (null === $pids) {
             return new DeploySessionScan($session, groupMayBeAlive: true);
         }
 
         $scan = new DeploySessionScan($session);
         $inOtherSessions = [];
-        foreach (array_map(intval(...), array_filter($entries, ctype_digit(...))) as $pid) {
-            $status = $this->statusOf($pid);
-            if ($status instanceof DeployProcessStatus && $status->session !== $session && !$status->isBeingReaped()) {
-                $inOtherSessions[$pid] = $status;
+        foreach ($pids as $pid) {
+            $status = $this->table->statusOf($pid);
+            if (!$status instanceof DeployProcessStatus || $status->session === $session || $status->isBeingReaped()) {
+                $scan = $this->withTheFindingOf($pid, $status, $scan);
 
                 continue;
             }
 
-            $scan = $this->withTheFindingOf($pid, $status, $scan);
+            $inOtherSessions[$pid] = $status;
+            $scan = $this->withTheFindingElsewhereOf($pid, $status, $scan);
         }
 
         return $scan->withTheOtherSessions($inOtherSessions);
@@ -50,7 +52,7 @@ final readonly class DeployProcessScan
     // The status is read again right before the signal, so a pid another process took since the scan gets none, and only a signal kill(2) delivered counts as sent; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
     public function signalTheSame(int $pid, DeployProcessStatus $found, int $signal): bool
     {
-        $status = $this->statusOf($pid);
+        $status = $this->table->statusOf($pid);
 
         if (!$status instanceof DeployProcessStatus || !$status->isTheSameProcessAs($found) || $status->isZombie()) {
             return false;
@@ -68,14 +70,6 @@ final readonly class DeployProcessScan
     public function foundNoProcess(int $error): bool
     {
         return self::ESRCH === $error;
-    }
-
-    private function statusOf(int $pid): ?DeployProcessStatus
-    {
-        $path = $this->processTable.'/'.$pid.'/stat';
-        $stat = is_file($path) ? @file_get_contents($path) : false;
-
-        return false === $stat ? null : DeployProcessStatus::ofStatLine($stat);
     }
 
     private function withTheFindingOf(int $pid, ?DeployProcessStatus $status, DeploySessionScan $scan): DeploySessionScan
@@ -104,10 +98,23 @@ final readonly class DeployProcessScan
     {
         // A missing folder can also be one whose metadata cannot be read, so only a signal-zero kill that finds no such process shows a listed process to be gone.
         if (!$status instanceof DeployProcessStatus) {
-            return is_dir($this->processTable.'/'.$pid) || !$this->foundNoProcess(($this->signal)($pid, 0));
+            return $this->table->hasAFolderFor($pid) || !$this->foundNoProcess(($this->signal)($pid, 0));
         }
 
         // A zombie a kill could not reach may have forked after the listing and before it exited, so only one the user may signal counts as gone.
         return !$status->isZombie() || !$this->mayBeSignaled(($this->signal)($pid, 0));
+    }
+
+    // A zombie has no environment left to name its run, so it is kept with the deploy's zombies, because it may have forked a marked child after the listing. A live process without a readable marker or start time may be the deploy's and cannot safely be signaled, so it only keeps the scan going.
+    private function withTheFindingElsewhereOf(int $pid, DeployProcessStatus $status, DeploySessionScan $scan): DeploySessionScan
+    {
+        $isOfTheDeploy = $this->marker->isOfTheDeploy($pid, $status);
+
+        return match (true) {
+            false === $isOfTheDeploy => $scan,
+            $status->isZombie() => $scan->withAZombie($pid, $status),
+            null === $isOfTheDeploy || null === $status->start => $scan->withAnUnknownElsewhere($pid),
+            default => $scan->withADetached($pid, $status),
+        };
     }
 }

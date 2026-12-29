@@ -1,0 +1,144 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Core\Watcher\Domain;
+
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+
+// What the ledger lines of one pull request say of the decisions its heads show, of the questions asked about them and of the owner's answers. In append order, because a head's approval counts for a decision only from the head its first question named on.
+final readonly class DecisionLines
+{
+    /**
+     * @param list<RecordedEvent> $lines
+     */
+    public function __construct(
+        private array $lines,
+    ) {
+    }
+
+    /**
+     * @return ?list<string>
+     */
+    public function shownAt(string $head): ?array
+    {
+        $reading = $this->readingOf($head);
+
+        return $reading instanceof RecordedEvent ? $this->shownIn($reading) : null;
+    }
+
+    public function isAsked(string $decision): bool
+    {
+        return array_any($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+    }
+
+    // False for a head that shows nothing, because no question covers it.
+    /**
+     * @param list<string> $decisions
+     */
+    public function areAllAsked(array $decisions): bool
+    {
+        return [] !== $decisions && array_all($decisions, $this->isAsked(...));
+    }
+
+    public function answersOn(string $head): OwnerDecisionLines
+    {
+        return new OwnerDecisionLines(array_values(array_filter($this->lines, fn (RecordedEvent $line): bool => $head === $this->headOf($line))));
+    }
+
+    // Only heads whose newest reading still shows the decision, because an approval covers what the head shows when the owner gives it. Of those the head the question named and every head first read as keeping the decision after it, because the owner answers on whichever the pull request shows then; a head read before the question was approved for itself alone. Where the approval's own line stands does not matter for either, also before the question, because the owner approved the same decision on a head they saw, and landing asks for an approval of the head itself.
+    /**
+     * @return list<string>
+     */
+    public function headsWhoseApprovalCarries(string $decision): array
+    {
+        $question = $this->questionAbout($decision);
+        $from = $this->postedAt($decision);
+        if (!$question instanceof RecordedEvent || null === $from) {
+            return [];
+        }
+
+        $named = $this->headOf($question);
+
+        return array_values(array_filter(
+            $this->headsEverShowing($decision),
+            fn (string $head): bool => in_array($decision, $this->shownAt($head) ?? [], true) && ($head === $named || $this->firstReadingOf($head, $decision) > $from),
+        ));
+    }
+
+    // The heads whose send-back or void ends an older approval of the decision: every head that ever showed it, and every head Intakt never read, because what that one showed is unknown and an older approval must not carry past it.
+    /**
+     * @return list<string>
+     */
+    public function headsThatEndApprovals(string $decision): array
+    {
+        $unread = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->endsApprovals($line) && !$this->readingOf($this->headOf($line)) instanceof RecordedEvent);
+
+        return array_values(array_unique([...$this->headsEverShowing($decision), ...array_map($this->headOf(...), $unread)]));
+    }
+
+    private function questionAbout(string $decision): ?RecordedEvent
+    {
+        return array_find($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+    }
+
+    // The place of the question's own line, or of the first reading of the head it named when it was posted by an earlier pass whose record failed, because the owner may have answered between that pass and the line. Null while nothing was asked.
+    private function postedAt(string $decision): ?int
+    {
+        $question = $this->questionAbout($decision);
+
+        return $question instanceof RecordedEvent && PayloadFields::of($question)->has('posted_earlier')
+            ? $this->firstReadingOf($this->headOf($question), $decision)
+            : array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->asks($line, $decision));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function headsEverShowing(string $decision): array
+    {
+        $showing = array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && in_array($decision, $this->shownIn($line), true));
+
+        return array_values(array_unique(array_map($this->headOf(...), $showing)));
+    }
+
+    private function readingOf(string $head): ?RecordedEvent
+    {
+        return array_last(array_filter($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && $head === $this->headOf($line)));
+    }
+
+    private function reads(RecordedEvent $line): bool
+    {
+        return LedgerEventKind::OwnerDecisionsShown === $line->event->kind;
+    }
+
+    private function endsApprovals(RecordedEvent $line): bool
+    {
+        return in_array($line->event->kind, [LedgerEventKind::OwnerSentBackHead, LedgerEventKind::OwnerApprovalsVoided], true);
+    }
+
+    private function headOf(RecordedEvent $line): string
+    {
+        return PayloadFields::of($line)->text('head') ?? '';
+    }
+
+    private function firstReadingOf(string $head, string $decision): ?int
+    {
+        return array_find_key($this->lines, fn (RecordedEvent $line): bool => $this->reads($line) && $head === $this->headOf($line) && in_array($decision, $this->shownIn($line), true));
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function shownIn(RecordedEvent $line): array
+    {
+        return array_map(static fn (PayloadFields $entry): string => $entry->text('decision') ?? '', PayloadFields::of($line)->each('decisions'));
+    }
+
+    private function asks(RecordedEvent $line, string $decision): bool
+    {
+        return LedgerEventKind::OwnerAsked === $line->event->kind && $decision === PayloadFields::of($line)->text('decision');
+    }
+}
