@@ -463,13 +463,15 @@ The per-task lock is the fallback for a copy that does reach the handler: that c
 
 Under the per-task lock the handler also holds its claim's running marker (`ClaimRunLock`, keyed by project, task, slot and claim moment) until the run ends, so a deploy can tell a running build from a slot held for parked work ([Lanes](lanes.md#a-deploy-waits-only-for-running-builds)).
 
+With the marker taken and before the check under the lock, it asks whether a deploy found the install idle. Then, or while the round-start lock is busy, it throws `ClaimedBuildHeldBack` (recoverable, retried after the transport's delay), so a queued build does not start under a deploy's command and keeps its slot.
+
 A run that returns or stops is marked in `FinishedClaims` (the `build_finished_claim` table, kept across cache clears) before the lock is freed, so a copy handed out after it builds nothing. A worker that died marks nothing and frees its lock, so its returning copy builds once. A failure before the first step (`NewestBuildStep` unchanged), a refused first append included, leaves no mark and is retried; an unreadable ledger counts as started, and the failure names its read error.
 
 Once `run()` ended, the handler tells the lane how, before it writes the mark: `BuildTaskOutcome::parked()` is `BuildEnd::Asked`, `failed()` or a crash after a step is `Failed`, a refused push remote is `NotStarted`, anything else `Pushed`. For any other message that fails for good, the listener `ReleaseSlotOfFailedBuild` releases the slot and marks the claim, so no later delivery builds it. Either way the lane moves the task on and gives the slot its next task ([The slot after the build](lanes.md#the-slot-after-the-build)).
 
 Before all this, and again under the lock, the handler asks `Lanes\Contract\HeldClaims::standingOf()` whether the slot still holds the claim taken at `claimedAt` and the task is still eligible by the pick's rule; a released claim or a task no longer eligible builds nothing. A claimed rework queues no build yet (#4688).
 
-Tests: `BuildClaimedTaskHandlerTest` covers each case of the handler above; `ReleaseSlotOfFailedBuildTest` covers the listener; `AsyncDeliveryRecoveryOnSqliteTest` covers the receiver's skips.
+Tests: `BuildClaimedTaskHandlerTest` covers each case of the handler above, and `QueuedBuildDuringADeployTest` those of a deploy; `ReleaseSlotOfFailedBuildTest` covers the listener; `AsyncDeliveryRecoveryOnSqliteTest` covers the receiver's skips.
 
 ## The door
 
