@@ -78,7 +78,7 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
 
         $passedOver = [$except];
 
-        for (;;) {
+        while (true) {
             try {
                 $account = new LoginPick($accounts[0]->provider, $accounts, $passedOver, $this->cooldowns, $this->ranking, $this->clock)->account();
             } catch (EveryAccountCoolingDown|EveryKeyRejected) {

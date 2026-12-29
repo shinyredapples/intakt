@@ -248,7 +248,7 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
     private function expectThePassedOverLogged(int $times, string $failure): void
     {
         $this->logger = $this->createMock(LoggerInterface::class);
-        $this->logger->expects(self::exactly($times))->method('error')->with(self::stringContains('{account}'), self::callback(static fn (array $context): bool => str_starts_with((string) $context['account'], 'codex.') && $context['exception'] instanceof $failure));
+        $this->logger->expects(self::exactly($times))->method('error')->with(self::stringContains('{account}'), self::callback(static fn (array $context): bool => in_array($context['account'] ?? null, ['codex.default', 'codex.team'], true) && $context['exception'] instanceof $failure));
     }
 
     // Never claude_code.default, because it stands for the account that has just met its limit.
