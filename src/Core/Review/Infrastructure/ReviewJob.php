@@ -327,7 +327,7 @@ final readonly class ReviewJob
     }
 
     // Here, because only the job knows its login and its gateway's pass, and the usage row and the round's row are both written from what it throws; every other secret shape too, because the engine's words end up in the ledger, which no publication redacts later.
-    private function loggedWithoutTheLogin(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobSpec $spec,#[SensitiveParameter] DockerEngineFailed $failed): DockerEngineFailed
+    private function loggedWithoutTheLogin(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] JobSpec $spec, #[SensitiveParameter] DockerEngineFailed $failed): DockerEngineFailed
     {
         $keySafe = $failed->withKeySafeReason(new Redaction()->redact($request->withoutLogin($failed->getMessage()), (string) $spec->egress->login?->pass));
         new ReviewJobWarnings($this->logger)->ofAFailedEngine($request, $keySafe);
