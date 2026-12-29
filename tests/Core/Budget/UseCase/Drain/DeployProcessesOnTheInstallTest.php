@@ -219,6 +219,38 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('1050', $this->clockMoved($deploy));
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function endsOfAProcessThatForkedAfterTheConfirmingListing(): iterable
+    {
+        yield 'gone before its read' => ['chain-vanished'];
+        yield 'a zombie' => ['chain-zombie'];
+        yield 'a zombie back in the group' => ['chain-zombie-in-the-group'];
+        yield 'read while it is reaped' => ['chain-being-reaped'];
+        yield 'in a session of its own' => ['chain-left-with-setsid'];
+    }
+
+    // In both scans of the first round a process forks a child after the listing and is no live process of the session at its read, so a cleanup that trusts the confirming scan ends succeeded at once, without a signal to the last child.
+    #[DataProvider('endsOfAProcessThatForkedAfterTheConfirmingListing')]
+    public function testAChildForkedDuringTheConfirmingScanIsFoundByTheNextRoundAndKilled(string $chain): void
+    {
+        $deploy = $this->fakeTable($chain, '--cleanup-synthetic=4241,4242,4243');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4243:15 4243:9', $this->signalsTo($deploy));
+        self::assertSame('1100', $this->clockMoved($deploy), 'The second round should send SIGTERM at 50 ms, and SIGKILL should follow a second later.');
+    }
+
+    // A process outside the session cannot fork into it, so its end during the confirming scan costs no further round.
+    public function testAProcessOfAnotherSessionThatEndsDuringTheConfirmingScanDoesNotDelayTheEnd(): void
+    {
+        $deploy = $this->fakeTable('another-session-vanished', '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('0', $this->clockMoved($deploy));
+    }
+
     // The group SIGKILL that brings the process moves the clock one second before the confirming scan finds it, so a cleanup that starts its grace at the round's start sends SIGKILL in the next round, at 1100 ms, right after SIGTERM.
     public function testAProcessFoundAfterASlowSignalInTheRoundGetsAFullGraceBeforeSigkill(): void
     {

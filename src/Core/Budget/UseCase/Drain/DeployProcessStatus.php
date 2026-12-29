@@ -7,6 +7,8 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 // Holds the zombie rule in one place, so every reader of a stat line agrees on it; field numbers follow proc_pid_stat(5).
 final readonly class DeployProcessStatus
 {
+    private const int NO_SESSION = -1;
+
     // The command name in parentheses may hold spaces and parentheses itself, so the greedy match ends at the line's last ")". The start time (field 22) is optional, because only a process outside the group needs it to be told apart from one that took its pid later.
     private const string STAT = '/^\d+ \(.*\) (\S) -?\d+ (-?\d+) (-?\d+) (?:-?\d+ ){13}(\d+)(?: -?\d+ (\d+))?(?:\s|$)/s';
 
@@ -32,6 +34,12 @@ final readonly class DeployProcessStatus
     public function isTheSameProcessAs(self $found): bool
     {
         return null !== $this->start && $found->start === $this->start && $found->session === $this->session;
+    }
+
+    // Linux shows session -1 for a process its parent is reaping during the read, so the line names neither the session it was in nor a process that still runs.
+    public function isBeingReaped(): bool
+    {
+        return self::NO_SESSION === $this->session;
     }
 
     // State Z or X also shows a process whose main thread exited with pthread_exit while other threads still run, so only one with no thread left but that one runs nothing and holds no memory.

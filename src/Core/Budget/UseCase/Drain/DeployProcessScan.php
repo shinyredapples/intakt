@@ -32,11 +32,19 @@ final readonly class DeployProcessScan
         }
 
         $scan = new DeploySessionScan();
-        foreach (array_filter($entries, ctype_digit(...)) as $entry) {
-            $scan = $this->withTheFindingOf((int) $entry, $session, $scan);
+        $ofOtherSessions = [];
+        foreach (array_map(intval(...), array_filter($entries, ctype_digit(...))) as $pid) {
+            $status = $this->statusOf($pid);
+            if ($status instanceof DeployProcessStatus && $status->session !== $session && !$status->isBeingReaped()) {
+                $ofOtherSessions[$pid] = $status->session === $pid;
+
+                continue;
+            }
+
+            $scan = $this->withTheFindingOf($pid, $status, $session, $scan);
         }
 
-        return $scan;
+        return $scan->withTheOtherSessions($ofOtherSessions);
     }
 
     // The status is read again right before the signal, so a pid another process took since the scan gets none, and only a signal kill(2) delivered counts as sent; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
@@ -62,12 +70,14 @@ final readonly class DeployProcessScan
         return self::ESRCH === $error;
     }
 
-    private function withTheFindingOf(int $pid, int $session, DeploySessionScan $scan): DeploySessionScan
+    private function withTheFindingOf(int $pid, ?DeployProcessStatus $status, int $session, DeploySessionScan $scan): DeploySessionScan
     {
-        $status = $this->statusOf($pid);
+        if (true === $status?->isBeingReaped()) {
+            return $scan->withAVanished($pid);
+        }
 
-        if (($status instanceof DeployProcessStatus && $status->session !== $session) || !$this->mayBeAlive($pid, $status)) {
-            return $scan;
+        if (!$this->mayBeAlive($pid, $status)) {
+            return $status instanceof DeployProcessStatus ? $scan->withAZombie($pid, $status) : $scan->withAVanished($pid);
         }
 
         // Without a start time a process outside the group cannot be told apart from a later one with its pid, so it is never signaled and keeps the scan going.

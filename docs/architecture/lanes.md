@@ -230,8 +230,6 @@ It also kills a forked process that places an owner's drain after the drain land
 
 Built in issue #5231 (part 1 of #5184, plan T69). `Budget\UseCase\Drain\DeployProcesses::run(<command>, <output>)` starts the deploy's command and answers a `DeployRun`: its `DeployEnd` (`succeeded` for exit code 0, `failed` for any other, also when the command cannot be started, and `not_cleaned_up` when the group, or a process of its session outside it, could not be shown to be gone), the process group's id and the marker. No command calls it yet: its caller, the deploy command (`intakt:drain --wait`), is planned (#4970).
 
-Part 2 of #5184 adds the scan for marked processes beyond the group.
-
 **Launch.** Symfony Process starts `sh -c 'read -r _ && exec setsid -- "$@"' sh <command...>`, with the command as separate arguments and no time limit, because a deploy runs as long as it needs. `--` keeps a command whose name starts with a dash from being read as an option of `setsid`. The command inherits Intakt's environment plus `INTAKT_DEPLOY_MARKER`, a fresh random token per run; its output goes to `<output>`.
 
 **Group tracking.** The launcher waits for one line on its input before it becomes `setsid`, so `run()` reads its process id while it surely still runs, then sends the line. `setsid` makes that id the id of the new session and process group, so a leader that exits at once still leaves its group, with every child it started, tracked.
@@ -246,9 +244,7 @@ A descendant that leaves the group with `setpgid()` but stays in the session is 
 
 **Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a scan first finds it and `SIGKILL` on every round once 1 second has passed since that `SIGTERM`. A pid found with another start time is a new process with a grace of its own.
 
-The grace starts only with a `SIGTERM` that `kill(2)` delivered (a refused one is tried again next round), and the clock is read right after it, not at the round's start, so a slow scan, status read or signal before it does not shorten its grace.
-
-The grace starts only when that `SIGTERM` went out. If the status read right before it fails, the next scan that finds the process tries `SIGTERM` again, so `SIGKILL` is never its first signal.
+The grace starts only with a `SIGTERM` that `kill(2)` delivered, and the clock is read right after it, so a slow scan, status read or signal before it does not shorten the grace. If the signal is refused, or the status read right before it fails, the next scan that finds the process tries `SIGTERM` again, so `SIGKILL` is never its first signal.
 
 `DeploySessionStop` sends these signals and remembers, for that cleanup only, each outsider and whether a group `SIGKILL` found no process (`ESRCH`): such a group gets no further signal, because a process can join only a group that still has a member.
 
@@ -266,17 +262,21 @@ The result is conservative:
 - If the scan has not shown the group and every outsider to be gone at the deadline, the end is `not_cleaned_up`, whatever the leader's end was.
 - A null group, or one of 1 or less, is never signaled.
 
-The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Gone is therefore trusted only from a scan that starts after a `SIGKILL` to the whole group, sent at once when an earlier scan finds no live member. Linux delivers a group signal also to a child forked while it is sent, and a killed member forks no more.
+The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Gone is therefore trusted only from a second, confirming scan that starts after a `SIGKILL` to the whole group, sent at once when an earlier scan finds no live member. Linux delivers a group signal also to a child forked while it is sent, and a killed member forks no more.
 
-An outsider that this confirming scan finds gets `SIGTERM`, then `SIGKILL` after its grace, and the cleanup goes on.
+That `SIGKILL` does not reach an outsider, so the same can happen again during the confirming scan. `DeploySessionScan::confirms()` therefore compares it with the scan before the `SIGKILL`, and the next round scans again when a pid it listed may have forked before its read:
+
+- It is a zombie of the session, in the group or outside it, that the earlier scan did not read as the same zombie.
+- It was gone at its read, or its line showed session -1 (Linux shows that while the parent reaps it), and the earlier scan did not read it in another session.
+- It leads a session of its own that the earlier scan did not see, because it may have left the deploy's session with `setsid()` after it forked.
+
+On a host with many short-lived processes this can only end in a false `not_cleaned_up`. The comparison goes by pid, so one limit remains: a pid that Linux gives to another process within the same round, which needs the pid counter to wrap around in that time.
 
 The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with `ESRCH` because the group has no process at all. Any other failure, such as `EPERM` for a member the deploy's user may not signal, leaves the scan after it untrusted.
 
 `kill()` succeeds when it reaches any member, so a member of another user can survive it, fork after the listing and exit before its read. A zombie therefore counts as gone only if a signal-zero `kill()` to it succeeds or finds no such process; one the user may not signal keeps the scan going.
 
 No round starts at or after the deadline, and a round that ends after it is not trusted. Each pause is 50 ms, or the time left if that is shorter.
-
-A limit: a member of another user that forks, exits and is reaped by its parent within a single scan leaves no entry to check, so its child escapes. The group `SIGKILL` does not reach an outsider, so an outsider that forks and exits within each of the two scans of a round also leaves its child unseen.
 
 The documented limit: the scan covers the tracked group and the processes of its session; a marked descendant in another session is part 3 of #5336.
 
@@ -286,7 +286,7 @@ The scan sees only the entries the process table lists. A `/proc` mounted with `
 
 It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the cleanup stops the child, also after a failed or signaled leader) and a group whose only member is a zombie held unreaped by a parent in a session of its own (`succeeded`), and a child that records `SIGTERM`, keeps running and is killed before the result.
 
-So is a child that left the group with `setpgid()` and reported its new group and unchanged session before the leader exited.
+It also covers a child that left the group with `setpgid()` and reported its new group and unchanged session before the leader exited: it gets `SIGTERM` and is killed before the result.
 
 It also covers a live, an unreadable and a zombie-plus-live member in a fake process table, and a table that cannot be listed (`not_cleaned_up` once a mock clock passes the deadline), a program named `--version`, a command that cannot be started and one that exits with 3.
 
@@ -300,11 +300,13 @@ A fake member in state `Z` or `X` with two threads that the user may signal ends
 
 Synthetic outsiders (`--cleanup-synthetic`) are never signaled for real; each signal is recorded, and `SIGKILL` removes the entry. A live outsider, and one in state `Z` or `X` with two threads, gets `SIGTERM` at once and `SIGKILL` after 1 second (`succeeded`); the group's first `SIGKILL` finds no process and is its last. A one-thread zombie outsider gets no signal (`succeeded`), unless the user may not signal it (`not_cleaned_up`); one without a start time gets none and ends `not_cleaned_up`.
 
-A pid that a process of another session takes right before its `SIGTERM` or `SIGKILL`, with another start time or the same one, gets neither signal. An outsider the confirming scan finds after a group `SIGKILL` that moves the mock clock one second gets `SIGKILL` a full second after its `SIGTERM`, and so does one whose `SIGTERM` moves the clock one second before it goes out.
+An outsider that a slow group `SIGKILL` brings, or whose own `SIGTERM` is slow, gets `SIGKILL` a full second after its `SIGTERM`. One whose first `SIGTERM` is refused gets it again before any `SIGKILL`.
 
-An outsider whose first `SIGTERM` is refused gets it again in the next round, before any `SIGKILL`, and `SIGKILL` a second after that one.
+The forced orders: a change the stand-in prepares enters the table when a given signal goes out. The `SIGTERM`, or the `SIGKILL`, to outsider 4241 hands pid 4242 to a process of another session, with another start time or the same one, after the scan found it. The new process gets no signal: in the first case 4242 is never signaled, in the second only the outsider that had the pid before got its `SIGTERM`.
 
-The forced orders: a change the stand-in prepares enters the table when a given signal goes out. The `SIGTERM`, or the `SIGKILL`, to outsider 4241 hands pid 4242 to a process of another session after the scan found it, and 4242 gets no `SIGTERM`, or no `SIGKILL`. An outsider that appears with the group `SIGKILL` before the confirming scan gets `SIGTERM` and, after 1 second, `SIGKILL`. One that takes every signal and is gone only at the deadline ends `not_cleaned_up`.
+An outsider that appears with the group `SIGKILL` before the confirming scan gets `SIGTERM` and, after 1 second, `SIGKILL`. One that takes every signal and is gone only at the deadline ends `not_cleaned_up`.
+
+A process that forks after the listing in both scans of the first round, and is gone, a zombie, being reaped or in a session of its own at its read, costs one more round, which finds and kills its last child. A process of another session that ends during the confirming scan costs none.
 
 ### A long drain is an owner notice
 

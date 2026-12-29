@@ -94,6 +94,12 @@ final class DeployProcessStatusTest extends TestCase
         self::assertNull(DeployProcessStatus::ofStatLine("4242 (php) Z 1 77 77 0 -1 0 0 0 0 0 0 0 0 0 20 0 two 0\n"));
     }
 
+    public function testALineWithSessionMinusOneIsOfAProcessBeingReaped(): void
+    {
+        self::assertTrue(DeployProcessStatus::ofStatLine("4242 (php) X 0 -1 -1 0 -1 0 0 0 0 0 0 0 0 0 20 0 0 0 4711 0\n")?->isBeingReaped());
+        self::assertFalse(DeployProcessStatus::ofStatLine($this->statLine('php', 'Z', 1))?->isBeingReaped());
+    }
+
     public function testAProcessInTheSameSessionWithTheSameStartTimeIsTheSameProcessAlsoInAnotherGroup(): void
     {
         $found = DeployProcessStatus::ofStatLine("4242 (php) S 1 77 78 0 -1 0 0 0 0 0 0 0 0 0 20 0 1 0 4711 0\n");

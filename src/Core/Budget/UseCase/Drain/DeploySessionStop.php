@@ -51,7 +51,7 @@ final class DeploySessionStop
         $this->stopTheOutsiders($scan);
     }
 
-    // SIGKILL goes to the group on every round once the grace has passed, because a member can still start while the earlier one is delivered, and at once when a scan finds no live member, to confirm it. Gone is trusted only from a scan after that SIGKILL was delivered, and a process outside the group the confirming scan finds is stopped like any other.
+    // SIGKILL goes to the group on every round once the grace has passed, because a member can still start while the earlier one is delivered, and at once when a scan finds no live member, to confirm it. Gone is trusted only from a scan after that SIGKILL was delivered that also confirms the one before it, because the SIGKILL does not reach a process outside the group; one the confirming scan finds is stopped like any other.
     public function isGoneAfterADeliveredKill(DateTimeImmutable $started): bool
     {
         $scan = $this->scan->of($this->group);
@@ -68,7 +68,7 @@ final class DeploySessionStop
         $confirming = $this->scan->of($this->group);
         $this->stopTheOutsiders($confirming);
 
-        return $confirming->showsNothing();
+        return $confirming->confirms($scan);
     }
 
     // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time or session gets a grace of its own, because it is a new process. The grace starts only with a SIGTERM kill(2) delivered, because a process whose status read failed or whose SIGTERM was refused would otherwise get SIGKILL first, and the clock is read right after that SIGTERM, because a slow scan, status read or signal before it would otherwise shorten its grace.
@@ -102,7 +102,7 @@ final class DeploySessionStop
         return $found->modify('+'.self::SECONDS_BEFORE_SIGKILL.' seconds');
     }
 
-    // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan after a delivered group SIGKILL is trusted, because a killed member forks no more.
+    // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan after a delivered group SIGKILL can be trusted, because a killed member forks no more.
     private function killTheGroup(): bool
     {
         if ($this->groupIsEmpty) {

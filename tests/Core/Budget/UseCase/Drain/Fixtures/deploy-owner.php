@@ -154,7 +154,7 @@ if (array_key_exists('deploy', $options)) {
 
             if (array_key_exists('run-deploy', $options)) {
                 assert([] !== $command);
-                // With --cleanup-proc the cleanup reads that folder as its process table and runs on a clock that only moves when the cleanup sleeps, so a deadline passes at once and the test sees how far the clock moved. With --cleanup-alternating every other listing of that folder is empty, and with --cleanup-kill-refused the kernel refuses each SIGKILL as it does for a member the user may not signal; each SIGKILL is counted at the clock's time it went out. With --cleanup-member-refused=<pid> the group SIGKILL reaches the other members only and that pid may not be signaled, with --cleanup-member-signalable=<pid> every signal to that pid succeeds, as for a process of the deploy's user, whatever runs under that pid on the machine, with --cleanup-synthetic=<pid>,... those pids are never signaled for real (each signal is recorded and SIGKILL removes the pid's folder), with --cleanup-gone-at-the-deadline the table's members vanish once the clock reaches the cleanup's deadline of ten seconds, with --cleanup-slow-group-kill each group SIGKILL moves the clock one second, as a slow signal in the middle of a round would, with --cleanup-slow-sigterm each SIGTERM to a synthetic pid moves the clock one second before it goes out, and with --cleanup-first-sigterm-refused the first SIGTERM to each synthetic pid is refused (EPERM) and not recorded.
+                // The cleanup's options force orders a real race cannot time, on a clock that moves only when the cleanup or a slow signal sleeps, because a deadline then passes at once and the test reads how far the clock moved. A synthetic pid gets no real signal, because it may belong to a process of the machine.
                 $mock = new MockClock();
                 $table = is_string($options['cleanup-proc'] ?? null) ? $options['cleanup-proc'] : '/proc';
                 $clock = array_key_exists('cleanup-gone-at-the-deadline', $options) ? new readonly class($mock, $table) implements ClockInterface {
@@ -201,12 +201,15 @@ if (array_key_exists('deploy', $options)) {
                     // A change the stand-in prepared for this signal to this target enters the table before the signal goes out, because that forces the point of the cleanup at which it happens.
                     $change = $table.'/.on-'.($target < 0 ? 'group' : $target).'-'.$signal;
                     if (is_dir($change)) {
-                        foreach (array_diff((array) scandir($change), ['.', '..']) as $pid) {
-                            new Filesystem()->mkdir($table.'/'.$pid);
-                            new Filesystem()->rename($change.'/'.$pid.'/stat', $table.'/'.$pid.'/stat', true);
+                        // Moved aside first, because a change can hold the next one for the same signal to the same target.
+                        $taken = $table.'/.taken';
+                        new Filesystem()->rename($change, $taken);
+                        foreach (array_diff((array) scandir($taken), ['.', '..']) as $entry) {
+                            new Filesystem()->remove($table.'/'.$entry);
+                            new Filesystem()->rename($taken.'/'.$entry, $table.'/'.$entry);
                         }
 
-                        new Filesystem()->remove($change);
+                        new Filesystem()->remove($taken);
                     }
 
                     // A synthetic pid may belong to a real process on the machine, so its signal is only recorded, and SIGKILL removes its entry as the kill would end it.
@@ -225,11 +228,13 @@ if (array_key_exists('deploy', $options)) {
                             $sent[] = $target.':'.$signal;
                         }
 
-                        if (9 === $signal) {
+                        // An entry without a folder is a process that ended after the listing, so no signal finds it (ESRCH) and the next listing lacks it.
+                        $isGone = !is_dir($table.'/'.$target);
+                        if (9 === $signal || $isGone) {
                             new Filesystem()->remove($table.'/'.$target);
                         }
 
-                        return 0;
+                        return $isGone ? 3 : 0;
                     }
 
                     if ($target === $signalableMember && 0 !== $signal) {

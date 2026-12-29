@@ -47,7 +47,7 @@ if ('leave-a-child' === $mode) {
 // A zombie in the leader's group whose parent stays outside the group and never reaps it: the leader leaves only once it has seen the state Z, because the test must not race the member's exit.
 if ('leave-a-zombie' === $mode) {
     $holder = proc_open(
-        [PHP_BINARY, __FILE__, 'hold-a-zombie', (string) getmypid()],
+        [PHP_BINARY, __FILE__, 'hold-a-zombie'],
         [0 => ['file', '/dev/null', 'r'], 1 => ['pipe', 'w'], 2 => ['file', '/dev/null', 'w']],
         $pipes,
     );
@@ -144,9 +144,20 @@ if ('fake-members' === $mode) {
     // One formatter for every synthetic status line of proc_pid_stat(5), because the scan reads group (5), session (6), threads (20) and start time (22) by position, tells a process outside the group apart by the start time, and the cases must not drift apart.
     $statLine = static fn (int $pid, string $state, int ...$groupSessionThreadsStart): string => sprintf("%d (a b) %s 1 %d %d 0 -1 0 0 0 0 0 0 0 0 0 20 0 %d 0 %d\n", $pid, $state, ...$groupSessionThreadsStart);
     $format = static fn (int $pid, string $state, int $threads = 1): string => $statLine($pid, $state, (int) getmypid(), (int) getmypid(), $threads, 100);
-    // In a group of its own and the leader's session, because that is what a process that left the group with setpgid() shows.
-    $outsider = static fn (int $pid, string $state = 'S', int $threads = 1): string => $statLine($pid, $state, $pid, (int) getmypid(), $threads, 100);
-    $write = static function (string $folder, string $line): void {
+    // Both ids are derived from the leader's pid, because a fixed one can be the pid this command happens to run under, which would put an outsider in the group or a process of another session in the deploy's.
+    $groupOutside = (int) getmypid() + 1;
+    $anotherSession = (int) getmypid() + 2;
+    // In another group and the leader's session, because that is what a process that left the group with setpgid() shows.
+    $outsider = static fn (int $pid, string $state = 'S', int $threads = 1): string => $statLine($pid, $state, $groupOutside, (int) getmypid(), $threads, 100);
+    // No line stands for a process that is listed and gone at its read: an entry without a folder.
+    $write = static function (string $folder, ?string $line): void {
+        if (null === $line) {
+            mkdir(dirname($folder), 0777, true);
+            touch($folder);
+
+            return;
+        }
+
         mkdir($folder, 0777, true);
         file_put_contents($folder.'/stat', $line);
     };
@@ -162,6 +173,28 @@ if ('fake-members' === $mode) {
         default => null,
     };
 
+    // Pid 4241 forked a child after the first scan's listing and that child forked 4243 after the confirming scan's, and each ended or left the session before its read: a signal-zero kill of that scan brings the child, because the listing is over by then.
+    $chain = match ($arguments[3]) {
+        'chain-vanished' => ['/4241' => null, '/.on-4241-0/4242' => null, '/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
+        'chain-zombie' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4242' => $outsider(4242, 'Z'), '/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
+        'chain-zombie-in-the-group' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4242' => $format(4242, 'Z'), '/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
+        // The read of these two sends no signal, so the check of the zombie 4241 in the confirming scan brings the child.
+        'chain-being-reaped' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4242' => $statLine(4242, 'X', -1, -1, 0, 100), '/.on-4241-0/.on-4241-0/4243' => $outsider(4243), '/.on-4243-15/4242' => null],
+        // One past the highest pid Linux gives, because the leader of its own session would lead the deploy's if this command ran under that pid.
+        'chain-left-with-setsid' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4241-0/.on-4241-0/4243' => $outsider(4243)],
+        // No chain: a process the first scan read in another session is gone at the confirming scan's read.
+        'another-session-vanished' => ['/4242' => $statLine(4242, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-group-9/4242' => null],
+        default => null,
+    };
+
+    if (null !== $chain) {
+        foreach ($chain as $path => $line) {
+            $write($arguments[2].$path, $line);
+        }
+
+        exit(0);
+    }
+
     if (null !== $outsiders) {
         mkdir($arguments[2], 0777, true);
         $folder = 'outsider-at-the-group-kill' === $arguments[3] ? $arguments[2].'/.on-group-9' : $arguments[2];
@@ -170,7 +203,7 @@ if ('fake-members' === $mode) {
         }
 
         // A process of another session takes pid 4242, because a pid freed after the scan can go to any process: with another start time, or with the same one, because a start time counts clock ticks and a process can also leave the session with setsid() and keep it.
-        $ofAnotherSession = static fn (int $start): string => $statLine(4242, 'S', 4242, 4242, 1, $start);
+        $ofAnotherSession = static fn (int $start): string => $statLine(4242, 'S', $anotherSession, $anotherSession, 1, $start);
         // Or the status line of 4242 cannot be read at the SIGTERM to 4241, right before its own SIGTERM, and can again from the SIGKILL to 4241 on.
         $changes = match ($arguments[3]) {
             'outsiders-replaced-at-the-sigterm' => ['/.on-4241-15/4242' => $ofAnotherSession(200)],
