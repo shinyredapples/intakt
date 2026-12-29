@@ -11,7 +11,8 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
 {
     private const int BUILD_OUTPUT_LINES = 20;
 
-    private function __construct(string $message, private readonly string $refusedCall = '')
+    // Null until a caller set it with withKeySafeReason(), because the message can echo what the engine was sent, a login included, so only this reason may be recorded.
+    private function __construct(string $message, private readonly string $refusedCall = '', public readonly ?string $keySafeReason = null)
     {
         parent::__construct($message);
     }
@@ -63,6 +64,14 @@ final class DockerEngineFailed extends RuntimeException implements ReportableFai
     public static function unexpected(string $call): self
     {
         return new self(sprintf('The Docker Engine answered %s with an unexpected body.', $call));
+    }
+
+    // A new failure without this one as its cause, because a log prints a cause with its own message; scrubbed, because a reason that is no UTF-8 could not be written to the ledger as JSON.
+    public function withKeySafeReason(string $reason): self
+    {
+        $scrubbed = mb_scrub($reason, 'UTF-8');
+
+        return new self($scrubbed, $this->refusedCall, $scrubbed);
     }
 
     // Only an engine that answered with a refusal, because one that broke off can have started the job, and a caller must not run it twice.

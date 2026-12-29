@@ -75,9 +75,9 @@ final readonly class ReviewerLeases
     /**
      * @throws VerdictStoreLocked
      */
-    public function recordFailure(RoundReviewer $reviewer, string $failure): void
+    public function recordFailure(RoundReviewer $reviewer, string $failure, ?string $cause = null): void
     {
-        $this->recordEnd($reviewer, PendingReviewerEnd::failed($failure));
+        $this->recordEnd($reviewer, PendingReviewerEnd::failed($failure, $cause));
     }
 
     // Neither a failure nor a restart, because an outage is a wait and only a real failure may use up a limit.

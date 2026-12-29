@@ -1250,6 +1250,8 @@ It writes each file under a new name beside it and renames it into place, so a h
 
 Intakt writes its warnings and errors to the service output (the journal, or `docker logs`). `INTAKT_LOG_LEVEL` sets the lowest level written: `debug`, `info`, `notice`, `warning` (the default, set in `.env`), `error`, `critical`, `alert` or `emergency`, in lower case. Any other value, an empty one included, stops Intakt at start with "INTAKT_LOG_LEVEL is set to a value that is not a log level: use one of" and these levels; the message leaves the value out, so a key set there by mistake is not printed. The log is one JSON line per record, redacted as below at every level: `time`, `level`, `message` and `context`. The context names the item a failure belongs to (for example `reviewer`, `round`, `call`, `project` or `account`), and a failure carries the exception's `class`, `message`, the `at` line and the `trace` (the file, line and function of each call, never the values passed to it), with the earlier exception it wraps under `previous`. Before a line is written, the credentials Intakt holds, whether set in the environment or in Symfony secrets (`APP_SECRET`, `MERCURE_JWT_SECRET`, `MCP_OWNER_TOKEN`, `GITHUB_APP_PRIVATE_KEY`, `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `OPENAI_COMPATIBLE_API_KEY`, `CLAUDE_CODE_OAUTH_TOKEN`, `HF_TOKEN`, and the same names with an account name appended, such as `ANTHROPIC_API_KEY_TEAM`), the userinfo of a URL (`https://user:pass@host` is written `https://[redacted]@host`), the values of authorization and cookie headers, and secret-shaped strings are replaced with `[redacted]`. A held credential is found with or without its leading and trailing spaces or newlines, so a value saved with a newline at its end is still replaced where a line quotes it without that newline. This applies to context names too; when two names end up the same, the later one gets a number (`[redacted] 2`), so no value is lost from the line.
 
+When a reviewer in a container shows `failed with an unexpected error`, look for the line `The container engine failed the review job of <project>`: its `reason` says what Docker or the job's proxy did ([Job images](#job-images)).
+
 ## Finding the slowest tests
 
 When the `tests` gate of `bin/check` runs, its line also lists the ten slowest test files under `slowest`, slowest first, each with its `file` and its `seconds` (the times of all its tests added up, over all test passes, including the run of the `serial` tests). For example:
@@ -2825,6 +2827,13 @@ The job signs in with the login of the account it runs on, and of no other accou
 Reviews use review jobs only when you set `INTAKT_CONTAINER_ENGINE=docker` (in `.env.local`, for the Docker Engine at `/var/run/docker.sock`). Each Claude Code or Codex reviewer then gets a fresh clone of exactly the commit under review, holding no other commit, mounted read-only into its job. The job's answer is read and checked like any reviewer's answer, and the clone is deleted when the job ends.
 
 With a container engine set, a Claude Code or Codex reviewer of a project without an image, or whose job fails, is recorded as failed.
+
+When Docker itself failed the job, for example because the job's proxy did not get ready within 30 seconds, the review says only `failed with an unexpected error`. The cause is in two places, with the job's login replaced by `[redacted]`:
+
+- [The log](#the-log) has a warning, `The container engine failed the review job of <project>: <reason>`, which also names the reviewer.
+- `php bin/console intakt:ledger:events` shows the same `reason` beside the `failure` in the reviewer's `reviewer_failed` event and in the `usage_recorded` event that ends its call.
+
+For example: `The egress proxy intakt-egress-review-<id> did not get ready, because it was still starting after 30 seconds; the job was not started.` When Docker then refused to remove a container too, the reason goes on with ` Then: ` and that refusal. When the network was out right after, the reviewer waits instead of failing, so there is no `reviewer_failed` event; the other two still hold the reason.
 
 A job that runs out of time or memory, or whose tool exits with an error, fails its reviewer at once with a short fixed reason, also while the network is out, and is not tried again. A rate limit or a quota that ends a job counts the same, because waiting for a cooled-down account applies only to reviewers inside Intakt for now.
 

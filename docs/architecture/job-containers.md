@@ -115,6 +115,8 @@ The proxy is started before the job's container, and that container is created o
 
 `EgressProxy::around()` reads `State.Health.Status` through `DockerEngine::health()` every 250 ms, measured with the `ClockInterface`. A proxy that stopped, is `unhealthy` or still `starting` after 30 seconds fails the run with `DockerEngineFailed::proxyNotReady()` (no job container, no `job_ended`), and a state without a health status with `DockerEngineFailed::unexpected()`. The proxy and the network are removed in both cases.
 
+The proxy's own log goes with it. For a review job the failure's message stays in Intakt's log and in the ledger, without the login ([Container engine errors](review-job.md#container-engine-errors)).
+
 The proxy's tmpfs at `/run/squid` belongs to its `proxy` user with mode 0700 (`uid=13,gid=13,mode=0700`, from `EgressProxyDefinition::PROXY_UID` and `PROXY_GID`), because Docker otherwise creates it for root with mode 755 and the proxy could not write its config. The image runs as `USER 13:13` and checks at build that Debian's `proxy` user has these ids.
 
 The proxy is the job's only way out. `Infrastructure/EgressProxyDefinition::squidConfigOf()` writes its whole Squid config, which reaches the container in `INTAKT_EGRESS_SQUID_CONF`; `docker/egress-proxy/entrypoint.sh` (made executable by a `chmod` step of the Dockerfile, whatever mode the checkout gave it) writes it to `/run/squid/squid.conf` and runs `squid -N`.

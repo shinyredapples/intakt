@@ -6,6 +6,7 @@ namespace Intakt\Plugin\SymfonyAiVendor\Infrastructure;
 
 use Closure;
 use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEvent;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -100,13 +101,14 @@ final readonly class UsageLedger
         $this->record(new UsageSettled($reservation->call, 'settled', array_map(fn (TokenUsageInterface $part): TokenUsageRow => $this->asRow($part, $account?->key()), $usage)));
     }
 
+    // With the reason of an engine failure alone, because any other message can echo a key.
     /**
      * @throws UsageNotRecorded
      */
     public function leaveUnsettled(UsageReservation $reservation, Throwable $failure, DeferredResult ...$rounds): void
     {
         $usages = $this->readRounds($reservation, ...$rounds)['usages'];
-        $this->record(new UsageUnsettled($reservation->call, 'unsettled', $failure::class, $usages), $failure);
+        $this->record(new UsageUnsettled($reservation->call, 'unsettled', $failure::class, $usages, $failure instanceof DockerEngineFailed ? $failure->keySafeReason : null), $failure);
     }
 
     /**

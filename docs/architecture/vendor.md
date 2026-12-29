@@ -46,6 +46,8 @@ A `settled` row holds the same `call` and `usages`, one entry per `TokenUsage` o
 
 An `unsettled` row holds the same `call`, the `failure` class and the `usages` of every round whose usage can be read; empty when none can; a round whose usage cannot be read is left out and logged once at warning level, and the other rounds keep theirs.
 
+When a review job's container engine failed, the row also holds `reason`, the engine's words without the login (`DockerEngineFailed::$keySafeReason`, #6054, [Review job](review-job.md#container-engine-errors)). Any other failure leaves the key out, because its message can echo a key; a row written before the key existed reads back without one.
+
 The three payloads are the readonly classes `UsageStarted`, `UsageSettled` and `UsageUnsettled`, each usage entry a `TokenUsageRow` whose unreported figures stay `null` in the JSON, all in `Plugin/SymfonyAiVendor/Contract/` (so `Core/Review`'s `RoundLedgerReading` reads them back) and written by `UsageLedger` through the `stored` serializer (see "Stored JSON"). `UsageStarted` holds `tier` as the `Tier` enum and leaves `round` and `reviewer` out of the JSON when null.
 
 A reviewer call's started row, reserved with `UsageLedger::reserveForReviewer()`, names the reviewer's id from its `ReviewerConversation::$reviewerId`, a verdict step's names none, and `RoundLedgerReading::figuresOfReviewers()` adds up each reviewer's calls and names the models they ran on, see [Sample repository](sample-repository.md#reviewing-one-bench-change). The keys and values are the ones written before (`tests/Plugin/SymfonyAiVendor/Contract/UsagePayloadsTest.php`).

@@ -48,9 +48,9 @@ It is Friday afternoon. A review started half an hour ago, and one reviewer stil
 
 ## A reviewer reads Failed
 
-- **What you see:** **Failed** with a reason, such as "stopped at its output limit" or "the model endpoint could not be reached".
-- **Why:** no usable verdict, even after one more try; a timed-out review job fails at once, even offline. It never approves.
-- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check the network and the provider. On Claude Code, read why in [the log](../reference/user-manual.md#the-log). Then start another round.
+- **What you see:** **Failed**, such as "stopped at its output limit" or "the model endpoint could not be reached".
+- **Why:** no usable verdict, even on a retry; a timed-out job fails at once, even offline. It never approves.
+- **What to do:** for the output limit, raise the tier's `max_output`; for the endpoint, check network and provider. On Claude Code, or after "an unexpected error" in containers, read why in [the log](../reference/user-manual.md#the-log). Then start another round.
 
 ## A finished reviewer reads Running
 

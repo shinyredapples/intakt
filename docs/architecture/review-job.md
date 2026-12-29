@@ -116,6 +116,18 @@ The verdict's own JSON may escape any character, so `VerdictInText` writes that 
 
 What counts as such a text is `Ai/Contract/ClaudeCodeErrorReason`, the same rule as for a call in Intakt's own process ([AI providers](ai-providers.md)). As for Codex below, a line that is no event is skipped, and a logger that throws is ignored.
 
+### Container engine errors
+
+When the runner throws a `DockerEngineFailed` (a proxy that did not get ready, a refused call), `ReviewJob` throws a new one in its place (#6054). Its message and `keySafeReason` are the original message without the login, the gateway's pass and any other secret shape `Redaction` knows. The original is not kept as the previous exception, because a log prints that one's message too.
+
+`ReviewJobRequest::withoutAnySecret()` looks for all of these in the original message at once, so a longer secret that starts with the login is hidden whole.
+
+When the engine also refuses to remove the proxy or the job's container, PHP throws that refusal and keeps the first failure as its previous exception. The reason then holds the message of every `DockerEngineFailed` in that chain, each redacted the same way, the first failure first and joined with ` Then: `. A previous exception of another class is left out. `refusedTheContainer()` still answers for the last failure alone.
+
+`ReviewJobWarnings` logs it at warning level as `The container engine failed the review job of {project}: {reason}`, with the `reviewer` and the new failure. A logger that throws is ignored, so the engine's failure still reaches the caller.
+
+`UsageLedger` and the review round write only `keySafeReason` to the ledger, never the message. It is null on a failure no caller made key-safe, which is then recorded by its class alone ([Vendor](vendor.md), [Review rounds](review-rounds.md)).
+
 ### Account errors of a job
 
 **Spent Claude Code plan** (#5990). When a `claude_code` job with a login ends in a `ReviewJobFailure` or an `UnreadableJobAnswer` after a result, `JobAccountErrors::after()` asks `ReviewJobAnswer::showsASpentClaudeCodePlan()`, which reads the last `result` event of `answer`. Only `is_error` true together with `api_error` `usage_limit_reached` counts, as in a captured result (`tests/Core/Review/Infrastructure/fixtures/claude-code-spent-plan.jsonl`). The text, the `subtype` (`success` here too) and the HTTP status alone decide nothing.
@@ -445,6 +457,10 @@ With probes, `ReviewJobInContainerTest` also shows that the proxy still allows t
 
 For Claude Code errors, `ReviewJobTest` shows the reason logged with the project, the reviewer and the unchanged failure, also with a line that is no event beside it and when the CLI exited with 0. The login is redacted from it, a result without a reported error logs nothing, and the failure keeps its usage and stage when the logger throws.
 
+For container engine errors, `ReviewJobTest` shows the reason logged and thrown without the login or the gateway's pass, none of it in the cause or the trace, and the failure kept when the logger throws. It also shows a chain's engine messages in order, without secrets or another class's words.
+
+`SpentPlanInReviewJobTest` runs a whole round over the scripted engine: a proxy still starting after 30 seconds leaves the same reason in the log, the `reviewer_failed` row and the unsettled usage row, also when the engine refuses its removal. A login of either CLI that a failure echoes, the first of a chain included, is in none of them.
+
 For a spent Claude Code plan, `ReviewJobAnswerTest` recognizes the captured result and refuses each near miss (the limit's text alone, another API error, an error flag that is not true, an earlier result). `ReviewJobTest` shows the cooldown and the limit beside the unchanged words, usage and stage, also when the CLI exited with 0. A job without a login, another error and a cooldown that was not stored carry no limit.
 
 For the reset a CLI names, `CliPlanResetTest` covers each form of both CLIs and the texts that name none. `AccountCooldownWindowsTest` covers the end of the cooldown: a date ahead, one past the cap, one in the past, an unreadable one, none, and a measured reset beside it. `ReviewScriptTest` shows the CLI in UTC under an image that sets another zone.
@@ -455,7 +471,7 @@ For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in
 
 It also shows that a stopped job and one whose CLI exited with 0 carry the limit. `CodexCliAccountErrorsTest` covers the lost login, the model outside the plan and the type each gets with one account, a free second one and a limited second one.
 
-`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute.
+`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner (or the engine under it) and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute.
 
 With a spent Codex account beside a listed one without a login, the substitute reviews at the next delivery (#6105). `JobReviewVendorTest` covers the settled usage and the thrown types.
 
