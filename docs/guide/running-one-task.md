@@ -50,17 +50,19 @@ flowchart LR
 
 ## How a build signs in
 
-The Developer works on your Claude subscription, but its container never holds the login:
+The Developer works on your Claude or Codex subscription, whichever the task's tier uses, but its container never holds the login:
 
-1. Intakt picks one of your Claude accounts ([which one](accounts-and-costs.md)).
+1. Intakt picks one of your accounts at that company ([which one](accounts-and-costs.md)).
 2. It gives the login to the job's **proxy**, a doorkeeper outside that container. The Developer gets a random pass that works only there and ends with the job.
-3. The proxy swaps the pass for the login and sends on only the two kinds of request the work needs.
+3. The proxy swaps the pass for the login and sends on only the kinds of request the work needs.
 
 So no command of the Developer can read the login or publish it. Intakt still looks: it blanks the login in commit messages and stops when a file, the description or a question holds it.
 
 While the job runs, at most an hour, the commands can use your account through the proxy. No real login has been tried yet: do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
 If Claude rejects the login, the build usually fails. That account pauses for a minute and is reported once; a build started meanwhile uses another.
+
+A Codex login may only have expired. So Intakt first renews it and runs an unfinished build once more, from the commits it already made.
 
 ## Where it stops
 
