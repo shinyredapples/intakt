@@ -14,6 +14,7 @@ use Intakt\Plugin\Forge\Contract\HeadStatus;
 use Intakt\Plugin\Forge\Contract\PublishedVerdict;
 use Intakt\Plugin\Forge\Contract\ReviewTextHoldsSecret;
 use Intakt\Plugin\Forge\Contract\ReviewToken;
+use Intakt\Plugin\Forge\Contract\StatusPublication;
 use Intakt\Plugin\GitHubForge\Contract\InstallationToken;
 use Intakt\Plugin\GitHubForge\Domain\ExpectedInstallation;
 use Intakt\Plugin\GitHubForge\Domain\Installation;
@@ -27,6 +28,7 @@ use Intakt\Plugin\GitHubForge\Infrastructure\InstallationReader;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokenMinter;
 use Intakt\Plugin\GitHubForge\Infrastructure\InstallationTokens;
 use Intakt\Plugin\GitHubForge\Infrastructure\OwnerAskMarker;
+use Intakt\Plugin\GitHubForge\Infrastructure\OwnerDecisionMarker;
 use Intakt\Plugin\GitHubForge\Infrastructure\PostedComments;
 use Intakt\Plugin\GitHubForge\Infrastructure\PullRequestAddress;
 use Intakt\Plugin\GitHubForge\Infrastructure\RateLimitReadings;
@@ -60,6 +62,7 @@ use Symfony\Contracts\HttpClient\ResponseInterface;
 #[UsesClass(ReviewTextHoldsSecret::class)]
 #[UsesClass(GitHubAppSetting::class)]
 #[UsesClass(OwnerAskMarker::class)]
+#[UsesClass(OwnerDecisionMarker::class)]
 #[UsesClass(PostedComments::class)]
 #[UsesClass(PullRequestAddress::class)]
 #[UsesClass(SecretScan::class)]
@@ -211,6 +214,29 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
 
         self::assertSame(["The verdict.\n\n<!-- intakt-verdict: ".self::TOKEN.' -->', "Ask, part 2.\n\n".$this->askMarker(2)], array_slice($this->bodies, 0, 2));
         self::assertSame([self::POST_COMMENT, self::POST_COMMENT, self::POST_STATUS], $this->posts);
+    }
+
+    public function testAQuestionIsPostedOncePerDecisionWhateverHeadItNamesAndSetsNoStatus(): void
+    {
+        $forge = $this->forgeThatListsAlreadyPosted(["Asked on an older head.\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->"]);
+
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->question('protected_paths:abc')));
+        self::assertSame([], $this->posts);
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->question('protected_paths:def')));
+
+        self::assertSame([self::POST_COMMENT], $this->posts);
+        self::assertSame("Question.\n\n<!-- intakt-owner-decision: protected_paths:def part 1 -->", $this->bodies[0]);
+    }
+
+    public function testAnotherAccountsCopyOfAQuestionsMarkerDoesNotStopTheQuestion(): void
+    {
+        $copy = '**Waiting for the owner** (head '.self::HEAD.")\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->";
+        $posted = json_encode([['body' => $copy, 'performed_via_github_app' => null], ['body' => $copy, 'performed_via_github_app' => ['id' => 54321]]], JSON_THROW_ON_ERROR);
+        $forge = $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse($posted) : new MockResponse('{}', ['http_code' => 201]));
+
+        self::assertTrue($forge->publishVerdict('widgets', new ChangeId(self::PULL), $this->question('protected_paths:abc')));
+
+        self::assertSame(["Question.\n\n<!-- intakt-owner-decision: protected_paths:abc part 1 -->"], $this->bodies);
     }
 
     public function testAnotherAccountsCopyOfAnEarlierReleasesAskDoesNotStopTheRequest(): void
@@ -436,6 +462,20 @@ final class GitHubForgeVerdictDeliveriesTest extends TestCase
         $posted = json_encode(array_map(static fn (string $body): array => ['body' => $body, 'performed_via_github_app' => ['id' => 12345]], $bodies), JSON_THROW_ON_ERROR);
 
         return $this->forge(static fn (string $url): ResponseInterface => str_contains($url, self::LISTING) ? new MockResponse($posted) : new MockResponse('{"statuses":[]}', ['http_code' => 201]));
+    }
+
+    private function question(string $decision): PublishedVerdict
+    {
+        return new PublishedVerdict(
+            new CommitId(self::HEAD),
+            HeadStatus::Pending,
+            'Waiting for the owner.',
+            null,
+            new ReviewToken(self::TOKEN),
+            new CommentBodies('Question.'),
+            statusPublication: StatusPublication::Never,
+            askedDecision: $decision,
+        );
     }
 
     /**
