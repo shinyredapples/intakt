@@ -48,7 +48,7 @@ A project never names a model per reviewer. It maps three tiers to a provider an
 - **standard,** a mid-range model,
 - **light,** a small model; the owl runs on it.
 
-Each reviewer names a tier. So one changed line moves every reviewer on that tier to a newer model. Use the newest model of each maker for reviews; the example configuration names the ones the project recommends today. The tiers live in the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel)).
+Each reviewer names a tier. So one changed line moves every reviewer on that tier to a newer model. Use each maker's newest model for reviews; the example configuration names today's. The tiers live in the project file ([chapter 9](09-running-it-for-a-team.md#your-project-and-its-panel)).
 
 ## When a build runs long
 
@@ -100,19 +100,19 @@ The page then shows a figure, an **estimated** label and the price date. A model
 
 ## Checking what is in force
 
-Did Intakt take a ceiling you raised in the project file?
+Did Intakt take a ceiling you raised?
 
 1. Open **Settings** in the dashboard's menu (under **More** on a phone).
 2. Find the row, such as **Weekly ceiling**. It shows the value Intakt runs with and where it comes from: "Default", "Project file" or "Config".
 3. Still the old value? Run `php bin/console cache:clear` and reload.
 
-The page changes nothing itself: each row says how to change it today, or that it is not built yet.
+Each row says how to change it today, or that it is not built yet.
 
 ## Running on a subscription
 
 A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-A build's commands cannot read the login, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)). A Codex build shows no usage or progress yet, and a usage limit ends it.
+A build's commands cannot read the login, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)). A Codex build shows no usage yet, and a limit ends it.
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 

@@ -1947,7 +1947,9 @@ When a provider stops a reviewer's answer at the limit, Intakt runs that reviewe
 
 An account serves **Developer** when a project's build routing can pick its provider: for the default tier, for the strong tier that a sensitive path, a confirmed escalation or a setback routes to, and for each tier a `model:` label can name. A tier the project maps no model to adds no role, and the project's other tiers keep theirs.
 
-It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` or `codex` is marked `(the build runtime cannot run it)`, because a build runs on the CLI of one of these two. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
+It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles.
+
+A Developer provider other than `claude_code` or `codex` is marked `(the build runtime cannot run it)`, because a build runs on the CLI of one of these two. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
 
@@ -2498,7 +2500,11 @@ With `--change=<change>` (a branch, or a pull-request address such as `https://g
 
 After a P1 came back a third time, both commands fail with "the task is handed over to the Maintainer and no build starts". A review only started on a newer head does not lift it; a finished review without that P1 on a head first seen after the handed-over round, does ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
 
-To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model. An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the CLI of `claude_code` or `codex`, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count. A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
+To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model.
+
+An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the CLI of `claude_code` or `codex`, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count.
+
+A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
 
 ### Showing the queue of tasks
 
@@ -4041,7 +4047,9 @@ When Claude rejects the account's login during the build, the build usually fail
 
 When a Codex login is rejected, Intakt first refreshes it and runs an unfinished build once more on the same account, because the login may only have expired. It pauses and reports the account only when the refresh is refused or the fresh login is rejected too.
 
-Before that second run, Intakt checks what the first one committed and pushes it signed to the branch, and the second run goes on from there. If the second run then fails, the commits stay and the failure says so: `the vendor rejected the login the build ran on and its commits are pushed, then the session with the refreshed login ended with: <reason>`. When the commits do not pass the check or cannot be pushed, no second run starts and the failure says why.
+Before that second run, Intakt checks what the first one committed and pushes it signed to the branch, and the second run goes on from there. If the second run then fails, the commits stay and the failure says so: `the vendor rejected the login the build ran on and its commits are pushed, then the session with the refreshed login ended with: <reason>`.
+
+When the commits do not pass the check or cannot be pushed, no second run starts and the failure says why.
 
 After a rejected login Intakt tries no other account in that run, also when the account had just taken over from one at its limit.
 
