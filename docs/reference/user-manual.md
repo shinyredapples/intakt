@@ -164,7 +164,7 @@ Reviewers and AI calls are read only for the cards a column shows and the review
 
 The banners read only pull requests' watcher lines and main's boot lines, never a reviewer or AI call record, except [Reviews in containers wait](#job-containers), which asks Docker. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff.
 
-Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
+Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads builds and project banners at one moment; the cards' costs and reviewers are read just after.
 
 Opening any card, also an older one, shows its whole review.
 
@@ -176,7 +176,7 @@ A page that **Show more** or **Show the newest 12** opened shows its column open
 
 A long title wraps to at most three lines and a long change number or project name on a card is cut short with "…"; pointing at the number or the project name shows it whole.
 
-With many projects (the board is checked with six), every card, Working now card and banner names its project in words, never by a color. The project filter is a list that holds any number of them, and only the columns scroll sideways, never the whole page.
+With many projects (the board is checked with six), every card, Working now card and project banner names its project in words, never by a color. The project filter is a list that holds any number of them, and only the columns scroll sideways, never the whole page.
 
 Backlog (once it holds a card and is shown) and Done start collapsed, each to a 108 pixel strip with its name and count side by side. Clicking the strip opens the column with its cards, and **Hide** in its heading collapses it again (each page load starts them collapsed).
 
@@ -216,7 +216,7 @@ Above the status line, the board shows one red banner for each pull request whos
 
 The project filter hides the banners of other projects; [Reviews in containers wait](#job-containers) belongs to no project, so it always shows.
 
-The board does not update banners live: a pull request's banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
+The board does not update banners live: a pull request's banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with its headline; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
 **Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are:
 
