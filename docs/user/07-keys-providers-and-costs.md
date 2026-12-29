@@ -58,7 +58,7 @@ Intakt watches a running build. One over its allowance with no progress for the 
 
 One that goes round in circles is stopped at once: the same command and result four times in a row, the same error three times, or two different actions taking turns six times. A long test run is never one. The ledger names the pattern, as no progress.
 
-The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)). Only these stop a Codex build, which reports no progress yet.
+The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)). All of this holds for Claude and Codex builds alike.
 
 A stopped build's ledger line names why, also when its job then fails. If the runner fails first, no cause is recorded.
 
@@ -66,18 +66,18 @@ A stopped build's ledger line names why, also when its job then fails. If the ru
 
 ## What a build spent
 
-A Claude subscription does not tell Intakt, so the build hands back `usage.log`: each message's token counts, written as it runs and kept if stopped. A Codex build hands back none yet.
+A Claude or Codex subscription does not tell Intakt, so the build hands back `usage.log`: each message's token counts, written as it runs and kept if stopped.
 
 1. After each build, Intakt reads that file in a locked-down process and writes its counts into the build's ledger line.
 2. A file that is too big, or has no counts or broken ones, gets a reason instead of a number.
 3. To check a kept file, run `intakt:build:usage <log>` ([details](../reference/user-manual.md#what-a-build-spent)).
-4. Its `context` shows the first turn's size and largest tool results ([details](../reference/user-manual.md#what-fills-a-builds-context)).
+4. A Claude build's `context` shows the first turn's size and largest tool results ([details](../reference/user-manual.md#what-fills-a-builds-context)).
 
 ## When a provider says "slow down"
 
 When a provider limits a call, its account cools down until the reset, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
-Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A Claude [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise; a Codex build ends there.
+Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A Claude [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise; a Codex build ends there, and the task's next run goes on from it.
 
 With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts fully; the reviewer [catches up](../reference/user-manual.md#substitutes) after merging, shown on **Reviews**. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 

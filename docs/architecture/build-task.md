@@ -246,7 +246,7 @@ A run records one `build_job` row, with the last session's verdict and the usage
 
 A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
-A build continues on Claude Code accounts only, so its model never changes: a [Codex build](build-job.md#the-steps) hands back no conversation yet, so at a limit it cools its account down, pushes its commits and ends. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
+A build continues on Claude Code accounts only, so its model never changes. A [Codex build](build-job.md#a-codex-session) at a limit cools its account down, pushes its commits, keeps its note and conversation for the task's next run, and ends; going on at once on another account is planned (#6186). A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
 Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest`, `KeptHandOffsOnSqliteTest` and `CloneHeadTest`.
 

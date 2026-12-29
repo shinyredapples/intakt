@@ -1,23 +1,42 @@
 # Build usage
 
-Plan task T49, part 3 (#1576; design: [Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md), "Subscription CLIs are counted from their own logs"). A Claude Code [build job](build-job.md) runs on a subscription, which reports no usage to Intakt (a Codex one hands back no `usage.log` yet). After the job, Intakt reads the tokens the session spent from the job's `usage.log` and records them in the build job's ledger row, for the per-task total of the [build allowance](build-allowance.md).
+Plan task T49, part 3 (#1576; design: [Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md), "Subscription CLIs are counted from their own logs"). A [build job](build-job.md) runs on a Claude Code or Codex subscription, which reports no usage to Intakt. After the job, Intakt reads the tokens the session spent from the job's `usage.log` and records them in the build job's ledger row, for the per-task total of the [build allowance](build-allowance.md).
 
 ## In short
 
-- The build script filters the CLI's stream with `awk` into `usage.log`: the id and the four counts of each message, written as the session runs and again after it.
+- The build script filters the CLI's stream, or Codex's session files, with `awk` into `usage.log`: the id and the four counts of each message, written as the session runs and again after it.
 - Intakt reads `usage.log` in a PHP child process with no environment, under byte, line, memory and time limits.
 - Each message counts once by its id. A log without counts reads as `not_reported`, `malformed`, `too_large`, `line_too_long` or `reader_failed`, never as zero.
 - The reading goes into the `usage` key of the build job's `build_step_ended` row. Nothing decides on it yet.
 
 ## What the job hands back
 
-The CLI runs with `--output-format stream-json --verbose`, so it writes one JSON record per line as the session runs. Each content block of a model message is one `"type":"assistant"` record carrying the message's `message.id` and `message.usage`; records that repeat an id belong to the same message. The stream also holds the CLI's other records (`system`, `user` with every tool result, the final `result`).
+This section describes Claude Code; [Codex](#a-codex-session) differs in where the counts come from. The CLI runs with `--output-format stream-json --verbose`, so it writes one JSON record per line as the session runs. Each content block of a model message is one `"type":"assistant"` record carrying the message's `message.id` and `message.usage`; records that repeat an id belong to the same message. The stream also holds the CLI's other records (`system`, `user` with every tool result, the final `result`).
 
 The build script writes the stream to `session.jsonl` in the job's work area, never into the output, and sends only the CLI's errors to `build.log`. It filters the stream with the image's `awk` (resolved in the system folders before the session, like `git`, and run under `LC_ALL=C`): for each `assistant` record the filter writes `{"type":"assistant","message":{"id":...,"usage":{...}}}` to `usage.log` in the output, and it drops every other line. So no tool result reaches `build.log`, which the console prints when a build fails, and the transcript never shares the output's byte limit with the bundle. The `usage.log` itself, a few hundred bytes per message, does count towards that limit (`JobOutputDirectories::MAX_BYTES`, 16 MiB for the whole output).
 
 The filter runs twice. **During the session** the CLI's output goes through a pipe to `tee`, which copies it to `session.jsonl`, and on to the filter, which writes each record's line to `usage.log` whole and flushes it at once (`fflush()`; an `awk` that accepts `-W interactive`, such as `mawk`, gets it, because `mawk` otherwise reads a pipe in blocks). So a job the runner kills at its deadline, whose output the runner still reads, has already handed back the usage of every message the CLI logged. The filter runs in a session of its own and is not the script's child, so the watchdog's kill of the CLI's session and a kill of the script do not end it; it ends when the CLI's output closes. The script opens both files and the pipes before the session and removes the pipes' names, so the CLI stays the script's own child (its exit status and process group are the watchdog's) and the filter writes the files the script made, whatever the builder puts at their paths. The CLI starts only once the filter has answered an empty first line the script sends through the pipe (or after 5 seconds), so a record written at once is not held up by a filter that is still starting. Should the filter's `awk` end early, a second one reads the pipe to its end, so the CLI never writes into a pipe nobody reads. Without `awk`, `tee`, `/dev/fd` or `mkfifo` the CLI writes to `session.jsonl` directly and only the second run happens. **After the session**, when the script survived it, it waits for the filter (at most 5 seconds, because a process that left the session can hold the CLI's output open), removes the `usage.log` in the output (the builder could write there during the session) and filters `session.jsonl` again into a new one. It reads the stream only when it is a regular file and not a link (no builder process is left by then to swap it), bounded like the bundle step (30 seconds). When the image's `awk` is missing or lies in a folder the builder can write, or this filter fails or is cut, no `usage.log` is handed back and `build.log` says why; the reading is then `not_reported`.
 
 The CLI writes each record as one line of compact JSON with its type first. The filter walks the line by its strings and brackets, so it reads only the `id` and `usage` keys of the `message` object itself and the four counts directly in that `usage`: a key of the same name in a tool input, before or after the message's own, does not count, and a message whose `usage` is no object gets none. Each of those keys is read only where JSON puts a key, after `{` or `,` (whitespace aside); a line where one follows anything else (a missing comma) is written as a record without an id, which the reader turns into `malformed`. The filter does not validate the whole line as JSON. A count that is not a plain whole number is left out, which the reader turns into `malformed`. A line that ends before its record does is the session's cut: it is not counted when it is the stream's last line, and the messages before it are; with a line after it, it is written as a record without an id, which the reader turns into `malformed`. An `assistant` line over 64 MiB is not looked into and is written as such a record too; any other line of any length (a tool result) is skipped.
+
+## A Codex session
+
+Codex (#6219) reports its usage on its stream only once, in the `turn.completed` event at the end. A session cut by its allowance, stopped, or ended at a vendor limit has no such event, and the event leaves out what the session's sub-agents spent. So the script reads the session files instead, which Codex writes under `$CODEX_HOME/sessions` as the session runs, one file per agent.
+
+After each request to the vendor, Codex adds one `token_usage_record` line there. The script's `awk` filter turns each into one `assistant` record of the shape above, with the vendor's response id as the message id:
+
+| In `usage.log` | From Codex's record |
+|---|---|
+| `input_tokens` | `input_tokens` less the two counts below, which Codex counts inside it |
+| `cache_read_input_tokens` | `cached_input_tokens` |
+| `cache_creation_input_tokens` | `cache_write_input_tokens` |
+| `output_tokens` | `output_tokens`, reasoning included |
+
+A record without a plain id, with a count that is missing or no whole number, or with more cached than sent tokens is written without them, so the reading is `malformed`. A line cut before its end is not counted when it is its file's last, and makes the reading `malformed` with a line after it. A request a sub-agent's file repeats counts once, by its id.
+
+While the session runs, the progress reporter writes the file every 10 seconds, whole, through `usage.next` and a rename, each run bounded to 20 seconds. So a job the runner kills hands back what the last report counted, which misses the requests since then. After the session the script removes the file and filters again, within 30 seconds.
+
+Only regular files named `*.jsonl` are read, never a link or a pipe. When they cannot be read, `build.log` gets `no usage is handed back: the session's files could not be filtered`.
 
 ## What is read
 
