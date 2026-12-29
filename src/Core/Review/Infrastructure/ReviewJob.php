@@ -27,6 +27,7 @@ use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Job\Contract\JobSpec;
 use Intakt\Core\Job\Contract\JobWatcher;
+use Intakt\Core\Platform\Contract\Redaction;
 use Intakt\Core\Review\Contract\JobReview;
 use Intakt\Core\Review\Contract\ReviewJobRequest;
 use InvalidArgumentException;
@@ -127,7 +128,7 @@ final readonly class ReviewJob
             $inputs = [$checkout, new JobInput($prompt->getPathname(), self::PROMPT), ...$this->optionalInputs($login, $reader), ...$probes->inputs()];
             $spec = new JobSpec($this->idOf($request), $image, $this->commandFor($request, $probes, $gateway), $inputs, new JobLimits(self::MEMORY_BYTES, self::CPUS, $request->seconds), $egress, heldLogin: $request->heldLogin());
             $startedAt = $this->clock->now();
-            $result = $this->ranJob($spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $startedAt->modify(sprintf('+%d seconds', $request->seconds)), $this->clock));
+            $result = $this->ranJob($request, $spec, $probes->watcher($this->probes->forTheJobLogin($request->loginRedaction()), $startedAt->modify(sprintf('+%d seconds', $request->seconds)), $this->clock));
 
             return $this->answerOf($request, $result, $startedAt);
         } finally {
@@ -312,14 +313,25 @@ final readonly class ReviewJob
         };
     }
 
-    private function ranJob(JobSpec $spec, ?JobWatcher $watcher): ?JobResult
+    private function ranJob(#[SensitiveParameter] ReviewJobRequest $request, JobSpec $spec, ?JobWatcher $watcher): ?JobResult
     {
         try {
             return $this->jobs->run($spec, $watcher);
         } catch (JobOutputRefused) {
             // No result, because the job wrote what the runner refuses to read.
             return null;
+        } catch (DockerEngineFailed $failed) {
+            throw $this->loggedWithoutTheLogin($request, $spec, $failed);
         }
+    }
+
+    // Here, because only the job knows its login and its gateway's pass, and the usage row and the round's row are both written from what it throws; every other secret shape too, because the engine's words end up in the ledger, which no publication redacts later.
+    private function loggedWithoutTheLogin(#[SensitiveParameter] ReviewJobRequest $request, JobSpec $spec, #[SensitiveParameter] DockerEngineFailed $failed): DockerEngineFailed
+    {
+        $keySafe = $failed->withKeySafeReason(new Redaction()->redact($request->withoutLogin($failed->getMessage()), (string) $spec->egress->login?->pass));
+        new ReviewJobWarnings($this->logger)->ofAFailedEngine($request, $keySafe);
+
+        return $keySafe;
     }
 
     private function answerOf(#[SensitiveParameter] ReviewJobRequest $request, #[SensitiveParameter] ?JobResult $result, DateTimeImmutable $startedAt): ReviewJobAnswer

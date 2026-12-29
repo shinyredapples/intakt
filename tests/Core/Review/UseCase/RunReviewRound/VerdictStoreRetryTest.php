@@ -6,6 +6,7 @@ namespace Intakt\Tests\Core\Review\UseCase\RunReviewRound;
 
 use Closure;
 use Doctrine\ORM\EntityManagerInterface;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Review\Contract\VerdictUnreadable;
@@ -229,6 +230,37 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertSame(VerdictUnreadable::IN_WORDS.': the answer named no decision.', $this->payloadOf(LedgerEventKind::ReviewerFailed)['failure']);
         self::assertSame([], $this->failed->getSent());
         $this->assertJudgedAsWithoutTheLock($round);
+    }
+
+    public function testAnEngineFailureWhoseStoreMeetsALockIsRecordedOnRedeliveryWithItsReason(): void
+    {
+        $this->reviewers = new VerdictPerRole(failures: [self::FIRST_ROLE => DockerEngineFailed::unexpected('wait')->withKeySafeReason('the engine broke off')]);
+        $round = $this->fixture->start(2)->id()->toRfc4122();
+        $ledger = RefusingVerdictsFirst::lockedOut($this->fixture->ledger(), 1, LedgerEventKind::ReviewerFailed);
+
+        $this->consume($ledger);
+
+        $this->assertPendingAfterTheFirstStore($round, PendingReviewerEnd::failed(DockerEngineFailed::class, 'the engine broke off'));
+
+        $this->fixture->clock->sleep(1.5);
+        $this->consume($ledger);
+
+        $row = $this->payloadOf(LedgerEventKind::ReviewerFailed);
+        self::assertSame([DockerEngineFailed::class, 'the engine broke off'], [$row['failure'], $row['reason']]);
+    }
+
+    // The stamp of an update's last moments: the earlier release queued it, and its class had no cause.
+    public function testAnEndQueuedByTheEarlierReleaseReadsBackWithoutACause(): void
+    {
+        $now = serialize(PendingReviewerEnd::failed('timeout'));
+        $before = preg_replace(['/^(O:\d+:"[^"]+"):3:/', '/s:\d+:"\0[^"]+\0cause";N;/'], ['$1:2:', ''], $now);
+        self::assertIsString($before);
+        self::assertStringNotContainsString('cause', $before);
+
+        $read = unserialize($before);
+
+        self::assertInstanceOf(PendingReviewerEnd::class, $read);
+        self::assertSame(['timeout', null], [$read->reason, $read->cause()]);
     }
 
     public function testABlockWhoseStoreMeetsALockIsRecordedOnRedeliveryWithItsOriginalReasonWithoutAnotherCall(): void

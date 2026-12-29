@@ -19,12 +19,28 @@ use Intakt\Core\Ai\Infrastructure\ConfiguredTierResolver;
 use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
 use Intakt\Core\Ai\Infrastructure\TierPlatform;
 use Intakt\Core\Job\Contract\ContainerEngine;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\JobCause;
 use Intakt\Core\Job\Contract\JobEnd;
 use Intakt\Core\Job\Contract\JobResult;
 use Intakt\Core\Job\Contract\JobRunner;
+use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Infrastructure\ContainerJobRunner;
+use Intakt\Core\Job\Infrastructure\DockerEngine;
+use Intakt\Core\Job\Infrastructure\EgressLog;
+use Intakt\Core\Job\Infrastructure\EgressProxy;
+use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
+use Intakt\Core\Job\Infrastructure\JobContainerDefinition;
+use Intakt\Core\Job\Infrastructure\JobContainers;
+use Intakt\Core\Job\Infrastructure\JobInstall;
+use Intakt\Core\Job\Infrastructure\JobLedger;
+use Intakt\Core\Job\Infrastructure\JobLocks;
+use Intakt\Core\Job\Infrastructure\JobOutputDirectories;
+use Intakt\Core\Job\Infrastructure\OrphanedJobs;
+use Intakt\Core\Job\Infrastructure\StartCheckLog;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Ledger\Contract\LedgerPayloads;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
 use Intakt\Core\Ledger\Infrastructure\DoctrineLedger;
 use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
@@ -65,7 +81,9 @@ use Intakt\Tests\Core\Ai\Infrastructure\NoPinnedProviderCooldowns;
 use Intakt\Tests\Core\Ai\Infrastructure\OwnersOrderRanking;
 use Intakt\Tests\Core\Budget\PicksInMemory;
 use Intakt\Tests\Core\Budget\ReadingsInMemory;
+use Intakt\Tests\Core\Job\FakeDockerEngine;
 use Intakt\Tests\Core\Job\OutputFiles;
+use Intakt\Tests\Core\Job\ShippedEgressProxyImage;
 use Intakt\Tests\Core\Review\Contract\ScriptedReviewer;
 use Intakt\Tests\Core\Review\Contract\VerdictDocument;
 use Intakt\Tests\Core\Review\Infrastructure\RemembersNothing;
@@ -75,6 +93,7 @@ use Intakt\Tests\Support\KernelTestCase;
 use Intakt\Tests\Support\StoredSerializerFactory;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Psr\Log\NullLogger;
 use Symfony\AI\Agent\MessageStore\InMemoryMessageStore;
@@ -86,6 +105,7 @@ use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Clock\MockClock;
 use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\ServiceLocator;
+use Symfony\Component\ErrorHandler\BufferingLogger;
 use Symfony\Component\Filesystem\Filesystem;
 use Symfony\Component\HttpClient\MockHttpClient;
 use Symfony\Component\Lock\LockFactory;
@@ -106,6 +126,7 @@ use Symfony\Component\Validator\Validation;
 #[CoversClass(SymfonyAiVendor::class)]
 #[CoversClass(TypedProviderFailure::class)]
 #[CoversClass(AccountLimitedVendor::class)]
+#[CoversClass(UsageLedger::class)]
 #[UsesClass(ReviewerInJob::class)]
 #[UsesClass(CodexAccountFailure::class)]
 #[UsesClass(AccountCooldownWindows::class)]
@@ -143,6 +164,13 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
 
     /** @var non-empty-list<string> */
     private array $accounts = [Account::DEFAULT];
+
+    private ?FakeDockerEngine $engine = null;
+
+    private ?DockerEngineFailed $engineFailure = null;
+
+    // Only in a test that reads it, because a buffer nobody empties prints its lines at the end of the run.
+    private ?BufferingLogger $jobLog = null;
 
     public function testASpentCodexPlanInAReviewJobIsReviewedByTheSubstituteInTheSameRoundAndOwesACatchUp(): void
     {
@@ -280,6 +308,41 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([0, 1], [$this->recorded(LedgerEventKind::AccountCooledDown), $this->recorded(LedgerEventKind::ReviewerFailed)]);
     }
 
+    // On the real container runner over the scripted engine, so the reason is the one the proxy's own wait gives after its thirty seconds.
+    public function testAProxyStillStartingAfterThirtySecondsLeavesItsReasonInTheLogAndInBothLedgerRowsOfItsReviewer(): void
+    {
+        $this->engine = new FakeDockerEngine();
+        $this->jobLog = new BufferingLogger();
+        $message = $this->startedClaudeCodeReviewer('');
+
+        $this->fixture->deliver($message, $this->vendor([]));
+
+        $reason = 'did not get ready, because it was still starting after 30 seconds; the job was not started.';
+        [$failed, $usage] = $this->failureRowsOf($message);
+        self::assertSame([DockerEngineFailed::class, DockerEngineFailed::class], [$failed['failure'], $usage['failure']]);
+        self::assertIsString($failed['reason']);
+        self::assertStringEndsWith($reason, $failed['reason']);
+        self::assertSame([[$failed['reason'], 'role-1']], array_map(static fn (array $context): array => [$context['reason'], $context['reviewer']], $this->warnings()));
+        self::assertSame($failed['reason'], $usage['reason']);
+    }
+
+    #[TestWith([Provider::ClaudeCode, 'job-login'])]
+    #[TestWith([Provider::Codex, 'access-1'])]
+    public function testAProxyFailureThatEchoesTheLoginIsLoggedAndRecordedWithoutIt(Provider $cli, string $login): void
+    {
+        $this->cli = $cli;
+        $this->jobLog = new BufferingLogger();
+        $this->engineFailure = DockerEngineFailed::proxyNotReady('intakt-egress-1', 'its gateway refused '.$login);
+        $message = $this->startedReviewer();
+
+        $this->fixture->deliver($message, $this->vendor([]));
+
+        $reason = 'The egress proxy intakt-egress-1 did not get ready, because its gateway refused [redacted]; the job was not started.';
+        self::assertSame([$reason, $reason, [$reason]], [...array_column($this->failureRowsOf($message), 'reason'), array_column($this->warnings(), 'reason')]);
+        self::assertStringNotContainsString($login, $this->wholeLedger());
+        self::assertSame([ReviewerState::Failed, DockerEngineFailed::class], [$this->fixture->reviewer($message->reviewerId)->state(), $this->fixture->reviewer($message->reviewerId)->failure()]);
+    }
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -350,8 +413,16 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         $enabled->method('of')->willReturnCallback(fn (Provider $provider): array => array_map(static fn (string $name): Account => new Account($provider, $name), $this->accounts));
         $logins = new EnvironmentAccountLogins([Account::DEFAULT => 'job-login'], $this->cooldowns, new OwnersOrderRanking(), new NativeClock(), $enabled, $this->codexLogins());
         $runner = self::createStub(JobRunner::class);
-        $runner->method('run')->willReturnCallback(function (): JobResult {
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): JobResult {
             ++$this->jobs;
+            if ($this->engineFailure instanceof DockerEngineFailed) {
+                throw $this->engineFailure;
+            }
+            if ($this->engine instanceof FakeDockerEngine) {
+                $this->engine->proxyHealth($spec->id->value, 'starting');
+
+                return $this->containerRunner($this->engine)->run($spec);
+            }
 
             return Provider::ClaudeCode === $this->cli ? $this->failedClaudeCodeJob() : $this->codexJob();
         });
@@ -360,12 +431,23 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
             RemembersNothing::prompt(),
             new JobPrompt(new ResponseFormatFactory()),
             new HeadClones(new Filesystem(), $this->folder.'/clones'),
-            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-24 10:00:00'), new CodexCliAccountErrors($this->cooldowns, new NullLogger()), $this->cooldowns, __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts', new ReviewProbes(new MessageBus())),
+            new ReviewJob(new ReviewJobImages(['alpha' => 'intakt-job/alpha:review']), $runner, new Filesystem(), new MockClock('2026-12-24 10:00:00'), new CodexCliAccountErrors($this->cooldowns, new NullLogger()), $this->cooldowns, __DIR__.'/../../../../../docker/job/review.sh', $this->folder.'/prompts', new ReviewProbes(new MessageBus()), $this->jobLog ?? new NullLogger()),
             $logins,
             new VerdictParser(),
             Validation::createValidatorBuilder()->enableAttributeMapping()->getValidator(),
             StoredSerializerFactory::create(),
         );
+    }
+
+    private function containerRunner(FakeDockerEngine $fake): ContainerJobRunner
+    {
+        $engine = new DockerEngine($fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
+        $outputs = new JobOutputDirectories($this->folder.'/jobs');
+        $locks = new JobLocks(new LockFactory(new InMemoryStore()));
+        $ledger = new JobLedger(new InMemoryLedger());
+        $proxy = new EgressProxy($engine, new EgressProxyDefinition(), ShippedEgressProxyImage::on($engine), new EgressLog(), $ledger, $fake->clock);
+
+        return new ContainerJobRunner($locks, new OrphanedJobs($engine, $outputs, $locks, $ledger), $outputs, new JobContainers($engine, new JobContainerDefinition(__DIR__.'/../../../../../docker/job/start-check.sh'), $proxy, $fake->clock), $ledger, new StartCheckLog());
     }
 
     private function codexLogins(): CodexLogins
@@ -462,6 +544,53 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([ReviewerState::Queued, null], [$reviewer->state(), $reviewer->failure()]);
         self::assertSame([RoundState::Collecting, []], [$reviewer->round()->state(), $this->fixture->judgings()]);
         self::assertSame([0, 0], [$this->recorded(LedgerEventKind::ReviewerFailed), $this->recorded(LedgerEventKind::ReviewerBlocked)]);
+    }
+
+    // The reviewer's failed row and the unsettled row of its call, as SQLite holds them.
+    /**
+     * @return array{array<string, mixed>, array<string, mixed>}
+     */
+    private function failureRowsOf(ReviewWithReviewer $message): array
+    {
+        $failed = array_values(array_filter($this->payloadsOf(LedgerEventKind::ReviewerFailed), static fn (array $row): bool => $message->reviewerId === $row['reviewer']));
+        $unsettled = array_values(array_filter($this->payloadsOf(LedgerEventKind::UsageRecorded), static fn (array $row): bool => 'unsettled' === $row['phase']));
+        self::assertSame([1, 1], [count($failed), count($unsettled)]);
+
+        return [$failed[0], $unsettled[0]];
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function payloadsOf(LedgerEventKind $kind): array
+    {
+        $payloads = [];
+        foreach ($this->fixture->ledger()->readOfKind($kind) as $recorded) {
+            /** @var array<string, mixed> $payload */
+            $payload = json_decode($recorded->event->payload, true, flags: JSON_THROW_ON_ERROR);
+            $payloads[] = $payload;
+        }
+
+        return $payloads;
+    }
+
+    private function wholeLedger(): string
+    {
+        return implode("\n", array_map(static fn (RecordedEvent $recorded): string => $recorded->event->payload, iterator_to_array($this->fixture->ledger()->readInOrder(), false)));
+    }
+
+    /**
+     * @return list<array<string, mixed>>
+     */
+    private function warnings(): array
+    {
+        $contexts = [];
+        foreach ($this->jobLog?->cleanLogs() ?? [] as [$level, , $context]) {
+            self::assertSame('warning', $level);
+            $contexts[] = $context;
+        }
+
+        return $contexts;
     }
 
     private function recorded(LedgerEventKind $kind): int

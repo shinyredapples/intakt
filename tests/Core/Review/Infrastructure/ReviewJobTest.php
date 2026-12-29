@@ -88,7 +88,7 @@ use Throwable;
 #[UsesClass(JobEnd::class)]
 #[UsesClass(JobOutput::class)]
 #[UsesClass(JobOutputFile::class)]
-#[UsesClass(DockerEngineFailed::class)]
+#[CoversClass(DockerEngineFailed::class)]
 #[UsesClass(JobEventNotRecorded::class)]
 #[UsesClass(JobRefused::class)]
 #[UsesClass(Account::class)]
@@ -806,9 +806,78 @@ final class ReviewJobTest extends TestCase
      */
     public static function runnerFailures(): iterable
     {
-        yield 'the engine fails' => [DockerEngineFailed::unexpected('wait')];
         yield 'the job is refused' => [JobRefused::forLimits()];
         yield 'an event is not recorded' => [JobEventNotRecorded::for('job_ended', 'the disk is full')];
+    }
+
+    public function testAnEngineFailureIsLoggedWithItsReasonAndReachesTheCallerWithTheSameReason(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+        $reason = 'The egress proxy intakt-egress-1 did not get ready, because it is unhealthy; the job was not started.';
+
+        $failure = $this->engineFailureOf(DockerEngineFailed::proxyNotReady('intakt-egress-1', 'it is unhealthy'), $this->requestWithLogin());
+
+        self::assertSame([$reason, $reason], [$failure->getMessage(), $failure->keySafeReason]);
+        self::assertSame([['warning', 'The container engine failed the review job of {project}: {reason}', ['project' => 'demo', 'reviewer' => 'correctness', 'reason' => $reason, 'exception' => $failure]]], $logger->cleanLogs());
+    }
+
+    public function testAnEngineFailureThatEchoesTheLoginOrTheGatewaysPassIsLoggedAndThrownWithoutThem(): void
+    {
+        $logger = new BufferingLogger();
+        $this->logger = $logger;
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): never {
+            $this->ran = $spec;
+
+            throw DockerEngineFailed::refused('containers/create', 400, sprintf('invalid environment: PASS=%s TOKEN=PLANT-login-token', (string) $spec->egress->login?->pass));
+        });
+
+        $failure = $this->engineFailureFrom($runner, $this->requestWithLogin());
+
+        $reason = 'The Docker Engine refused containers/create with status 400: invalid environment: PASS=[redacted] TOKEN=[redacted]';
+        self::assertSame([$reason, $reason, [$reason]], [$failure->getMessage(), $failure->keySafeReason, array_column(array_column($logger->cleanLogs(), 2), 'reason')]);
+        self::assertNotSame('', (string) $this->ran?->egress->login?->pass);
+        self::assertTrue($failure->refusedTheContainer());
+    }
+
+    public function testAnEngineFailureThatEchoesOneTokenOfACodexLoginIsThrownWithoutIt(): void
+    {
+        $failure = $this->engineFailureOf(DockerEngineFailed::refused('containers/create', 400, 'bad value PLANT-codex-access'), $this->requestWithCodexLogin());
+
+        self::assertSame('The Docker Engine refused containers/create with status 400: bad value [redacted]', $failure->keySafeReason);
+    }
+
+    // A file name can hold any byte, and the ledger's JSON takes only UTF-8.
+    public function testAnEngineFailureWhoseWordsAreNoUtf8IsThrownWithAReasonThatIs(): void
+    {
+        $failure = $this->engineFailureOf(DockerEngineFailed::proxySourcesUnreadable('docker/egress-proxy', "caf\xE9 is a symbolic link"), $this->request());
+
+        self::assertSame('The sources of the egress proxy image in docker/egress-proxy cannot be read: caf? is a symbolic link', $failure->keySafeReason);
+    }
+
+    // The original failure is no cause of the thrown one, because a log prints every cause with its message and its trace.
+    public function testAnEngineFailureLeavesNeitherTheOriginalNorTheLoginInItsCauseOrTrace(): void
+    {
+        $arguments = ini_set('zend.exception_ignore_args', '0');
+        try {
+            $failure = $this->engineFailureOf(DockerEngineFailed::refused('containers/create', 400, 'bad value PLANT-login-token'), $this->requestWithLogin());
+        } finally {
+            ini_set('zend.exception_ignore_args', (string) $arguments);
+        }
+
+        self::assertNull($failure->getPrevious());
+        $frames = array_filter($failure->getTrace(), static fn (array $frame): bool => str_starts_with($frame['class'] ?? '', 'Intakt\\Core\\'));
+        self::assertNotSame([], $frames);
+        self::assertStringNotContainsString('PLANT-', print_r($frames, true));
+    }
+
+    public function testAnEngineFailureStaysTheOneThrownWhenItsReasonCannotBeLogged(): void
+    {
+        $this->logger = $this->createMock(LoggerInterface::class);
+        $this->logger->expects(self::once())->method('warning')->willThrowException(new RuntimeException('The log storage is full.'));
+
+        self::assertSame('The Docker Engine answered wait with an unexpected body.', $this->engineFailureOf(DockerEngineFailed::unexpected('wait'), $this->request())->getMessage());
     }
 
     // Not a ReviewJobFailure with a stage, because only the runner knows how far the job came.
@@ -1329,6 +1398,25 @@ final class ReviewJobTest extends TestCase
         }
 
         self::fail('A failed CLI was taken as an answer.');
+    }
+
+    private function engineFailureOf(DockerEngineFailed $thrown, ReviewJobRequest $request): DockerEngineFailed
+    {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willThrowException($thrown);
+
+        return $this->engineFailureFrom($runner, $request);
+    }
+
+    private function engineFailureFrom(JobRunner $runner, ReviewJobRequest $request): DockerEngineFailed
+    {
+        try {
+            (void) $this->useCase($runner)->run($request);
+        } catch (DockerEngineFailed $failure) {
+            return $failure;
+        }
+
+        self::fail('A failed engine was taken as an answer.');
     }
 
     private function expiredCodexJob(): JobResult

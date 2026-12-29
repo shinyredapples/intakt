@@ -8,6 +8,7 @@ use Doctrine\DBAL\Exception\RetryableException;
 use Intakt\Core\Ai\Contract\AgentSession;
 use Intakt\Core\Ai\Contract\AgentSessionNotFound;
 use Intakt\Core\Budget\Contract\StartGuard;
+use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Outage\Contract\Connectivity;
 use Intakt\Core\Outage\Contract\Reachability;
 use Intakt\Core\Platform\Contract\AsCommandHandler;
@@ -190,9 +191,9 @@ final readonly class ReviewWithReviewerHandler
             $this->startOverWithoutTheSession($reviewer);
 
             return;
-            // Boundary: records every agent that ended without a result because one left uncaught would leave the reviewer running until its hold ends, and keeps the class only because a provider's message can echo a key.
+            // Boundary: records every agent that ended without a result because one left uncaught would leave the reviewer running until its hold ends, and keeps the class, with a reason only for an engine failure the review job made key-safe, because a provider's message can echo a key.
         } catch (Throwable $ended) {
-            $this->recordEndedWithoutResult($reviewer, $ended::class);
+            $this->recordEndedWithoutResult($reviewer, $ended);
 
             return;
         }
@@ -309,7 +310,7 @@ final readonly class ReviewWithReviewerHandler
     }
 
     // Interrupted only when the network is gone right after, because neither the exception nor the agent's text tells an outage from a real failure.
-    private function recordEndedWithoutResult(RoundReviewer $reviewer, string $failure): void
+    private function recordEndedWithoutResult(RoundReviewer $reviewer, Throwable $ended): void
     {
         if ($this->isOffline()) {
             $this->leases->recordInterrupted($reviewer);
@@ -317,7 +318,7 @@ final readonly class ReviewWithReviewerHandler
             return;
         }
 
-        $this->leases->recordFailure($reviewer, $failure);
+        $this->leases->recordFailure($reviewer, $ended::class, $ended instanceof DockerEngineFailed ? $ended->keySafeReason : null);
     }
 
     // Asked only once an agent ended without a result, so a returned result is recorded whatever the probes say.
