@@ -58,17 +58,15 @@ Intakt watches a running build. One over its allowance with no progress for the 
 
 One that goes round in circles is stopped at once: the same command and result four times in a row, the same error three times, or two different actions taking turns six times. A long test run is never one. The ledger names the pattern, as no progress.
 
-The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)).
+The ceiling and the per-task total stop builds on Intakt's clock: one build after 55 minutes, a task at its total time. You can set the limits ([user manual](../reference/user-manual.md#the-build-limits)). Only these stop a Codex build, which reports no progress yet.
 
 A stopped build's ledger line names why, also when its job then fails. If the runner fails first, no cause is recorded.
-
-A Codex build reports no usage or progress yet. So it is never stopped for no progress or for going in circles; only the clock limits stop it.
 
 `intakt:build:run -v` prints, marked untrusted, what Intakt reads from a finished build: its usage file's tokens and a fingerprint of what its commits changed. Failing tests cannot be seen from outside yet ([user manual](../reference/user-manual.md#the-observed-figures)).
 
 ## What a build spent
 
-A Claude subscription does not tell Intakt, but the build hands back `usage.log`, the token counts of each of its messages, written as it runs, so a stopped build still hands back what it spent. A Codex build hands back no such file yet.
+A Claude subscription does not tell Intakt, so the build hands back `usage.log`: each message's token counts, written as it runs and kept if stopped. A Codex build hands back none yet.
 
 1. After each build, Intakt reads that file in a locked-down process and writes its counts into the build's ledger line.
 2. A file that is too big, or has no counts or broken ones, gets a reason instead of a number.
@@ -79,7 +77,7 @@ A Claude subscription does not tell Intakt, but the build hands back `usage.log`
 
 When a provider limits a call, its account cools down until the reset, between one second and one day. For a router model such as `moonshotai/Kimi-K3.1-Pro:deepinfra`, only that router provider cools.
 
-Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A Claude [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise, even if cooldown or recording fails; a Codex build ends there.
+Before the answer's first chunk, the call moves to the provider's next account; `intakt:team` shows it. A later cut isn't continued. A Claude [build](../reference/user-manual.md#a-build-at-a-limit) moves likewise; a Codex build ends there.
 
 With no free account (Codex ones need a login file), a fallback of the same model at another router provider answers first, then the first free substitute listed, unless a rejection stands. A substitute's verdict counts fully; the reviewer [catches up](../reference/user-manual.md#substitutes) after merging, shown on **Reviews**. With all out, the review ends blocked; with none, the reviewer waits out the reset.
 
@@ -114,7 +112,7 @@ Each row says how to change it today, or that it is not built yet.
 
 A reviewer, the owl or a build can run on a Claude subscription through the `claude` tool. Create the token with `claude setup-token` and store it as `CLAUDE_CODE_OAUTH_TOKEN`. A Codex one uses the `codex` tool.
 
-A build's commands cannot read the login, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)). A Codex build shows no usage or progress yet, and a limit ends it.
+A build's commands cannot read the login, but can use your account while it runs ([how builds sign in](../guide/running-one-task.md#how-a-build-signs-in)).
 
 Each start checks each tier's tool where it runs and stops, naming project, tier and tool, when missing. Intakt's image ships `claude`, not `codex`, so a `codex` tier used in Intakt needs it installed ([details](../reference/user-manual.md#capability-tiers-per-project)).
 
