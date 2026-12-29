@@ -217,7 +217,11 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
    A session without a commit writes neither when its job already carries a hand-off, from an earlier session or an earlier run, and nothing was pushed since. That hand-off then goes to the next session unchanged and stays in the store.
 
    Before the first session, `ContinuedBuildJob` reads where the run's clone starts (`CloneHead`, kept as `BuildRun::$startHead`). An earlier run's hand-off is used only when it was [stored for that head](project-memory.md#hand-off-notes) (#6230).
-4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again and passes the limited account's key as `$except` (#6194). So that account is not picked again when its cooldown could not be stored, or ended while steps 2 and 3 ran.
+4. **Next account:** `ContinuationTiers` lists the providers the build may go on with (#6239): those of the tier the routing chose and of every stronger one, never of a cheaper one. A tier the project does not map, one whose provider is disabled and one no build CLI runs are left out.
+
+   `NextBuildAccount::after()` passes them to `AccountLogins::firstFreeOf()`, which ranks the accounts of all of them together, with no preference for the limited account's vendor ([AI providers](ai-providers.md)). The limited account's key goes along as `$except` (#6194). So that account is not picked again when its cooldown could not be stored, or ended while steps 2 and 3 ran.
+
+   An account whose login cannot be handed over (a refused or failed refresh, a lock or file error) is passed over and the next one is tried. Each try writes its own `account_picked` row, so the last row names the account that goes on, or none.
 
    The pick's `account_picked` row still lists the limited account in `left_out`, with its cause and reset, while its stored cooldown or a ceiling holds it. So `intakt:team` names the right earliest reset when no other account is free, also with no other account signed in.
 
@@ -226,11 +230,13 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
    Then it records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)). A hand-off that cannot be recorded, also when the logger fails too, is reported through `BuildErrorLog`, and the next session starts all the same (#6193).
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
+   It runs on the model of its provider's cheapest tier in that list. The next hand-off starts from the tier the routing chose again, so a session on a stronger tier does not raise what the one after it needs.
+
 The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick fails (logged as an error), or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task that starts at that head gets the note.
 
 **When the note goes (#6189).** A session that finishes does not drop the note. `BuildTask` hands the result of the push step to `ContinuedBuildJob::afterThePush()`, which drops it only for a `PushedBranch`, in a first build and a rework alike. When the hand-back check, the pre-push check or the push refuses the finished head, the note stays for the next run.
 
-A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries.
+A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a login the proxy cannot use, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries.
 
 **Unconfirmed push (#6229).** `PushBranch` also reports `BranchNotPushed` after a `git push` that landed, when the record of the push or the release of the lock fails ([Pushing the branch](branch-push.md)). So for commits that were handed back and whose check or push failed, `StoppedWork` sets `BuildJobOutcome::$pushUnconfirmed`.
 
@@ -246,9 +252,9 @@ A run records one `build_job` row, with the last session's verdict and the usage
 
 A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
-A build continues on Claude Code accounts only, so its model never changes. A [Codex build](build-job.md#a-codex-session) at a limit cools its account down, pushes its commits, keeps its note and conversation for the task's next run, and ends; going on at once on another account is planned (#6186). A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
+A [Codex build](build-job.md#a-codex-session) goes on in the same way, on a Codex or a Claude Code account. The `account_handed_off` row names both accounts; recording the change of model on the task is planned (#6186). A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest`, `KeptHandOffsOnSqliteTest` and `CloneHeadTest`.
+Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest`, `FirstFreeLoginOfSeveralProvidersTest`, `KeptHandOffsOnSqliteTest` and `CloneHeadTest`.
 
 ## The push step
 
@@ -495,7 +501,10 @@ Tests:
 - `BuildLoginOnSqliteTest`, a limited account whose cooldown cannot be stored and that still ranks first: the build goes on with the second account. With the second at its ceiling or without a login, it ends at the limit and keeps the pushed commit and the note.
 - `BuildLoginOnSqliteTest`, a build that ends at the limit with its cooldown stored, the second account at a later ceiling or without a login: `intakt:team` names the limited account's reset as the earliest. `EnvironmentAccountLoginsTest` covers the excluded account's entry and the wait, which counts the other accounts only.
 - `BuildLoginOnSqliteTest`, a login the vendor rejects with a scripted 401: the next build's request is signed with the second account's login, two rejected requests leave one `account_error_reported`, the team roster shows the account as rejected, and a rejection the CLI only prints takes nothing out. `RejectedBuildLoginTest` covers a job without a login, a cooldown that cannot be stored and a logger that fails too; `RunBuildJobTest` shows that the outcome then keeps its stop cause and usage.
-- `CodexBuildOnSqliteTest`, a `codex` tier: the build handed back, no token of the login readable by a command of the session, one of them refused in a file or a question, a limit without a hand-off, a rejected login refreshed with one more session at most, and no job when every Codex account is out or the login cannot be refreshed or protected.
+- `CodexBuildOnSqliteTest`, a `codex` tier: the build handed back, no token of the login readable by a command of the session, one of them refused in a file or a question, a rejected login refreshed with one more session at most, and no job when every Codex account is out or the login cannot be refreshed or protected.
+- `CodexBuildOnSqliteTest`, a build at its limit: a Claude Code build goes on with Codex from the pushed commits, the note and the conversation, with no login of either vendor readable by a command of either session. A Codex build goes on with the other Codex account and never with a free vendor of a cheaper tier, also when that vendor's account ranks first.
+- `CodexBuildOnSqliteTest`, the ranking at a limit (#6242), on stored weekly readings of both vendors' accounts: a Claude Code build goes on with the Codex account whose week resets first although another Claude Code account is free, and stays with Claude Code when that one resets first.
+- `CodexBuildOnSqliteTest`, the model after a hand-off (#6242): a `standard` Codex build goes on with Claude Code on the model of `strong`, not of `light`. A `light` build limited on Claude Code and then on Codex goes back to Claude Code on the model of `light`.
 - `CodexBuildOnSqliteTest`, what a session hands back: its usage in the `build_job` row, a stop for a repeated command, and a later run told what the limited session said.
 - `BuildLoginOnSqliteTest`, a finished head refused after a limit by the hand-back check, the pre-push check or the remote: the note stays, the next run's prompt holds it, and that run's push drops it.
 - `WeeklyShareOfBuildTest`, the share of the account's week: recorded for the login's account whatever the verdict, none without a gateway pass or a login, a refused write logged without failing the build. `BuildLoginOnSqliteTest` shows a finished build pushed when the logger fails with that write.

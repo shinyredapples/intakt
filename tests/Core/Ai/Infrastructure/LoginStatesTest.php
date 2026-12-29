@@ -25,6 +25,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Psr\Log\NullLogger;
 use Symfony\Component\Clock\MockClock;
 
 // The whole table of states of one usable login at one moment, because each review round found a state the single tests did not name. The account beside it ends last, so its end is the wait when the first has none.
@@ -56,7 +57,7 @@ final class LoginStatesTest extends TestCase
         [$isRejected, $rankedOut, $cooldown] = $state;
         [$recorded, $wait] = $expected;
 
-        $logins = new EnvironmentAccountLogins(['default' => 'PLANT-first', 'team' => 'PLANT-second'], $this->cooldowns($isRejected, $cooldown), $this->ranking($rankedOut), $this->clock, self::createStub(EnabledAccounts::class), EnvironmentAccountLoginsOfCodexTest::withoutCodexLogins($this->clock));
+        $logins = new EnvironmentAccountLogins(['default' => 'PLANT-first', 'team' => 'PLANT-second'], $this->cooldowns($isRejected, $cooldown), $this->ranking($rankedOut), $this->clock, self::createStub(EnabledAccounts::class), EnvironmentAccountLoginsOfCodexTest::withoutCodexLogins($this->clock), new NullLogger());
         $outcome = $this->outcomeOf($logins);
 
         self::assertSame($wait ?? 'default', $outcome);

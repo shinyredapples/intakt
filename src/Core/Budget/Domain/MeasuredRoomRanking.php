@@ -18,7 +18,7 @@ use Intakt\Core\Budget\Contract\UsageWindow;
 use Override;
 use Symfony\Component\Clock\ClockInterface;
 
-// No tier step, because the accounts of one provider share one model, so the owner's order is the tie-break after the reset.
+// No tier step of its own, because the caller lists the accounts by their tier and then in the owner's order, so the place in the list is the tie-break after the reset.
 final readonly class MeasuredRoomRanking implements AccountRanking
 {
     public function __construct(
