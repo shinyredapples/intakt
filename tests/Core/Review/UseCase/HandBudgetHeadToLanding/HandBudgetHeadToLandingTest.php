@@ -676,6 +676,8 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     private function readByTheWatcherAfterItsVerdict(): void
     {
         $this->publishedAtTheBudget();
+        // The watcher's own reading of the head, because landing refuses a handed-over head whose dependency change nobody read.
+        $this->appendOfTheHead(LedgerEventKind::OwnerDecisionsShown, ['decisions' => []]);
         $world = $this->rig->world;
         $world->pullHeads[self::PULL] = LandingRig::THIRD;
         $world->taskUpdatedAt = $this->review->clock->now()->modify('-1 hour');
@@ -810,7 +812,7 @@ final class HandBudgetHeadToLandingTest extends KernelTestCase
     }
 
     /**
-     * @param array<string, string> $fields
+     * @param array<string, string|list<string>> $fields
      */
     private function appendOfTheHead(LedgerEventKind $kind, array $fields): void
     {

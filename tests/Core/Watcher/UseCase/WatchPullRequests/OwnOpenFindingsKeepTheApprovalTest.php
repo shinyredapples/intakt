@@ -14,6 +14,8 @@ use Intakt\Core\Git\Contract\ProtectedHeads;
 use Intakt\Core\Job\Contract\JobImages;
 use Intakt\Core\Job\Contract\JobRunner;
 use Intakt\Core\Lanes\Contract\PushedHeadSizing;
+use Intakt\Core\Ledger\Contract\LedgerEvent;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
 use Intakt\Core\Review\Contract\ApprovalProof;
 use Intakt\Core\Review\Contract\Decision;
 use Intakt\Core\Review\Contract\Finding;
@@ -625,6 +627,9 @@ final class OwnOpenFindingsKeepTheApprovalTest extends KernelTestCase
         $this->head = $this->repository->commitFile($file, "<?php\n");
         $this->repository->checkout('main');
         $this->github->pull['head'] = ['sha' => $this->head];
+        // Read before, because no GitHub repository is watched here whose main the watcher could ask for.
+        $reading = json_encode(['project' => self::PROJECT, 'change' => self::PULL, 'head' => $this->head, 'decisions' => []], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES);
+        self::assertTrue($this->fixture->ledger()->append(new LedgerEvent(LedgerEventKind::OwnerDecisionsShown, $reading))->succeeded());
     }
 
     private function returnTo(string $head): void
