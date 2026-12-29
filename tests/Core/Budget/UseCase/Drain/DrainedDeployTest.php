@@ -10,6 +10,7 @@ use Doctrine\DBAL\Connection;
 use Intakt\Core\Budget\Contract\DeployReviewAdmission;
 use Intakt\Core\Budget\Contract\SharedHold;
 use Intakt\Core\Budget\Domain\OwnerHoldEnd;
+use Intakt\Core\Budget\Infrastructure\DeployInProgress;
 use Intakt\Core\Budget\Infrastructure\DeployMark;
 use Intakt\Core\Budget\Infrastructure\DeployMarkUnusable;
 use Intakt\Core\Budget\Infrastructure\DeployOwnership;
@@ -56,6 +57,7 @@ use Symfony\Component\Lock\Store\InMemoryStore;
 #[UsesClass(DeployRun::class)]
 #[UsesClass(DeployEnd::class)]
 #[UsesClass(IdleWaitEnd::class)]
+#[UsesClass(DeployInProgress::class)]
 #[UsesClass(DeployMark::class)]
 #[UsesClass(DeployMarkUnusable::class)]
 #[UsesClass(DeployOwnership::class)]
@@ -116,7 +118,7 @@ final class DrainedDeployTest extends KernelTestCase
         self::assertEquals(new DateTimeImmutable('2026-12-15T10:00:02Z'), $this->waiting->now());
     }
 
-    // The command goes on only once its first output moved the clock, so the time passes while it surely runs.
+    // The command goes on only once its first output moved the clock, so the time passes while it surely runs; it gives up after about a minute, so output that never arrives fails the test instead of hanging it.
     public function testTheDrainHoldsHoweverLongTheCommandRunsAndIsLiftedAfterIt(): void
     {
         $heldWhileItRan = null;
@@ -143,7 +145,7 @@ final class DrainedDeployTest extends KernelTestCase
             }
         };
 
-        $exit = $this->deploy(['sh', '-c', 'echo "the command runs"; until [ -e "$1" ]; do sleep 0.01; done', 'sh', $this->directory.'/time-has-passed']);
+        $exit = $this->deploy(['sh', '-c', 'echo "the command runs"; tries=0; until [ -e "$1" ]; do tries=$((tries + 1)); [ "$tries" -lt 6000 ] || exit 1; sleep 0.01; done', 'sh', $this->directory.'/time-has-passed']);
 
         self::assertTrue($heldWhileItRan);
         self::assertSame(Command::SUCCESS, $exit, $this->printed());
@@ -183,6 +185,7 @@ final class DrainedDeployTest extends KernelTestCase
 
     #[TestWith([SIGINT], 'Ctrl-C')]
     #[TestWith([SIGTERM], 'a service manager\'s stop')]
+    #[TestWith([SIGHUP], 'a closed terminal')]
     public function testAStopDuringTheWaitLiftsTheDrainStartsNoCommandAndGivesTheSignalBack(int $signal): void
     {
         $before = pcntl_signal_get_handler($signal);
@@ -255,6 +258,27 @@ final class DrainedDeployTest extends KernelTestCase
         $this->wall->sleep(400 * self::DAY);
         self::assertTrue($this->holds->inEffect(SharedHold::Drain));
         self::assertTrue($this->admission->closedByADeploy());
+    }
+
+    public function testADeployAfterOneWhoseCommandMayStillRunIsRefusedAndLeavesThatDrain(): void
+    {
+        $this->deploy(['true'], null, new DeployGroupCleanup(new MockClock(), $this->directory.'/no-process-table'));
+        $left = (string) file_get_contents($this->markFile());
+        $this->printed();
+        $this->printed = '';
+
+        try {
+            $this->deploy(['touch', $this->started()]);
+            self::fail('A deploy took over the drain of one whose command may still run.');
+        } catch (DeployInProgress $refused) {
+            self::assertStringContainsString('its command may still run', $refused->getMessage());
+        }
+
+        self::assertSame('', $this->printed());
+        self::assertFileDoesNotExist($this->started());
+        self::assertStringEqualsFile($this->markFile(), $left);
+        self::assertTrue($this->holds->inEffect(SharedHold::Drain));
+        self::assertFalse($this->ownership()->isTaken());
     }
 
     public function testAnIdleReadThatFailsLeavesTheDrainAndSaysHowToLiftIt(): void

@@ -78,9 +78,11 @@ final readonly class DrainedDeploy
     {
         try {
             return $step();
-            // Boundary: tells the owner how to lift the drain and rethrows, because whatever failed the step leaves the install drained with no deploy running.
+            // Boundary: tells the owner how to lift the drain and rethrows, because whatever failed the step leaves the install drained with no deploy running; only the refusal over an earlier deploy placed nothing, and it says itself how to go on.
         } catch (Throwable $failure) {
-            $report->drainMayStay();
+            if (!$failure instanceof DeployInProgress) {
+                $report->drainMayStay();
+            }
 
             throw $failure;
         }

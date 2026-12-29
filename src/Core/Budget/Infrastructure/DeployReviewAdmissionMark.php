@@ -94,8 +94,9 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
         }
     }
 
-    // The deploy's drain and the mark that names it land in one hold of the round-start lock, so a mark an earlier deploy left is replaced in the same step and no owner change can come between the two.
+    // The look at the earlier mark, the deploy's drain and the mark that names it share one hold of the round-start lock, so no owner change can come between them.
     /**
+     * @throws DeployInProgress
      * @throws DeployMarkUnusable
      */
     public function placeTheDeploysDrain(DateTimeImmutable $until): string
@@ -103,7 +104,13 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
         $drain = bin2hex(random_bytes(16));
 
         $this->underTheRoundStartLock(function () use ($until, $drain): void {
-            $this->placeWithTheMark($until, $this->read(), new DeployMark($drain, false));
+            $earlier = $this->read();
+
+            if ($this->mayStillRunItsCommand($earlier)) {
+                throw DeployInProgress::ofAnEarlierDeploysCommand();
+            }
+
+            $this->placeWithTheMark($until, $earlier, new DeployMark($drain, false));
         });
 
         return $drain;
@@ -185,6 +192,12 @@ final class DeployReviewAdmissionMark implements DeployReviewAdmission, ResetInt
         $this->remove();
 
         return $lifted;
+    }
+
+    // Asked by a deploy that owns the deploy lock, so the mark's deploy has ended: a closed mark whose drain still holds means that it ended after its command could start and without its own lift. An open mark is no such sign, because the command starts only after the mark closes.
+    private function mayStillRunItsCommand(?DeployMark $earlier): bool
+    {
+        return $earlier instanceof DeployMark && $earlier->closed && null !== $earlier->drain && $this->holds->inEffect(SharedHold::Drain);
     }
 
     // An earlier mark is written again unchanged before the drain moves, so a mark that cannot be written refuses the change while nothing has moved yet, and its new state lands only after the drain: a process that stops between the two leaves the earlier mark, which holds rounds back while a drain is in effect instead of letting them through. With no earlier mark, the new one is written first, as it is never closed, and removed again when the placement fails.

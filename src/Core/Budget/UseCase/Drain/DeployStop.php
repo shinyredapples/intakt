@@ -6,11 +6,11 @@ namespace Intakt\Core\Budget\UseCase\Drain;
 
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
 
-// Catches Ctrl-C and SIGTERM while a deploy waits for running builds, so the wait can end with its drain lifted. Not Symfony's SignalableCommandInterface, because that subscribes a command for its whole run, and a stop during the deploy's command must end this process as it always does.
+// Catches Ctrl-C, SIGTERM and the SIGHUP of a closed terminal while a deploy waits for running builds, so the wait can end with its drain lifted. Not Symfony's SignalableCommandInterface, because that subscribes a command for its whole run, and a stop during the deploy's command must end this process as it always does.
 #[Exclude]
 final class DeployStop
 {
-    private const array SIGNALS = [SIGINT, SIGTERM];
+    private const array SIGNALS = [SIGINT, SIGTERM, SIGHUP];
 
     private bool $asked = false;
 
