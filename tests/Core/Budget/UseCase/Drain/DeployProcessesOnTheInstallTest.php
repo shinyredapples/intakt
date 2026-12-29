@@ -251,6 +251,46 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertSame('0', $this->clockMoved($deploy));
     }
 
+    /**
+     * @return iterable<string, array{string}>
+     */
+    public static function sessionsThatTookTheIdBetweenTwoRounds(): iterable
+    {
+        yield 'with its leader' => ['session-id-taken'];
+        yield 'whose leader has ended' => ['session-id-taken-and-its-leader-gone'];
+        yield 'whose listed process ended before its read' => ['session-id-taken-and-its-process-vanished'];
+    }
+
+    // The deploy's last process ends with its SIGKILL and a new session has the same id in the next round, after the group's SIGKILL found no process, so a cleanup that knows the session only by its id signals 4243, a process the deploy never started.
+    #[DataProvider('sessionsThatTookTheIdBetweenTwoRounds')]
+    public function testAProcessOfANewSessionThatTookTheSessionIdBetweenTwoRoundsGetsNoSignal(string $session): void
+    {
+        $deploy = $this->fakeTable($session, '--cleanup-synthetic=4242,4243,4244');
+
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+        self::assertSame('10000', $this->clockMoved($deploy));
+    }
+
+    // The job is in the process table before the first round, so a cleanup that looks only for processes of the session finds none and sends the job's group its SIGKILL.
+    public function testAGroupOfAnotherSessionThatTookTheGroupIdGetsNoSigkill(): void
+    {
+        $deploy = $this->fakeTable('group-id-taken');
+
+        self::assertSame('0', $this->matched('/^group kills (\d+)$/m', $deploy)[1]);
+        self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
+    }
+
+    // The new leader may have left the session after it forked, so the round that first reads it at 1050 ms is not trusted; the next one knows it, so a daemon that starts elsewhere cannot keep the cleanup from its end.
+    public function testANewSessionLeaderElsewhereCostsOneRoundOnceTheSessionIsEmpty(): void
+    {
+        $deploy = $this->fakeTable('a-new-leader-elsewhere', '--cleanup-synthetic=4242');
+
+        self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
+        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('1100', $this->clockMoved($deploy));
+    }
+
     // The group SIGKILL that brings the process moves the clock one second before the confirming scan finds it, so a cleanup that starts its grace at the round's start sends SIGKILL in the next round, at 1100 ms, right after SIGTERM.
     public function testAProcessFoundAfterASlowSignalInTheRoundGetsAFullGraceBeforeSigkill(): void
     {
