@@ -53,7 +53,7 @@ final readonly class NextBuildAccount
     // Null when no other account can take the build, because its commits are pushed by then and a later run of the task continues it.
     public function after(AccountLogin $limited): ?AccountLogin
     {
-        // A build moves between Claude Code accounts only, because no other vendor's session hands back its conversation yet.
+        // A build moves between Claude Code accounts only, because ranking the accounts of other vendors for a build that goes on is not built yet (#6186).
         if (Provider::ClaudeCode !== $limited->account->provider) {
             return null;
         }

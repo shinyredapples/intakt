@@ -1,14 +1,14 @@
 #!/bin/sh
 # The build job's command: the builder works in a clone of its own, and only a bundle, the pull request text and the session's usage leave the job.
 # Usage: build.sh <build clone> <prompt file> <branch> <model> <max turns> <allowance seconds> <gates at once> <tool time limit seconds> [<login gateway> <pass>]
-# Copies the build clone's branches into TMPDIR, runs Claude Code there with the prompt on its input, then bundles the branch's new commits.
+# Copies the build clone's branches into TMPDIR, runs Claude Code or Codex there with the prompt on its input, then bundles the branch's new commits.
 # With a login gateway (the address in the job's proxy that signs the CLI's requests in, docker/egress-proxy/login-gateway.mjs), the CLI sends its requests there with the pass as CLAUDE_CODE_OAUTH_TOKEN and gets no login of the image; a gateway without a pass ends the job with 5 before the session, logging 'the login gateway has no pass'.
 # The account's login itself is nowhere in this job, because the commands of the session can read whatever the CLI can.
 # The session sees the branch and its starting commit as INTAKT_BUILD_BRANCH and INTAKT_BUILD_BASE, which the builder's own check (precheck.sh, mounted at /input/precheck.sh) reads, and main's commit as INTAKT_BUILD_MAIN, which its size measure reads.
 # Each of the session's tool calls may run up to <tool time limit seconds>, so the builder's own bin/check ends inside its call instead of going to the background.
 # The builder's bin/check runs <gates at once> gates at the same time, a count the orchestrator hands over only when it is below what bin/check picks from the job's limits; when it is empty, INTAKT_GATE_SLOTS is left as the job's environment has it (unset unless the image sets it), so bin/check uses the job's limits (its CPUs and memory) to size its gates at once itself.
 # The session ends at its turn limit, when the allowance is used up or when the orchestrator stops it with SIGUSR1, and the script outlives it, so what it committed before is still bundled.
-# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of the session, after it), conversation.log (what the session's model said, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file the session wrote), question.json (only when QUESTION.json is a regular file the session wrote) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
+# Writes build.log, usage.log (the id and usage of each of the session's messages), progress (the session's progress and fingerprints of its last tool calls and results while it runs), context.log (the context figures of a Claude Code session, after it), conversation.log (what the session's model said, after it), handback.bundle (only when the branch has new commits), pull-request.md (only when PR.md is a regular file the session wrote), question.json (only when QUESTION.json is a regular file the session wrote) and remainder.json (only when REMAINDER.json is a regular file the session wrote) into INTAKT_JOB_OUTPUT.
 set -u
 
 # The orchestrator's watch sends SIGUSR1 to end the session of a build that makes no progress; trapped from the start, because the signal must end the session only, never this script, which still bundles what the session committed.
@@ -40,7 +40,7 @@ gates="$7"
 tool_time_limit="$8"
 gateway="${9:-}"
 pass="${10:-}"
-# Claude Code unless an eleventh argument names codex, which runs only through a gateway and hands back no usage, progress, context or conversation.
+# Claude Code unless an eleventh argument names codex, which runs only through a gateway and hands back no context figures.
 cli="${11:-claude}"
 
 output="${INTAKT_JOB_OUTPUT:-/output}"
@@ -49,8 +49,12 @@ log="$output/build.log"
 usage="$output/usage.log"
 context="$output/context.log"
 conversation="$output/conversation.log"
-# The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only the usage read from it leaves the job.
+# The CLI's stream of the session, in the work area and never in the output: it holds every tool result, and only what the filters below read from it leaves the job.
 stream="${TMPDIR:-/work}/session.jsonl"
+# Codex's own home and the session files it writes there, in the work area too, because they hold every tool result as well.
+codex_home="${TMPDIR:-/work}/codex-home"
+sessions=''
+[ "$cli" != codex ] || sessions="$codex_home/sessions"
 # Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
 # It runs twice: on the CLI's output while the session runs, each record written out whole and flushed at once, so a job killed during the session has already handed back what it spent,
 # and on the stream's file after the session, which replaces whatever the output holds by then.
@@ -247,6 +251,88 @@ function member(s, name,    names, values, count, k) {
     }
     return ""
 }'
+# Keeps the id and the four counts of each token_usage_record of Codex's session files, in the shape the usage filter above writes, because the orchestrator reads that one shape.
+# From these files and not from the turn.completed event of its stream, because that event comes only when the session ends by itself, so a session cut or at a limit would count as nothing, and it leaves out what the session's sub-agents spent.
+# Codex counts the cached and the newly cached tokens inside its input tokens, so they are taken off; a record without an id or with counts that cannot be right is written without them, so the reader reports malformed.
+# A line that ends before its record does is the session's cut when it is its file's last, as in the usage filter.
+codex_usage_filter="$json_reader"'
+function counted(usage, name,    value) {
+    value = member(usage, name)
+    return value ~ /^(0|[1-9][0-9]*)$/ && length(value) <= 15 ? value + 0 : -1
+}
+function spent(payload,    id, usage, input, output, cached, stored) {
+    id = member(payload, "response_id")
+    usage = member(payload, "usage")
+    input = counted(usage, "input_tokens")
+    output = counted(usage, "output_tokens")
+    cached = counted(usage, "cached_input_tokens")
+    stored = counted(usage, "cache_write_input_tokens")
+    if (id !~ /^"[A-Za-z0-9_-]+"$/ || input < 0 || output < 0 || cached < 0 || stored < 0 || input < cached + stored) {
+        return marker
+    }
+    return "{\"type\":\"assistant\",\"message\":{\"id\":" id sprintf(",\"usage\":{\"input_tokens\":%.0f,\"output_tokens\":%.0f,\"cache_read_input_tokens\":%.0f,\"cache_creation_input_tokens\":%.0f}}}", input - cached - stored, output, cached, stored)
+}
+BEGIN {
+    # In two parts, because find reads an empty pair of braces anywhere in its command as the place of the file names.
+    marker = "{\"type\":\"assistant\",\"message\":{" "}}"
+}
+FNR == 1 {
+    cut = 0
+}
+cut {
+    cut = 0
+    print marker
+}
+index(substr($0, 1, 256), "\"type\":\"token_usage_record\"") == 0 {
+    next
+}
+parts($0, "{", names, values) < 0 {
+    cut = 1
+    next
+}
+member($0, "type") == "\"token_usage_record\"" {
+    print spent(member($0, "payload"))
+}'
+# Put before the two filters below for a Codex session: turns each of its item events into the Claude Code record those filters read, so both CLIs' steps and conversations go through the same rules, and drops every other line.
+# messages picks what is turned: the model's messages for the conversation, or the tool items for the steps, so neither filter reads the other's text.
+# A command's call is its command line and its result the exit code and the output. Every other tool item is kept whole with its own id, because its event can leave out what the step did (a file change names only the file), so two of them never look the same: a pattern is missed, never made up.
+# tool_call items are dropped, because they only wrap another item and name nothing but the tool.
+codex_records='
+function record_of(item, kind, started,    names, values, count, k, field, run, failed) {
+    count = parts(item, "{", names, values)
+    split("", field)
+    for (k = 1; k <= count; k++) {
+        field[names[k]] = values[k]
+    }
+    if (kind == "agent_message") {
+        return field["\"text\""] ~ /^"/ ? "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"text\",\"text\":" field["\"text\""] "}]}}" : ""
+    }
+    if (count < 1) {
+        return ""
+    }
+    run = kind == "command_execution" && field["\"command\""] != "" && (started || (field["\"exit_code\""] != "" && field["\"aggregated_output\""] != ""))
+    if (started) {
+        return "{\"type\":\"assistant\",\"message\":{\"content\":[{\"type\":\"tool_use\"," (run ? "\"name\":\"Bash\",\"input\":{\"command\":" field["\"command\""] "}" : "\"name\":\"" kind "\",\"input\":" item) "}]}}"
+    }
+    failed = field["\"status\""] ~ /^"(failed|declined)"$/ ? "true" : "false"
+    return "{\"type\":\"user\",\"message\":{\"content\":[{\"type\":\"tool_result\",\"content\":" (run ? "{\"exit_code\":" field["\"exit_code\""] ",\"output\":" field["\"aggregated_output\""] "}" : item) ",\"is_error\":" failed "}]}}"
+}
+substr($0, length($0)) != "}" || !match($0, /^[{]"type":"item[.](started|completed)","item":[{]"id":"[A-Za-z0-9_-]+","type":"[a-z_]+"/) {
+    next
+}
+{
+    kind = substr($0, 1, RLENGTH - 1)
+    started = kind ~ /^[{]"type":"item[.]started"/
+    sub(/^.*"/, "", kind)
+    if ((kind == "agent_message") != messages + 0 || (kind == "agent_message" && started) || kind ~ /^(error|reasoning|todo_list|tool_call)$/) {
+        next
+    }
+    $0 = record_of(member($0, "item"), kind, started)
+    if ($0 == "") {
+        next
+    }
+}
+'
 # Keeps the last 12 tool calls and tool results of the stream's end, for the actions part of the progress report below: it writes the text of each to its own numbered file in the folder it is given and prints its kind (call, result or error), oldest first.
 # The text is taken field by field from the record's JSON, never by matching it as text: for a call the name and input of each tool_use block, for a result the content of each tool_result block and its is_error,
 # so the ids, uuids, usage, time and durations around them never make the same step differ, while every argument inside a tool input, a uuid too, does.
@@ -592,6 +678,10 @@ END {
         printf "largest %.0f %s\n", sizes[k], labels[k]
     }
 }'
+if [ "$cli" = codex ]; then
+    steps_filter="$codex_records$steps_filter"
+    conversation_filter="$codex_records$conversation_filter"
+fi
 # The only folders commands are looked up in after the session, because the builder can change files in any folder of the PATH the job starts with that it can write, such as a relative entry or one in HOME.
 system_path=/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin
 
@@ -777,10 +867,9 @@ session_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIM
 # and the CLI is still this script's own child, with a status and a process group of its own.
 # The first pipe carries the CLI's output; the second only closes when the filter and its commands have ended, which is how the script waits for them after the session.
 # Should awk end early, a second one reads on to the end, so the CLI never writes into a pipe nobody reads. Without awk, tee, /dev/fd or a pipe the output goes to the file alone and only the filter after the session runs.
+# Codex's output goes to the file alone too, because its usage is in its session files, which the progress reporter below filters while the session runs.
 pipe="${TMPDIR:-/work}/session.pipe"
 live=0
-# Dropped for codex, because its events hold tool results and nothing reads them yet.
-[ "$cli" = claude ] || stream=/dev/null
 exec 8> "$stream"
 if [ "$cli" = claude ] && [ -n "$usage_awk" ] && command -v tee > /dev/null 2>&1 && [ -e /dev/fd/8 ] && mkfifo -- "$pipe" "$pipe.ended" 2>> "$log"; then
     live=1
@@ -809,12 +898,13 @@ exec 8>&-
     if [ "$cli" = codex ]; then
         # A home of its own, so no login or setting of the image is read; the provider is set on the command line, which ranks above every settings file.
         # Without -p, because mkdir then refuses a folder or a link that stands there already and could hold a login.
-        if ! mkdir -m 700 -- "${TMPDIR:-/work}/codex-home" 2>> "$log"; then
+        if ! mkdir -m 700 -- "$codex_home" 2>> "$log"; then
             echo 'codex got no new home of its own' >> "$log"
             exit 1
         fi
-        export CODEX_HOME="${TMPDIR:-/work}/codex-home" INTAKT_GATEWAY_PASS="$pass"
-        exec setsid codex exec --json --ephemeral --ignore-user-config --dangerously-bypass-approvals-and-sandbox --model "$model" \
+        export CODEX_HOME="$codex_home" INTAKT_GATEWAY_PASS="$pass"
+        # Without --ephemeral, because the CLI then writes no session files, and only those hold what each request spent.
+        exec setsid codex exec --json --ignore-user-config --dangerously-bypass-approvals-and-sandbox --model "$model" \
             --config 'model_provider="intakt"' --config 'model_providers.intakt.name="intakt"' --config "model_providers.intakt.base_url=\"$gateway/backend-api/codex\"" \
             --config 'model_providers.intakt.env_key="INTAKT_GATEWAY_PASS"' --config 'model_providers.intakt.wire_api="responses"' \
             --config 'web_search="disabled"' --config 'analytics.enabled=false' - < "$prompt" >&5 2>> "$log" 5>&- 7<&-
@@ -835,20 +925,36 @@ exec 5>&-
 # The content, never the diff's lines without their positions, because moving a line within a file gives the same added and removed lines.
 # Its second line says whether a command of the session runs: a process of the session other than the CLI itself, not a zombie and younger than the tool time limit,
 # so a long check or test run is progress, and a process the builder left in the background stops counting once no tool call can still wait on it.
+# Codex starts each command as the leader of a session of its own and keeps helpers in the CLI's session for as long as it runs, so for it a command is such a leader whose parent is in the CLI's session.
 # The report reads the builder's clone and processes, so the builder can change or stop it, and the orchestrator takes it as figures the builder could forge: they can only delay the no-progress stop of its own build.
 # In a session of its own with the system folders as its PATH and git bounded, as the bundle step is; a report that could not be taken is replaced by one with the last fingerprint reported and no command running, because a stale report would show a command that ended as still running, and the report is replaced by a rename, so the orchestrator never reads one half written.
 # Its further lines are the actions: for each of the session's last 12 tool calls and results in the stream, oldest first, a line of its kind and git's hash of its text, read from at most the stream's last 4 MiB, so the watch sees a session stuck in a pattern.
 # They are read before the second line and published in the same file, because a watch that read them from a file of their own could pair new actions with an older idle line while a check has started: a stuck pattern the check already broke would stop it.
 # Hashes only, because the tool results must not leave the job; actions that could not be taken are left out, which shows no pattern.
 # The builder can change the stream too, so forged actions can only stop its own build early, as hiding progress can.
+# For Codex it also writes the session's usage so far before each report, because the watch counts a stop from it and a job killed during the session must have handed it back; a usage that could not be read leaves the last one.
 # It reports only while this script runs, because a script killed before it ends the reporter would otherwise leave it running outside the container, as in the tests.
 # A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
 reporter=''
-if [ "$cli" = claude ] && [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
+if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
     PATH="$system_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid sh -c '
-        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}" stream="${11}" steps="${12}"
+        git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}" stream="${11}" steps="${12}" sessions="${13}" spent="${14}"
         last=""
         bound=4194304
+        usage() {
+            [ -d "$sessions" ] || return 0
+            LC_ALL=C "$timeout" -k 1 20 find "$sessions" -type f -name "*.jsonl" -exec "$awk" "$spent" {} + > "$out/usage.next" 2> /dev/null && mv -f -- "$out/usage.next" "$out/usage.log"
+        }
+        of_a_command() {
+            [ -n "$sessions" ] || { [ "$3" = "$session" ]; return; }
+            [ "$3" = "$1" ] || return 1
+            parent=""
+            read -r parent 2> /dev/null < "/proc/$2/stat" || [ -n "$parent" ] || return 1
+            set -f
+            set -- ${parent##*) }
+            set +f
+            [ "$4" = "$session" ]
+        }
         actions() {
             "$timeout" -k 1 20 tail -c "$((bound + 1))" -- "$stream" 2> /dev/null | LC_ALL=C "$timeout" -k 1 20 "$awk" -v bound="$bound" -v folder="$work" "$steps" > "$work/actions.kinds" 2> /dev/null || return 1
             : > "$work/progress.actions" || return 1
@@ -890,14 +996,15 @@ if [ "$cli" = claude ] && [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
             case "${now:-x}" in *[!0-9]*) return 1;; esac
             for stat in /proc/[0-9]*/stat; do
                 pid="${stat#/proc/}"
-                [ "${pid%/stat}" != "$session" ] || continue
+                pid="${pid%/stat}"
+                [ "$pid" != "$session" ] || continue
                 line=""
                 read -r line 2> /dev/null < "$stat" || [ -n "$line" ] || continue
                 set -f
                 set -- ${line##*) }
                 set +f
                 case "${20:-x}" in *[!0-9]*) continue;; esac
-                if [ "$1" != Z ] && [ "$4" = "$session" ] && [ $((now - ${20})) -lt $((limit * 100)) ]; then
+                if [ "$1" != Z ] && [ $((now - ${20})) -lt $((limit * 100)) ] && of_a_command "$pid" "$2" "$4"; then
                     command=running
                     break
                 fi
@@ -906,11 +1013,12 @@ if [ "$cli" = claude ] && [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
             last="$fingerprint"
         }
         while kill -0 "$script" 2> /dev/null; do
+            usage || rm -f -- "$out/usage.next"
             actions || : > "$work/progress.actions"
             report || { printf "%s\nidle\n" "$last" > "$out/progress.next" && mv -f -- "$out/progress.next" "$out/progress"; }
             sleep 10
         done
-    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" "$$" "$stream" "$steps_filter" < /dev/null > /dev/null 2>&1 7<&- &
+    ' reporter "$bundle_git" "$bundle_timeout" "$usage_awk" "$base" "$branch" "$session" "$tool_time_limit" "${TMPDIR:-/work}" "$output" "$$" "$stream" "$steps_filter" "$sessions" "$codex_usage_filter" < /dev/null > /dev/null 2>&1 7<&- &
     reporter=$!
 fi
 # The allowance ends the session only, never this script, so a cut session still reaches the bundle below; the watchdog is in a session of its own too, so its sleep goes with it.
@@ -1075,14 +1183,18 @@ fi
 
 # Before the bundle and whatever becomes of it, because a session that hands back nothing still spent its tokens; filtered again from the file, so what the builder wrote into the output during the session is not what is handed back.
 # Bounded like the bundle, because the builder wrote the stream; a filter that failed or was cut may have written only part of the usage, which would count less than the session spent, so none is handed back then.
-# Only a regular file is read, because the builder could have put a link or a named pipe in the stream's place; none of its processes is left to swap it now.
-if [ "$cli" != claude ]; then
-    echo 'no usage is handed back: the build does not read it from this CLI yet' >> "$log"
-elif [ -z "$usage_awk" ]; then
+# Only a regular file is read, because the builder could have put a link or a named pipe in the stream's place or among Codex's session files; none of its processes is left to swap it now.
+filtered_usage() {
+    if [ "$cli" = codex ]; then
+        LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" find "$sessions" -type f -name '*.jsonl' -exec "$usage_awk" "$codex_usage_filter" {} +
+    else
+        [ -f "$stream" ] && [ ! -L "$stream" ] && LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$usage_filter" < "$stream"
+    fi
+}
+if [ -z "$usage_awk" ]; then
     echo 'no usage is handed back: the image'"'"'s awk is not in its system folders' >> "$log"
-elif [ ! -f "$stream" ] || [ -L "$stream" ] \
-    || ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$usage_filter" < "$stream" > "$usage" 2>> "$log"; then
-    echo 'no usage is handed back: the session'"'"'s stream could not be filtered' >> "$log"
+elif ! filtered_usage > "$usage" 2>> "$log"; then
+    printf 'no usage is handed back: the session'"'"'s %s could not be filtered\n' "$([ "$cli" = codex ] && echo files || echo stream)" >> "$log"
     rm -f -- "$usage"
     if [ -e "$usage" ] || [ -L "$usage" ]; then
         echo 'the output folder could not be cleared' >> "$log"
@@ -1091,7 +1203,8 @@ elif [ ! -f "$stream" ] || [ -L "$stream" ] \
 fi
 
 # The context figures come from the same stream, after the usage and under the same bounds; a filter that failed or was cut may have seen only part of the stream, so none are handed back then.
-if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
+# For Claude Code only, because Codex's events name neither the context of its first turn nor the tool behind each result.
+if [ "$cli" = claude ] && [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
     && ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$context_filter" < "$stream" > "$context" 2>> "$log"; then
     echo 'no context figures are handed back: the session'"'"'s stream could not be filtered' >> "$log"
     rm -f -- "$context"
@@ -1103,7 +1216,7 @@ fi
 
 # The conversation comes from the same stream under the same bounds, at every end, because only the orchestrator knows whether a vendor limit ended the session; one cut by the filter's own end is not handed back.
 if [ -n "$usage_awk" ] && [ -f "$stream" ] && [ ! -L "$stream" ] \
-    && ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" -v bound=65536 "$conversation_filter" < "$stream" > "$conversation" 2>> "$log"; then
+    && ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" -v bound=65536 -v messages=1 "$conversation_filter" < "$stream" > "$conversation" 2>> "$log"; then
     echo 'no conversation is handed back: the session'"'"'s stream could not be filtered' >> "$log"
     rm -f -- "$conversation"
     if [ -e "$conversation" ] || [ -L "$conversation" ]; then
