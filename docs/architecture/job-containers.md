@@ -157,14 +157,16 @@ A job whose `JobEgress` holds an `EgressLogin` (a build or a Claude Code review 
 
 The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names.
 
-With the pass, it forwards two operations and answers every other request with 403, before it opens a connection to the vendor:
+With the pass, it forwards two operations of Claude Code and answers every other request with 403, before it opens a connection to the vendor:
 
 - `POST /v1/messages`: a turn of the model, also for the CLI's sub-agents and its web search;
 - `POST /v1/messages/count_tokens`: the size of a text, which the CLI asks for before it takes a large file into the session.
 
+**A Codex build (#6218).** An `EgressLogin` with a ChatGPT account id makes the gateway forward `POST /backend-api/codex/responses` alone. It sets the `chatgpt-account-id` header itself and drops the job's own, with its cookies and the `openai-organization` and `openai-project` headers. That operation stands for `POST /v1/messages` in what follows about limits and rejections.
+
 The list is `OPERATIONS` in the gateway, and no setting changes it. The method and the path must match exactly as sent: another letter case, an encoded letter, a slash more or a `..` is refused. A query such as the CLI's `?beta=true` is forwarded and not judged. Neither is the body.
 
-The two come from Claude Code 2.1.354, the version of the job image, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login. A review session of the same version, through `review.sh`, sent `POST /v1/messages` alone.
+The two of Claude Code come from its version 2.1.354, the version of the job image, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login. A review session of the same version, through `review.sh`, sent `POST /v1/messages` alone.
 
 The gateway answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
