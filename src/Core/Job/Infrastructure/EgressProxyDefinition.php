@@ -95,6 +95,7 @@ final readonly class EgressProxyDefinition
             'INTAKT_EGRESS_LOGIN_UPSTREAM=https://'.$login->host,
             'INTAKT_EGRESS_LOGIN_PASS='.$login->pass,
             'INTAKT_EGRESS_LOGIN_TOKEN='.$login->token(),
+            ...(null === $login->chatGptAccount ? [] : ['INTAKT_EGRESS_LOGIN_ACCOUNT='.$login->chatGptAccount]),
         ];
     }
 

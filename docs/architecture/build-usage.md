@@ -1,6 +1,6 @@
 # Build usage
 
-Plan task T49, part 3 (#1576; design: [Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md), "Subscription CLIs are counted from their own logs"). A [build job](build-job.md) runs the Claude Code CLI on a subscription, which reports no usage to Intakt. After the job, Intakt reads the tokens the session spent from the job's `usage.log` and records them in the build job's ledger row, for the per-task total of the [build allowance](build-allowance.md).
+Plan task T49, part 3 (#1576; design: [Budget and model planner](../design/05-architecture/06-budget-and-model-planner.md), "Subscription CLIs are counted from their own logs"). A Claude Code [build job](build-job.md) runs on a subscription, which reports no usage to Intakt (a Codex one hands back no `usage.log` yet). After the job, Intakt reads the tokens the session spent from the job's `usage.log` and records them in the build job's ledger row, for the per-task total of the [build allowance](build-allowance.md).
 
 ## In short
 

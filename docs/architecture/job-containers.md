@@ -161,14 +161,16 @@ A job whose `JobEgress` holds an `EgressLogin` (a build or a Claude Code review 
 
 The gateway accepts only a request whose `Authorization` is `Bearer <pass>` (401 otherwise). It replaces that header with the login, drops `x-api-key`, and streams the request and the answer between the job and that one host, whatever host the request names.
 
-With the pass, it forwards two operations and answers every other request with 403, before it opens a connection to the vendor:
+With the pass, it forwards two operations of Claude Code and answers every other request with 403, before it opens a connection to the vendor:
 
 - `POST /v1/messages`: a turn of the model, also for the CLI's sub-agents and its web search;
 - `POST /v1/messages/count_tokens`: the size of a text, which the CLI asks for before it takes a large file into the session.
 
+**A Codex build (#6218).** An `EgressLogin` with a ChatGPT account id makes the gateway forward `POST /backend-api/codex/responses` alone. It sets the `chatgpt-account-id` header itself and drops the job's own, with its cookies and the `openai-organization` and `openai-project` headers. That operation stands for `POST /v1/messages` in what follows about limits and rejections.
+
 The list is `OPERATIONS` in the gateway, and no setting changes it. The method and the path must match exactly as sent: another letter case, an encoded letter, a slash more or a `..` is refused. A query such as the CLI's `?beta=true` is forwarded and not judged. Neither is the body.
 
-The two come from Claude Code 2.1.354, the version of the job image, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login. A review session of the same version, through `review.sh`, sent `POST /v1/messages` alone.
+The two of Claude Code come from its version 2.1.354, the version of the job image, run with a made-up token against a local stand-in for the vendor. Its session used `Bash`, `Read`, a sub-agent, `WebFetch` and `WebSearch`. `WebFetch` also asked `api.anthropic.com` whether a domain is safe, through the job's proxy and not the gateway, so that request never carries the login. A review session of the same version, through `review.sh`, sent `POST /v1/messages` alone.
 
 The gateway answers 502 when the vendor cannot be reached or its certificate is not trusted. The image installs Debian's `ca-certificates` for that check. A job without a login gets none of this.
 
@@ -184,7 +186,7 @@ After those 20, a 401 that follows a limit, or a 429 that follows a rejection, w
 
 **A login the vendor rejects (#6078).** When the vendor answers `POST /v1/messages` with a 401, the gateway writes `login gateway: the vendor rejects the login of the account`, once until its state changes. The 401 it gives a request without the pass writes nothing, and neither does a rejected token count.
 
-`EgressLog::rejectsTheLoginIn()` reads it, and `JobResult::$loginRejected` is true only when it is the last of those lines. An answered or limited message ends it when it was sent after the rejection arrived, because the vendor took the login then. A build takes the account out ([Build task](build-task.md#the-account-of-a-build-start)); a review job does not read it.
+`EgressLog::rejectsTheLoginIn()` reads it, and `JobResult::$loginRejected` is true only when it is the last of those lines. An answered or limited message ends it when it was sent after the rejection arrived, because the vendor took the login then. A build takes the account out, a Codex one only after a refresh did not help ([Build task](build-task.md#the-account-of-a-build-start)); a review job does not read it.
 
 The gateway judges the status alone. So a command whose own request the vendor answers with 401 for another reason is counted too, unless a message sent after that 401 is answered.
 

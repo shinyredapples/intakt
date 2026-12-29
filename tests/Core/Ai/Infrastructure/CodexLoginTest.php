@@ -10,6 +10,7 @@ use Intakt\Core\Ai\Infrastructure\CodexLogin;
 use Intakt\Core\Ai\Infrastructure\CodexLoginUnusable;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
 use stdClass;
@@ -53,6 +54,24 @@ final class CodexLoginTest extends TestCase
         );
         self::assertSame('refresh-1', $refreshed->refreshToken());
         self::assertFalse($refreshed->isDueAt($this->moment('2026-11-02T12:00:00Z')));
+    }
+
+    public function testASignInNamesTheAccountAndCarriesEveryTokenAndTheApiKeyOfTheFile(): void
+    {
+        $signIn = CodexLogin::fromJson(str_replace('null', '"key-1"', self::json('2026-10-01T00:00:00Z')))->signIn();
+
+        self::assertNotNull($signIn);
+        self::assertSame(['acct', 'access-1'], [$signIn->accountId, $signIn->accessToken()]);
+        self::assertSame(['access-1', 'refresh-1', 'id-1', 'key-1'], [...$signIn]);
+    }
+
+    #[TestWith([''], 'an empty account id')]
+    #[TestWith([null], 'no account id')]
+    public function testALoginThatNamesNoAccountHasNoSignIn(?string $account): void
+    {
+        $login = CodexLogin::fromJson(str_replace('"acct"', json_encode($account, JSON_THROW_ON_ERROR), self::json('2026-10-01T00:00:00Z')));
+
+        self::assertNull($login->signIn());
     }
 
     public function testAnEmptyObjectInTheLoginStaysAnObject(): void

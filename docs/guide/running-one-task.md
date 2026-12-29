@@ -42,19 +42,19 @@ flowchart LR
 5. **Hand-back check:** Intakt checks what came back: only new commits on the task's branch, nothing that rewrites history, no secrets.
 6. **Pre-push check:** it runs the project's checks once more (a PHP project's tests wait for CI), in a fresh container, merged with the latest main.
 
-   For a `bug` task, once those checks pass and only when the work adds, changes or renames a test, it then also tries to run those tests twice, once on the code as it was before the fix and once on the fixed code, and records how both runs ended: a real regression test fails before the fix and passes after it.
+   For a `bug` task, once those checks pass and only when the work adds, changes or renames a test, it then tries to run those tests twice, once on the code before the fix and once on the fixed code, and records how both runs ended: a real regression test fails before the fix and passes after it.
 
-   If the work adds no test, or its new test already passes before the fix, the test proves nothing: the step fails and nothing is pushed.
+   If the work adds no test, or its new test already passes before the fix, the step fails and nothing is pushed.
 7. **Push:** it signs the commits with its own key and pushes the branch. It stops, with nothing pushed, when the remote's default branch is no longer the main checked; run the command again to follow it.
 8. **Pull request:** it opens the branch's pull request as Intakt's GitHub App, or updates the one it opened before. When another run of the task wrote it, or tried to, after this run's push, this run stops here. A fresh run can try again, and may reuse a matching recorded result. It also stops when the project's main branch became another one after the push.
 
 ## How a build signs in
 
-The Developer works on your Claude subscription, but its container never holds the login:
+The Developer works on your Claude or Codex subscription, but its container never holds the login:
 
-1. Intakt picks one of your Claude accounts ([which one](accounts-and-costs.md)).
+1. Intakt picks one of your accounts for the task's tier ([which one](accounts-and-costs.md)).
 2. It gives the login to the job's **proxy**, a doorkeeper outside that container. The Developer gets a random pass that works only there and ends with the job.
-3. The proxy swaps the pass for the login and sends on only the two kinds of request the work needs.
+3. The proxy swaps the pass for the login and sends on only the requests the work needs.
 
 So no command of the Developer can read the login or publish it. Intakt still looks: it blanks the login in commit messages and stops when a file, the description or a question holds it.
 
@@ -62,11 +62,13 @@ While the job runs, at most an hour, the commands can use your account through t
 
 If Claude rejects the login, the build usually fails. That account pauses for a minute and is reported once; a build started meanwhile uses another.
 
+A Codex login may only have expired, so Intakt first renews it and runs an unfinished build once more.
+
 ## Where it stops
 
 The command stops at the first step that fails. It prints the steps that passed, then the step that failed and why, and runs nothing after it. Nothing is retried: fix the cause and run the command again.
 
-One check comes before every step: when the project has a `github` entry, `--remote` must be that GitHub repository's `https://github.com/<owner>/<name>` address. If it names anything else, the command stops before the first step: it prints why, reports no step, writes nothing to the ledger and exits with an error. Later, the push step also fails, with nothing pushed, when the mirror's git settings would send that address somewhere else (a `url.<base>.insteadOf` or `pushInsteadOf` rewrite, or a remote section named exactly like the address).
+One check comes before every step: when the project has a `github` entry, `--remote` must be that GitHub repository's `https://github.com/<owner>/<name>` address. Otherwise the command stops before the first step: it prints why, writes nothing to the ledger and exits with an error. Later, the push step also fails, with nothing pushed, when the mirror's git settings would send that address somewhere else (a `url.<base>.insteadOf` or `pushInsteadOf` rewrite, or a remote section named exactly like the address).
 
 - A step fails when, for example, GitHub cannot list the issues, the issue is not open, the Developer made no commit, the hand-back check refuses what came back, the checks fail, or the branch conflicts with main (then nothing is pushed).
 - When the Developer asks a question instead, the task stops at the build job: Intakt stores it, runs no later step and the command ends without error.

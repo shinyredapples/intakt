@@ -7,6 +7,7 @@ namespace Intakt\Tests\Core\Build\UseCase\RunBuildJob;
 use Intakt\Core\Ai\Contract\Account;
 use Intakt\Core\Ai\Contract\AccountCooldowns;
 use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\CodexSignIn;
 use Intakt\Core\Ai\Contract\Provider;
 use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
@@ -38,16 +39,17 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobEndFailed;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobObserver;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildLoginNotProtected;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunningBuildWatch;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
+use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
@@ -73,6 +75,7 @@ use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\Gate\Contract\Gate;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Build\CliHosts;
 use Intakt\Tests\Core\Job\OutputFiles;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\CoversClass;
@@ -89,7 +92,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[CoversClass(RunBuildJob::class)]
 #[CoversClass(BuildJobOutcome::class)]
 #[CoversClass(BuildVerdict::class)]
-#[CoversClass(DeveloperNotOnClaudeCode::class)]
+#[CoversClass(UnsupportedBuildProvider::class)]
 #[CoversClass(BuildCloneIsNoFolder::class)]
 #[CoversClass(RecordedBuildStops::class)]
 #[CoversClass(BuildJobEndFailed::class)]
@@ -448,9 +451,61 @@ final class RunBuildJobTest extends TestCase
         $runner = $this->createMock(JobRunner::class);
         $runner->expects(self::never())->method('run');
 
-        $this->expectExceptionObject(new DeveloperNotOnClaudeCode('demo', Tier::Standard, Provider::Anthropic));
+        $this->expectExceptionObject(new UnsupportedBuildProvider('demo', Tier::Standard, Provider::Anthropic));
 
         (void) $this->useCase($runner, new ResolvedModel(Provider::Anthropic, 'claude-sonnet-5-5'))->run($this->job());
+    }
+
+    public function testACodexJobReachesOnlyItsVendorWithTheSignInAndNamesItsCli(): void
+    {
+        $login = new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-file', new CodexSignIn('dummy-account', 'PLANT-access'));
+
+        (void) $this->runBuilds(OutputFiles::of([]), new ResolvedModel(Provider::Codex, 'gpt-6.3-astra'))->run($this->jobHolding($login));
+
+        self::assertInstanceOf(JobSpec::class, $this->ran);
+        $signedIn = $this->ran->egress->login;
+        self::assertInstanceOf(EgressLogin::class, $signedIn);
+        self::assertSame(['chatgpt.com', 'PLANT-access', 'dummy-account'], [$signedIn->host, $signedIn->token(), $signedIn->chatGptAccount]);
+        self::assertNotContains('api.anthropic.com', [...$this->ran->egress->hosts]);
+        self::assertSame('codex', array_last([...$this->ran->command]));
+        self::assertStringNotContainsString('PLANT-', implode("\n", [...$this->ran->command]));
+    }
+
+    #[TestWith([Provider::Codex, Provider::ClaudeCode], 'a Codex login for a Claude Code tier')]
+    #[TestWith([Provider::ClaudeCode, Provider::Codex], 'a Claude Code login for a Codex tier')]
+    #[TestWith([Provider::Codex, Provider::Codex], 'a Codex login that names no account')]
+    public function testALoginTheTiersCliCannotBeSignedInWithStartsNoJob(Provider $ofTheLogin, Provider $ofTheTier): void
+    {
+        $runner = $this->createMock(JobRunner::class);
+        $runner->expects(self::never())->method('run');
+
+        $this->expectExceptionObject(BuildLoginNotProtected::for($ofTheTier));
+
+        (void) $this->useCase($runner, new ResolvedModel($ofTheTier, 'model'))->run($this->jobHolding(new AccountLogin(new Account($ofTheLogin, Account::DEFAULT), 'PLANT-login')));
+    }
+
+    #[TestWith([' PLANT-access'], 'a space before it')]
+    #[TestWith(["PLANT-access\n"], 'a newline after it')]
+    public function testACodexTokenTheGatewayWouldSendInAnotherFormThanTheCheckedOneStartsNoJob(string $padded): void
+    {
+        $runner = $this->createMock(JobRunner::class);
+        $runner->expects(self::never())->method('run');
+
+        $this->expectExceptionObject(BuildLoginNotProtected::for(Provider::Codex));
+
+        (void) $this->useCase($runner, new ResolvedModel(Provider::Codex, 'gpt-6.3-astra'))->run($this->jobHolding(new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-file', new CodexSignIn('dummy-account', $padded))));
+    }
+
+    #[TestWith(['dummy-account', "PLANT\x07access"], 'a control character inside the access token')]
+    #[TestWith(["dummy\naccount", 'PLANT-access'], 'a newline in the account id')]
+    public function testACodexSignInThatIsNotPrintableTextOnOneLineStartsNoJob(string $accountId, string $accessToken): void
+    {
+        $runner = $this->createMock(JobRunner::class);
+        $runner->expects(self::never())->method('run');
+
+        $this->expectExceptionObject(BuildLoginNotProtected::for(Provider::Codex));
+
+        (void) $this->useCase($runner, new ResolvedModel(Provider::Codex, 'gpt-6.3-astra'))->run($this->jobHolding(new AccountLogin(new Account(Provider::Codex, Account::DEFAULT), 'PLANT-file', new CodexSignIn($accountId, $accessToken))));
     }
 
     public function testACloneThatIsNoFolderIsRefused(): void
@@ -1343,6 +1398,6 @@ final class RunBuildJobTest extends TestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn($model);
 
-        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock), $this->rejectedLogin ?? new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
+        return new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, $this->gate ?? new PhpGate(), $this->gatesAtOnce, $this->toolTimeLimit, $filesystem ?? new Filesystem(), $this->script, $this->precheck, $this->promptFolder ?? $this->folder.'/prompts', $this->stops, $this->limits, new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver($this->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule($this->clock), $this->rejectedLogin ?? new RejectedBuildLogin(new NoCooldowns(), new NullLogger()), CliHosts::ALL);
     }
 }

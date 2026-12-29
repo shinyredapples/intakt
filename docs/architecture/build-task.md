@@ -46,9 +46,9 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
 
    A parking that fails (`TaskNotParked`) fails the step with that exception's fixed words. A question that breaks the rule (`BuildVerdict::QuestionRefused`) and any other verdict fail it with `BuildVerdict::reason()` as its message (for example `the build made no commit on the task's branch`). A job that ended unfinished at its account's limit goes on with another account first ([A build at its account's limit](#a-build-at-its-accounts-limit)).
 
-   A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or is not on `claude_code` (`TierResolutionFailure`, `DeveloperNotOnClaudeCode`), no Claude Code account to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
+   A project without routing rules (`BuildRoutingNotConfigured`), a tier that does not resolve or runs on no build CLI (`TierResolutionFailure`, `UnsupportedBuildProvider`), no account of the tier's provider to sign in with (`NoAccountEnabled`, `EveryAccountCoolingDown`, `EveryKeyRejected`), a Codex login that cannot be refreshed or [used through the proxy](build-job.md#the-steps) (`BuildLoginNotProtected`), a clone that is no folder, a job the runner refuses (`JobRefused`) and a filesystem error fail it with their message.
 
-   The tier's provider is checked before a login is picked, so a tier on another provider fails with `DeveloperNotOnClaudeCode` also without a Claude Code account.
+   The tier's provider is checked before a login is picked, so a tier on another provider fails with `UnsupportedBuildProvider` also without an account.
 
    Then the job signs in with the account ranked first, and that pick is recorded ([The account of a build start](#the-account-of-a-build-start)). The login goes to the job's proxy alone, so the commands the model runs cannot read it, but they can use the account until the job ends ([The login gateway](job-containers.md#the-login-gateway)).
 
@@ -59,7 +59,7 @@ Before step 1, `PushRemoteCheck` compares `<remote>` with the project's configur
    The bundle goes on to the hand-back check and the pre-push check, the pull request text to both and to the push step, and the log nowhere.
 5. **Hand-back check:** `UseCase/BuildTask/HandBackCheck` has `UseCase/BuildTask/HandBackFile` write the bundle to a file of its own (`Filesystem::tempnam()` in `var/hand-backs`, made with mode `0700`), calls `HandBackChecks::check(HandBack)`, the HandBack module's contract for the check of [`intakt:hand-back:check`](hand-back.md) (implemented by `CheckHandBack`), and `HandBackFile` removes the file after the check, whatever its result, also when writing the bundle into it failed.
 
-   The `HandBack` names the project's mirror (`BuildCheckout::mirrorOf(<project>)`), because the check needs a bare repository whose `HEAD` names main and the clone's `HEAD` names the task's branch; `<branch>`; the file; a merge of main asked only when `BuildTaskRequest::$mergeMain` is set, which only a rework [asked to merge main first](build-rework.md#red-ci-behind-main) sets; and a `JobCredentials` with the token of the login the job signed in with (`BuildJobOutcome::$login`).
+   The `HandBack` names the project's mirror (`BuildCheckout::mirrorOf(<project>)`), because the check needs a bare repository whose `HEAD` names main and the clone's `HEAD` names the task's branch; `<branch>`; the file; a merge of main asked only when `BuildTaskRequest::$mergeMain` is set, which only a rework [asked to merge main first](build-rework.md#red-ci-behind-main) sets; and a `JobCredentials` with every secret of the login the job signed in with (`AccountLogin::secrets()` of `BuildJobOutcome::$login`: for Codex the login file and each token and key in it).
 
    So the login's value in a commit message is redacted, and in a file or file name it refuses the bundle. For a bundle it accepts, `HandBackChecks::refusalOfText()` reads the pull request text, and the login or a secret in it fails the step with `failed_checks`. The pre-push check gets the same login, because it checks the original bundle again.
 
@@ -171,7 +171,7 @@ A failed hand-back check or pre-push check records an [outcome cause](outcome-ca
 
 ## The account of a build start
 
-Issue #5181. `BuildTask::jobOf()` asks `AccountLogins::claudeCode()` for the login, for a first build and a rework alike. It answers through `Ai\Infrastructure\LoginPick`: the Claude Code accounts ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
+Issue #5181. For a first build and a rework alike, `BuildLogin::of()` asks `AccountLogins::claudeCode()` for the login, or `codex()` for a `codex` tier. Both answer through `Ai\Infrastructure\LoginPick`: the accounts of that provider ranked by `Budget\Contract\AccountRanking::rank()`, without those at a ceiling or cooling down ([AI providers](ai-providers.md)).
 
 The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stays behind the Ai module's contract; Build never calls it.
 
@@ -185,7 +185,20 @@ The `AccountLogin` goes to `RunBuildJob` as `BuildJob::$login`. The ranking stay
 
 The build that met the rejection usually fails, because the job made no commit. The rejection itself does not change the verdict: a build that handed back valid work still succeeds. A build that starts within that minute picks another account, and its `account_picked` row lists the rejected one as `cooling-down`. After it, the account can be picked again, as after any rejected key.
 
-No further account is tried in the same run, also when an earlier session of it stopped at a usage limit. When that run fails and had already pushed commits, `BuildJobOutcome::failure()` names the limit and the push before the last session's own reason ([A build at its account's limit](#a-build-at-its-accounts-limit)).
+**A rejected Codex login** may only hold an access token the vendor expired early, so the account stays in at first. `NextBuildAccount::refreshedAfter()` refreshes the login (`AccountLogins::codexRefreshed()`). `ContinuedBuildJob` then runs an unfinished session once more on the same account; a finished build is kept as it is. The time of both sessions counts toward the per-task total.
+
+First the commits of the rejected session go through `StoppedWork` and `KeptHandOffs`, as [at a limit](#a-build-at-its-accounts-limit) (steps 2 and 3), so the second session starts at the pushed head with a note, and its failure cannot lose them. A session without a commit pushes and notes nothing.
+
+The failure then starts with `BuildJobOutcome::AT_A_REJECTED_LOGIN`:
+
+- ` and its commits are pushed, then the session with the refreshed login ended with: <reason>` when the second session does not finish the work;
+- `, and its work could not be handed on: <reason>` when the check or push refuses the commits, or the second session cannot run (also a fresh token the proxy [cannot use](build-job.md#the-steps)).
+
+A second session that stops at the account's limit fails with `AT_A_LIMIT` instead.
+
+The account is taken out as above only when the vendor refuses the refresh or rejects the fresh token too. A refresh that fails for another reason is logged as an error and leaves the account in, and the build ends with its first session.
+
+No further account is tried in the same run, also when an earlier session of it stopped at a usage limit. When that run fails and had already pushed commits at a limit, `BuildJobOutcome::failure()` names the limit and the push before the last session's own reason ([A build at its account's limit](#a-build-at-its-accounts-limit)).
 
 `UseCase/BuildTask/WeeklyShareOfBuild` measures what the build used of that account's week (issue #4607, [Weekly build shares](measured-use.md#weekly-build-shares)). It takes the account from `BuildJob::$login`, never from a new pick, keeps the weekly reading just before the job, and records the share after it, for a first build and a rework alike. `ContinuedBuildJob` calls it.
 
@@ -201,7 +214,7 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
 2. **Commits:** `StoppedWork` takes the session's bundle through the same `HandBackCheck` and signed `PushStep` as a finished build's, without the pre-push check and without a pull request. A conflict with main, or a merge of main the rework still owes, does not stop this push (`BuildTaskRequest::ofUnfinishedWork()`); both still hold for the finished head. Then it refreshes the mirror and moves the clone to the pushed head. A session without a commit pushes nothing; uncommitted work is lost.
 3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A store that fails there is logged and never ends the build, also when the logger fails (`BuildErrorLog` then writes to PHP's error log): the next session gets both from memory, and only a later run misses them.
 
-   A session without a commit writes neither when its job already carries a hand-off, from an earlier session or an earlier run. That hand-off then goes to the next session unchanged and stays in the store.
+   A session without a commit writes neither when its job already carries a hand-off, from an earlier session or an earlier run, and nothing was pushed since. That hand-off then goes to the next session unchanged and stays in the store.
 
    Before the first session, `ContinuedBuildJob` reads where the run's clone starts (`CloneHead`, kept as `BuildRun::$startHead`). An earlier run's hand-off is used only when it was [stored for that head](project-memory.md#hand-off-notes) (#6230).
 4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again and passes the limited account's key as `$except` (#6194). So that account is not picked again when its cooldown could not be stored, or ended while steps 2 and 3 ran.
@@ -223,17 +236,19 @@ A push or check that refuses the session's work adds `, and its work could not b
 
 The note then says that their push is not confirmed and that the branch shows what arrived. Its text names no head, also not one an earlier session of the run pushed. A push that succeeded stays confirmed when only the refresh of the clone fails after it.
 
+After a [rejected login](#the-account-of-a-build-start) without a limit, such commits leave no new note: the failure alone says why they could not be handed on.
+
 `AttemptedHead` is the claim of that push (`BranchPushRequest::$headClaim`): it passes the signed head on to a rework's own claim, then keeps it as `BuildJobOutcome::$unconfirmedHead`. The note is stored for that head, so a later run gets it when the push did arrive. When it did not, the branch is at another head and the later run starts without the note.
 
 When the vendor rejects the login of the next account and its session does not finish the work, the step fails too, no other session starts, and the note stays for a later run that starts at its head. If this run already pushed commits, the failure is `BuildJobOutcome::AT_A_LIMIT`, then ` and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: <reason>`. Without a push it is the last session's reason alone.
 
-A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
+A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off or a refreshed login the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
 
 A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
-A build continues on Claude Code accounts only, because no other provider runs one (`DeveloperNotOnClaudeCode`), so its model never changes. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
+A build continues on Claude Code accounts only, so its model never changes: a [Codex build](build-job.md#the-steps) hands back no conversation yet, so at a limit it cools its account down, pushes its commits and ends. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest`, `KeptHandOffsOnSqliteTest` and `CloneHeadTest`.
+Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest`, `KeptHandOffsOnSqliteTest` and `CloneHeadTest`.
 
 ## The push step
 
@@ -449,7 +464,7 @@ The title is untrusted text, so it is never printed as it is: each control chara
 
 `GitHubIssueReads` is the container's `IssueReads` in `dev` and `prod`; in the test environment `tests/Core/Build/services.yaml` replaces it with `RecordedIssues`, which serves the file `BUILD_RECORDING` names (a JSON list of issues in GitHub's shape, `milestone.due_on` included; a file of the form `{"fails": "<message>"}` fails every read with `ForgeReadFailed`), so the command runs on an install without GitHub (`intakt:queue:show` lists the same file, see [Work intake](work-intake.md#the-intaktqueueshow-command)).
 
-The same file gives `RunBuildJob` the `ScriptedCliJobRunner` instead of `ContainerJobRunner`. When `BUILD_JOB_CLI` is set, it runs the real `build.sh` on this machine with that folder's `claude` and keeps there what the job got. The proxy's entrypoint and login gateway run beside it, before a local stand-in for the vendor (`tests/Core/Job/LocalEgressProxy.php`). It needs an absolute folder without a colon; its `claude` is executable and starts with the line `#!/bin/sh` and a Unix newline.
+The same file gives `RunBuildJob` the `ScriptedCliJobRunner` instead of `ContainerJobRunner`. When `BUILD_JOB_CLI` is set, it runs the real `build.sh` on this machine with that folder's `claude`, or its `codex` for a `codex` tier, and keeps there what the job got. The proxy's entrypoint and login gateway run beside it, before a local stand-in for the vendor (`tests/Core/Job/LocalEgressProxy.php`). It needs an absolute folder without a colon; the scripted CLI is executable and starts with the line `#!/bin/sh` and a Unix newline.
 
 Around it, `ReadingDuringJobRunner` stores the weekly readings of the file `BUILD_JOB_READINGS` names while the job runs (a JSON list of `after` in seconds, `account`, `used` and `resets`), so a build's weekly share can be shown without a vendor; without the variable it stores none.
 
@@ -478,6 +493,7 @@ Tests:
 - `BuildLoginOnSqliteTest`, a limited account whose cooldown cannot be stored and that still ranks first: the build goes on with the second account. With the second at its ceiling or without a login, it ends at the limit and keeps the pushed commit and the note.
 - `BuildLoginOnSqliteTest`, a build that ends at the limit with its cooldown stored, the second account at a later ceiling or without a login: `intakt:team` names the limited account's reset as the earliest. `EnvironmentAccountLoginsTest` covers the excluded account's entry and the wait, which counts the other accounts only.
 - `BuildLoginOnSqliteTest`, a login the vendor rejects with a scripted 401: the next build's request is signed with the second account's login, two rejected requests leave one `account_error_reported`, the team roster shows the account as rejected, and a rejection the CLI only prints takes nothing out. `RejectedBuildLoginTest` covers a job without a login, a cooldown that cannot be stored and a logger that fails too; `RunBuildJobTest` shows that the outcome then keeps its stop cause and usage.
+- `CodexBuildOnSqliteTest`, a `codex` tier: the build handed back, no token of the login readable by a command of the session, one of them refused in a file or a question, a limit without a hand-off, a rejected login refreshed with one more session at most, and no job when every Codex account is out or the login cannot be refreshed or protected.
 - `BuildLoginOnSqliteTest`, a finished head refused after a limit by the hand-back check, the pre-push check or the remote: the note stays, the next run's prompt holds it, and that run's push drops it.
 - `WeeklyShareOfBuildTest`, the share of the account's week: recorded for the login's account whatever the verdict, none without a gateway pass or a login, a refused write logged without failing the build. `BuildLoginOnSqliteTest` shows a finished build pushed when the logger fails with that write.
 - `BuildLoginOnSqliteTest`, the recorded shares, with fixed readings during the job and a pinned clock: two builds that start on two accounts each leave one row, for their own account, although both accounts are read during both jobs. Shares of 2%, 8% and 5% on one account give a median of 0.05, and the account without a build has none.

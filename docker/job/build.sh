@@ -40,6 +40,8 @@ gates="$7"
 tool_time_limit="$8"
 gateway="${9:-}"
 pass="${10:-}"
+# Claude Code unless an eleventh argument names codex, which runs only through a gateway and hands back no usage, progress, context or conversation.
+cli="${11:-claude}"
 
 output="${INTAKT_JOB_OUTPUT:-/output}"
 clone="${TMPDIR:-/work}/clone"
@@ -685,6 +687,11 @@ if ! bundle_git="$(system_command git)"; then
     echo 'the image'"'"'s git is not in its system folders' >> "$log"
     exit 1
 fi
+# Never without a gateway, because codex would then need a login file that every command of the session could read.
+if [ "$cli" = codex ] && [ -z "$gateway" ]; then
+    echo 'codex has no login gateway' >> "$log"
+    exit 5
+fi
 # Checked before the session, because without the pass the gateway refuses every request of it.
 if [ -n "$gateway" ]; then
     if [ -z "$pass" ]; then
@@ -772,8 +779,10 @@ session_settings="$(printf '{"env":{"BASH_DEFAULT_TIMEOUT_MS":"%s","BASH_MAX_TIM
 # Should awk end early, a second one reads on to the end, so the CLI never writes into a pipe nobody reads. Without awk, tee, /dev/fd or a pipe the output goes to the file alone and only the filter after the session runs.
 pipe="${TMPDIR:-/work}/session.pipe"
 live=0
+# Dropped for codex, because its events hold tool results and nothing reads them yet.
+[ "$cli" = claude ] || stream=/dev/null
 exec 8> "$stream"
-if [ -n "$usage_awk" ] && command -v tee > /dev/null 2>&1 && [ -e /dev/fd/8 ] && mkfifo -- "$pipe" "$pipe.ended" 2>> "$log"; then
+if [ "$cli" = claude ] && [ -n "$usage_awk" ] && command -v tee > /dev/null 2>&1 && [ -e /dev/fd/8 ] && mkfifo -- "$pipe" "$pipe.ended" 2>> "$log"; then
     live=1
     # Opened for reading and writing first, because that open does not wait for the other end.
     exec 3<> "$pipe" 4< "$pipe" 5> "$pipe" 3>&-
@@ -795,7 +804,23 @@ exec 8>&-
 # The job's proxy variables stand for every other host, and the gateway's is added to those reached without it, because Squid opens tunnels to the allowlist only.
 (
     if [ -n "$gateway" ]; then
-        export ANTHROPIC_BASE_URL="$gateway" CLAUDE_CODE_OAUTH_TOKEN="$pass" NO_PROXY="${NO_PROXY:+$NO_PROXY,}$gateway_host" no_proxy="${no_proxy:+$no_proxy,}$gateway_host"
+        export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$gateway_host" no_proxy="${no_proxy:+$no_proxy,}$gateway_host"
+    fi
+    if [ "$cli" = codex ]; then
+        # A home of its own, so no login or setting of the image is read; the provider is set on the command line, which ranks above every settings file.
+        # Without -p, because mkdir then refuses a folder or a link that stands there already and could hold a login.
+        if ! mkdir -m 700 -- "${TMPDIR:-/work}/codex-home" 2>> "$log"; then
+            echo 'codex got no new home of its own' >> "$log"
+            exit 1
+        fi
+        export CODEX_HOME="${TMPDIR:-/work}/codex-home" INTAKT_GATEWAY_PASS="$pass"
+        exec setsid codex exec --json --ephemeral --ignore-user-config --dangerously-bypass-approvals-and-sandbox --model "$model" \
+            --config 'model_provider="intakt"' --config 'model_providers.intakt.name="intakt"' --config "model_providers.intakt.base_url=\"$gateway/backend-api/codex\"" \
+            --config 'model_providers.intakt.env_key="INTAKT_GATEWAY_PASS"' --config 'model_providers.intakt.wire_api="responses"' \
+            --config 'web_search="disabled"' --config 'analytics.enabled=false' - < "$prompt" >&5 2>> "$log" 5>&- 7<&-
+    fi
+    if [ -n "$gateway" ]; then
+        export ANTHROPIC_BASE_URL="$gateway" CLAUDE_CODE_OAUTH_TOKEN="$pass"
     fi
     exec setsid claude -p --model "$model" --max-turns "$turns" --output-format stream-json --verbose --dangerously-skip-permissions --settings "$session_settings" < "$prompt" >&5 2>> "$log" 5>&- 7<&-
 ) &
@@ -819,7 +844,7 @@ exec 5>&-
 # It reports only while this script runs, because a script killed before it ends the reporter would otherwise leave it running outside the container, as in the tests.
 # A process's age is told by the start /proc gives it against the start of an awk run for the purpose, both in clock ticks of 100 a second (USER_HZ, fixed for user space), because /proc/uptime can count from another start in a container.
 reporter=''
-if [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
+if [ "$cli" = claude ] && [ -n "$usage_awk" ] && [ -r /proc/self/stat ]; then
     PATH="$system_path" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null setsid sh -c '
         git="$1" timeout="$2" awk="$3" base="$4" branch="$5" session="$6" limit="$7" work="$8" out="$9" script="${10}" stream="${11}" steps="${12}"
         last=""
@@ -976,15 +1001,15 @@ fi
 # Every later line goes to the log, and a redirection that fails skips its command, the bundle's too, so a log that cannot be written ends the job with the code the orchestrator reads as no result instead of a build without commits.
 # The reason goes to the job's standard error, the only log left to write, for whoever reads the container's log; the runner keeps none of it, because the builder can write there too,
 # and refuses an output that holds anything but files, so the build's outcome carries the runner's own reason instead, which names what stands in the log's place.
-if ! printf 'claude exited with %d\n' "$status" >> "$log"; then
+if ! printf '%s exited with %d\n' "$cli" "$status" >> "$log"; then
     echo 'the build log could not be started again' >&2
     exit 3
 fi
 if [ "$cut" -eq 0 ]; then
-    printf 'claude cut after %d seconds, its commits are kept\n' "$allowance" >> "$log"
+    printf '%s cut after %d seconds, its commits are kept\n' "$cli" "$allowance" >> "$log"
 fi
 if [ "$session_stopped" -eq 1 ]; then
-    echo 'claude stopped by the orchestrator, its commits are kept' >> "$log"
+    echo "$cli stopped by the orchestrator, its commits are kept" >> "$log"
 fi
 
 # The builder can write git's global and system settings too, for example an include that waits on a pipe or runs a command, so git no longer reads them.
@@ -1051,7 +1076,9 @@ fi
 # Before the bundle and whatever becomes of it, because a session that hands back nothing still spent its tokens; filtered again from the file, so what the builder wrote into the output during the session is not what is handed back.
 # Bounded like the bundle, because the builder wrote the stream; a filter that failed or was cut may have written only part of the usage, which would count less than the session spent, so none is handed back then.
 # Only a regular file is read, because the builder could have put a link or a named pipe in the stream's place; none of its processes is left to swap it now.
-if [ -z "$usage_awk" ]; then
+if [ "$cli" != claude ]; then
+    echo 'no usage is handed back: the build does not read it from this CLI yet' >> "$log"
+elif [ -z "$usage_awk" ]; then
     echo 'no usage is handed back: the image'"'"'s awk is not in its system folders' >> "$log"
 elif [ ! -f "$stream" ] || [ -L "$stream" ] \
     || ! LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$usage_filter" < "$stream" > "$usage" 2>> "$log"; then

@@ -1,0 +1,595 @@
+<?php
+
+declare(strict_types=1);
+
+namespace Intakt\Tests\Core\Build\UseCase\BuildTask;
+
+use DateTimeZone;
+use Intakt\Core\Ai\Contract\Account;
+use Intakt\Core\Ai\Contract\AccountCooldowns;
+use Intakt\Core\Ai\Contract\AccountLogin;
+use Intakt\Core\Ai\Contract\CodexSignIn;
+use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Infrastructure\CodexLogins;
+use Intakt\Core\Ai\Infrastructure\CodexTokenRefresh;
+use Intakt\Core\Ai\Infrastructure\EnvironmentAccountLogins;
+use Intakt\Core\Build\UseCase\BuildTask\AskedQuestion;
+use Intakt\Core\Build\UseCase\BuildTask\BuildLogin;
+use Intakt\Core\Build\UseCase\BuildTask\BuildTask;
+use Intakt\Core\Build\UseCase\BuildTask\ContinuedBuildJob;
+use Intakt\Core\Build\UseCase\BuildTask\HandBackFile;
+use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildCli;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
+use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
+use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
+use Intakt\Core\Git\Domain\Mirrors;
+use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
+use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
+use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
+use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
+use Intakt\Core\Ledger\Contract\Ledger;
+use Intakt\Core\Ledger\Contract\LedgerEventKind;
+use Intakt\Core\Ledger\Contract\PayloadFields;
+use Intakt\Core\Ledger\Contract\RecordedEvent;
+use Intakt\Core\Memory\Contract\HandOffNote;
+use Intakt\Core\Memory\Contract\HandOffNotes;
+use Intakt\Plugin\Forge\Contract\ChangeId;
+use Intakt\Plugin\Forge\Contract\ChangeOpening;
+use Intakt\Plugin\Forge\Contract\OpenedChange;
+use Intakt\Plugin\Forge\Contract\Opening;
+use Intakt\Plugin\Forge\Contract\ProposedChange;
+use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Build\ScriptedCliJobRunner;
+use Intakt\Tests\Core\Git\TemporaryRepository;
+use Intakt\Tests\Core\Job\LocalEgressProxy;
+use Intakt\Tests\Support\CompiledContainers;
+use Intakt\Tests\Support\KernelTestCase;
+use Intakt\Tests\Support\Log\AssertsLoggedErrors;
+use PHPUnit\Framework\Attributes\CoversClass;
+use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
+use PHPUnit\Framework\Attributes\UsesClass;
+use Symfony\AI\Agent\MessageStore\ManagedMessageStoreInterface;
+use Symfony\AI\Agent\MessageStore\MessageStoreInterface;
+use Symfony\Bundle\FrameworkBundle\Console\Application;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Console\Command\Command;
+use Symfony\Component\Console\Tester\CommandTester;
+use Symfony\Component\Filesystem\Filesystem;
+use Symfony\Component\HttpClient\MockHttpClient;
+use Symfony\Component\HttpClient\Response\JsonMockResponse;
+use Symfony\Component\Lock\LockFactory;
+use Symfony\Component\Lock\Store\InMemoryStore;
+use Symfony\Component\Process\Process;
+use Symfony\Component\Uid\UuidV7;
+
+// The whole command with SQLite, the real build script and the real login gateway, so a Codex login is followed from its kept file to the vendor and back through the checks.
+#[Group('persistence')]
+#[CoversClass(BuildTask::class)]
+#[CoversClass(BuildLogin::class)]
+#[CoversClass(RunBuildJob::class)]
+#[CoversClass(BuildCli::class)]
+#[CoversClass(HandBackFile::class)]
+#[CoversClass(AskedQuestion::class)]
+#[CoversClass(ContinuedBuildJob::class)]
+#[CoversClass(NextBuildAccount::class)]
+#[CoversClass(RejectedBuildLogin::class)]
+#[CoversClass(EnvironmentAccountLogins::class)]
+#[CoversClass(AccountLogin::class)]
+#[CoversClass(CodexSignIn::class)]
+#[CoversClass(EgressLogin::class)]
+#[CoversClass(EgressProxyDefinition::class)]
+#[UsesClass(ScriptedCliJobRunner::class)]
+#[UsesClass(LocalEgressProxy::class)]
+final class CodexBuildOnSqliteTest extends KernelTestCase
+{
+    use AssertsLoggedErrors;
+
+    private const string BRANCH = 'feat/42';
+
+    private const string PROJECTS = "accounts:\n    claude_code: [default]\n    codex: [default, team]\ncodex: { model: gpt-6.3-astra, effort: high }\nprojects:\n   acme:\n        tiers:\n            strong: { provider: codex, model: gpt-6.3-astra }\n            standard: { provider: codex, model: gpt-6.3-astra }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
+
+    private const string CLAUDE_LOGIN = 'dummy claude login beside the codex one';
+
+    /** @var array<string, array{mixed, mixed}> */
+    private array $saved = [];
+
+    private CompiledContainers $containers;
+
+    private string $folder;
+
+    private TemporaryRepository $remote;
+
+    // Random, because the isolation test searches the processes of this machine, where another run may hold a shared dummy.
+    private string $nonce;
+
+    private MockHttpClient $tokenEndpoint;
+
+    public function testACodexBuildRunsTheCodexCliAndHandsBackItsCommitAndPullRequestText(): void
+    {
+        $this->scriptCodex('cat > received-prompt', 'cp received-prompt '.$this->folder.'/cli/prompt-read', 'rm received-prompt', 'commit "feat: build task 42"', 'text "Adds the thing."');
+        $forge = $this->createMock(ChangeOpening::class);
+        $forge->expects(self::once())->method('openOrUpdate')->willReturnCallback(static function (ProposedChange $change): OpenedChange {
+            self::assertSame(['feat(widgets): add the thing', 'Adds the thing.'], [$change->text->title, $change->text->body]);
+
+            return new OpenedChange(new ChangeId('acme:'.$change->branch), Opening::Created);
+        });
+        self::getContainer()->set(ChangeOpening::class, $forge);
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame('feat: build task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertSame(['task', 'mirror', 'clone', 'build_job', 'hand_back_check', 'pre_push_check', 'push', 'pull_request'], $this->recorded(LedgerEventKind::BuildStepEnded, 'step'));
+        self::assertCount(1, $this->recorded(LedgerEventKind::ChangeOpened, 'change'));
+        self::assertSame(['codex'], $this->recorded(LedgerEventKind::AccountPicked, 'provider'));
+        self::assertStringContainsString("\n--model\ngpt-6.3-astra\n", $this->given('session-arguments'));
+        self::assertStringContainsString('Make the thing', $this->given('prompt-read'));
+    }
+
+    public function testNoCommandOfACodexSessionCanReadTheLoginAndTheVendorStillGetsTheRequestSignedIn(): void
+    {
+        $searches = [];
+        foreach (['access', 'refresh', 'id'] as $token) {
+            $searches[] = $this->searchFor($token, $this->token($token));
+        }
+        $this->scriptCodex($this->searchFor('branch', self::BRANCH), ...[...$searches, 'ask', 'commit "feat: build task 42"', 'text "Adds the thing."']);
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['', '', ''], [$this->given('holders-of-access'), $this->given('holders-of-refresh'), $this->given('holders-of-id')], 'a command of the session found a token there');
+        // A value the session does hold, so an empty answer above means nothing was there to find.
+        self::assertStringContainsString('own environment', $this->given('holders-of-branch'));
+        $request = $this->vendorRequest();
+        self::assertSame(['POST', '/backend-api/codex/responses', 'Bearer '.$this->token('access'), 'dummy-account'], [$request['method'], $request['path'], $request['headers']['authorization'] ?? null, $request['headers']['chatgpt-account-id'] ?? null]);
+        $container = $this->given('container.json').$this->given('session-environment').$this->given('session-arguments').$this->given('proxy-output');
+        foreach (['access', 'refresh', 'id'] as $token) {
+            self::assertStringNotContainsString($this->token($token), $container);
+        }
+    }
+
+    #[TestWith(['access'], 'the access token')]
+    #[TestWith(['refresh'], 'the refresh token')]
+    #[TestWith(['id'], 'the id token')]
+    public function testOneTokenOfTheCodexLoginInTheReturnedWorkFailsTheHandBackCheck(string $token): void
+    {
+        $this->scriptCodex(sprintf('printf "%%s\n" "%s" > notes.txt', $this->token($token)), 'commit "feat: build task 42"', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('a file or file name the bundle adds holds the value of a credential', $this->oneLine($tester->getDisplay()));
+        self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
+        self::assertStringNotContainsString($this->token($token), $tester->getDisplay());
+    }
+
+    public function testATokenOfTheCodexLoginInAHandedBackQuestionParksNothing(): void
+    {
+        $this->scriptCodex("cat > QUESTION.json <<'JSON'\n".sprintf('{"question":"Is %s the token?","choices":["yes","no"],"recommendation":"no"}', $this->token('refresh'))."\nJSON");
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString(AskedQuestion::HOLDS_LOGIN, $this->oneLine($tester->getDisplay()));
+        self::assertSame([], $this->recorded(LedgerEventKind::TaskParked, 'task'));
+    }
+
+    public function testALimitedCodexAccountCoolsDownAndNoFurtherSessionStartsOnAnyAccount(): void
+    {
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.$this->token('access') => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
+        $this->scriptCodex('commit "feat: start task 42"', 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('build_job failed: the build stopped at a usage limit of the account it ran on', $this->oneLine($tester->getDisplay()));
+        self::assertSame(['default'], $this->recorded(LedgerEventKind::AccountPicked, 'picked'));
+        self::assertSame([new Account(Provider::Codex, Account::DEFAULT)->key()], $this->recorded(LedgerEventKind::AccountCooledDown, 'account'));
+        self::assertSame([], $this->recorded(LedgerEventKind::AccountHandedOff, 'took'));
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+    }
+
+    public function testAnExpiredAccessTokenIsRefreshedAndTheBuildRunsOnceMoreOnTheSameAccount(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex('ask || exit 1', 'commit "feat: build task 42"', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame([2, 1], [$this->sessions(), $this->tokenEndpoint->getRequestsCount()]);
+        self::assertSame('Bearer '.$this->token('fresh'), $this->vendorRequest()['headers']['authorization'] ?? null);
+        self::assertSame([], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+        self::assertSame(['default'], $this->recorded(LedgerEventKind::AccountPicked, 'picked'));
+    }
+
+    public function testAFreshTokenTheVendorRejectsTooTakesTheAccountOutAndStartsNoThirdSession(): void
+    {
+        $this->rejectTheTokens($this->token('access'), $this->token('fresh'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex('ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame([2, 1], [$this->sessions(), $this->tokenEndpoint->getRequestsCount()]);
+        self::assertSame(['codex.default'], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+    }
+
+    public function testARefusedRefreshAfterARejectionTakesTheAccountOutAndStartsNoSecondSession(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['error' => 'refused'], ['http_code' => 401]));
+        $this->scriptCodex('ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame([1, 1], [$this->sessions(), $this->tokenEndpoint->getRequestsCount()]);
+        self::assertSame(['codex.default'], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+    }
+
+    public function testARefreshThatFailsForAnotherReasonIsLoggedAndKeepsTheAccountIn(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['error' => 'down'], ['http_code' => 500]));
+        $this->scriptCodex('ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(1, $this->sessions());
+        self::assertSame([], $this->recorded(LedgerEventKind::AccountErrorReported, 'account'));
+        self::assertLoggedError('error', 'The login of codex.default was not refreshed after the vendor rejected it in a build.');
+    }
+
+    public function testTheCommitsOfARejectedSessionStayOnTheBranchWhenTheSessionWithTheFreshLoginMakesNone(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"', 'ask || exit 1'));
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(2, $this->sessions());
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertStringContainsString("build_job failed: the vendor rejected the login the build ran on and its commits are pushed, then the session with the refreshed login ended with: the build made no commit on the task's branch", $this->oneLine($tester->getDisplay()));
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH), (string) $this->notes()->of('acme', 42)?->text);
+    }
+
+    public function testTheSessionWithTheFreshLoginGoesOnFromTheCommitsOfTheRejectedOne(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"', 'ask || exit 1'), 'commit "feat: finish task 42" c.txt', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame("feat: finish task 42\nfeat: start task 42", $this->onTheRemote('log', '-2', '--format=%s', self::BRANCH));
+        self::assertStringContainsString('stopped when the vendor rejected the login it ran on', $this->given('received/prompt.md'));
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH.'~1'), $this->given('received/prompt.md'));
+        self::assertNull($this->notes()->of('acme', 42));
+    }
+
+    public function testTheCommitsOfARejectedSessionThatHoldTheLoginAreNotPushedAndStartNoSecondSession(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex(sprintf('printf "%%s\n" "%s" > notes.txt', $this->token('refresh')), 'commit "feat: start task 42"', 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(1, $this->sessions());
+        self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
+        self::assertStringContainsString('build_job failed: the vendor rejected the login the build ran on, and its work could not be handed on: a file or file name the bundle adds holds the value of a credential', $this->oneLine($tester->getDisplay()));
+        self::assertNull($this->notes()->of('acme', 42));
+    }
+
+    public function testTheCommitsOfARejectedSessionStayOnTheBranchWhenTheFreshLoginCannotBeProtected(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh').' ']));
+        $this->scriptCodex('commit "feat: start task 42"', 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(1, $this->sessions());
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertStringContainsString('the vendor rejected the login the build ran on, and its work could not be handed on: No build job runs on "codex"', $this->oneLine($tester->getDisplay()));
+    }
+
+    public function testALimitOfTheFreshLoginReplacesAnOlderNoteWithTheHeadTheRejectedSessionPushed(): void
+    {
+        $this->notes()->keep(new HandOffNote('acme', 42, 'A note of an older run.', new UuidV7(), 0, $this->onTheRemote('rev-parse', 'HEAD')));
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.$this->token('access') => [':status' => '401'], 'Bearer '.$this->token('fresh') => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"'), 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(2, $this->sessions());
+        self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT, $this->oneLine($tester->getDisplay()));
+        self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH), (string) $this->notes()->of('acme', 42)?->text);
+    }
+
+    public function testAFinishedBuildWhoseTokenExpiredIsNotRunAgainAndLeavesAFreshLoginForTheNext(): void
+    {
+        $this->rejectTheTokens($this->token('access'));
+        $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
+        $this->scriptCodex('commit "feat: build task 42"', 'text "Adds the thing."', 'ask');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(1, $this->sessions());
+        self::assertStringContainsString($this->token('fresh'), new Filesystem()->readFile($this->folder.'/codex/logins/default/auth.json'));
+    }
+
+    public function testACodexBuildWithEveryCodexAccountOutNeverMovesToAVendorOfAnotherTier(): void
+    {
+        $this->scriptCodex('commit "feat: build task 42"', 'text "Adds the thing."');
+        $cooldowns = self::getContainer()->get(AccountCooldowns::class);
+        self::assertInstanceOf(AccountCooldowns::class, $cooldowns);
+        $cooldowns->coolDown(new Account(Provider::Codex, Account::DEFAULT), 3600);
+        $cooldowns->coolDown(new Account(Provider::Codex, 'team'), 3600);
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame(['codex'], $this->recorded(LedgerEventKind::AccountPicked, 'provider'));
+        self::assertFileDoesNotExist($this->folder.'/cli/container.json');
+    }
+
+    #[TestWith([401], 'a refused refresh token')]
+    #[TestWith([500], 'a token endpoint that fails')]
+    public function testALoginThatCannotBeRefreshedFailsTheBuildJobStepAndStartsNoJob(int $status): void
+    {
+        $this->keepTheLogin(Account::DEFAULT, '2026-01-01T00:00:00Z');
+        $this->keepTheLogin('team', '2026-01-01T00:00:00Z');
+        $this->tokenEndpoint->setResponseFactory(static fn (): JsonMockResponse => new JsonMockResponse(['error' => 'refused'], ['http_code' => $status]));
+        $this->scriptCodex('commit "feat: build task 42"');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertSame('failed', array_last($this->recorded(LedgerEventKind::BuildStepEnded, 'outcome')));
+        self::assertSame('build_job', array_last($this->recorded(LedgerEventKind::BuildStepEnded, 'step')));
+        self::assertFileDoesNotExist($this->folder.'/cli/container.json');
+    }
+
+    public function testALoginTheProxyCannotSignInWithAloneStartsNoJob(): void
+    {
+        $this->keepTheLogin(Account::DEFAULT, accountId: null);
+        new Filesystem()->remove($this->folder.'/codex/logins/team');
+        $this->scriptCodex('commit "feat: build task 42"');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('the login cannot be kept out of the job', $this->oneLine($tester->getDisplay()));
+        self::assertFileDoesNotExist($this->folder.'/cli/container.json');
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        self::compiledContainers()->remove();
+        parent::tearDownAfterClass();
+    }
+
+    protected function setUp(): void
+    {
+        if (!LocalEgressProxy::canRun()) {
+            self::markTestSkipped('The job\'s login gateway needs node.');
+        }
+
+        $this->nonce = bin2hex(random_bytes(8));
+        $this->folder = sys_get_temp_dir().'/intakt-codex-build-'.$this->nonce;
+        $files = new Filesystem();
+        $files->mkdir([$this->folder.'/output', $this->folder.'/keys', $this->folder.'/cli']);
+        new Process(['ssh-keygen', '-q', '-t', 'ed25519', '-N', '', '-C', 'orchestrator', '-f', $this->folder.'/keys/signing_key'])->mustRun();
+        $this->remote = new TemporaryRepository();
+        $this->remote->commitFile('a.txt', 'one');
+        $files->dumpFile($this->folder.'/intakt.yaml', self::PROJECTS);
+        $files->dumpFile($this->folder.'/output/'.RunCheckJob::RESULT, "passed\n");
+        $files->dumpFile($this->folder.'/output/'.RunCheckJob::LOG, "ok\n");
+
+        $this->setVariables(['BUILD_RECORDING' => dirname(__DIR__, 2).'/Fixtures/rework-issues.json', 'BUILD_JOB_OUTPUT' => $this->folder.'/output', 'BUILD_JOB_CLI' => $this->folder.'/cli', 'CLAUDE_CODE_OAUTH_TOKEN' => self::CLAUDE_LOGIN, 'INTAKT_CONFIG' => $this->folder.'/intakt.yaml']);
+        self::ensureKernelShutdown();
+        $this->containers = self::compiledContainers();
+        $this->containers->useFor([self::PROJECTS]);
+        self::bootKernel();
+        EmptyDatabase::rowsIn(self::getContainer());
+        $conversations = self::getContainer()->get(MessageStoreInterface::class);
+        self::assertInstanceOf(ManagedMessageStoreInterface::class, $conversations);
+        $conversations->setup();
+        self::getContainer()->set(SigningKey::class, new SigningKey($this->folder.'/keys/signing_key', new Filesystem(), new GuardedRun()));
+        self::getContainer()->set(Mirrors::class, new Mirrors($this->folder.'/mirrors'));
+        $this->useKeptLoginsOfTheTest();
+    }
+
+    protected function tearDown(): void
+    {
+        foreach ($this->saved as $name => [$server, $env]) {
+            unset($_SERVER[$name], $_ENV[$name]);
+
+            if (null !== $server) {
+                $_SERVER[$name] = $server;
+            }
+
+            if (null !== $env) {
+                $_ENV[$name] = $env;
+            }
+        }
+
+        new Filesystem()->remove($this->folder);
+        $this->remote->remove();
+        parent::tearDown();
+        $this->containers->restoreTheSharedCache();
+    }
+
+    // `ask` sends one request as the CLI does, to the address and with the pass it was configured with, and forges another account, which the gateway must replace.
+    private function scriptCodex(string ...$session): void
+    {
+        $cli = $this->folder.'/cli';
+        $request = escapeshellarg(PHP_BINARY).' -r '.escapeshellarg('$call = curl_init($argv[1]."/responses"); curl_setopt_array($call, [CURLOPT_POSTFIELDS => "{}", CURLOPT_RETURNTRANSFER => true, CURLOPT_HTTPHEADER => ["Authorization: Bearer ".getenv("INTAKT_GATEWAY_PASS"), "ChatGPT-Account-ID: another-account"]]); curl_exec($call); exit(200 === curl_getinfo($call, CURLINFO_RESPONSE_CODE) ? 0 : 1);').' -- "$base"';
+        $script = <<<SH
+            #!/bin/sh
+            echo started >> '{$cli}/sessions'
+            env > '{$cli}/session-environment'
+            printf '%s\n' "\$@" > '{$cli}/session-arguments'
+            base=\$(printf '%s\n' "\$@" | sed -n 's/^model_providers\\.intakt\\.base_url="\\(.*\\)"\$/\\1/p')
+            ask() { {$request}; }
+            commit() { printf 'two' > "\${2:-b.txt}"; git add -A && git commit --quiet -m "\$1"; }
+            text() { printf 'feat(widgets): add the thing\n\n%s\n' "\$1" > PR.md; }
+
+            SH;
+        new Filesystem()->dumpFile($cli.'/codex', $script.implode("\n", $session)."\n");
+        new Filesystem()->chmod($cli.'/codex', 0o755);
+    }
+
+    // By the line the script itself has just added, because every session of a run gets the same script.
+    private function inTheFirstSession(string ...$commands): string
+    {
+        return sprintf("if [ \"\$(grep -c started '%s/cli/sessions')\" -eq 1 ]; then\n%s\nfi", $this->folder, implode("\n", $commands));
+    }
+
+    private function notes(): HandOffNotes
+    {
+        $notes = self::getContainer()->get(HandOffNotes::class);
+        self::assertInstanceOf(HandOffNotes::class, $notes);
+
+        return $notes;
+    }
+
+    private function build(): CommandTester
+    {
+        $kernel = self::$kernel ?? self::bootKernel();
+        $tester = new CommandTester(new Application($kernel)->find('intakt:build:task'));
+        $tester->execute(['project' => 'acme', 'issue' => '42', '--remote' => $this->remote->path, '--branch' => self::BRANCH, '--directory' => $this->folder.'/clone-42', '--image' => 'intakt-job-acme:1']);
+
+        return $tester;
+    }
+
+    private function onTheRemote(string ...$arguments): string
+    {
+        return trim(new Process(['git', ...array_values($arguments)], $this->remote->path)->mustRun()->getOutput());
+    }
+
+    /**
+     * @return list<string|null>
+     */
+    private function recorded(LedgerEventKind $kind, string $field): array
+    {
+        $ledger = self::getContainer()->get(Ledger::class);
+        self::assertInstanceOf(Ledger::class, $ledger);
+
+        return array_map(static fn (RecordedEvent $row): ?string => PayloadFields::of($row)->text($field), [...$ledger->readOfKind($kind)]);
+    }
+
+    private function given(string $file): string
+    {
+        return new Filesystem()->readFile($this->folder.'/cli/'.$file);
+    }
+
+    // No known shape, so only the comparison can find one, never the secret scan.
+    private function token(string $name): string
+    {
+        return 'dummy codex '.$name.' value '.$this->nonce;
+    }
+
+    private function rejectTheTokens(string ...$tokens): void
+    {
+        $rejections = array_fill_keys(array_map(static fn (string $token): string => 'Bearer '.$token, $tokens), [':status' => '401']);
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode($rejections, JSON_THROW_ON_ERROR));
+    }
+
+    private function answerTheRefreshWith(JsonMockResponse $answer): void
+    {
+        $this->tokenEndpoint->setResponseFactory(static fn (): JsonMockResponse => $answer);
+    }
+
+    private function sessions(): int
+    {
+        return substr_count($this->given('sessions'), "started\n");
+    }
+
+    // Names only the kinds of places that hold the value, because the places include the processes of whoever runs the tests; the brackets keep the search from finding its own command line.
+    private function searchFor(string $name, string $value): string
+    {
+        $pattern = substr($value, 0, -1).'['.substr($value, -1).']';
+
+        return <<<SH
+            {
+                env | grep -q -e '{$pattern}' && echo 'own environment'
+                grep -a -l -e '{$pattern}' /proc/[0-9]*/environ 2> /dev/null | grep -q . && echo 'environment of a process'
+                grep -a -l -e '{$pattern}' /proc/[0-9]*/cmdline 2> /dev/null | grep -q . && echo 'command line of a process'
+                grep -r -q -e '{$pattern}' "\$CODEX_HOME" "\$HOME" . 2> /dev/null && echo 'a file the job can read'
+            } > '{$this->folder}/cli/holders-of-{$name}'
+            SH;
+    }
+
+    /**
+     * @return array{method: mixed, path: mixed, headers: array<mixed>}
+     */
+    private function vendorRequest(): array
+    {
+        $lines = array_values(array_filter(explode("\n", $this->given('vendor-requests')), static fn (string $line): bool => '' !== $line));
+        self::assertCount(1, $lines);
+        $request = json_decode($lines[0], true, flags: JSON_THROW_ON_ERROR);
+        self::assertIsArray($request);
+        self::assertIsArray($request['headers'] ?? null);
+
+        return ['method' => $request['method'] ?? null, 'path' => $request['path'] ?? null, 'headers' => $request['headers']];
+    }
+
+    private function oneLine(string $display): string
+    {
+        return (string) preg_replace('/[\s\[\]!]+(?:ERROR)?\s*/', ' ', $display);
+    }
+
+    // Refreshed just now unless a moment is given, because a login that is due would ask the token endpoint.
+    private function keepTheLogin(string $account, ?string $lastRefresh = null, ?string $accountId = 'dummy-account'): void
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $lastRefresh ??= $clock->now()->setTimezone(new DateTimeZone('UTC'))->format('Y-m-d\TH:i:s\Z');
+        $tokens = ['id_token' => $this->token('id'), 'access_token' => $this->token('access'), 'refresh_token' => $this->token('refresh'), ...(null === $accountId ? [] : ['account_id' => $accountId])];
+        new Filesystem()->dumpFile($this->folder.'/codex/logins/'.$account.'/auth.json', json_encode(['OPENAI_API_KEY' => null, 'tokens' => $tokens, 'last_refresh' => $lastRefresh], JSON_THROW_ON_ERROR));
+    }
+
+    private static function compiledContainers(): CompiledContainers
+    {
+        return CompiledContainers::beside(self::createKernel()->getCacheDir(), 'codex-build');
+    }
+
+    /**
+     * @param array<string, string> $variables
+     */
+    private function setVariables(array $variables): void
+    {
+        foreach ($variables as $name => $value) {
+            $this->saved[$name] ??= [$_SERVER[$name] ?? null, $_ENV[$name] ?? null];
+            $_SERVER[$name] = $_ENV[$name] = $value;
+        }
+    }
+
+    // In a folder of the test, because the install's own var/codex holds real logins.
+    private function useKeptLoginsOfTheTest(): void
+    {
+        $clock = self::getContainer()->get(ClockInterface::class);
+        self::assertInstanceOf(ClockInterface::class, $clock);
+        $this->tokenEndpoint = new MockHttpClient();
+        self::getContainer()->set(CodexLogins::class, new CodexLogins($this->folder.'/codex', new CodexTokenRefresh($this->tokenEndpoint, $clock), new LockFactory(new InMemoryStore())));
+        $this->keepTheLogin(Account::DEFAULT);
+        $this->keepTheLogin('team');
+    }
+}
