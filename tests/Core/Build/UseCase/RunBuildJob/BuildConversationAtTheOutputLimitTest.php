@@ -51,6 +51,7 @@ use Intakt\Core\Review\Contract\Fence;
 use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Build\CliHosts;
 use Intakt\Tests\Core\Job\FakeDockerEngine;
 use Intakt\Tests\Core\Job\ShippedEgressProxyImage;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
@@ -183,6 +184,7 @@ final class BuildConversationAtTheOutputLimitTest extends TestCase
             new BuildJobObserver($fake->clock, new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule($fake->clock),
             new RejectedBuildLogin(new NoCooldowns(), new NullLogger()),
+            CliHosts::ALL,
         );
     }
 

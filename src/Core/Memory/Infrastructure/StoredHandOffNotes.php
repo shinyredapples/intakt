@@ -20,31 +20,21 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     ) {
     }
 
-    // Replaced once more after a conflict, because another run may write the task's row before the insert, and enough, because no run deletes a row; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
     #[Override]
     public function keep(HandOffNote $note): void
     {
-        if ($this->replaced($note) || $this->isHeldByALaterRun($note)) {
-            return;
-        }
-
-        try {
-            $this->connection->insert(
-                HandOffNoteRecord::TABLE,
-                ['project' => $note->project, 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
-                ['note' => Types::JSON],
-            );
-        } catch (UniqueConstraintViolationException) {
-            $this->replaced($note);
+        if ($this->replaced($note) || (!$this->isHeldByALaterRun($note) && $this->added($note))) {
+            $this->deleteTheRowUnderTheName($note);
         }
     }
 
+    // None beside a later row under the name, because the release before then wrote about the task during a rollback and this note is outdated.
     #[Override]
     public function of(string $project, int $task): ?HandOffNote
     {
         $row = $this->connection->fetchAssociative(
-            sprintf('SELECT note, conversation, run_number FROM %s WHERE project = ? AND task = ?', HandOffNoteRecord::TABLE),
-            [$project, $task],
+            sprintf('SELECT note, conversation, run_number FROM %1$s kept WHERE project = ? AND task = ? AND NOT EXISTS (SELECT 1 FROM %1$s named WHERE named.project = ? AND named.task = kept.task AND named.run_number > kept.run_number)', HandOffNoteRecord::TABLE),
+            [HandOffNoteRecord::projectKey($project), $task, $project],
         );
 
         return false === $row ? null : $this->noteIn($project, $task, $row);
@@ -61,9 +51,18 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     {
         return 0 < $this->connection->executeStatement(
             sprintf('UPDATE %s SET note = ?, conversation = ?, run_number = ? WHERE project = ? AND task = ? AND run_number <= ?', HandOffNoteRecord::TABLE),
-            [$note->text, $note->conversation->toRfc4122(), $note->runNumber, $note->project, $note->task, $note->runNumber],
+            [$this->storedForm($note), $note->conversation->toRfc4122(), $note->runNumber, HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
             [Types::JSON],
         );
+    }
+
+    // One value for both, because the text is true only for its head.
+    /**
+     * @return array{text: string, head: string|null}
+     */
+    private function storedForm(HandOffNote $note): array
+    {
+        return ['text' => $note->text, 'head' => $note->head];
     }
 
     // Asked of the row and not of(), because a dropped note is not read but its run still counts.
@@ -71,7 +70,32 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     {
         return false !== $this->connection->fetchOne(
             sprintf('SELECT run_number FROM %s WHERE project = ? AND task = ? AND run_number > ?', HandOffNoteRecord::TABLE),
-            [$note->project, $note->task, $note->runNumber],
+            [HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
+        );
+    }
+
+    // Replaced once more after a conflict, because another run may write the task's row before the insert, and enough, because no run deletes a row with a digest key; plain statements, because MySQL and MariaDB refuse ON CONFLICT.
+    private function added(HandOffNote $note): bool
+    {
+        try {
+            $this->connection->insert(
+                HandOffNoteRecord::TABLE,
+                ['project' => HandOffNoteRecord::projectKey($note->project), 'task' => $note->task, 'note' => $this->storedForm($note), 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
+                ['note' => Types::JSON],
+            );
+
+            return true;
+        } catch (UniqueConstraintViolationException) {
+            return $this->replaced($note);
+        }
+    }
+
+    // Deleted, because the release before would start a build from that older note after a rollback; a later row of this very name stays, because it is what hides this note in of(). REPLACE tells the spellings apart, because it matches letter case on all four databases and the column's comparison does not.
+    private function deleteTheRowUnderTheName(HandOffNote $note): void
+    {
+        $this->connection->executeStatement(
+            sprintf("DELETE FROM %s WHERE project = ? AND task = ? AND (run_number <= ? OR REPLACE(project, ?, '') <> '')", HandOffNoteRecord::TABLE),
+            [$note->project, $note->task, $note->runNumber, $note->project],
         );
     }
 
@@ -81,9 +105,13 @@ final readonly class StoredHandOffNotes implements HandOffNotes
      */
     private function noteIn(string $project, int $task, array $row): ?HandOffNote
     {
-        $text = is_string($row['note'] ?? null) ? json_decode($row['note']) : null;
+        $stored = is_string($row['note'] ?? null) ? json_decode($row['note'], true) : null;
+        // Also the text alone, because the release before stored no head.
+        $stored = is_string($stored) ? ['text' => $stored] : $stored;
+        $text = is_array($stored) ? $stored['text'] ?? null : null;
+        $head = is_array($stored) ? $stored['head'] ?? null : null;
         $conversation = $row['conversation'] ?? null;
 
-        return is_string($text) && '' !== $text && is_string($conversation) && UuidV7::isValid($conversation) && is_numeric($row['run_number']) ? new HandOffNote($project, $task, $text, new UuidV7($conversation), (int) $row['run_number']) : null;
+        return is_string($text) && '' !== $text && is_string($conversation) && UuidV7::isValid($conversation) && is_numeric($row['run_number']) ? new HandOffNote($project, $task, $text, new UuidV7($conversation), (int) $row['run_number'], is_string($head) ? $head : null) : null;
     }
 }

@@ -164,6 +164,7 @@ use Intakt\Plugin\Notifier\Contract\Notices;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Build\CliHosts;
 use Intakt\Tests\Core\Build\NeverLimitedBuilds;
 use Intakt\Tests\Core\Build\OneLogin;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
@@ -2162,7 +2163,7 @@ final class ReworkPullRequestCommandTest extends KernelTestCase
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::ClaudeCode, 'claude-sonnet-5-5'));
         $runner = new ScriptedJobRunner($this->folder.'/output', $this->folder.'/received');
-        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()), new RejectedBuildLogin(new NoCooldowns(), new NullLogger()));
+        $builds = new RunBuildJob($tiers, new DeveloperPrompt(new Fence(), new PromptCut(new Fence())), $runner, new PhpGate(), new GatesAtOnce(12, 1), 1500, new Filesystem(), self::SCRIPT, self::PRECHECK, $this->folder.'/prompts', new RecordedBuildStops(), new BuildLimits(1, 1, 1, 1, 3000), new IsolatedSessionLog(__DIR__.'/../../../../../vendor/autoload.php'), new BuildJobObserver(new MockClock(), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())), new BuildStopRule(new MockClock()), new RejectedBuildLogin(new NoCooldowns(), new NullLogger()), CliHosts::ALL);
         $checkout = self::createStub(BuildCheckout::class);
         $checkout->method('mirrorOf')->willReturn($this->folder);
         $checkout->method('makeClone')->willReturnCallback(function (string $project, string|BranchHead $branch): void {

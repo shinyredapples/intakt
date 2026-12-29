@@ -302,6 +302,13 @@ final class TeamRosterTest extends TestCase
         self::assertSame('Developer', $team->accounts[1]->roles[0]->inWords());
     }
 
+    public function testARoutedCodexDeveloperIsOneTheBuildRuntimeRuns(): void
+    {
+        $team = $this->teamOf(new GivenInstall()->accounts(Provider::Codex, 'default')->project('alpha', Provider::Codex));
+
+        self::assertSame('Developer', $team->accounts[0]->roles[0]->inWords());
+    }
+
     public function testEveryReviewerOfThePanelIsAReviewerRoleOfItsProvider(): void
     {
         $team = $this->teamOf(new GivenInstall()->accounts(Provider::OpenAi, 'default')->accounts(Provider::Anthropic, 'default')->project('alpha', Provider::ClaudeCode)->reviewer('alpha', 'correctness', Provider::OpenAi)->reviewer('alpha', 'style', Provider::Anthropic));

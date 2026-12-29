@@ -162,7 +162,9 @@ The counts and Working now still include every card, also those on a later page;
 
 Reviewers and AI calls are read only for the cards a column shows and the reviews in Working now. Reviewers are found by their review, but finding the AI calls still goes through every AI call record since the oldest of those cards started, as it does for reviewer records written before this version.
 
-The banners read only pull requests' watcher lines and main's boot lines, never a reviewer or AI call record. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff. Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads its banners and builds at one moment; the cards' costs and reviewers are read just after.
+The banners read only pull requests' watcher lines and main's boot lines, never a reviewer or AI call record, except [Reviews in containers wait](#job-containers), which asks Docker. The project filter's reviewed projects come from the review starts alone, never from a review's outcome or diff.
+
+Working now and the filter's projects with build work come from each task's kept latest state. The board places its cards and reads builds and project banners at one moment; the cards' costs and reviewers are read just after.
 
 Opening any card, also an older one, shows its whole review.
 
@@ -174,7 +176,7 @@ A page that **Show more** or **Show the newest 12** opened shows its column open
 
 A long title wraps to at most three lines and a long change number or project name on a card is cut short with "…"; pointing at the number or the project name shows it whole.
 
-With many projects (the board is checked with six), every card, Working now card and banner names its project in words, never by a color. The project filter is a list that holds any number of them, and only the columns scroll sideways, never the whole page.
+With many projects (the board is checked with six), every card, Working now card and project banner names its project in words, never by a color. The project filter is a list that holds any number of them, and only the columns scroll sideways, never the whole page.
 
 Backlog (once it holds a card and is shown) and Done start collapsed, each to a 108 pixel strip with its name and count side by side. Clicking the strip opens the column with its cards, and **Hide** in its heading collapses it again (each page load starts them collapsed).
 
@@ -212,7 +214,9 @@ Above the status line, the board shows one red banner for each pull request whos
 
 **See the failed pull requests** opens that section of `/reviews`, and **Open health** opens `/projects/health`, as does the same link on a `Main of <project> does not boot` banner.
 
-The project filter hides the banners of other projects. The board does not update them live: a banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with the pull request and project; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
+The project filter hides the banners of other projects; [Reviews in containers wait](#job-containers) belongs to no project, so it always shows.
+
+The board does not update banners live: a pull request's banner goes away on the next load of the board after the watcher reads the head again, starts its round or forgets the pull request. Below 761 pixels a banner is one line with its headline; tapping it shows the rest, also on a board without the live connection, and tapping it again closes it.
 
 **Waiting on you** (`/waiting`) lists every item only you can act on, oldest first. Today these are:
 
@@ -1971,7 +1975,9 @@ When a provider stops a reviewer's answer at the limit, Intakt runs that reviewe
 
 An account serves **Developer** when a project's build routing can pick its provider: for the default tier, for the strong tier that a sensitive path, a confirmed escalation or a setback routes to, and for each tier a `model:` label can name. A tier the project maps no model to adds no role, and the project's other tiers keep theirs.
 
-It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles. A Developer provider other than `claude_code` is marked `(the build runtime cannot run it)`, because the build runs on the Claude Code CLI alone. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
+It serves **Reviewer: <role>** for each reviewer of a project's panel (with every rule's reviewers counted) on its provider. Every account of a provider serves that provider's roles.
+
+A Developer provider other than `claude_code` or `codex` is marked `(the build runtime cannot run it)`, because a build runs on the CLI of one of these two. A project with no routing or panel adds no role. The account lines show no reset time and no ceiling; the dashboard's `/team` page shows the same accounts.
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
 
@@ -2536,7 +2542,11 @@ With `--change=<change>` (a branch, or a pull-request address such as `https://g
 
 After a P1 came back a third time, both commands fail with "the task is handed over to the Maintainer and no build starts". A review only started on a newer head does not lift it; a finished review without that P1 on a head first seen after the handed-over round, does ([A P1 that comes back on the next head](#a-p1-that-comes-back-on-the-next-head)).
 
-To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model. An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the Claude Code CLI, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count. A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
+To choose the model of a build and record it, run `php bin/console intakt:build:model <project> <task> <attempt> [--label=...] [--path=...] [--setback=...]` (the attempt starts at 1). It applies the same rules, prints the tier, the reason, the provider and the model the project maps that tier to, and writes one `model_chosen` event to the ledger (`php bin/console intakt:ledger:events` shows it). It calls no model.
+
+An empty project or task, a project or task that is not valid UTF-8 and an attempt below 1 fail with a message and record nothing. A build runs the CLI of `claude_code` or `codex`, so if the project maps the chosen tier to any other provider, the command fails and records nothing. If the ledger cannot record the event, the command fails and the choice does not count.
+
+A build never picks its own model: only the rules, your labels, the paths, the earlier round's setback and the change's escalation outcome decide.
 
 ### Showing the queue of tasks
 
@@ -2730,7 +2740,9 @@ The build downloads from Docker Hub and Debian's mirrors. When it fails, a build
 
 Reviews that run in a container wait instead. While the image is missing, no round with such a reviewer starts: `intakt:review`, the MCP tool and the dashboard's button say so and name the command, a watched pull request stays due, and such a queued reviewer is asked again after a minute. A round whose reviewers all run without a container starts as usual. A background worker builds the image meanwhile. Start a refused review again yourself.
 
-The board then shows **Reviews in containers wait** with the same command and a button that copies it. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed. The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command.
+While the image is missing and a configured reviewer can need it, the board shows **Reviews in containers wait** with the same command and a button that copies it, also before a review asked to start. Run it in a checkout of this release on the machine that runs Docker; the log says why Intakt's own build failed.
+
+The banner is gone at the next load once the image is there. When Docker does not answer, the banner gives that reason and no command ([what to do](../user/08-when-something-goes-wrong.md#the-board-says-reviews-in-containers-wait)).
 
 Every image is named `intakt-egress-proxy:<digest>`. Images of earlier releases, and one you built by hand before as `intakt-egress-proxy`, stay on the engine unused; remove them with `docker rmi`.
 
@@ -3024,7 +3036,7 @@ Intakt can also keep how much of its account's week each build used: the weekly 
 
 A build keeps no share, rather than a zero, when one of the two readings is missing or more than 30 minutes old, or when the week reset in between. The share counts everything the account did between the two readings, also work beside the build.
 
-The forecast and the typical build together give the pool's expiring room, which can lift [the in-flight limit](#the-in-flight-limit). For each enabled Claude Code account, the only kind builds run on, Intakt divides the forecast by the account's own typical build, then adds the results up: 65% of a week left at 10% a build is room for 6.5 builds.
+The forecast and the typical build together give the pool's expiring room, which can lift [the in-flight limit](#the-in-flight-limit). Codex accounts do not count yet, because a Codex build reports no usage. For each enabled Claude Code account, Intakt divides the forecast by the account's own typical build, then adds the results up: 65% of a week left at 10% a build is room for 6.5 builds.
 
 An account without a forecast, without a kept share, or whose typical build used nothing adds nothing. When no account adds anything, the room is unknown, not zero.
 
@@ -4049,13 +4061,17 @@ Right before the build job, after the mirror and the clone, Intakt checks the fo
 
 Nothing posts the question to the issue yet. A complete bug task's Developer prompt tells the Developer to write the failing regression test first, commit it on its own and only then fix the bug; a bug that no test can reproduce belongs in an issue without the `bug` label, which keeps the usual Evidence rules, because a labeled head with no new test fails the pre-push check.
 
-The build job signs in with your Claude subscription. It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's [proxy](#job-containers); the job itself gets no key or token, only a random pass for that proxy, which ends with the job.
+On a `claude_code` tier, the build job signs in with your Claude subscription (a `codex` tier follows below). It uses the login of one `claude_code` account (`CLAUDE_CODE_OAUTH_TOKEN`, or the account's own variable), with several the one [ranked first](#more-than-one-account-of-a-provider). That login stays in the job's [proxy](#job-containers); the job itself gets no key or token, only a random pass for that proxy, which ends with the job.
 
-So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the two kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way. No real login has been tried yet, so do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
+So the commands the model runs in the job cannot read the login. They can still use the account through the proxy while the job runs, for the kinds of request a session needs ([the login gateway](../architecture/job-containers.md#the-login-gateway)). `intakt:build:rework` and the build lane sign in the same way. No real login has been tried yet, so do [the owner's check](../architecture/job-containers.md#the-owners-check) first.
 
 With no such account, or with every one cooling down or at a ceiling, the build job step fails. For both of the latter it prints `Every account of provider "claude_code" is cooling down.`, or `Every key of provider "claude_code" was rejected.` while each one is paused for a rejected login; `intakt:team` shows why each account was left out and until when.
 
-The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` provider. The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
+The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` or `codex` provider.
+
+A `codex` tier signs in with one of your Codex logins in the same protected way and never switches to a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job. A Codex build shows no usage or progress yet, and a usage limit ends it without a hand-off.
+
+The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
 A valid question without the job's login parks the task instead: Intakt stores the question, its choices and its recommendation, records the build job step as `asked` and a `task_parked` event (both name the task by its number only, never the question), prints `build_job asked: the task is parked until its question is answered` (never the question itself), runs no later step and exits with 0.
 
@@ -4071,13 +4087,29 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 
 The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
 
+A later run of the issue is given them only when it starts at the commit the work stood at when the earlier run stopped. When the branch is gone or has moved since, the run starts without them, so the Developer is never told of commits that are not there.
+
+Intakt keeps the note until finished work of the issue is pushed. When a check or the push refuses the finished work, the branch stays where it was, and the next run is given the note again.
+
+The open findings in the note are always those of the run that reads it. A later rework is given the findings it has to fix, not those of the rework that stopped.
+
+The note and those words belong to one issue of one project. Projects whose names differ only in letter case, such as `App` and `app`, each keep their own, whichever database Intakt uses.
+
 With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
+
+In that case the note says that the commits were handed back, that their push is not confirmed, and that the branch shows what arrived. A push can reach the branch and still count as failed, for example when Intakt could not record it. The next run goes on from what the branch holds. When a push was tried and did not arrive, that run starts without the note.
 
 When Claude rejects the account's login during the build, the build usually fails with `the build made no commit on the task's branch`. Intakt then pauses that account for a minute, `intakt:team` shows it as `rejected`, and it is reported to you once, like any [rejected login](#cooldowns-pauses-and-outage-notices). A build started in that minute uses another account. Later builds can try the rejected one again, so renew its login.
 
+When a Codex login is rejected, Intakt first refreshes it and runs an unfinished build once more on the same account, because the login may only have expired. It pauses and reports the account only when the refresh is refused or the fresh login is rejected too.
+
+Before that second run, Intakt checks what the first one committed and pushes it signed to the branch, and the second run goes on from there. If the second run then fails, the commits stay and the failure says so: `the vendor rejected the login the build ran on and its commits are pushed, then the session with the refreshed login ended with: <reason>`.
+
+When the commits do not pass the check or cannot be pushed, no second run starts and the failure says why.
+
 After a rejected login Intakt tries no other account in that run, also when the account had just taken over from one at its limit.
 
-If the build then fails and the run had already pushed commits, the failure says so: `the build stopped at a usage limit of the account it ran on and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch`. The commits stay on the branch, and the next run goes on from them.
+If the build then fails and the run had already pushed commits at a usage limit, the failure says so: `the build stopped at a usage limit of the account it ran on and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: the build made no commit on the task's branch`. The commits stay on the branch, and the next run goes on from them.
 
 A build can send Claude several requests at once, and the answers can arrive out of order. A reached limit or a rejected login counts until Claude answers a request that the build sent after it. A late answer to an earlier request does not clear it.
 

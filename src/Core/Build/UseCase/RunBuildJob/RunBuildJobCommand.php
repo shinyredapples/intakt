@@ -21,7 +21,7 @@ use Symfony\Component\Console\Style\SymfonyStyle;
 use Symfony\Component\Filesystem\Exception\IOException;
 use Symfony\Component\Filesystem\Filesystem;
 
-#[AsCommand(name: 'intakt:build:run', description: 'Run a first build of a task in a build job with the Claude Code CLI, write the bundle it hands back and print its pull request text')]
+#[AsCommand(name: 'intakt:build:run', description: 'Run a first build of a task in a build job with the CLI of the tier\'s provider, write the bundle it hands back and print its pull request text')]
 final readonly class RunBuildJobCommand
 {
     // The end of the log, because that is where a failed session says why.

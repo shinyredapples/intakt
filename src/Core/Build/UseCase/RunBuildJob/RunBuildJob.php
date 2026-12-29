@@ -4,11 +4,12 @@ declare(strict_types=1);
 
 namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
-use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Ai\Contract\Provider;
+use Intakt\Core\Ai\Contract\ResolvedModel;
 use Intakt\Core\Ai\Contract\Tier;
 use Intakt\Core\Ai\Contract\TierResolutionFailure;
 use Intakt\Core\Ai\Contract\TierResolver;
+use Intakt\Core\Build\Contract\BuildProviders;
 use Intakt\Core\Build\Contract\BuildServices;
 use Intakt\Core\Build\Domain\BuildLimits;
 use Intakt\Core\Build\Domain\BuildQuestion;
@@ -91,9 +92,6 @@ final readonly class RunBuildJob
     // Appended to the outcome's log and not to build.log, because that file counts toward the same limits.
     private const string CONVERSATION_LEFT_OUT = "no conversation is handed back: it did not fit the limits on the job's output\n";
 
-    // Allowlisted with the gate's registries, because the CLI talks to this host only and the builder installs the project's dependencies.
-    private const string VENDOR_HOST = 'api.anthropic.com';
-
     private const int MEMORY_BYTES = 4 * 1024 ** 3;
 
     private const float CPUS = 2.0;
@@ -128,6 +126,9 @@ final readonly class RunBuildJob
         private BuildJobObserver $observer,
         private BuildStopRule $stopRule,
         private RejectedBuildLogin $rejectedLogin,
+        /** @var array<string, string> */
+        #[Autowire(param: BuildServices::CLI_HOSTS)]
+        private array $cliHosts,
     ) {
         // Checked as given, because the compiled container would turn a YAML true into a one-second limit before a typed parameter saw it.
         if (!is_int($toolTimeLimitSeconds)) {
@@ -144,7 +145,8 @@ final readonly class RunBuildJob
      * @throws BuildCloneIsNoFolder
      * @throws IOException
      * @throws TierResolutionFailure
-     * @throws DeveloperNotOnClaudeCode
+     * @throws UnsupportedBuildProvider
+     * @throws BuildLoginNotProtected
      * @throws JobRefused
      * @throws BuildJobEndFailed
      */
@@ -154,23 +156,24 @@ final readonly class RunBuildJob
         return $this->ran($job)->of($job);
     }
 
-    // For a caller that picks a login, because a tier on another provider starts no job.
+    // For a caller that picks a login, because the login must be of the tier's provider and a tier no CLI runs starts no job.
     /**
      * @throws TierResolutionFailure
-     * @throws DeveloperNotOnClaudeCode
+     * @throws UnsupportedBuildProvider
      */
-    public function refuseAnotherProvider(string $project, Tier $tier): void
+    #[NoDiscard]
+    public function providerFor(string $project, Tier $tier): Provider
     {
-        $this->modelFor($project, $tier);
+        return $this->modelFor($project, $tier)->provider;
     }
 
     private function ran(BuildJob $job): BuildJobOutcome
     {
-        $model = $this->modelFor($job->project, $job->tier);
-        $login = $job->login instanceof AccountLogin ? new EgressLogin(self::VENDOR_HOST, $job->login->token()) : null;
+        $cli = BuildCli::signedIn($this->modelFor($job->project, $job->tier), $job->login, $this->cliHosts);
+        $login = $cli->login;
         $clone = new JobInput($this->folder($job->clone), self::CLONE);
         // The command and the builder's check are taken before the prompt file exists, so a script that cannot be read leaves no prompt behind.
-        $command = $this->commandOf($job, $model, $login);
+        $command = $this->commandOf($job, $cli);
         $precheck = $this->precheckInput();
         $prompt = $this->emptyPromptFile();
 
@@ -188,7 +191,7 @@ final readonly class RunBuildJob
                 $command,
                 [$clone, new JobInput($prompt, self::PROMPT), $precheck],
                 new JobLimits(self::MEMORY_BYTES, self::CPUS, self::SECONDS),
-                $this->egressFor($login),
+                $this->egressFor($cli),
                 heldLogin: $heldLogin,
                 optionalOutput: self::CONVERSATION,
             );
@@ -227,17 +230,17 @@ final readonly class RunBuildJob
 
     /**
      * @throws TierResolutionFailure
-     * @throws DeveloperNotOnClaudeCode
+     * @throws UnsupportedBuildProvider
      */
-    private function modelFor(string $project, Tier $tier): string
+    private function modelFor(string $project, Tier $tier): ResolvedModel
     {
         $resolved = $this->tiers->resolve($project, $tier);
 
-        if (Provider::ClaudeCode !== $resolved->provider) {
-            throw new DeveloperNotOnClaudeCode($project, $tier, $resolved->provider);
+        if (!in_array($resolved->provider, BuildProviders::ALL, true)) {
+            throw new UnsupportedBuildProvider($project, $tier, $resolved->provider);
         }
 
-        return $resolved->model;
+        return $resolved;
     }
 
     private function folder(string $path): string
@@ -251,10 +254,9 @@ final readonly class RunBuildJob
         return $absolute;
     }
 
-    // The gateway and its pass on the command line, which every command of the job may read, because they are worth nothing outside this one job.
-    private function commandOf(BuildJob $job, string $model, ?EgressLogin $login): JobCommand
+    private function commandOf(BuildJob $job, BuildCli $cli): JobCommand
     {
-        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds, ...($login instanceof EgressLogin ? [EgressLogin::GATEWAY, $login->pass] : []));
+        return new JobCommand('/bin/sh', '-c', $this->filesystem->readFile($this->buildScript), 'intakt-build', self::CLONE, self::PROMPT, $job->branch, $cli->model, (string) self::MAX_TURNS, (string) self::ALLOWANCE_SECONDS, (string) $this->gatesAtOnce->loweringTheDefaultOfAJobWith(self::CPUS, self::MEMORY_BYTES), (string) $this->toolTimeLimitSeconds, ...$cli->arguments());
     }
 
     // Checked before the mount, because an engine may make a missing host path an empty folder, and the builder would then miss its check without being told.
@@ -277,11 +279,12 @@ final readonly class RunBuildJob
         return $this->filesystem->tempnam($this->promptFolder, 'prompt-', '.md');
     }
 
-    private function egressFor(?EgressLogin $login): JobEgress
+    // The vendor's host allowlisted with the gate's registries, because the builder also installs the project's dependencies.
+    private function egressFor(BuildCli $cli): JobEgress
     {
-        $egress = JobEgress::to(new EgressHosts(self::VENDOR_HOST, ...$this->gate->registryHosts()));
+        $egress = JobEgress::to(new EgressHosts($cli->host, ...$this->gate->registryHosts()));
 
-        return $login instanceof EgressLogin ? $egress->signedInWith($login) : $egress;
+        return $cli->login instanceof EgressLogin ? $egress->signedInWith($cli->login) : $egress;
     }
 
     private function outcomeOfRunning(BuildJob $job, JobSpec $spec, string $clone): BuildJobOutcome

@@ -15,6 +15,7 @@ use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Budget\Contract\WeeklyBuildShares;
 use Intakt\Core\Budget\Contract\WeeklyUseMeter;
 use Intakt\Core\Budget\Contract\WeeklyUseStart;
+use Intakt\Core\Build\UseCase\RunBuildJob\BuildErrorLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJob;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
@@ -65,7 +66,7 @@ final readonly class WeeklyShareOfBuild
             return $step();
         } catch (Exception|OptimisticLockException|EntityManagerClosed $failure) {
             $this->reopenEntityManager();
-            $this->logger->error('The weekly share of a build on {account} was not recorded.', ['account' => $account->key(), 'exception' => $failure]);
+            new BuildErrorLog($this->logger)->report('The weekly share of a build on {account} was not recorded.', ['account' => $account->key()], $failure);
 
             return null;
         }

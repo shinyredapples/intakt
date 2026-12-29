@@ -31,7 +31,6 @@ use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildVerdict;
 use Intakt\Core\Build\UseCase\RunBuildJob\BundleTrees;
 use Intakt\Core\Build\UseCase\RunBuildJob\ChangedFiles;
-use Intakt\Core\Build\UseCase\RunBuildJob\DeveloperNotOnClaudeCode;
 use Intakt\Core\Build\UseCase\RunBuildJob\IsolatedSessionLog;
 use Intakt\Core\Build\UseCase\RunBuildJob\RecordedBuildStops;
 use Intakt\Core\Build\UseCase\RunBuildJob\RejectedBuildLogin;
@@ -40,6 +39,7 @@ use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobCommand;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJobInput;
 use Intakt\Core\Build\UseCase\RunBuildJob\StrippedBlobs;
 use Intakt\Core\Build\UseCase\RunBuildJob\TierNotKnown;
+use Intakt\Core\Build\UseCase\RunBuildJob\UnsupportedBuildProvider;
 use Intakt\Core\Git\Contract\GitStream;
 use Intakt\Core\Git\Contract\HardenedGit;
 use Intakt\Core\Job\Contract\JobCause;
@@ -58,6 +58,7 @@ use Intakt\Core\Review\Contract\PromptCut;
 use Intakt\Core\Review\Contract\UntrustedSource;
 use Intakt\Plugin\PhpGate\Infrastructure\PhpGate;
 use Intakt\Tests\Core\Ai\Infrastructure\NoCooldowns;
+use Intakt\Tests\Core\Build\CliHosts;
 use Intakt\Tests\Core\HandBack\BuildHistory;
 use Intakt\Tests\Core\Job\OutputFiles;
 use Intakt\Tests\Support\ConsoleDisplay;
@@ -93,7 +94,7 @@ use Symfony\Component\Filesystem\Filesystem;
 #[UsesClass(BuildJob::class)]
 #[UsesClass(BuildJobOutcome::class)]
 #[UsesClass(BuildVerdict::class)]
-#[UsesClass(DeveloperNotOnClaudeCode::class)]
+#[UsesClass(UnsupportedBuildProvider::class)]
 #[UsesClass(BuildBrief::class)]
 #[UsesClass(DeveloperPrompt::class)]
 #[UsesClass(BuildQuestion::class)]
@@ -308,7 +309,7 @@ final class RunBuildJobCommandTest extends TestCase
         self::assertStringContainsString('Project "demo" maps no model to the "standard" tier.', $this->flat($tester));
     }
 
-    public function testATierOnAnotherProviderIsPrintedAndFails(): void
+    public function testACodexTierWithoutAProtectedLoginIsPrintedAndFails(): void
     {
         $tiers = self::createStub(TierResolver::class);
         $tiers->method('resolve')->willReturn(new ResolvedModel(Provider::Codex, 'gpt'));
@@ -316,7 +317,7 @@ final class RunBuildJobCommandTest extends TestCase
         $tester = $this->executed(OutputFiles::of([]), [], $tiers);
 
         self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('needs provider "claude_code"', $this->flat($tester));
+        self::assertStringContainsString('No build job runs on "codex", because the login cannot be kept out of the job', $this->flat($tester));
     }
 
     public function testATaskFileThatCannotBeReadIsPrintedAndFails(): void
@@ -402,6 +403,7 @@ final class RunBuildJobCommandTest extends TestCase
             new BuildJobObserver(new MockClock('2026-11-28 10:00:00 UTC'), new BundleTrees(new HardenedGit(), new Filesystem(), new ChangedFiles(), new StrippedBlobs(), new GitStream())),
             new BuildStopRule(new MockClock('2026-11-28 10:00:00 UTC')),
             new RejectedBuildLogin(new NoCooldowns(), new NullLogger()),
+            CliHosts::ALL,
         ), new Filesystem()));
         $tester = new CommandTester($application->find('intakt:build:run'));
         $tester->execute([

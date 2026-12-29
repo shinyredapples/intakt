@@ -45,6 +45,14 @@ final class RejectedBuildLoginTest extends TestCase
         new RejectedBuildLogin($cooldowns, new NullLogger())->takeOutAfter($this->jobWithTheLogin(rejected: false), $this->login());
     }
 
+    public function testACodexAccountStaysInBecauseItsTokenMayOnlyHaveExpired(): void
+    {
+        $cooldowns = $this->createMock(AccountCooldowns::class);
+        $cooldowns->expects(self::never())->method('coolDownRejected');
+
+        new RejectedBuildLogin($cooldowns, new NullLogger())->takeOutAfter($this->jobWithTheLogin(rejected: true), new AccountLogin(new Account(Provider::Codex, 'team'), 'PLANT-login'));
+    }
+
     public function testAJobWithoutALoginTakesNoAccountOut(): void
     {
         $cooldowns = $this->createMock(AccountCooldowns::class);

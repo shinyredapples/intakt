@@ -11,11 +11,6 @@ parameters:
 			rawMessage: '''api.anthropic.com'' names a provider host: name it in a provider descriptor of the catalog, not in code.'
 			identifier: intakt.providerLiteral
 			count: 1
-			path: ../src/Core/Build/UseCase/RunBuildJob/RunBuildJob.php
-		-
-			rawMessage: '''api.anthropic.com'' names a provider host: name it in a provider descriptor of the catalog, not in code.'
-			identifier: intakt.providerLiteral
-			count: 1
 			path: ../src/Core/Review/Infrastructure/ReviewJob.php
 		-
 			rawMessage: '''chatgpt.com'' names a provider host: name it in a provider descriptor of the catalog, not in code.'

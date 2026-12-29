@@ -6,6 +6,7 @@ namespace Intakt\Core\Ai\Infrastructure;
 
 use DateTimeImmutable;
 use DateTimeZone;
+use Intakt\Core\Ai\Contract\CodexSignIn;
 use JsonException;
 use stdClass;
 
@@ -58,6 +59,23 @@ final readonly class CodexLogin
     public function refreshToken(): string
     {
         return $this->tokens['refresh_token'];
+    }
+
+    // Null without the account the CLI names beside its access token, because a gateway could then not say which account a request is for; an API key the file may hold beside the tokens is a secret of it too.
+    public function signIn(): ?CodexSignIn
+    {
+        $contents = json_decode($this->json, true, flags: JSON_THROW_ON_ERROR);
+        assert(is_array($contents) && is_array($contents['tokens']));
+        $account = $contents['tokens']['account_id'] ?? null;
+
+        if (!is_string($account) || '' === $account) {
+            return null;
+        }
+
+        $key = $contents['OPENAI_API_KEY'] ?? null;
+        $others = [$this->tokens['refresh_token'], $this->tokens['id_token'], ...(is_string($key) && '' !== $key ? [$key] : [])];
+
+        return new CodexSignIn($account, $this->tokens['access_token'], ...$others);
     }
 
     /**

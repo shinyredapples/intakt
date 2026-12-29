@@ -18,6 +18,7 @@ use Intakt\Core\Build\UseCase\BuildTask\NextBuildAccount;
 use Intakt\Core\Build\UseCase\BuildTask\PushStep;
 use Intakt\Core\Build\UseCase\BuildTask\StoppedWork;
 use Intakt\Core\Build\UseCase\BuildTask\WeeklyShareOfBuild;
+use Intakt\Core\Build\UseCase\RunBuildJob\CloneHead;
 use Intakt\Core\Build\UseCase\RunBuildJob\RunBuildJob;
 use Intakt\Core\Git\Contract\BranchPush;
 use Intakt\Core\Git\Contract\BuildCheckout;
@@ -55,6 +56,6 @@ trait NeverLimitedBuilds
         $redactor = self::createStub(Redactor::class);
         $redactor->method('redact')->willReturnArgument(0);
 
-        return new ContinuedBuildJob($builds, $work, new KeptHandOffs(self::createStub(HandOffNotes::class), new InMemoryMessageStore(), $redactor, new InMemoryLedger(), new NullLogger()), $accounts, $shares, $this->buildClock ?? new MockClock());
+        return new ContinuedBuildJob($builds, $work, new KeptHandOffs(self::createStub(HandOffNotes::class), new InMemoryMessageStore(), $redactor, new InMemoryLedger(), new NullLogger()), $accounts, $shares, $this->buildClock ?? new MockClock(), new CloneHead(new HardenedGit()));
     }
 }

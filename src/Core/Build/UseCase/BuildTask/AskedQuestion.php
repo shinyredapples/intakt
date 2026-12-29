@@ -25,9 +25,13 @@ final readonly class AskedQuestion
     // Before the parking, because a parked question is stored and shown; refused, not redacted, because the builder can ask again without the value.
     public static function checkedForTheLogin(BuildQuestion $question, BuildJobOutcome $job): BuildJobOutcome|EndedStep
     {
-        $holdsLogin = $job->login instanceof AccountLogin && $question->holds($job->login->token());
+        foreach ($job->login instanceof AccountLogin ? $job->login->secrets() : [] as $secret) {
+            if ($question->holds($secret)) {
+                return EndedStep::ofBuildJob(self::HOLDS_LOGIN, $job);
+            }
+        }
 
-        return $holdsLogin ? EndedStep::ofBuildJob(self::HOLDS_LOGIN, $job) : $job;
+        return $job;
     }
 
     public static function in(BuildJobOutcome|BuildQuestion|EndedStep|AcceptedHandBack|PrePushResult|PushedBranch|string|null $result): ?self

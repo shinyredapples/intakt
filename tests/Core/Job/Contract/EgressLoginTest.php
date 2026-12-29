@@ -42,6 +42,15 @@ final class EgressLoginTest extends TestCase
         self::assertSame($kept, new EgressLogin('api.vendor.example', $given)->token());
     }
 
+    #[TestWith([''], 'empty')]
+    #[TestWith(["account\nX-Other: 1"], 'two lines')]
+    public function testAChatGptAccountNoHeaderCanHoldIsRefused(string $account): void
+    {
+        $this->expectExceptionObject(JobRefused::forLogin());
+
+        new EgressLogin('api.vendor.example', 'dummy login', $account);
+    }
+
     public function testEachJobGetsAPassOfItsOwnAndADumpShowsNoLogin(): void
     {
         $login = new EgressLogin('api.vendor.example', 'PLANT-login');
