@@ -857,19 +857,29 @@ final class ReviewJobTest extends TestCase
     }
 
     // The original failure is no cause of the thrown one, because a log prints every cause with its message and its trace.
-    public function testAnEngineFailureLeavesNeitherTheOriginalNorTheLoginInItsCauseOrTrace(): void
+    public function testAnEngineFailureLeavesNeitherTheOriginalNorTheLoginNorTheGatewaysPassInItsCauseOrTrace(): void
     {
+        $runner = self::createStub(JobRunner::class);
+        $runner->method('run')->willReturnCallback(function (JobSpec $spec): never {
+            $this->ran = $spec;
+
+            throw DockerEngineFailed::refused('containers/create', 400, 'bad value PLANT-login-token');
+        });
         $arguments = ini_set('zend.exception_ignore_args', '0');
         try {
-            $failure = $this->engineFailureOf(DockerEngineFailed::refused('containers/create', 400, 'bad value PLANT-login-token'), $this->requestWithLogin());
+            $failure = $this->engineFailureFrom($runner, $this->requestWithLogin());
         } finally {
             ini_set('zend.exception_ignore_args', (string) $arguments);
         }
 
         self::assertNull($failure->getPrevious());
         $frames = array_filter($failure->getTrace(), static fn (array $frame): bool => str_starts_with($frame['class'] ?? '', 'Intakt\\Core\\'));
-        self::assertNotSame([], $frames);
-        self::assertStringNotContainsString('PLANT-', print_r($frames, true));
+        self::assertSame(['withKeySafeReason', 'loggedWithoutTheLogin', 'ranJob', 'run'], array_column($frames, 'function'));
+        $pass = (string) $this->ran?->egress->login?->pass;
+        self::assertNotSame('', $pass);
+        $shown = print_r($frames, true);
+        self::assertStringNotContainsString('PLANT-', $shown);
+        self::assertStringNotContainsString($pass, $shown);
     }
 
     public function testAnEngineFailureStaysTheOneThrownWhenItsReasonCannotBeLogged(): void
