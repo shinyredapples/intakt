@@ -255,7 +255,9 @@ Right before each `SIGTERM` and `SIGKILL` to an outsider, `DeployProcessScan::si
 **An id that is reused.** Once the session is empty, Linux can give its id to a new process, which can start a session or lead a group with that id. While any process is in the session, a zombie included, it cannot. Each round therefore first checks its scan (`DeploySessionStop::isStillTheDeploys()`) and goes on only in one of two cases:
 
 - A process that an earlier trusted scan of this cleanup read in the session is still there, with the same start time.
-- Nothing is seen with the id: no process of the session, no process of another session that has the id as its pid or its group, none whose status is unknown, and no pid that may have forked before its read (the last two rules of the confirming scan below, compared with the scan before).
+- Nothing is seen with the id: no process of the session, no process of another session that has the id as its pid or its group, none whose status is unknown, and no pid that may have forked before its read.
+
+In the second case a pid may have forked if it was gone at its read or its line showed session -1, also when the scan before read it in another session: a process of a new session can have taken that pid between the two rounds. So may a leader of another session that the scan before did not read as the same process.
 
 Otherwise the round sends no signal, neither to the group nor to an outsider, and the next one scans again. The first scan has nothing to compare with, so it is trusted.
 
@@ -277,9 +279,9 @@ That `SIGKILL` does not reach an outsider, so the same can happen again during t
 
 - It is a zombie of the session, in the group or outside it, that the earlier scan did not read as the same zombie.
 - It was gone at its read, or its line showed session -1 (Linux shows that while the parent reaps it), and the earlier scan did not read it in another session.
-- It leads a session of its own that the earlier scan did not see, because it may have left the deploy's session with `setsid()` after it forked.
+- It leads a session of its own and the earlier scan did not read it as the same process, because it may have left the deploy's session with `setsid()` after it forked.
 
-On a host with many short-lived processes this can only end in a false `not_cleaned_up`. The comparison goes by pid, so one limit remains: a pid that Linux gives to another process within the same round, which needs the pid counter to wrap around in that time.
+On a host with many short-lived processes this can only end in a false `not_cleaned_up`. A pid that was gone at its read has only its number to compare, so one limit remains: a pid that Linux gives to another process within the same round, which needs the pid counter to wrap around in that time.
 
 The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with `ESRCH` because the group has no process at all. Any other failure, such as `EPERM` for a member the deploy's user may not signal, leaves the scan after it untrusted.
 

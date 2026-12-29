@@ -190,8 +190,13 @@ if ('fake-members' === $mode) {
         'session-id-taken-and-its-leader-gone' => ['/4242' => $outsider(4242), '/.on-4242-9/4243' => $statLine(4243, 'S', $groupOutside, (int) getmypid(), 1, 301)],
         'session-id-taken-and-its-process-vanished' => ['/4242' => $outsider(4242), '/.on-4242-9/4244' => null, '/.on-4242-9/.on-4244-0/4243' => $statLine(4243, 'S', $groupOutside, (int) getmypid(), 1, 301)],
         'a-new-leader-elsewhere' => ['/4242' => $outsider(4242), '/.on-4242-9/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 300)],
+        // The same two, but the pid was one of another session in the round before, because a pid freed between two rounds can go to a process of the new session.
+        'session-id-taken-and-its-process-vanished-with-a-known-pid' => ['/4242' => $outsider(4242), '/4244' => $statLine(4244, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-4242-9/4244' => null, '/.on-4242-9/.on-4244-0/4243' => $statLine(4243, 'S', $groupOutside, (int) getmypid(), 1, 301)],
+        'a-new-leader-elsewhere-with-a-known-pid' => ['/4242' => $outsider(4242), '/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4242-9/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 300)],
         // The group's only member ends with SIGTERM, and a job of another session gets the group's id, because a shell makes each job's first process lead a group.
         'group-id-taken' => ['/4242' => $format(4242, 'S'), '/.on-group-15/4242' => $statLine(4242, 'S', (int) getmypid(), $anotherSession, 1, 300)],
+        // The member's pid goes to an unrelated process, and 4244, before in another session, to one of the new session that is read while it is reaped, because only its pid then links the two rounds.
+        'group-id-taken-and-its-process-reaped-with-a-known-pid' => ['/4242' => $format(4242, 'S'), '/4244' => $statLine(4244, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-group-15/4242' => $statLine(4242, 'S', $anotherSession, $anotherSession, 1, 300), '/.on-group-15/4244' => $statLine(4244, 'X', -1, -1, 0, 300)],
         default => null,
     };
 

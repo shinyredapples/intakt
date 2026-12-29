@@ -72,18 +72,23 @@ final readonly class DeploySessionScan
         );
     }
 
+    // The earlier scan is of the round before, so a vanished pid counts also when that scan read it in another session, because a process of a new session can have taken it since.
     public function showsTheIdUnused(self $earlier): bool
     {
-        return $this->showsNothing() && [] === $this->processes && !$this->showsTheIdInAnotherSession() && !$this->mayHideAProcess($earlier);
+        return $this->showsNothing()
+            && [] === $this->processes
+            && [] === $this->vanished
+            && !$this->showsTheIdInAnotherSession()
+            && !$this->hasANewSessionLeaderSince($earlier);
     }
 
-    // The earlier scan must also have read each zombie as the same one, because a zombie forks no more.
+    // A process this scan listed can fork and then end before its read, so its child is in no listing. The earlier scan is of the same round, so a pid it read in another session is taken for the same process, which cannot fork into this one, and a zombie it read as the same one forks no more.
     public function confirms(self $earlier): bool
     {
-        return $this->showsNothing() && !$this->mayHideAProcess($earlier) && array_all(
-            $this->zombies,
-            static fn (DeployProcessStatus $zombie, int $pid): bool => array_key_exists($pid, $earlier->zombies) && $zombie->isTheSameProcessAs($earlier->zombies[$pid]),
-        );
+        return $this->showsNothing()
+            && [] === array_diff_key($this->vanished, $earlier->inOtherSessions)
+            && !$this->hasANewSessionLeaderSince($earlier)
+            && $this->areAllIn($earlier->zombies, $this->zombies);
     }
 
     public function showsNothing(): bool
@@ -98,8 +103,8 @@ final readonly class DeploySessionScan
             || array_any($this->inOtherSessions, fn (DeployProcessStatus $process): bool => $process->group === $this->session);
     }
 
-    // A process this scan listed can fork and then end, or leave with setsid() and so lead a session of its own, before its read, so its child is in no listing. One the earlier scan read in another session cannot, because it cannot fork into this one.
-    private function mayHideAProcess(self $earlier): bool
+    // A process can fork and then leave with setsid() before its read, and so lead a session of its own, so its child is in no listing. Only one the earlier scan read as the same leader surely did not, because a pid alone can have gone to another process since.
+    private function hasANewSessionLeaderSince(self $earlier): bool
     {
         $leaders = array_filter(
             $this->inOtherSessions,
@@ -107,6 +112,18 @@ final readonly class DeploySessionScan
             ARRAY_FILTER_USE_BOTH,
         );
 
-        return [] !== array_diff_key($this->vanished + $leaders, $earlier->inOtherSessions);
+        return !$this->areAllIn($earlier->inOtherSessions, $leaders);
+    }
+
+    /**
+     * @param array<int, DeployProcessStatus> $earlier
+     * @param array<int, DeployProcessStatus> $processes
+     */
+    private function areAllIn(array $earlier, array $processes): bool
+    {
+        return array_all(
+            $processes,
+            static fn (DeployProcessStatus $process, int $pid): bool => array_key_exists($pid, $earlier) && $process->isTheSameProcessAs($earlier[$pid]),
+        );
     }
 }
