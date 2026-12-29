@@ -2788,6 +2788,29 @@ final class BuildScriptTest extends TestCase
         self::assertStringContainsString('no usage is handed back', $this->outputFile('build.log'));
     }
 
+    public function testCodexRunsTheModelWithTheGatewayAsItsProviderAndThePromptOnItsInput(): void
+    {
+        $this->givenTheCodexCli('printf "%s\n" "$@" > "$RECORD/arguments"; cat > "$RECORD/input"');
+        $this->gateway = ['http://egress-proxy:3129', 'the-pass', 'codex'];
+
+        $run = $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(0, $run->getExitCode(), $this->outputFile('build.log'));
+        self::assertSame([
+            'exec', '--json', '--ephemeral', '--ignore-user-config', '--dangerously-bypass-approvals-and-sandbox',
+            '--model', 'gpt-6.3-astra',
+            '--config', 'model_provider="intakt"',
+            '--config', 'model_providers.intakt.name="intakt"',
+            '--config', 'model_providers.intakt.base_url="http://egress-proxy:3129/backend-api/codex"',
+            '--config', 'model_providers.intakt.env_key="INTAKT_GATEWAY_PASS"',
+            '--config', 'model_providers.intakt.wire_api="responses"',
+            '--config', 'web_search="disabled"',
+            '--config', 'analytics.enabled=false',
+            '-',
+        ], file($this->history->folder.'/arguments', FILE_IGNORE_NEW_LINES));
+        self::assertSame("Build the task.\n", (string) file_get_contents($this->history->folder.'/input'));
+    }
+
     #[TestWith([false], 'a folder')]
     #[TestWith([true], 'a link to a folder')]
     public function testCodexNeverStartsInAHomeThatHeldALoginBeforeTheSession(bool $linked): void
