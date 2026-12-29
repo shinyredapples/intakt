@@ -2680,7 +2680,9 @@ For a change to protected paths, or a dependency change the policy sends to you,
 
 Each early question gets its own `owner_asked` event, with the change it asks about and without a round. A head that shows both kinds of change gets two.
 
-An answer Intakt has read carries to later heads that keep that change as it is. A head that changes it is asked about again. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
+An answer Intakt has read carries to later heads that keep that change as it is. A head that changes it is asked about again.
+
+When you sent an earlier head back and a rework keeps the change, you are asked once more, when the rework has green CI, approving reviews and no conflict with main. An answer written on an older head after a new push is not read yet. A dependency bot's pull request is never asked early.
 
 A send-back counts over an approval you gave before it. When the branch moves back to a head you approved earlier, and that head shows the same change, it waits for you again. A newer approval that carries to that change ends the wait, except on the head you sent back: approve that one itself.
 
@@ -3765,9 +3767,23 @@ composer_policy:
 
 ## Deciding a dependency change
 
-`php bin/console intakt:dependencies:decide <project> <head>` compares the head's `composer.json` and `composer.lock` with the ones where the head left main (its merge base, not main's newest commit, so packages main added since are not counted as removed), read from the project's mirror (run `intakt:mirror:update` first). Routine are: a new package from a trusted vendor, of one of the listed types, locked in `composer.lock`, with no binaries, no Composer plugin, no autoload files or classmap, no include path, no target directory, no lock entry key beyond the ones Intakt knows, and autoloading only its vendor's own namespace from its own folders, whose source and download are that vendor's own GitHub repository at the commit its release tag names upstream, with no other download mirror; a constraint update, and an updated package at its release tag from the same repository whose lock entry changes nothing but its release data (version, download, time, requirements, description and the like, and its branch alias); a trusted package moved unchanged between `require` and `require-dev`; and a `@beta` or `@RC` flag for a package the same change adds. Everything else needs you: another vendor's package (transitive ones too), a removed package, a commit that is not the upstream tag, a change to Composer's own settings (`scripts`, `config`, `repositories`, `autoload`, minimum stability and the like), and a change that cannot be read (a lock or manifest file that is not valid, a commit the mirror lacks, a shallow mirror, a git call that fails or times out). Looking up a tag reaches GitHub; when it cannot, the change needs you.
+`php bin/console intakt:dependencies:decide <project> <head>` compares the head's `composer.json` and `composer.lock` with the ones where the head left main (its merge base, not main's newest commit, so packages main added since are not counted as removed), read from the project's mirror (run `intakt:mirror:update` first).
 
-The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0. Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way. Holding the change for your approval is not built yet.
+Routine is a new package from a trusted vendor, of one of the listed types, locked in `composer.lock`, with no binaries, no Composer plugin, no autoload files or classmap, no include path, no target directory, no lock entry key beyond the ones Intakt knows, and autoloading only its vendor's own namespace from its own folders.
+
+Its source and download must be that vendor's own GitHub repository at the commit its release tag names upstream, with no other download mirror.
+
+Routine are also a constraint update; an updated package at its release tag from the same repository whose lock entry changes nothing but its release data (version, download, time, requirements, description and the like, and its branch alias); a trusted package moved unchanged between `require` and `require-dev`; and a `@beta` or `@RC` flag for a package the same change adds.
+
+Everything else needs you: another vendor's package (transitive ones too), a removed package, a commit that is not the upstream tag, a change to Composer's own settings (`scripts`, `config`, `repositories`, `autoload`, minimum stability and the like), and a change that cannot be read (a lock or manifest file that is not valid, a commit the mirror lacks, a shallow mirror, a git call that fails or times out).
+
+Looking up a tag reaches GitHub, one short try each; when one fails, the command says the change needs you, while the watcher asks you nothing and reads the head again on its next pass.
+
+The command prints `new package <name>` for each new package, `owner <package or setting>: <reason>` for each reason, then `decision: routine` or `decision: needs the owner`, and exits with 0.
+
+Names and reasons come from the change's files, so control characters in them are printed escaped (a newline as `\n`, the 8-bit control U+009B as `\u{9b}`). A head that is not a full commit id of the mirror's own format (40 characters for SHA-1, 64 for SHA-256), and a project name that is not a folder name, are refused with exit 1, their control characters escaped the same way.
+
+On a pull request handed to Intakt such a change is asked about on the first head that shows it, and it does not land without your approval.
 
 ## Intakt's GitHub App
 
@@ -4470,6 +4486,7 @@ These heads are refused, and nothing is pushed:
 - `branch_unavailable`: the pull request comes from another repository.
 - `not_opened_by_intakt`: a person, the maintainer's App or another bot, such as Dependabot, opened the pull request. Merge it on GitHub yourself; Intakt will merge such pull requests later.
 - `pull_request_draft`: the pull request is a draft, which is how you park one. Mark it ready for review and hand it over again.
+- `dependency_change`: the head changes dependencies in a way you decide, or Intakt has not read that change yet, and you have not approved this head. An approval of an earlier head is not enough here yet. Approve the commit the pull request shows, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over.
 - `owner_sent_back`: your newest recorded [decision on that head](#reviewing-a-branch) is a send-back, or you sent back the head Intakt merged main into to make it. To land it after all, approve the commit the pull request shows now, wait for the watcher pass that records it (`owner_approved_head`), and hand that commit over. After Intakt pushed its merge, that commit is the merge; an approval of the commit before it is not recorded.
 - `review_changed`: the head was reviewed again on the same commit after it was ready to land, and the newest review no longer says `merge`, or says `hand_over` ([the round budget](#reviewing-a-branch)). Read that review. To land the head all the same, hand it over with `intakt:lanes:land`: your hand-over after the review counts. When Intakt can no longer find that review's result, it refuses the head too, also after your hand-over; have the commit reviewed again first.
 - `protected_paths`: the head, or its merge with main, changes a [protected path](#listing-the-protected-paths-a-head-touches), or Intakt could not read what it changes. Merge it yourself, also when you approved it; landing your approved heads comes later.

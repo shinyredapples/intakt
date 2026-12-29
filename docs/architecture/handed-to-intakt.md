@@ -100,7 +100,9 @@ A `deferred`, `outvoted`, `questioned` or `answered` head is looked at again eve
 
 A handed-over head without protected paths needs the owner when a dependency bot opened its pull request (`ChangeAuthorship::isCreatedByDependencyBot()`, on GitHub the account `dependabot[bot]`; its request says so and its line's `cause` is `dependency_bot`; handing such pull requests to Intakt is not built yet, T97), or when its dependency change waits for the owner or could not be read (cause `dependency_change`).
 
-`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head that needs no owner ask nothing. A head covered by questions about its decisions gets no request.
+`OwnerAsks::askFor(round, verdict)` returns an `OwnerAsk` only for a verdict with status `success` (Intakt approves) of a handed-over change that needs the owner: it asks `Git/Contract/ProtectedHeads::of(project, head)` ([Protected paths](protected-paths.md)), and an unreadable answer counts as protected. A `changes` or `error` verdict, a change not handed over, and a head that needs no owner ask nothing.
+
+A head covered by questions about its decisions gets no request, unless the owner sent back an earlier head that showed the same decision after the question was asked. That answer covers no later head, so the rework gets the one request at the end (`WatchedHeads::isSentBackSinceTheQuestion()`).
 
 The `OwnerAsk` holds the `ProtectedChanges`, the cause, the step and a new `PublishedVerdict` for the same head and token. Its status is `HeadStatus::Pending`, never `success`, and its review comment is unchanged. The ask is in `PublishedVerdict::$ownerAsks`, a `CommentBodies` of parts in posting order, empty unless the step is `asking`.
 
@@ -110,7 +112,11 @@ An `asking`, `asked` or `questioned` head's description is `Intakt approves this
 
 It reads instead, for a bot's head `A dependency bot opened this pull request, so it merges only once the owner has approved this head.`, and for a dependency change it could not read `Intakt could not read whether this head's dependency change is routine, so it merges only once the owner has approved this head.`
 
-A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings.
+A question about one decision (`OwnerAskText::question()`) lists its protected paths or the policy's findings, and so does the request at the end about a dependency change Intakt could read (`dependencyRequest()`).
+
+`DecisionReadings` reads a head once. It leaves unread a head whose newest main the mirror lacks, a head with a tag lookup that failed, and landing's own merge of main during its turn. A later pass reads the first two, and the third once the turn ended without landing it.
+
+A send-back of a head Intakt never read stops every older approval from carrying, because nobody knows what that head showed. An approval carries only from the head the question named and from heads first read after the question.
 
 Then follow `Intakt could not read which paths this head changes, so it counts as protected.` for an unreadable answer (git's reason is not posted, as it may name folders of the host) and `Protected paths:` with `- <code>path</code>` for every path.
 
@@ -127,6 +133,8 @@ The marker names the head, not the round or the text. So a later round, or a ret
 Earlier releases wrote the round into the marker instead (`<round> part <n>`, later `<round> <digest> part <n>`). A comment of this App with such a marker counts as that part when its first line is the request's heading for this head (`OwnerAskMarker::marks()`). So a request an earlier release posted but could not record is only recorded after an upgrade, not posted again. Tests: `OwnerAskMarkerTest`, `FinalAskTest`.
 
 The secret scan covers the parts too, as GitHub shows them: each part with its tags stripped and its entities decoded (`html_entity_decode(strip_tags(...))`), because the escaped file name inside `<code>` would hide a key from gitleaks's rules. A hit is `ReviewTextHoldsSecret`: that publication posts no comment, and the handler publishes only the `error` status (`VerdictForTheLoop::unpublishable()`).
+
+A question about a decision is posted before the review comment. So a protected file name that holds a secret ends the publication there: the pull request shows the `error` and neither the question nor the review comment. The rest of this section is about a head without such a question.
 
 The parts exist only once the head is `asking`, so a head that was `deferred` or `outvoted` first already shows its review comment and its `pending` status. Both stay on the pull request, and the `error` follows. The name itself is never posted.
 

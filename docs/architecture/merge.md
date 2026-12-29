@@ -143,6 +143,8 @@ Queued, running or no CI, or a read that fails, clears `job_started_at` and rais
 
 A head whose newest owner decision is a send-back is `owner_sent_back` (#6098), also with green CI and no protected path. `LandingReadiness` asks `UseCase\Land\SentBackWork` at every read of the pull request: in `mergeOf()`, in `landingOf()` right before main moves, and in `shownOfTheMerge()` for a recorded merge. It reads `Watcher\Contract\WatchedHeads::ownerDecisionOn()`, and nothing is kept between two looks.
 
+A handed-over head that shows a dependency change the owner decides, or whose dependency change was never read, is `dependency_change` until the owner approved that head itself. `LandingReadiness` asks `UseCase\Land\DependencyDecisionOpen` at the same reads, always about the approved head and not about landing's merge of it. An approval carried from an earlier head does not count here yet, because a withdrawal on that head is not read (#6207).
+
 Intakt's own merge of main holds the same work, so a send-back of the approved head counts for its merge too. `SentBackWork` finds the heads under a merge in the `landing_merge_prepared` lines. So the send-back still counts when the turn is over and the merge is [handed over as a head of its own](#a-published-merge-that-does-not-land), and for a merge of that merge. A merge anyone else made is a new head.
 
 The check comes before the one for an edit, because the owner's comment also moves the pull request's update time. It reads the ledger and no forge, so a send-back counts from the watcher pass that records it. Until then, a comment that moved the update time past the head's `ready_at` is refused as `pull_request_edited`.
