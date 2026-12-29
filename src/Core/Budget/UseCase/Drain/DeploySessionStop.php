@@ -29,6 +29,14 @@ final class DeploySessionStop
     // A group SIGKILL that found no process shows the group empty for good, because a process can join only a group that still has a member.
     private bool $groupIsEmpty = false;
 
+    // Every process read in the deploy's session by pid, because the session's id alone does not name it: once the session is empty, Linux can give the id to a new one.
+    /**
+     * @var array<int, DeployProcessStatus>
+     */
+    private array $known = [];
+
+    private DeploySessionScan $last;
+
     /**
      * @param Closure(int, int): int $signal
      */
@@ -38,11 +46,13 @@ final class DeploySessionStop
         private readonly Closure $signal,
         private readonly ClockInterface $clock,
     ) {
+        $this->last = new DeploySessionScan($group);
     }
 
     public function begin(): void
     {
         $scan = $this->scan->of($this->group);
+        $this->remember($scan);
 
         if ($scan->groupMayBeAlive) {
             ($this->signal)(-$this->group, self::SIGTERM);
@@ -55,9 +65,16 @@ final class DeploySessionStop
     public function isGoneAfterADeliveredKill(DateTimeImmutable $started): bool
     {
         $scan = $this->scan->of($this->group);
+        if (!$this->isStillTheDeploys($scan)) {
+            $this->last = $scan;
+
+            return false;
+        }
+
+        $this->remember($scan);
         $this->stopTheOutsiders($scan);
 
-        if ($scan->groupMayBeAlive && $this->clock->now() < $this->afterTheGrace($started)) {
+        if ($scan->groupMayBeAlive &&$this->clock->now() < $this->afterTheGrace($started)) {
             return false;
         }
 
@@ -66,9 +83,16 @@ final class DeploySessionStop
         }
 
         $confirming = $this->scan->of($this->group);
+        $this->remember($confirming);
         $this->stopTheOutsiders($confirming);
 
         return $confirming->confirms($scan);
+    }
+
+    private function remember(DeploySessionScan $scan): void
+    {
+        $this->last = $scan;
+        $this->known = $scan->processes + $this->known;
     }
 
     // SIGKILL repeats on every round after the grace, because a process may still be running its SIGTERM handler or the earlier SIGKILL may not have reached it yet; a pid found with another start time or session gets a grace of its own, because it is a new process. The grace starts only with a SIGTERM kill(2) delivered, because a process whose status read failed or whose SIGTERM was refused would otherwise get SIGKILL first, and the clock is read right after that SIGTERM, because a slow scan, status read or signal before it would otherwise shorten its grace.
@@ -100,6 +124,12 @@ final class DeploySessionStop
     private function afterTheGrace(DateTimeImmutable $found): DateTimeImmutable
     {
         return $found->modify('+'.self::SECONDS_BEFORE_SIGKILL.' seconds');
+    }
+
+    // The session can end between two rounds and its id go to a new one, so a round signals only if a process read earlier in the session is still there, because it keeps the id from being reused, or if nothing is seen with the id. Otherwise the round sends no signal and is not trusted, also when the processes are the deploy's after all, because the scan cannot tell them apart.
+    private function isStillTheDeploys(DeploySessionScan $scan): bool
+    {
+        return $scan->hasOneOf($this->known) || $scan->showsTheIdUnused($this->last);
     }
 
     // The listing and the status reads are not atomic: a member can fork after the listing and exit before its read, so its child is in no scan. Only a scan after a delivered group SIGKILL can be trusted, because a killed member forks no more.

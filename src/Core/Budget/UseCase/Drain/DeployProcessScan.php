@@ -37,8 +37,15 @@ final readonly class DeployProcessScan
             $status = $this->statusOf($pid);
             if ($status instanceof DeployProcessStatus && $status->session !== $session && !$status->isBeingReaped()) {
                 $leadsAnotherSession[$pid] = $status->session === $pid;
+                if ($pid === $session || $status->group === $session) {
+                    $scan = $scan->withItsIdInAnotherSession();
+                }
 
                 continue;
+            }
+
+            if ($status?->session === $session) {
+                $scan = $scan->withAProcess($pid, $status);
             }
 
             $scan = $this->withTheFindingOf($pid, $status, $scan);
