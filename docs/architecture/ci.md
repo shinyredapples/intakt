@@ -240,7 +240,7 @@ Both publishing scripts push through `push_with_retry` of `.github/ci/push-with-
 
   PostgreSQL's job once reached the 20-minute limit with every test passed (run 52588483585: 5,156 tests in 19:20, against 12:48 on MySQL and 9:54 on MariaDB). The time was in the tests, not in the server's settings.
 
-  One test ran a queue worker whose time limit the pinned test clock hid, so on PostgreSQL alone it waited a minute for a notification, three times; and 43 test classes dropped and created every table before each test. The worker now stops when the queue is empty, and those classes start from `EmptyDatabase::rowsIn()` (see [Persistence](persistence.md)).
+  One test ran a queue worker whose time limit the pinned test clock hid, so on PostgreSQL alone it waited a minute for a notification, three times; and 44 test classes dropped and created every table before each test. The worker now stops when the queue is empty, and those classes start from `EmptyDatabase::rowsIn()` (see [Persistence](persistence.md)).
 
   The `persistence` job on GitHub's `ubuntu-24.04` is the one required status: it passes as a no-op when `changes` answers that the change does not touch persistence, and otherwise fails unless the engine jobs' result is `success` (a failed, cancelled or skipped engine fails it); covered by `tests/Gates/CiMainJobTest.php`.
 - **Database images:** the `persistence-engine` job's service takes its image from `.github/ci/databases.Dockerfile` (never built), one `FROM <image> AS <engine>` line per engine, the stage name being the engine's name in the matrix; each job's service, always named `database`, takes its engine's image. The `changes` job reads them with Bash builtins and fails unless each engine has exactly one.
