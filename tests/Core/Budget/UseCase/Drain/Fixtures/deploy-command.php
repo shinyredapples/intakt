@@ -149,7 +149,7 @@ if ('fake-members' === $mode) {
     $anotherSession = (int) getmypid() + 2;
     // In another group and the leader's session, because that is what a process that left the group with setpgid() shows.
     $outsider = static fn (int $pid, string $state = 'S', int $threads = 1): string => $statLine($pid, $state, $groupOutside, (int) getmypid(), $threads, 100);
-    // No line stands for a process that is listed and gone at its read: an entry without a folder.
+    // An entry without a folder stands for a process that is listed and gone at its read, because a real one cannot be timed to end there.
     $write = static function (string $folder, ?string $line): void {
         if (null === $line) {
             mkdir(dirname($folder), 0777, true);
@@ -173,16 +173,17 @@ if ('fake-members' === $mode) {
         default => null,
     };
 
-    // Pid 4241 forked a child after the first scan's listing and that child forked 4243 after the confirming scan's, and each ended or left the session before its read: a signal-zero kill of that scan brings the child, because the listing is over by then.
+    // Each parent forks after a scan's listing and ends or leaves the session before its read: 4240 in the scan the cleanup begins with, 4241 in the first round's, and its child, which brings 4243, in the confirming one. A signal-zero kill of that scan brings the child, because the listing is over by then.
+    $begin = $outsider(4240, 'Z');
     $chain = match ($arguments[3]) {
-        'chain-vanished' => ['/4241' => null, '/.on-4241-0/4242' => null, '/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
-        'chain-zombie' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4242' => $outsider(4242, 'Z'), '/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
-        'chain-zombie-in-the-group' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4242' => $format(4242, 'Z'), '/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
-        // The read of these two sends no signal, so the check of the zombie 4241 in the confirming scan brings the child.
-        'chain-being-reaped' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4242' => $statLine(4242, 'X', -1, -1, 0, 100), '/.on-4241-0/.on-4241-0/4243' => $outsider(4243), '/.on-4243-15/4242' => null],
+        'chain-vanished' => ['/4240' => $begin, '/.on-4240-0/4241' => null, '/.on-4240-0/.on-4241-0/4242' => null, '/.on-4240-0/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
+        'chain-zombie' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4242' => $outsider(4242, 'Z'), '/.on-4240-0/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
+        'chain-zombie-in-the-group' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4242' => $format(4242, 'Z'), '/.on-4240-0/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
+        // The check of the zombie 4241 brings the child in the confirming scan, because the read of 4242 sends no signal.
+        'chain-being-reaped' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4242' => $statLine(4242, 'X', -1, -1, 0, 100), '/.on-4240-0/.on-4241-0/.on-4241-0/4243' => $outsider(4243), '/.on-4243-15/4242' => null],
         // One past the highest pid Linux gives, because the leader of its own session would lead the deploy's if this command ran under that pid.
-        'chain-left-with-setsid' => ['/4241' => $outsider(4241, 'Z'), '/.on-4241-0/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4241-0/.on-4241-0/4243' => $outsider(4243)],
-        // No chain: a process the first scan read in another session is gone at the confirming scan's read.
+        'chain-left-with-setsid' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4240-0/.on-4241-0/.on-4241-0/4243' => $outsider(4243)],
+        // No chain, because a process the earlier scans read in another session is only gone at the confirming scan's read.
         'another-session-vanished' => ['/4242' => $statLine(4242, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-group-9/4242' => null],
         default => null,
     };

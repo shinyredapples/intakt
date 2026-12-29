@@ -28,23 +28,23 @@ final readonly class DeployProcessScan
         $entries = @scandir($this->processTable);
 
         if (false === $entries) {
-            return new DeploySessionScan(groupMayBeAlive: true);
+            return new DeploySessionScan($session, groupMayBeAlive: true);
         }
 
-        $scan = new DeploySessionScan();
-        $ofOtherSessions = [];
+        $scan = new DeploySessionScan($session);
+        $leadsAnotherSession = [];
         foreach (array_map(intval(...), array_filter($entries, ctype_digit(...))) as $pid) {
             $status = $this->statusOf($pid);
             if ($status instanceof DeployProcessStatus && $status->session !== $session && !$status->isBeingReaped()) {
-                $ofOtherSessions[$pid] = $status->session === $pid;
+                $leadsAnotherSession[$pid] = $status->session === $pid;
 
                 continue;
             }
 
-            $scan = $this->withTheFindingOf($pid, $status, $session, $scan);
+            $scan = $this->withTheFindingOf($pid, $status, $scan);
         }
 
-        return $scan->withTheOtherSessions($ofOtherSessions);
+        return $scan->withTheOtherSessions($leadsAnotherSession);
     }
 
     // The status is read again right before the signal, so a pid another process took since the scan gets none, and only a signal kill(2) delivered counts as sent; the window between this read and kill(2) stays open, because PHP has no pidfd (docs/architecture/lanes.md).
@@ -70,7 +70,15 @@ final readonly class DeployProcessScan
         return self::ESRCH === $error;
     }
 
-    private function withTheFindingOf(int $pid, ?DeployProcessStatus $status, int $session, DeploySessionScan $scan): DeploySessionScan
+    private function statusOf(int $pid): ?DeployProcessStatus
+    {
+        $path = $this->processTable.'/'.$pid.'/stat';
+        $stat = is_file($path) ? @file_get_contents($path) : false;
+
+        return false === $stat ? null : DeployProcessStatus::ofStatLine($stat);
+    }
+
+    private function withTheFindingOf(int $pid, ?DeployProcessStatus $status, DeploySessionScan $scan): DeploySessionScan
     {
         if (true === $status?->isBeingReaped()) {
             return $scan->withAVanished($pid);
@@ -81,19 +89,11 @@ final readonly class DeployProcessScan
         }
 
         // Without a start time a process outside the group cannot be told apart from a later one with its pid, so it is never signaled and keeps the scan going.
-        if (null === $status?->start || $status->group === $session) {
+        if (null === $status?->start || $status->group === $scan->session) {
             return $scan->withAMemberOrAnUnknown();
         }
 
         return $scan->withAnOutsider($pid, $status);
-    }
-
-    private function statusOf(int $pid): ?DeployProcessStatus
-    {
-        $path = $this->processTable.'/'.$pid.'/stat';
-        $stat = is_file($path) ? @file_get_contents($path) : false;
-
-        return false === $stat ? null : DeployProcessStatus::ofStatLine($stat);
     }
 
     private function mayBeAlive(int $pid, ?DeployProcessStatus $status): bool

@@ -231,11 +231,11 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         yield 'in a session of its own' => ['chain-left-with-setsid'];
     }
 
-    // In both scans of the first round a process forks a child after the listing and is no live process of the session at its read, so a cleanup that trusts the confirming scan ends succeeded at once, without a signal to the last child.
+    // In the scan the cleanup begins with and in both of the first round a process forks a child after the listing and is no live process of the session at its read, so a cleanup that trusts the confirming scan ends succeeded at once, without a signal to the last child.
     #[DataProvider('endsOfAProcessThatForkedAfterTheConfirmingListing')]
     public function testAChildForkedDuringTheConfirmingScanIsFoundByTheNextRoundAndKilled(string $chain): void
     {
-        $deploy = $this->fakeTable($chain, '--cleanup-synthetic=4241,4242,4243');
+        $deploy = $this->fakeTable($chain, '--cleanup-synthetic=4240,4241,4242,4243');
 
         self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
         self::assertSame('4243:15 4243:9', $this->signalsTo($deploy));
