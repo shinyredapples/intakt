@@ -57,7 +57,8 @@ final class DrainInput
 
         $command = array_slice($words, $separator + 1);
 
-        if ([] === $command) {
+        // An empty name can start nothing, and the deploy would learn that only after it had replaced an owner's drain and waited for idle.
+        if ('' === ($command[0] ?? '')) {
             throw DrainInputRefused::withoutACommand();
         }
 
