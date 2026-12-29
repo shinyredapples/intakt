@@ -240,7 +240,9 @@ Overwriting the environment counts as clearing it: some programs write their pro
 
 A descendant that leaves the group with `setpgid()`, or the session with `setsid()` while it keeps the marker, is stopped by the cleanup below. A leader ended by a signal is a failed deploy, and its group and marker are still kept.
 
-**Group cleanup** (issue #5335, part B of #5232; the session in issue #5385 and marked processes in issue #5386, parts 2 and 3 of #5336). Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every trusted round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms, for at most 10 seconds on a monotonic clock. The deploy command itself still has no time limit; only the cleanup is bounded.
+**Group cleanup** (issue #5335, part B of #5232; the session in issue #5385 and marked processes in issue #5386, parts 2 and 3 of #5336).
+
+Before `run()` returns, `DeployGroupCleanup::clean()` signals the group (`SIGTERM` once, then `SIGKILL` on every trusted round from 1 second on, or at once when a scan finds no live member) and scans the process table (`/proc/<pid>/stat`) every 50 ms, for at most 10 seconds on a monotonic clock. The deploy command itself still has no time limit; only the cleanup is bounded.
 
 `DeployProcessScan` reads each entry's group, session (field 6) and start time (field 22) through `DeployProcessTable`; the group's id is also the session's id.
 
