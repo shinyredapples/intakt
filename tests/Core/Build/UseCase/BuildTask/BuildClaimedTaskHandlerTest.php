@@ -102,6 +102,7 @@ use Intakt\Tests\Core\Build\OneLogin;
 use Intakt\Tests\Core\Build\ParkedTaskTable;
 use Intakt\Tests\Core\Build\ReadBackLedger;
 use Intakt\Tests\Core\Build\ScriptedJobRunner;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Override;
@@ -820,7 +821,7 @@ final class BuildClaimedTaskHandlerTest extends TestCase
             return $standing ?? new DateTimeImmutable('2026-11-10T10:00:00Z');
         });
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($stepsRead ?? $ledger), new ClaimRunLock($this->locks), $this->ended, $this->files);
+        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, $this->images, $this->folder.'/builds', $this->locks, $this->log, $claims, new FinishedClaims($this->finishedClaims, new MockClock()), new NewestBuildStep($stepsRead ?? $ledger), new ClaimRunLock($this->locks), $this->ended, new DeployAdmission(), $this->files);
     }
 
     private function claimedAt(): DateTimeImmutable

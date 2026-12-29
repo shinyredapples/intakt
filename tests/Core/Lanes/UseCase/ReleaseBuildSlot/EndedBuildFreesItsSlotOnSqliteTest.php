@@ -54,6 +54,7 @@ use Intakt\Tests\Core\Build\UseCase\BuildTask\ScriptedBuildTask;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\HeadsInFlightChecks;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\NoHolds;
 use Intakt\Tests\Core\Lanes\UseCase\FillBuildSlot\QueuedBuilds;
+use Intakt\Tests\Core\Watcher\Infrastructure\DeployAdmission;
 use Intakt\Tests\Plugin\GitHubWorkSource\Issues;
 use Intakt\Tests\Plugin\SymfonyAiVendor\InMemoryLedger;
 use Intakt\Tests\Support\KernelTestCase;
@@ -244,7 +245,7 @@ final class EndedBuildFreesItsSlotOnSqliteTest extends KernelTestCase
         $repositories->method('nameOf')->willReturn('acme/alpha');
         $ledger = new InMemoryLedger();
 
-        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), new SlotHeldClaims($this->slots(), $this->workSource()), new FinishedClaims($this->connection(), $this->clock), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->queue));
+        return new BuildClaimedTaskHandler($this->buildTask($ledger), $repositories, ['alpha' => 'intakt-job/alpha:review'], $this->folder.'/builds', $this->locks, new NullLogger(), new SlotHeldClaims($this->slots(), $this->workSource()), new FinishedClaims($this->connection(), $this->clock), new NewestBuildStep($ledger), new ClaimRunLock($this->locks), new QueuedSlotRelease($this->queue), new DeployAdmission());
     }
 
     private function comesBackLater(BuildClaimedTask $build): bool
