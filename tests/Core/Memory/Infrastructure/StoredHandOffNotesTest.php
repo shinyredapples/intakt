@@ -13,6 +13,7 @@ use Intakt\Tests\Application\EmptyDatabase;
 use Intakt\Tests\Support\KernelTestCase;
 use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\Group;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\Attributes\UsesClass;
 use Symfony\Component\Uid\UuidV7;
 
@@ -70,6 +71,31 @@ final class StoredHandOffNotesTest extends KernelTestCase
         $this->notes->keep($this->noteOf('App', 1));
 
         self::assertSame('The note of App.', $this->notes->of('App', 42)?->text);
+    }
+
+    public function testALaterNoteReplacesTheHeadTogetherWithTheText(): void
+    {
+        $this->notes->keep(new HandOffNote('app', 42, 'First.', new UuidV7(), 1, str_repeat('a', 40)));
+        $second = new HandOffNote('app', 42, 'Second.', new UuidV7(), 1, str_repeat('b', 64));
+
+        $this->notes->keep($second);
+
+        self::assertEquals($second, $this->notes->of('app', 42));
+    }
+
+    #[TestWith(['"Before."', 'Before.'], 'the text alone, as the release before stored it')]
+    #[TestWith(['{"text":"No head."}', 'No head.'], 'no head')]
+    #[TestWith(['{"text":"A number.","head":7}', 'A number.'], 'a head that is no text')]
+    #[TestWith(['{"head":"aaaa"}', null], 'no text')]
+    #[TestWith(['{"text":["a list"],"head":"aaaa"}', null], 'a text that is no text')]
+    #[TestWith(['7', null], 'a number')]
+    public function testARowWithoutAReadableHeadGivesANoteWithoutOneAndARowWithoutATextNone(string $stored, ?string $text): void
+    {
+        $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => HandOffNoteRecord::projectKey('app'), 'task' => 42, 'note' => $stored, 'conversation' => new UuidV7()->toRfc4122(), 'run_number' => 1]);
+
+        $note = $this->notes->of('app', 42);
+
+        self::assertSame([$text, null], [$note?->text, $note?->head]);
     }
 
     protected function setUp(): void

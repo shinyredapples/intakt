@@ -27,6 +27,8 @@ final readonly class BuildRun
         public ?Rework $rework = null,
         // Only in a rework run, from its accepted decision, because a question it parks belongs to the head it was told to fix.
         public ?PullRequestHead $pullRequestHead = null,
+        // Only in the build job step, from the clone it starts in, because a hand-off note is true only for a run that starts at the note's head; null when the clone could not be read.
+        public ?string $startHead = null,
     ) {
     }
 
@@ -39,6 +41,11 @@ final readonly class BuildRun
     public static function reworking(BuildTaskRequest $request, Rework $rework): self
     {
         return new self($request->project, $request->issue, Uuid::v4()->toRfc4122(), $rework, $request->pullRequest);
+    }
+
+    public function startingAt(?string $head): self
+    {
+        return clone($this, ['startHead' => $head]);
     }
 
     // Length-prefixed, so no project name can make the key of another project's task.

@@ -22,7 +22,7 @@ final readonly class HandOffNoteRecord
         #[ORM\Id]
         #[ORM\Column]
         public int $task,
-        // JSON, because a finding in the note may hold a NUL character, which PostgreSQL's text cannot store and a JSON escape can.
+        // JSON, because a finding in the note may hold a NUL character, which PostgreSQL's text cannot store and a JSON escape can; the head in it beside the text and not in a column, because the release before would replace the text alone after a rollback and leave the older head.
         #[ORM\Column(type: Types::JSON)]
         public string $note,
         #[ORM\Column(length: 36)]

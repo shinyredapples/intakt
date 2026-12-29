@@ -25,6 +25,14 @@ Project memory keeps short notes about a project's files and the findings a judg
 
   Two runs of a task can overlap, so `run_number` holds how many runs of the task started before the note's, counted from the ledger. A run neither replaces nor drops the note of a run that started later. A dropped note leaves an empty row with the dropping run's number, so an older run that stops afterwards cannot bring its own note back. When another run writes the task's row first, the write tries its update once more.
 
+  **A note belongs to one head (#6230).** `HandOffNote::$head` is the commit the task stood at when the session stopped. A later run gets the note, and its conversation is loaded, only when the run's clone starts at exactly that commit. So a run whose branch is gone or has moved is told nothing outdated. A note that does not match stays stored until a run replaces or drops it.
+
+  The head is stored with the text, in the JSON of the `note` column (`{"text": ..., "head": ...}`), so one write always replaces both. It is the first of these that exists:
+
+  1. the signed head of a push that is [not confirmed](build-task.md#a-build-at-its-accounts-limit);
+  2. the head the run last pushed;
+  3. the head the run started at, because the run then pushed nothing.
+
   **One note per spelling of a project name (#6195):** `App` and `app` are two projects, but MySQL and MariaDB compare the `project` column without case by default. So `StoredHandOffNotes` keeps `name-sha256/` and the SHA-256 of the name in lowercase hex in that column (`HandOffNoteRecord::projectKey()`), and each project reads, replaces and drops only its own note on all four databases.
 
   Migration `Version20261228110000` copies each stored note to a row with that key and leaves the row under the name, so the release before still reads it after a rollback. When a row under the name has a higher run number than the note, the release before wrote about the task meanwhile, so the note is not read.
@@ -36,13 +44,18 @@ Project memory keeps short notes about a project's files and the findings a judg
   - A note two spellings shared before the upgrade goes to the spelling its row was written under.
   - After a rollback, the release before starts without the notes this release wrote.
   - Migrating down discards the notes this release wrote.
+  - A note without a head goes to no later run: one stored before heads were, or by a run that pushed nothing and whose clone could not be read.
   - When two spellings both have the same issue number and a rollback happened in between, one of them can start a build without its note or with an outdated one.
 
-  `Build\UseCase\BuildTask\KeptHandOffs` is the only writer. The note holds Intakt's own facts: the issue number, the branch and its pushed head, what is left, and the open findings of a rework. When the push of the session's commits is [not confirmed](build-task.md#a-build-at-its-accounts-limit), it says so instead of naming a head. What the stopped session's model said goes through the `Redactor` into the Agent's message store as one assistant message; the note holds only its id.
+  `Build\UseCase\BuildTask\KeptHandOffs` is the only writer. The stored note holds Intakt's own facts: the issue number, the branch and its pushed head, and what is left. When the push of the session's commits is [not confirmed](build-task.md#a-build-at-its-accounts-limit), it says so instead of naming a head. What the stopped session's model said goes through the `Redactor` into the Agent's message store as one assistant message; the note holds only its id.
 
-  Every build of the task reads both. The note is dropped once a build job of the task finishes its work. The conversation expires with [the reviewers' conversations](reviewer-agent.md), and a note whose conversation is gone is read alone.
+  **Open findings are not stored (#6231).** `KeptHandOffs` adds them when it hands the note to a run, from that run's own act list (`Rework::$actList`), or `none.` when it has none. So a later rework never reads the findings of an earlier one. A note stored before this rule still ends with its findings; they are cut off when it is read.
 
-  Tests: `KeptHandOffsOnSqliteTest`, `StoredHandOffNotesTest` (projects that differ only in case; its SQLite table compares names with `NOCASE`) and `HandOffNoteMigrationTest` (the upgrade, rows of the release before, migrating down).
+  The next session of the same run always gets both; a later run gets them only at the note's head. The conversation expires with [the reviewers' conversations](reviewer-agent.md), and a note whose conversation is gone is read alone.
+
+  **Dropped after the push (#6189).** The note is dropped once the push step has pushed a finished head of the task. When the hand-back check, the pre-push check or the push refuses that head, the note stays, because the branch is still where the note says and the next run goes on from there.
+
+  Tests: `KeptHandOffsOnSqliteTest` (also the open findings of the reading run), `StoredHandOffNotesTest` (the head stored with the text, notes without one, and projects that differ only in case; its SQLite table compares names with `NOCASE`) and `HandOffNoteMigrationTest` (the upgrade, rows of the release before, migrating down).
 - **Projects kept apart:** one install serves several projects from one store, so every `MemoryQuery` names its project and `StoreProjectMemory` hands the `Retriever` the store's `filter` option with `MemoryDocuments::ofProject()`: only documents whose metadata names that project are ranked at all. A document without a project (written before entries had one) belongs to no project and is never retrieved.
 - **Retrieval:** `StoreProjectMemory` asks the Store's `Retriever` with the file paths as the query, double quotes replaced by spaces: the SQLite store puts each term in an FTS5 phrase without escaping a quote, so a path such as `src/Quote"d.php` would make the query fail (`upstream/ai-sqlite-store-unescaped-fts-quote/`); FTS5 drops quotes when it indexes anyway. The store only ranks (a hybrid query, as the Retriever picks for a store with vectors), it does not decide relevance: plain code keeps the entries that describe at least one of the queried files. With no files the result is empty.
 - **Cap:** `RelevantMemory::within()` takes the entries most relevant first and keeps them until the next one would pass `MemoryQuery::maxBytes`, counted in bytes of the entry text. It stops there, so a less relevant entry never fills the room a more relevant one did not fit. The most relevant entry is kept whole even when it alone passes the cap, so the caller can shorten it instead of getting nothing. The cap is applied by this code, not by the store's `maxItems`.
