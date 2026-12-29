@@ -501,7 +501,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($cli.'/codex', 0o755);
     }
 
-    // A record of the session files Codex keeps in its home, which is where the script reads the usage from.
+    // A session file and not a turn.completed event, because a session ended at a vendor limit has no such event.
     private function spending(string $id, int $input, int $cached): string
     {
         $record = ['timestamp' => '2026-12-29T09:30:22.501Z', 'type' => 'token_usage_record', 'payload' => ['response_id' => $id, 'usage' => ['input_tokens' => $input, 'cached_input_tokens' => $cached, 'cache_write_input_tokens' => 0, 'output_tokens' => 10]]];

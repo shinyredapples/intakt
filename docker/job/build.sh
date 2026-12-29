@@ -53,8 +53,8 @@ conversation="$output/conversation.log"
 stream="${TMPDIR:-/work}/session.jsonl"
 # Codex's own home and the session files it writes there, in the work area too, because they hold every tool result as well.
 codex_home="${TMPDIR:-/work}/codex-home"
+# Set only once the home is made, so no usage is read from a folder or a link that stood there before.
 sessions=''
-[ "$cli" != codex ] || sessions="$codex_home/sessions"
 # Keeps the id and the four counts of each assistant record of the stream, one record per line, and drops everything else the stream holds.
 # It runs twice: on the CLI's output while the session runs, each record written out whole and flushed at once, so a job killed during the session has already handed back what it spent,
 # and on the stream's file after the session, which replaces whatever the output holds by then.
@@ -258,7 +258,7 @@ function member(s, name,    names, values, count, k) {
 codex_usage_filter="$json_reader"'
 function counted(usage, name,    value) {
     value = member(usage, name)
-    return value ~ /^(0|[1-9][0-9]*)$/ && length(value) <= 15 ? value + 0 : -1
+    return value ~ /^(0|[1-9][0-9]*)$/ && value + 0 <= 1000000000000000 ? value + 0 : -1
 }
 function spent(payload,    id, usage, input, output, cached, stored) {
     id = member(payload, "response_id")
@@ -794,6 +794,10 @@ if [ -n "$gateway" ]; then
     gateway_host="${gateway#*://}"
     gateway_host="${gateway_host%%:*}"
 fi
+# A home of its own, so no login or setting of the image is read; without -p, because mkdir then refuses a folder or a link that stands there already and could hold a login.
+if [ "$cli" = codex ] && mkdir -m 700 -- "$codex_home" 2>> "$log"; then
+    sessions="$codex_home/sessions"
+fi
 # The same for the awk that filters the usage after the session; without one the build still runs, and only its usage is not handed back.
 usage_awk="$(system_command awk)" || usage_awk=''
 # Some awks (mawk) read a pipe in blocks unless told otherwise, which would hold a record back until the next ones fill the block; an awk that knows no such option is run without it.
@@ -896,9 +900,8 @@ exec 8>&-
         export NO_PROXY="${NO_PROXY:+$NO_PROXY,}$gateway_host" no_proxy="${no_proxy:+$no_proxy,}$gateway_host"
     fi
     if [ "$cli" = codex ]; then
-        # A home of its own, so no login or setting of the image is read; the provider is set on the command line, which ranks above every settings file.
-        # Without -p, because mkdir then refuses a folder or a link that stands there already and could hold a login.
-        if ! mkdir -m 700 -- "$codex_home" 2>> "$log"; then
+        # The provider is set on the command line, which ranks above every settings file.
+        if [ -z "$sessions" ]; then
             echo 'codex got no new home of its own' >> "$log"
             exit 1
         fi
@@ -1191,7 +1194,9 @@ filtered_usage() {
         [ -f "$stream" ] && [ ! -L "$stream" ] && LC_ALL=C "$bundle_timeout" -k 5 "$bundle_time_limit" "$usage_awk" "$usage_filter" < "$stream"
     fi
 }
-if [ -z "$usage_awk" ]; then
+if [ "$cli" = codex ] && [ -z "$sessions" ]; then
+    echo 'no usage is handed back: codex did not run' >> "$log"
+elif [ -z "$usage_awk" ]; then
     echo 'no usage is handed back: the image'"'"'s awk is not in its system folders' >> "$log"
 elif ! filtered_usage > "$usage" 2>> "$log"; then
     printf 'no usage is handed back: the session'"'"'s %s could not be filtered\n' "$([ "$cli" = codex ] && echo files || echo stream)" >> "$log"

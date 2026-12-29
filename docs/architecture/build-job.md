@@ -24,7 +24,7 @@ An automated build signs in with the login of one account of its tier's provider
 
    For `codex`, `BuildCli` also needs a login the proxy can sign in with, or throws `BuildLoginNotProtected`: its access token and account id must each be printable text on one line, without space around it. So `intakt:build:run`, which passes no login, refuses a `codex` tier.
 
-   The script then gets `codex` as its last argument and makes a new folder `$TMPDIR/codex-home` for the CLI's `CODEX_HOME`. When a file, folder or link already stands at that path, it could hold a login, so the script logs `codex got no new home of its own` and does not start the CLI. Otherwise it runs `codex exec` against the gateway.
+   The script then gets `codex` as its last argument and makes a new folder `$TMPDIR/codex-home` for the CLI's `CODEX_HOME`. When a file, folder or link already stands at that path, it could hold a login, so the script logs `codex got no new home of its own`, does not start the CLI and reads no session files there. Otherwise it runs `codex exec` against the gateway.
 
    A Codex session hands back what a Claude Code session does, its usage, progress and conversation included (#6219), but no context figures. The turn limit and the tool time limit do not reach the CLI. The allowance, the job's limits and the [watch](build-allowance.md#the-order) bound it, which stops it for no progress or a stuck pattern too. [A Codex session](#a-codex-session) says where the script reads each of them.
 2. **Clone:** `<clone>` is a [build clone](build-clone.md) made with `intakt:build:clone` (resolved with `realpath`); a path that is no folder is a `BuildCloneIsNoFolder`. The job gets the build clone, never the mirror, so it sees main, the task's branch and a verified source and no other branch.
@@ -250,7 +250,7 @@ The command reads `<task>` as the task's text and each `--decision` as one decis
 
 `tests/Core/Build/BuildScriptTest.php` runs the real `docker/job/build.sh` with `sh -c` on a temporary build clone, with a scripted `claude` or `codex` on the path.
 
-For `codex` it checks that no gateway ends the script with the missing-pass code before the CLI starts. With one, the CLI gets the arguments of step 2, the prompt on its input, the pass and a new home without a login. A home that already stands keeps it from starting.
+For `codex` it checks that no gateway ends the script with the missing-pass code before the CLI starts. With one, the CLI gets the arguments of step 2, the prompt on its input, the pass and a new home without a login. A home that already stands keeps it from starting, and its session files are not handed back as usage.
 
 For what a `codex` session hands back it checks:
 

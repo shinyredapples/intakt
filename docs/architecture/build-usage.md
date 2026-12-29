@@ -36,7 +36,7 @@ A record without a plain id, with a count that is missing or no whole number, or
 
 While the session runs, the progress reporter writes the file every 10 seconds, whole, through `usage.next` and a rename, each run bounded to 20 seconds. So a job the runner kills hands back what the last report counted, which misses the requests since then. After the session the script removes the file and filters again, within 30 seconds.
 
-Only regular files named `*.jsonl` are read, never a link or a pipe. When they cannot be read, `build.log` gets `no usage is handed back: the session's files could not be filtered`.
+Only regular files named `*.jsonl` are read, never a link or a pipe. When they cannot be read, `build.log` gets `no usage is handed back: the session's files could not be filtered`. They are read only from a home the script made itself: when something stood at its path already, the CLI does not run and `build.log` gets `no usage is handed back: codex did not run`.
 
 ## What is read
 

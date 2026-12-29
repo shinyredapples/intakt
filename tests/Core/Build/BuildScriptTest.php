@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace Intakt\Tests\Core\Build;
 
 use Intakt\Core\Build\Domain\BuildStopCause;
+use Intakt\Core\Build\Domain\BuildUsage;
 use Intakt\Core\Build\Domain\CommandShape;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\ContextReading;
@@ -2847,6 +2848,7 @@ final class BuildScriptTest extends TestCase
     #[TestWith([['usage' => ['input_tokens' => 1, 'cached_input_tokens' => 0, 'output_tokens' => 1]]], 'a missing count')]
     #[TestWith([['usage' => ['input_tokens' => 9, 'cached_input_tokens' => 5, 'cache_write_input_tokens' => 5, 'output_tokens' => 1]]], 'more cached than sent')]
     #[TestWith([['usage' => ['nested' => ['input_tokens' => 1, 'cached_input_tokens' => 0, 'cache_write_input_tokens' => 0, 'output_tokens' => 1]]]], 'counts one level too deep')]
+    #[TestWith([['usage' => ['input_tokens' => BuildUsage::MOST + 1, 'cached_input_tokens' => 0, 'cache_write_input_tokens' => 0, 'output_tokens' => 1]]], 'a count past the most')]
     public function testACodexRequestWithoutAnIdOrWithCountsThatCannotBeRightMakesTheUsageMalformed(array $payload): void
     {
         $broken = $this->request('resp_2', [1, 0, 0, 1]);
@@ -2856,6 +2858,15 @@ final class BuildScriptTest extends TestCase
         $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
 
         self::assertSame(UsageReading::Malformed, SessionLog::usageIn($this->outputFile('usage.log'))->reading);
+    }
+
+    public function testACodexCountOfExactlyTheMostTheReaderAcceptsIsCounted(): void
+    {
+        $this->givenTheCodexSession($this->sessionFile('main', $this->request('resp_1', [BuildUsage::MOST, 0, 0, 0])));
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertSame(BuildUsage::MOST, SessionLog::usageIn($this->outputFile('usage.log'))->usage?->inputTokens);
     }
 
     #[TestWith(['', UsageReading::Read], 'as its file\'s last line')]
@@ -3038,6 +3049,23 @@ final class BuildScriptTest extends TestCase
         self::assertFileDoesNotExist($this->history->folder.'/ran');
         self::assertFileDoesNotExist($this->output.'/handback.bundle');
         self::assertStringContainsString("codex got no new home of its own\n", $this->outputFile('build.log'));
+    }
+
+    #[TestWith([false], 'a folder')]
+    #[TestWith([true], 'a link to a folder')]
+    public function testSessionFilesInAHomeThatStoodBeforeTheBuildAreNotHandedBackAsItsUsage(bool $linked): void
+    {
+        $this->givenTheCodexSession('touch "$RECORD/ran"');
+        $home = $linked ? $this->work.'/earlier-home' : $this->work.'/codex-home';
+        new Filesystem()->dumpFile($home.'/sessions/old.jsonl', json_encode($this->request('resp_old', [10, 0, 0, 1]), JSON_THROW_ON_ERROR)."\n");
+        if ($linked) {
+            symlink($home, $this->work.'/codex-home');
+        }
+
+        $this->whenTheBuildRuns('task', 'gpt-6.3-astra');
+
+        self::assertFileDoesNotExist($this->output.'/usage.log');
+        self::assertStringContainsString("no usage is handed back: codex did not run\n", $this->outputFile('build.log'));
     }
 
     public function testABuildWithoutALoginLeavesTheCliTheLoginOfTheImage(): void
