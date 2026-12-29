@@ -21,6 +21,7 @@ use Intakt\Core\Watcher\Domain\NoFreeReviewSlot;
 use Intakt\Core\Watcher\Infrastructure\ReviewSlots;
 use Intakt\Kernel;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\AlternatingProcessTable;
+use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\InstallProcessTable;
 use Intakt\Tests\Core\Budget\UseCase\Drain\Fixtures\ReportingClock;
 use Symfony\Bridge\Doctrine\Types\UuidType;
 use Symfony\Component\Clock\ClockInterface;
@@ -39,7 +40,7 @@ new Dotenv()->bootEnv(dirname(__DIR__, 6).'/.env');
 $kernel = new Kernel('test', false);
 $kernel->boot();
 $services = $kernel->getContainer()->get('test.service_container');
-$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:', 'cleanup-slow-group-kill', 'cleanup-slow-sigterm', 'cleanup-first-sigterm-refused'], $rest);
+$options = getopt('', ['with-child', 'until-told', 'deploy:', 'lift', 'hold-clock', 'wait-idle', 'hold-a-build:', 'pause-in-the-idle-read', 'start-a-round', 'run-deploy', 'cleanup-proc:', 'cleanup-alternating', 'cleanup-kill-refused', 'cleanup-member-refused:', 'cleanup-member-signalable:', 'cleanup-gone-at-the-deadline', 'cleanup-synthetic:', 'cleanup-slow-group-kill', 'cleanup-slow-sigterm', 'cleanup-first-sigterm-refused', 'cleanup-of-the-machine'], $rest);
 assert(false !== $options);
 $arguments = $_SERVER['argv'] ?? [];
 assert(is_array($arguments));
@@ -272,11 +273,13 @@ if (array_key_exists('deploy', $options)) {
                     $table = AlternatingProcessTable::SCHEME.'://'.$table;
                 }
 
-                $cleanup = array_key_exists('cleanup-proc', $options) ? new DeployGroupCleanup(
-                    clock: $clock,
-                    processTable: $table,
-                    signal: $signal,
-                ) : new DeployGroupCleanup();
+                stream_wrapper_register(InstallProcessTable::SCHEME, InstallProcessTable::class);
+                $cleanup = match (true) {
+                    array_key_exists('cleanup-proc', $options) => new DeployGroupCleanup($clock, $table, $signal),
+                    array_key_exists('cleanup-of-the-machine', $options) => new DeployGroupCleanup(),
+                    // The real processes and signals, but without the machine's other processes, because one that comes or goes in every scan would decide the end.
+                    default => new DeployGroupCleanup(processTable: InstallProcessTable::SCHEME.':///proc'),
+                };
                 $started = $clock->now();
                 $run = new DeployProcesses($cleanup)->run($command, static function (string $type, string $data): void {
                     echo $data;

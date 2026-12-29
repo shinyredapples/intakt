@@ -114,6 +114,19 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n");
     }
 
+    // The cleanup as production builds it, on the machine's whole process table. The end is not asserted, because other processes of the machine that come and go can make it not cleaned up, which is the conservative result.
+    public function testTheCleanupOfTheMachinesOwnProcessTableKillsAChildThatLeftTheGroup(): void
+    {
+        $deploy = $this->deploy(
+            [$this->php(), __DIR__.'/Fixtures/deploy-command.php', 'leave-the-group', $this->directory.'/sigterm'],
+            ownerArguments: ['--cleanup-of-the-machine'],
+        );
+        $child = (int) $this->matched('/^child (\d+) group \d+ session \d+$/m', $deploy)[1];
+
+        self::assertFalse($this->isLive($child), 'The child should be gone when the result is returned.');
+        self::assertStringEqualsFile($this->directory.'/sigterm', "SIGTERM\n");
+    }
+
     /**
      * @return iterable<string, array{string}>
      */

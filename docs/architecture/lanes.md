@@ -297,6 +297,8 @@ The scan sees only the entries the process table lists. A `/proc` mounted with `
 
 `DeployProcessesOnTheInstallTest` runs `DeployProcesses` in a separate process of a migrated SQLite install (`Fixtures/deploy-owner.php --run-deploy`) after the deploy's claim and idle check, with the stand-in `Fixtures/deploy-command.php`.
 
+Its tests with real processes give the cleanup the real process table without the processes no one started from the test's install (`Fixtures/InstallProcessTable`, tested by `InstallProcessTableTest`), because other processes that come and go would end them `not_cleaned_up`. One test runs the cleanup on the whole `/proc`, as `run()` does by default: a child outside the group is killed, and the end is not asserted.
+
 It covers the new session and group with the marker and the inherited environment, a leader that exits right after its child reports (the cleanup stops the child, also after a failed or signaled leader) and a group whose only member is a zombie held unreaped by a parent in a session of its own (`succeeded`), and a child that records `SIGTERM`, keeps running and is killed before the result.
 
 It also covers a child that left the group with `setpgid()` and reported its new group and unchanged session before the leader exited: it gets `SIGTERM` and is killed before the result.
