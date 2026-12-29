@@ -116,7 +116,6 @@ final class ForgedStartCheckOnSqliteTest extends KernelTestCase
 
     private function runnerOn(FakeDockerEngine $fake): ContainerJobRunner
     {
-        $manager = $this->manager();
         EmptyDatabase::rowsIn(self::getContainer());
 
         $ledger = self::getContainer()->get(Ledger::class);

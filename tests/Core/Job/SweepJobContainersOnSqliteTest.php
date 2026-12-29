@@ -152,7 +152,6 @@ final class SweepJobContainersOnSqliteTest extends KernelTestCase
      */
     private function whenTheSweepRunsOn(FakeDockerEngine $fake, array $input = []): CommandTester
     {
-        $manager = $this->manager();
         EmptyDatabase::rowsIn(self::getContainer());
 
         $ledger = self::getContainer()->get(Ledger::class);
