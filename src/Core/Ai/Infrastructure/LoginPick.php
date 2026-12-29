@@ -25,7 +25,7 @@ final readonly class LoginPick
     /** @var array<string, Account> */
     private array $accounts;
 
-    // The provider only names a refusal.
+    // One provider also for a pick among several, because a refusal names one.
     /**
      * @param list<Account> $accounts
      */

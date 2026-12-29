@@ -2844,7 +2844,7 @@ final class BuildTaskTest extends TestCase
         return $this->loginsInTurn(...array_map(static fn (string $name): AccountLogin => new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name), array_values($accounts)));
     }
 
-    // The first for the start of the build and each other one for a hand-off.
+    // The first apart from the others, because a build's start and its hand-offs ask for their login in different ways.
     private function loginsInTurn(AccountLogin $first, AccountLogin ...$next): AccountLogins
     {
         $logins = self::createStub(AccountLogins::class);

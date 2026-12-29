@@ -77,6 +77,9 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
         self::assertSame('claude_code.team', $this->takenFrom($providers));
     }
 
+    /**
+     * @param list<Provider> $providers
+     */
     #[TestWith([[Provider::ClaudeCode, Provider::Codex], 'claude_code.team'], 'Claude Code first')]
     #[TestWith([[Provider::Codex, Provider::ClaudeCode], 'codex.default'], 'Codex first')]
     public function testAccountsTheRankingHoldsEqualGoByTheOrderOfTheProvidersAndThenTheOwners(array $providers, string $taken): void
@@ -165,13 +168,36 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
         new Filesystem()->remove($this->root);
     }
 
-    // After a limit of claude_code.default, which is never given again.
+    private function measure(string $key, float $usedPercent, string $reset): void
+    {
+        $this->readings->record(new WindowReading($this->accountOf($key), UsageWindow::Weekly, new Usage($usedPercent, $this->clock->now()->modify($reset))));
+    }
+
+    // Never claude_code.default, because it stands for the account that has just met its limit.
     /**
      * @param list<Provider> $providers
      */
     private function takenFrom(array $providers): ?string
     {
         return $this->logins()->firstFreeOf($providers, 'claude_code.default')?->account->key();
+    }
+
+    private function cool(string $key): void
+    {
+        $this->cooldowns->coolDown($this->accountOf($key), 3600);
+    }
+
+    /**
+     * @return list<string>
+     */
+    private function lastLeftOut(): array
+    {
+        return array_map(static fn (LeftOutAccount $left): string => $left->account->key(), array_last($this->picks->recorded)->leftOut ?? []);
+    }
+
+    private function ranking(): MeasuredRoomRanking
+    {
+        return new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
     }
 
     private function logins(?AccountCooldowns $cooldowns = null, ?AccountRanking $ranking = null): EnvironmentAccountLogins
@@ -183,34 +209,11 @@ final class FirstFreeLoginOfSeveralProvidersTest extends TestCase
         return new EnvironmentAccountLogins(['default' => 'PLANT-first', 'team' => 'PLANT-second'], $cooldowns ?? $this->cooldowns, $ranking ?? $this->ranking(), $this->clock, $enabled, $codexLogins);
     }
 
-    private function ranking(): MeasuredRoomRanking
-    {
-        return new MeasuredRoomRanking(new HoldsInMemory($this->clock), new CeilingStartGuard($this->readings, $this->clock, ['five-hour' => 90.0, 'weekly' => 90.0]), $this->picks, $this->clock);
-    }
-
-    private function measure(string $key, float $usedPercent, string $reset): void
-    {
-        $this->readings->record(new WindowReading($this->accountOf($key), UsageWindow::Weekly, new Usage($usedPercent, $this->clock->now()->modify($reset))));
-    }
-
-    private function cool(string $key): void
-    {
-        $this->cooldowns->coolDown($this->accountOf($key), 3600);
-    }
-
     private function accountOf(string $key): Account
     {
         [$provider, $name] = explode('.', $key);
 
         return new Account(Provider::from($provider), $name);
-    }
-
-    /**
-     * @return list<string>
-     */
-    private function lastLeftOut(): array
-    {
-        return array_map(static fn (LeftOutAccount $left): string => $left->account->key(), array_last($this->picks->recorded)->leftOut ?? []);
     }
 
     private function keepCodexLogin(string $account, string $lastRefresh): void

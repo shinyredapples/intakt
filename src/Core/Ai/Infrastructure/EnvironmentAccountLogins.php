@@ -96,13 +96,6 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
         return $this->codexLoginOf($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOverAfterExpiry($account->name, $expired->token())));
     }
 
-    private function loginOf(Account $account): AccountLogin
-    {
-        return Provider::Codex === $account->provider
-            ? $this->codexLoginOf($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOver($account->name)))
-            : $this->logins[$account->name];
-    }
-
     private function pickOf(Provider $provider, ?string $except): Account
     {
         $accounts = $this->usableAccountsOf($provider);
@@ -126,6 +119,13 @@ final readonly class EnvironmentAccountLogins implements AccountLogins
             Provider::Codex => array_values(array_filter($this->enabled->of(Provider::Codex), fn (Account $account): bool => $this->codexLogins->hasLogin($account->name))),
             default => [],
         };
+    }
+
+    private function loginOf(Account $account): AccountLogin
+    {
+        return Provider::Codex === $account->provider
+            ? $this->codexLoginOf($account, $this->handedOver($account, fn (): string => $this->codexLogins->handedOver($account->name)))
+            : $this->logins[$account->name];
     }
 
     // A refused refresh takes the account out as AccountPlatform does for the same refusal in the app's own process, so the next pick skips it.

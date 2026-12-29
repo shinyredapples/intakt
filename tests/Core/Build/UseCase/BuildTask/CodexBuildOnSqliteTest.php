@@ -262,23 +262,6 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         }
     }
 
-    public function testALimitedClaudeBuildKeepsItsCommitsWhenTheCodexLoginCannotBeProtected(): void
-    {
-        $this->keepTheLogin(Account::DEFAULT, accountId: null);
-        $this->signOutOfTheTeamAccount();
-        $this->limitTheClaudeBuild();
-        $this->scriptCodex('exit 1');
-
-        $tester = $this->build();
-
-        self::assertSame(Command::FAILURE, $tester->getStatusCode());
-        self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: No build job runs on "codex"', $this->oneLine($tester->getDisplay()));
-        self::assertFileDoesNotExist($this->folder.'/cli/sessions');
-        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
-        self::assertSame(7, ((array) ($this->buildJobRow()['usage'] ?? []))['input_tokens'] ?? null);
-        self::assertStringContainsString($this->onTheRemote('rev-parse', self::BRANCH), (string) $this->notes()->of('acme', 42)?->text);
-    }
-
     public function testALaterRunIsToldInsideAFenceWhatTheCodexSessionStoppedAtALimitSaid(): void
     {
         $this->signOutOfTheTeamAccount();
@@ -487,6 +470,23 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertFileDoesNotExist($this->folder.'/cli/container.json');
     }
 
+    public function testALimitedClaudeBuildKeepsItsCommitsWhenTheCodexLoginCannotBeProtected(): void
+    {
+        $this->keepTheLogin(Account::DEFAULT, accountId: null);
+        $this->signOutOfTheTeamAccount();
+        $this->limitTheClaudeBuild();
+        $this->scriptCodex('exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('build_job failed: '.BuildJobOutcome::AT_A_LIMIT.', and its work could not be handed on: No build job runs on "codex"', $this->oneLine($tester->getDisplay()));
+        self::assertFileDoesNotExist($this->folder.'/cli/sessions');
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+        self::assertSame(7, ((array) ($this->buildJobRow()['usage'] ?? []))['input_tokens'] ?? null);
+        self::assertStringContainsString($this->onTheRemote('rev-parse', self::BRANCH), (string) $this->notes()->of('acme', 42)?->text);
+    }
+
     public static function tearDownAfterClass(): void
     {
         self::compiledContainers()->remove();
@@ -564,7 +564,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         new Filesystem()->chmod($cli.'/codex', 0o755);
     }
 
-    // The label routes the build to the project's one tier on Claude Code; the session commits, says what is next and ends at the vendor's limit.
+    // Labeled for the light tier, because the project maps no other one to Claude Code; the session commits, says what is next and ends at the vendor's limit.
     private function limitTheClaudeBuild(string ...$first): void
     {
         $issue = ['number' => 42, 'title' => 'Add the thing', 'body' => 'Make the thing.', 'labels' => [['name' => 'model:light']], 'user' => ['login' => 'owner'], 'updated_at' => '2026-12-01T10:00:00+00:00'];
