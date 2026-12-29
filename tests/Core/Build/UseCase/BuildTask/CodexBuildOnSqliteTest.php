@@ -289,6 +289,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertSame(1, $this->sessions());
         self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
         self::assertStringContainsString('build_job failed: the vendor rejected the login the build ran on, and its work could not be handed on: a file or file name the bundle adds holds the value of a credential', $this->oneLine($tester->getDisplay()));
+        self::assertNull($this->notes()->of('acme', 42));
     }
 
     public function testTheCommitsOfARejectedSessionStayOnTheBranchWhenTheFreshLoginCannotBeProtected(): void

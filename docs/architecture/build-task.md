@@ -232,6 +232,8 @@ A push or check that refuses the session's work adds `, and its work could not b
 
 The note then says that their push is not confirmed and that the branch shows what arrived. It names no head, also not one an earlier session of the run pushed. A push that succeeded stays confirmed when only the refresh of the clone fails after it.
 
+After a [rejected login](#the-account-of-a-build-start) without a limit, such commits leave no new note: the failure alone says why they could not be handed on.
+
 When the vendor rejects the login of the next account and its session does not finish the work, the step fails too, no other session starts, and the note stays for a later run. If this run already pushed commits, the failure is `BuildJobOutcome::AT_A_LIMIT`, then ` and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: <reason>`. Without a push it is the last session's reason alone.
 
 A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off or a refreshed login the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
