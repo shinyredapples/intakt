@@ -1845,7 +1845,7 @@ With an [override](#overriding-a-ceiling) of yours in force, its ceiling takes t
 
 `resets_at` is the first moment the account can start again: a window's reset or the expiry of an override that lowered its ceiling. For a window at its ceiling whose reading names no reset, its reset is the reading's time plus the window's length. It is `null` only when no reading gives an end.
 
-A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for its next account, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
+A build start writes one such row, also when every account is left out and no job starts. A build that [reaches a limit](#a-build-at-a-limit) writes another for each account it tries next, with the limited one in `left_out` and its reset. When Intakt could not save that account's pause, or the pause is already over, the row does not name it, unless it is at a ceiling; with no other account there is then no row.
 
 A review that makes several model calls writes several rows. A call refused because every account of the provider is left out is recorded too, also when the reviewer then moves to a substitute, whose provider then gets a row of its own. A provider whose every key is rejected, or that is switched off, writes no row. `php bin/console intakt:ledger:events` lists these events.
 
@@ -1983,7 +1983,7 @@ A Developer provider other than `claude_code` or `codex` is marked `(the build r
 
 After them, for each provider with a listed account and a recorded pick, one line shows the newest pick, with times in UTC: `Last pick for claude_code at 2026-11-28 07:09 UTC: picked claude_code.team; left out: claude_code.default (weekly-ceiling until 2026-11-30 07:09 UTC)`, or `left out: none`. When no account could start, it reads `no account could start, earliest reset <time>` instead of `picked <account>`, with `unknown` when no left-out account names its end.
 
-After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. It can be missing here only when Intakt could not save its pause, or the pause was already over.
+After a build reached a limit, this line lists the limited account as `cooling-down`, or at its ceiling when that ends later, so its reset counts for the earliest one. When a build moved to the other company, the line stands under the provider it moved to. The limited account can be missing here only when Intakt could not save its pause, or the pause was already over.
 
 After the picks, for each provider with a listed account and a recorded hand-off, one line shows the newest call or build that moved off one of its accounts: `Last hand-off from claude_code at 2026-11-28 07:12 UTC: claude_code.default (limit) to claude_code.team`, with the cause `limit`, `key-rejected` or `temporary-failure`.
 
@@ -4078,9 +4078,9 @@ With no such account, or with every one cooling down or at a ceiling, the build 
 
 The build job's tier comes from the project's `build:` routing rules in `config/intakt.yaml` ([Capability tiers per project](#capability-tiers-per-project)), so a `model:<tier>` label on the issue counts, and that tier must use the `claude_code` or `codex` provider.
 
-A `codex` tier signs in with one of your Codex logins in the same protected way and never switches to a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job.
+A `codex` tier signs in with one of your Codex logins in the same protected way and never starts on a Claude account. The step fails when that login names no account, because Intakt could not keep it out of the job.
 
-A Codex build reports its usage and progress like a Claude build. A usage limit ends it: its commits are pushed and no other account takes over. The next run of the issue goes on from them and is told what the stopped session said.
+A Codex build reports its usage and progress like a Claude build. At a usage limit another account goes on with it in the same way ([below](#a-build-at-a-limit)).
 
 The build job step passes when the Developer made at least one commit on the branch, wrote `PR.md` and left no question (a question comes first, see [Running a build](#running-a-build)).
 
@@ -4094,6 +4094,10 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 
 <a id="a-build-at-a-limit"></a>When the account the build runs on reaches its usage limit before the Developer finishes, Intakt checks what the Developer committed and pushes it signed to the branch. The next account in the [order of use](#more-than-one-account-of-a-provider) then goes on from there at once, up to five times in one run. It is never the account that just reached its limit, also when Intakt could not save that account's pause.
 
+The next account can belong to the other company: Intakt ranks your Claude and Codex accounts together. It takes only a provider your project maps to the task's tier or a stronger one, and runs that tier's model. So a build on `strong` never goes on with a provider mapped only to `light`. The task does not name the new model yet (planned).
+
+An account whose login does not work right now, such as a Codex login that cannot be refreshed, is passed over for the next one. Intakt logs why.
+
 `intakt:team` shows the hand-off. When Intakt cannot record it, the build goes on all the same, and only that line is missing.
 
 The Developer on the next account is given a short note from Intakt (the branch, its newest commit, what is left and the open findings) and what the stopped session said. Work it had not committed is lost. When a session stops before it commits anything, the note and the words of the session before it are kept and given to the next one instead.
@@ -4106,7 +4110,7 @@ The open findings in the note are always those of the run that reads it. A later
 
 The note and those words belong to one issue of one project. Projects whose names differ only in letter case, such as `App` and `app`, each keep their own, whichever database Intakt uses.
 
-With no other account free, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
+With no other account free on those tiers, the step fails with `the build stopped at a usage limit of the account it ran on`. The commits stay on the branch, and the next run of the issue goes on from them. When the commits do not pass the check or cannot be pushed, the failure also says why, and no other account starts.
 
 In that case the note says that the commits were handed back, that their push is not confirmed, and that the branch shows what arrived. A push can reach the branch and still count as failed, for example when Intakt could not record it. The next run goes on from what the branch holds. When a push was tried and did not arrive, that run starts without the note.
 

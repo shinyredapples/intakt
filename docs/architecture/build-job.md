@@ -151,7 +151,7 @@ Both the bundle and the text are untrusted: the [hand-back check](hand-back.md) 
 
    When the vendor's limit still stood at the job's end (`JobResult::$vendorLimit`, [The login gateway](job-containers.md#the-login-gateway)), `BuildJobOutcome::$limit` holds an `AccountLimit`: the reset and that conversation, read by `SessionConversation`. `stoppedAtALimit()` is true for `NoCommits` or `NoPullRequestText` without a pull request text and without a stop cause; the job's failure is then `the build stopped at a usage limit of the account it ran on`.
 
-   `intakt:build:run` signs in with no account and so meets no limit. `intakt:build:task` and `intakt:build:rework` hand a Claude Code job on; a Codex job ends there and its conversation is kept for the task's next run ([A build at its account's limit](build-task.md#a-build-at-its-accounts-limit)).
+   `intakt:build:run` signs in with no account and so meets no limit. `intakt:build:task` and `intakt:build:rework` hand a job of either CLI on to the next free account ([A build at its account's limit](build-task.md#a-build-at-its-accounts-limit)).
 
    When the vendor rejected the job's login (`JobResult::$loginRejected`), `RejectedBuildLogin` takes the login's account out through `AccountCooldowns::coolDownRejected()` ([Rejected keys](ai-providers.md)), whatever the verdict (#6078). A Codex login is [refreshed first](build-task.md#the-account-of-a-build-start) instead. The verdict stays what the output says, usually `NoCommits`.
 
