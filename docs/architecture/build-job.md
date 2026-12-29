@@ -24,7 +24,9 @@ An automated build signs in with the login of one account of its tier's provider
 
    For `codex`, `BuildCli` also needs a login the proxy can sign in with, whose access token has no space around it, or throws `BuildLoginNotProtected`; so `intakt:build:run`, which passes no login, refuses a `codex` tier.
 
-   The script then gets `codex` as its last argument and runs `codex exec` against the gateway, in a new `$TMPDIR/codex-home`; when that path is taken, the CLI does not run. It hands back the commits and the pull request text or question, but no usage, progress, context figures or conversation yet. The turn limit and the tool time limit do not reach it, so only the allowance and the job's limits bound the session.
+   The script then gets `codex` as its last argument. It makes a new folder `$TMPDIR/codex-home` for the CLI's `CODEX_HOME` and runs `codex exec` against the gateway. When a file, folder or link already stands at that path, it could hold a login, so the script logs `codex got no new home of its own` and does not start the CLI.
+
+   A Codex session hands back the commits and the pull request text or question, but no usage, progress, context figures or conversation yet. The turn limit and the tool time limit do not reach it, so only the allowance and the job's limits bound the session.
 2. **Clone:** `<clone>` is a [build clone](build-clone.md) made with `intakt:build:clone` (resolved with `realpath`); a path that is no folder is a `BuildCloneIsNoFolder`. The job gets the build clone, never the mirror, so it sees main, the task's branch and a verified source and no other branch.
 3. **Prompt:** `DeveloperPrompt::textFor()` of the `BuildBrief`, written to a file of its own, `var/prompts/prompt-<random>.md` (mode 0600), which is removed after the job, also when the job throws.
 4. **Job** (`JobRunner::run()`, watched by a `RunningBuildWatch` of its own, [The watch of a running build](build-allowance.md#the-watch-of-a-running-build)):
