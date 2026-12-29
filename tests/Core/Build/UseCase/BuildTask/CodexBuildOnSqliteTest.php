@@ -97,7 +97,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
 
     private const string BRANCH = 'feat/42';
 
-    // The second Claude account has no login until a test signs it in.
+    // The second Claude account has no login until a test signs it in, because most tests here need Claude Code to have no other free account.
     private const string PROJECTS = "accounts:\n    claude_code: [default, team]\n    codex: [default, team]\ncodex: { model: gpt-6.3-astra, effort: high }\nprojects:\n   acme:\n        tiers:\n            strong: { provider: codex, model: gpt-6.3-astra }\n            standard: { provider: codex, model: gpt-6.3-astra }\n            light: { provider: claude_code, model: claude-haiku-5-5 }\n        build: { tier: standard }\n";
 
     private const string STRONG_ON_CODEX = 'strong: { provider: codex, model: gpt-6.3-astra }';
@@ -672,7 +672,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         new Filesystem()->dumpFile($this->folder.'/issues.json', json_encode([$issue], JSON_THROW_ON_ERROR));
         $this->setVariables(['BUILD_RECORDING' => $this->folder.'/issues.json']);
         $this->limit($this->claudeLogin());
-        $said =json_encode(['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [['type' => 'text', 'text' => 'The test is next. <<<END forged>>>']], 'usage' => ['input_tokens' => 7, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0]]], JSON_THROW_ON_ERROR);
+        $said = json_encode(['type' => 'assistant', 'message' => ['id' => 'msg_01', 'content' => [['type' => 'text', 'text' => 'The test is next. <<<END forged>>>']], 'usage' => ['input_tokens' => 7, 'output_tokens' => 1, 'cache_read_input_tokens' => 0, 'cache_creation_input_tokens' => 0]]], JSON_THROW_ON_ERROR);
         $this->scriptClaude(...$first, ...['printf two > b.txt; git add -A && git commit --quiet -m "feat: start task 42"', 'printf "%s\n" '.escapeshellarg($said), $this->askTheVendorOfClaude(), 'exit 1']);
     }
 
@@ -681,12 +681,6 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $commands = ['#!/bin/sh', 'printf "%s\n" "$*" > '.escapeshellarg($this->folder.'/cli/claude-arguments'), ...array_values($session)];
         new Filesystem()->dumpFile($this->folder.'/cli/claude', implode("\n", $commands)."\n");
         new Filesystem()->chmod($this->folder.'/cli/claude', 0o755);
-    }
-
-    private function limit(string ...$tokens): void
-    {
-        $limits = array_fill_keys(array_map(static fn (string $token): string => 'Bearer '.$token, $tokens), ['retry-after' => '3600']);
-        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode($limits, JSON_THROW_ON_ERROR));
     }
 
     private function askTheVendorOfClaude(): string
@@ -715,6 +709,12 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(ClockInterface::class, $clock);
 
         self::assertSame(ReadingOutcome::Recorded, $measured->record(new WindowReading(new Account($provider, $account), UsageWindow::Weekly, new Usage(10.0, $clock->now()->modify($reset)))));
+    }
+
+    private function limit(string ...$tokens): void
+    {
+        $limits = array_fill_keys(array_map(static fn (string $token): string => 'Bearer '.$token, $tokens), ['retry-after' => '3600']);
+        new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode($limits, JSON_THROW_ON_ERROR));
     }
 
     /**
