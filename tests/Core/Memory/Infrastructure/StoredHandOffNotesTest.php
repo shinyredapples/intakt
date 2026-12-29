@@ -23,6 +23,8 @@ use Symfony\Component\Uid\UuidV7;
 #[UsesClass(HandOffNote::class)]
 final class StoredHandOffNotesTest extends KernelTestCase
 {
+    private Connection $connection;
+
     private StoredHandOffNotes $notes;
 
     public function testTwoProjectsThatDifferOnlyInCaseEachReadTheirOwnNoteAndConversation(): void
@@ -61,12 +63,22 @@ final class StoredHandOffNotesTest extends KernelTestCase
         self::assertSame('The note of app.', $this->notes->of('app', 42)?->text);
     }
 
+    public function testALaterRowFromBeforeTheUpgradeOfAProjectThatDiffersOnlyInCaseDoesNotHideTheNote(): void
+    {
+        $this->connection->insert(HandOffNoteRecord::TABLE, ['project' => 'app', 'task' => 42, 'note' => '"Before."', 'conversation' => new UuidV7()->toRfc4122(), 'run_number' => 9]);
+
+        $this->notes->keep($this->noteOf('App', 1));
+
+        self::assertSame('The note of App.', $this->notes->of('App', 42)?->text);
+    }
+
     protected function setUp(): void
     {
         self::bootKernel();
         EmptyDatabase::rowsIn(self::getContainer());
         $connection = self::getContainer()->get('doctrine.dbal.default_connection');
         self::assertInstanceOf(Connection::class, $connection);
+        $this->connection = $connection;
         $this->notes = new StoredHandOffNotes($connection);
         if ($connection->getDatabasePlatform() instanceof SQLitePlatform) {
             $this->compareProjectsWithoutCase($connection);

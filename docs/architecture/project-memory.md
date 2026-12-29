@@ -27,7 +27,9 @@ Project memory keeps short notes about a project's files and the findings a judg
 
   **One note per spelling of a project name (#6195):** `App` and `app` are two projects, but MySQL and MariaDB compare the `project` column without case by default. So `StoredHandOffNotes` keeps `name-sha256/` and the SHA-256 of the name in lowercase hex in that column (`HandOffNoteRecord::projectKey()`), and each project reads, replaces and drops only its own note on all four databases.
 
-  Migration `Version20261228110000` copies each stored note to a row with that key and leaves the row under the name, so the release before still reads it after a rollback. Once this release writes or drops a task's note, it deletes the row under the name. When a row under the name has a higher run number than the note, the release before wrote about the task meanwhile, so the note is not read.
+  Migration `Version20261228110000` copies each stored note to a row with that key and leaves the row under the name, so the release before still reads it after a rollback. When a row under the name has a higher run number than the note, the release before wrote about the task meanwhile, so the note is not read.
+
+  Once this release writes or drops a task's note, it deletes the row under the name. Only a row of exactly that name with a higher run number stays, so a run that stops late cannot bring an outdated note back.
 
   **Accepted limits:** a build can start without a note, so these cases stay simple.
 

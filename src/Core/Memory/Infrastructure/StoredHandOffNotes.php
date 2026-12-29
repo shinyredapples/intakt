@@ -20,12 +20,11 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     ) {
     }
 
-    // The row under the name goes, because the release before would start a build from that older note after a rollback.
     #[Override]
     public function keep(HandOffNote $note): void
     {
         if ($this->replaced($note) || (!$this->isHeldByALaterRun($note) && $this->added($note))) {
-            $this->connection->delete(HandOffNoteRecord::TABLE, ['project' => $note->project, 'task' => $note->task]);
+            $this->deleteTheRowUnderTheName($note);
         }
     }
 
@@ -80,6 +79,15 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         } catch (UniqueConstraintViolationException) {
             return $this->replaced($note);
         }
+    }
+
+    // Deleted, because the release before would start a build from that older note after a rollback; a later row of this very name stays, because it is what hides this note in of(). REPLACE tells the spellings apart, because it matches letter case on all four databases and the column's comparison does not.
+    private function deleteTheRowUnderTheName(HandOffNote $note): void
+    {
+        $this->connection->executeStatement(
+            sprintf("DELETE FROM %s WHERE project = ? AND task = ? AND (run_number <= ? OR REPLACE(project, ?, '') <> '')", HandOffNoteRecord::TABLE),
+            [$note->project, $note->task, $note->runNumber, $note->project],
+        );
     }
 
     // None for a dropped note or a row of another shape, because a build can start without a note but not from one nobody can read.

@@ -100,6 +100,25 @@ final class HandOffNoteMigrationTest extends KernelTestCase
         self::assertNull($this->notes->of('App', 42));
     }
 
+    public function testALateNoteBetweenTheTwoRowsStaysHiddenByTheLaterRowOfTheReleaseBefore(): void
+    {
+        $this->notes->keep($this->noteOfRun(3));
+        $this->writtenByTheReleaseBefore('""', 5);
+
+        $this->notes->keep($this->noteOfRun(4));
+
+        self::assertNull($this->notes->of('App', 42));
+    }
+
+    public function testANoteOfTheSameRunReplacesTheRowOfTheReleaseBefore(): void
+    {
+        $this->writtenByTheReleaseBefore('"Rolled back."', 5);
+
+        $this->notes->keep($this->noteOfRun(5));
+
+        self::assertFalse($this->connection->fetchAssociative(self::SELECT, ['App', 42]));
+    }
+
     public function testMigratingDownLeavesOnlyTheRowsUnderTheNames(): void
     {
         $this->writtenByTheReleaseBefore('"Before."', 3);
