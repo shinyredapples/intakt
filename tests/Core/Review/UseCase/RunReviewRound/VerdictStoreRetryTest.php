@@ -249,7 +249,7 @@ final class VerdictStoreRetryTest extends KernelTestCase
         self::assertSame([DockerEngineFailed::class, 'the engine broke off'], [$row['failure'], $row['reason']]);
     }
 
-    // The stamp of an update's last moments: the earlier release queued it, and its class had no cause.
+    // Without the property at all, because the earlier release queued the stamp when its class had none.
     public function testAnEndQueuedByTheEarlierReleaseReadsBackWithoutACause(): void
     {
         $now = serialize(PendingReviewerEnd::failed('timeout'));

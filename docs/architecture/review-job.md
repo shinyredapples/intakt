@@ -465,7 +465,7 @@ For Codex account errors, `ReviewJobTest` uses usage-limit messages only: one in
 
 It also shows that a stopped job and one whose CLI exited with 0 carry the limit. `CodexCliAccountErrorsTest` covers the lost login, the model outside the plan and the type each gets with one account, a free second one and a limited second one.
 
-`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute.
+`tests/Core/Review/UseCase/RunReviewRound/SpentPlanInReviewJobTest.php` runs whole rounds with only the job runner (or the engine under it) and the substitute's model scripted. For both CLIs: a spent plan with a substitute, one without that waits until the reset the CLI names, and a CLI failure that is no account error. For Codex also a reviewer that waited and then gives its own verdict, and a lost login with a substitute.
 
 With a spent Codex account beside a listed one without a login, the substitute reviews at the next delivery (#6105). `JobReviewVendorTest` covers the settled usage and the thrown types.
 

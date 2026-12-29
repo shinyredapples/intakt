@@ -116,7 +116,7 @@ use Symfony\Component\Semaphore\SemaphoreFactory;
 use Symfony\Component\Semaphore\Store\LockStore;
 use Symfony\Component\Validator\Validation;
 
-// Only the job runner and the substitute's model are scripted, because the build sandbox has no container engine and no provider; the job around the runner, the cooldowns, the tier selection, the vendor and the handler are the real ones.
+// Only the job runner, or the engine under the real one, and the substitute's model are scripted, because the build sandbox has no container engine and no provider; the job around the runner, the cooldowns, the tier selection, the vendor and the handler are the real ones.
 #[Group('persistence')]
 #[CoversClass(ReviewWithReviewerHandler::class)]
 #[CoversClass(ReviewJob::class)]
@@ -439,6 +439,11 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         );
     }
 
+    private function codexLogins(): CodexLogins
+    {
+        return new CodexLogins($this->folder.'/codex', new CodexTokenRefresh(new MockHttpClient(), new NativeClock()), new LockFactory(new InMemoryStore()));
+    }
+
     private function containerRunner(FakeDockerEngine $fake): ContainerJobRunner
     {
         $engine = new DockerEngine($fake->client(), FakeDockerEngine::SOCKET, new JobInstall(FakeDockerEngine::INSTALL));
@@ -448,11 +453,6 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         $proxy = new EgressProxy($engine, new EgressProxyDefinition(), ShippedEgressProxyImage::on($engine), new EgressLog(), $ledger, $fake->clock);
 
         return new ContainerJobRunner($locks, new OrphanedJobs($engine, $outputs, $locks, $ledger), $outputs, new JobContainers($engine, new JobContainerDefinition(__DIR__.'/../../../../../docker/job/start-check.sh'), $proxy, $fake->clock), $ledger, new StartCheckLog());
-    }
-
-    private function codexLogins(): CodexLogins
-    {
-        return new CodexLogins($this->folder.'/codex', new CodexTokenRefresh(new MockHttpClient(), new NativeClock()), new LockFactory(new InMemoryStore()));
     }
 
     private function failedClaudeCodeJob(): JobResult
@@ -546,7 +546,7 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
         self::assertSame([0, 0], [$this->recorded(LedgerEventKind::ReviewerFailed), $this->recorded(LedgerEventKind::ReviewerBlocked)]);
     }
 
-    // The reviewer's failed row and the unsettled row of its call, as SQLite holds them.
+    // Both rows, because the vendor writes the call's before the handler writes the reviewer's, each on its own.
     /**
      * @return array{array<string, mixed>, array<string, mixed>}
      */
@@ -584,13 +584,11 @@ final class SpentPlanInReviewJobTest extends KernelTestCase
      */
     private function warnings(): array
     {
-        $contexts = [];
-        foreach ($this->jobLog?->cleanLogs() ?? [] as [$level, , $context]) {
-            self::assertSame('warning', $level);
-            $contexts[] = $context;
-        }
+        /** @var list<array{string, string, array<string, mixed>}> $records */
+        $records = $this->jobLog?->cleanLogs() ?? [];
+        self::assertSame(['warning'], array_values(array_unique(array_column($records, 0))));
 
-        return $contexts;
+        return array_column($records, 2);
     }
 
     private function recorded(LedgerEventKind $kind): int

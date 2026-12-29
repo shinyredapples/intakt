@@ -848,7 +848,7 @@ final class ReviewJobTest extends TestCase
         self::assertSame('The Docker Engine refused containers/create with status 400: bad value [redacted]', $failure->keySafeReason);
     }
 
-    // A file name can hold any byte, and the ledger's JSON takes only UTF-8.
+    // Scrubbed, because a file name can hold any byte and the ledger's JSON takes only UTF-8.
     public function testAnEngineFailureWhoseWordsAreNoUtf8IsThrownWithAReasonThatIs(): void
     {
         $failure = $this->engineFailureOf(DockerEngineFailed::proxySourcesUnreadable('docker/egress-proxy', "caf\xE9 is a symbolic link"), $this->request());

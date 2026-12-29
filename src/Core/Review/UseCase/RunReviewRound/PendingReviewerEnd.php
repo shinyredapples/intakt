@@ -14,7 +14,7 @@ final readonly class PendingReviewerEnd
     ) {
     }
 
-    // The cause beside a failure that is only a class name, key-safe like the reason.
+    // With a key-safe cause where there is one, because a failure that is only a class name does not say what went wrong.
     public static function failed(string $failure, ?string $cause = null): self
     {
         return new self(ReviewerEnd::Failed, $failure, $cause);
