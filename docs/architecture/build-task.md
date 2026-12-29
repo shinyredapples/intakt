@@ -252,7 +252,15 @@ A run records one `build_job` row, with the last session's verdict and the usage
 
 A review round may start on a rework's unfinished head; that cost is accepted, because the next push makes a new one. When no later session finishes, that head is reviewed like any other.
 
-A [Codex build](build-job.md#a-codex-session) goes on in the same way, on a Codex or a Claude Code account. The `account_handed_off` row names both accounts; recording the change of model on the task is planned (#6186). A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
+A [Codex build](build-job.md#a-codex-session) goes on in the same way, on a Codex or a Claude Code account. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
+
+**Change of model (#6240).** The `account_handed_off` row names both accounts but no task. The task records a change of vendor in the `model_changes` key of its `build_job` row ([The ledger](#the-ledger)).
+
+- `RunBuildJob` puts on each outcome the model it started the session with (`SessionModel`: provider, model and tier, from the project's tier map, never from the session's output).
+- `BuildJobOutcome::following()` adds a `BuildModelChange` when a session's vendor differs from the one before it, so a build that came back to its first vendor keeps both changes.
+- Another account of the same vendor and a refreshed login add none, and neither does a picked account whose job is refused or whose login cannot be protected.
+- A next job that reached the runner and then failed (`BuildJobEndFailed`) adds its change, because it was given to that model.
+- A run killed with its worker writes no `build_job` row, so no change is on its task.
 
 Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest`, `FirstFreeLoginOfSeveralProvidersTest`, `KeptHandOffsOnSqliteTest` and `CloneHeadTest`.
 
@@ -353,11 +361,12 @@ Each step appends one `LedgerEventKind::BuildStepEnded` (`build_step_ended`) eve
 - `cause`: only in a row that records why the outcome is not a merge, an `OutcomeCause` value (see [Outcome causes](outcome-causes.md)); absent otherwise, so readers treat a missing key as no cause.
 - `usage`: for the `build_job` step of a job the runner ran, `reading` and the four token counts from `BuildJobOutcome::$usage`, read from `usage.log` in a separate process, whether the step passed, failed or was `asked`; otherwise null (see [Build usage](build-usage.md#where-it-goes)).
 - `context`: only for the `build_job` step of a job that handed back `context.log`, whether the step passed, failed or was `asked`: `reading` (`read` or `malformed`) and, when read, `first_turn_tokens`, `tool_results`, `tool_result_bytes` and `largest` (each with `tool`, `shape` and `bytes`) from `BuildJobOutcome::$context`; absent otherwise (see [Build context](build-context.md#where-it-goes)).
+- `model_changes`: only for the `build_job` step of a run that [went on with another vendor's model](#a-build-at-its-accounts-limit), whether the step passed, failed or was `asked`: a list in the order of the changes, each `{"from": …, "to": …}` with `provider`, `model` and `tier` on both sides, from `BuildJobOutcome::$modelChanges`; absent otherwise, so readers treat a missing key as no change. No reader uses it yet.
 - `check_seconds`: only in a `pre_push_check` row whose check job ran, passed or failed: the whole seconds `CheckHeadInJob` measured around the job alone, carried as `PrePushResult::$checkSeconds`. It stays when the step failed after the job: the text round, an unrecorded job event written after the container ended, a bundle file that could not be removed. A step that failed before the job started, or in another exception during it, has none (see [Full check runs per task](check-runs.md)).
 - `change`: only in a passed `pull_request` row: the id of the pull request the step opened or updated (`ChangeId::$value`, for GitHub the pull request's address), which [a second run](#a-second-run) reads.
 - `next`, `branch` and `head`: only in a passed `push` row: `next` is `pull_request` (see below; a rework run's push row has none, because the run ends there), `branch` the `<branch>` the run pushed and `head` the signed head it pushed, which [a second run](#a-second-run) reads.
 
-`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch, head, outcome cause and context figures one row records (`EndedStep::ofBuildJob()` takes the stop cause, usage and context figures from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
+`UseCase/BuildTask/EndedStep` holds the step, outcome, failure, stop cause, usage, check seconds, change, branch, head, outcome cause, context figures and model changes one row records (`EndedStep::ofBuildJob()` takes the stop cause, usage, context figures and model changes from the job's outcome, `EndedStep::ofPrePushCheck()` the failure and check seconds from the `PrePushResult`, `EndedStep::ofPush()` the pushed branch and head, `EndedStep::ofPullRequest()` the opened pull request's `ChangeId`).
 
 `EndedStep::ofFailedChecks()` and `EndedStep::ofConflict()` give a failed step its [outcome cause](outcome-causes.md). A `MainConflicts` outcome of the push makes `PushStep::outcomeOf()` return such an `EndedStep`, with the conflict cause, in place of the failure text.
 
@@ -506,6 +515,7 @@ Tests:
 - `CodexBuildOnSqliteTest`, the ranking at a limit (#6242), on stored weekly readings of both vendors' accounts: a Claude Code build goes on with the Codex account whose week resets first although another Claude Code account is free, and stays with Claude Code when that one resets first.
 - `CodexBuildOnSqliteTest`, the model after a hand-off (#6242): a `standard` Codex build goes on with Claude Code on the model of `strong`, not of `light`. A `light` build limited on Claude Code and then on Codex goes back to Claude Code on the model of `light`.
 - `CodexBuildOnSqliteTest`, what a session hands back: its usage in the `build_job` row, a stop for a repeated command, and a later run told what the limited session said.
+- `CodexBuildOnSqliteTest`, the [record of a change of vendor](#a-build-at-its-accounts-limit) (#6240): one and two changes in the `build_job` row, also for a parked task, a later session that cannot run and a job that fails at its end, and none when the build stays with its vendor or the next job is refused. `BuildRunTest` holds the payload's shape.
 - `BuildLoginOnSqliteTest`, a finished head refused after a limit by the hand-back check, the pre-push check or the remote: the note stays, the next run's prompt holds it, and that run's push drops it.
 - `WeeklyShareOfBuildTest`, the share of the account's week: recorded for the login's account whatever the verdict, none without a gateway pass or a login, a refused write logged without failing the build. `BuildLoginOnSqliteTest` shows a finished build pushed when the logger fails with that write.
 - `BuildLoginOnSqliteTest`, the recorded shares, with fixed readings during the job and a pinned clock: two builds that start on two accounts each leave one row, for their own account, although both accounts are read during both jobs. Shares of 2%, 8% and 5% on one account give a median of 0.05, and the account without a build has none.

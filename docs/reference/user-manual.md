@@ -4100,7 +4100,9 @@ Otherwise it fails with the reason `intakt:build:run` gives (for example `the bu
 
 The next account can belong to the other company: Intakt ranks your Claude and Codex accounts together and does not prefer the company the build started on. So a Claude build can move to Codex while another Claude account is free, when the Codex account's room refills sooner.
 
-It takes only a provider your project maps to the task's tier or a stronger one. When a provider has several of these tiers, the build runs the model of the cheapest one. So a build on `strong` never goes on with a provider mapped only to `light`. After another limit, the choice starts from the task's own tier again. The task does not name the new model yet (planned).
+It takes only a provider your project maps to the task's tier or a stronger one. When a provider has several of these tiers, the build runs the model of the cheapest one. So a build on `strong` never goes on with a provider mapped only to `light`. After another limit, the choice starts from the task's own tier again.
+
+When the build moves to the other company, the task records it. The run's `build_job` line in the ledger (`php bin/console intakt:ledger:events`) has `model_changes`: the provider, model and tier before and after each move, in order. A move between accounts of one company adds nothing.
 
 An account whose login does not work right now, such as a Codex login that cannot be refreshed, is passed over for the next one. Intakt logs why.
 

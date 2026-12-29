@@ -35,6 +35,11 @@ use Intakt\Core\Git\UseCase\PushBranch\GuardedRun;
 use Intakt\Core\Git\UseCase\PushBranch\SigningKey;
 use Intakt\Core\HandBack\UseCase\RunCheckJob\RunCheckJob;
 use Intakt\Core\Job\Contract\EgressLogin;
+use Intakt\Core\Job\Contract\JobEventNotRecorded;
+use Intakt\Core\Job\Contract\JobResult;
+use Intakt\Core\Job\Contract\JobRunner;
+use Intakt\Core\Job\Contract\JobSpec;
+use Intakt\Core\Job\Contract\JobWatcher;
 use Intakt\Core\Job\Infrastructure\EgressProxyDefinition;
 use Intakt\Core\Ledger\Contract\Ledger;
 use Intakt\Core\Ledger\Contract\LedgerEventKind;
@@ -48,7 +53,9 @@ use Intakt\Plugin\Forge\Contract\OpenedChange;
 use Intakt\Plugin\Forge\Contract\Opening;
 use Intakt\Plugin\Forge\Contract\ProposedChange;
 use Intakt\Tests\Application\EmptyDatabase;
+use Intakt\Tests\Core\Build\ReadingDuringJobRunner;
 use Intakt\Tests\Core\Build\ScriptedCliJobRunner;
+use Intakt\Tests\Core\Build\ScriptedJobRunner;
 use Intakt\Tests\Core\Git\TemporaryRepository;
 use Intakt\Tests\Core\Job\LocalEgressProxy;
 use Intakt\Tests\Support\CompiledContainers;
@@ -90,6 +97,8 @@ use Symfony\Component\Uid\UuidV7;
 #[CoversClass(EgressLogin::class)]
 #[CoversClass(EgressProxyDefinition::class)]
 #[UsesClass(ScriptedCliJobRunner::class)]
+#[UsesClass(ScriptedJobRunner::class)]
+#[UsesClass(ReadingDuringJobRunner::class)]
 #[UsesClass(LocalEgressProxy::class)]
 final class CodexBuildOnSqliteTest extends KernelTestCase
 {
@@ -230,6 +239,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertSame([[Account::DEFAULT, 'team', null], ['codex', 'codex', 'codex']], [$this->recorded(LedgerEventKind::AccountPicked, 'picked'), $this->recorded(LedgerEventKind::AccountPicked, 'provider')]);
         self::assertSame(['codex.default', 'codex.team'], $this->recorded(LedgerEventKind::AccountCooledDown, 'account'));
         self::assertSame(['team'], $this->recorded(LedgerEventKind::AccountHandedOff, 'took'));
+        self::assertArrayNotHasKey('model_changes', $this->buildJobRow(), 'no account of another vendor, so no change of model to record');
         self::assertFileDoesNotExist($this->folder.'/cli/claude-arguments');
         self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
     }
@@ -290,6 +300,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertSame('Bearer '.$this->claudeLogin('team'), $this->vendorRequest()['headers']['authorization'] ?? null);
         self::assertStringContainsString('claude-haiku-5-5', $this->given('claude-arguments'));
         self::assertFileDoesNotExist($this->folder.'/cli/sessions');
+        self::assertArrayNotHasKey('model_changes', $this->buildJobRow());
     }
 
     public function testALimitedCodexBuildGoesOnWithClaudeOnTheModelOfItsStrongerTierAndNotOfItsCheaperOne(): void
@@ -308,6 +319,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertSame(['codex.default', 'claude_code.default'], $this->pickedAccounts());
         self::assertStringContainsString('claude-opus-5-5', $this->given('claude-arguments'));
         self::assertSame("feat: finish task 42\nfeat: start task 42", $this->onTheRemote('log', '-2', '--format=%s', self::BRANCH));
+        self::assertSame([$this->modelChange(['codex', 'gpt-6.3-astra', 'standard'], ['claude_code', 'claude-opus-5-5', 'strong'])], $this->buildJobRow()['model_changes'] ?? null);
     }
 
     public function testABuildLimitedOnAStrongerTierGoesBackToAnAccountOfTheTierItWasRoutedTo(): void
@@ -333,6 +345,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         $prompt = $this->given('received/prompt.md');
         self::assertStringContainsString('the branch feat/42 is at '.$this->onTheRemote('rev-parse', self::BRANCH.'~1').'.', $prompt);
         self::assertMatchesRegularExpression('/<<<UNTRUSTED kept conversation (\S+)>>>\nOnly the docs are left\.\n<<<END \1>>>/', $prompt);
+        self::assertSame([$this->changeFromClaudeToCodex(), $this->modelChange(['codex', 'gpt-6.3-astra', 'standard'], ['claude_code', 'claude-haiku-5-5', 'light'])], $this->buildJobRow()['model_changes'] ?? null, 'each change, in the order of the sessions');
     }
 
     public function testNoCommandOfEitherSessionOfABuildThatChangedItsVendorCanReadALoginOfEitherVendor(): void
@@ -355,6 +368,56 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         foreach ($logins as $login) {
             self::assertStringNotContainsString($login, $given);
         }
+    }
+
+    public function testABuildThatGoesOnWithTheOtherVendorRecordsTheModelChangeOnItsTask(): void
+    {
+        $this->limitTheClaudeBuild();
+        $this->scriptCodex('commit "feat: finish task 42" c.txt', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        $row = $this->buildJobRow();
+        self::assertSame(['acme', '42', [$this->changeFromClaudeToCodex()]], [$row['project'] ?? null, $row['task'] ?? null, $row['model_changes'] ?? null]);
+    }
+
+    public function testAQuestionAskedAfterTheBuildChangedItsVendorKeepsTheModelChangeInItsRow(): void
+    {
+        $this->limitTheClaudeBuild();
+        $this->scriptCodex("cat > QUESTION.json <<'JSON'\n".'{"question":"Which one?","choices":["a","b"],"recommendation":"a"}'."\nJSON");
+
+        $tester = $this->build();
+
+        self::assertSame(Command::SUCCESS, $tester->getStatusCode(), $tester->getDisplay());
+        self::assertSame(['asked', [$this->changeFromClaudeToCodex()]], [$this->buildJobRow()['outcome'] ?? null, $this->buildJobRow()['model_changes'] ?? null]);
+    }
+
+    public function testAModelChangeStaysRecordedWhenALaterSessionCannotRun(): void
+    {
+        $this->keepTheLogin('team', accountId: null);
+        $this->limitTheClaudeBuild();
+        $this->limit($this->claudeLogin(), $this->accessToken());
+        $this->scriptCodex('commit "feat: go on with task 42" c.txt', 'ask || exit 1');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('could not be handed on: No build job runs on "codex"', $this->oneLine($tester->getDisplay()));
+        self::assertSame([$this->changeFromClaudeToCodex()], $this->buildJobRow()['model_changes'] ?? null);
+    }
+
+    public function testTheChangeIsRecordedAlsoWhenTheJobOfTheOtherVendorFailsAtItsEnd(): void
+    {
+        $this->failTheEndOfTheSecondJob();
+        $this->limitTheClaudeBuild();
+        $this->scriptCodex('commit "feat: finish task 42" c.txt', 'text "Adds the thing."');
+
+        $tester = $this->build();
+
+        self::assertSame(Command::FAILURE, $tester->getStatusCode());
+        self::assertStringContainsString('the database is locked', $this->oneLine($tester->getDisplay()));
+        self::assertSame([$this->changeFromClaudeToCodex()], $this->buildJobRow()['model_changes'] ?? null);
     }
 
     public function testALaterRunIsToldInsideAFenceWhatTheCodexSessionStoppedAtALimitSaid(): void
@@ -579,6 +642,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
         self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
         self::assertSame(7, ((array) ($this->buildJobRow()['usage'] ?? []))['input_tokens'] ?? null);
         self::assertStringContainsString($this->onTheRemote('rev-parse', self::BRANCH), (string) $this->notes()->of('acme', 42)?->text);
+        self::assertArrayNotHasKey('model_changes', $this->buildJobRow(), 'no session of the other vendor ran');
     }
 
     public static function tearDownAfterClass(): void
@@ -663,6 +727,26 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
             SH;
         new Filesystem()->dumpFile($cli.'/codex', $script.implode("\n", $session)."\n");
         new Filesystem()->chmod($cli.'/codex', 0o755);
+    }
+
+    // Thrown after the job ran, because a runner learns only then that it could not record the job's end.
+    private function failTheEndOfTheSecondJob(): void
+    {
+        $jobs = new ScriptedCliJobRunner(new ScriptedJobRunner($this->folder.'/output'), $this->folder.'/cli');
+        self::getContainer()->set(ReadingDuringJobRunner::class, new class($jobs) implements JobRunner {
+            private int $jobsRun = 0;
+
+            public function __construct(private readonly JobRunner $jobs)
+            {
+            }
+
+            public function run(JobSpec $spec, ?JobWatcher $watcher = null): JobResult
+            {
+                $result = $this->jobs->run($spec, $watcher);
+
+                return 2 === ++$this->jobsRun ? throw JobEventNotRecorded::for('job_ended', 'the database is locked') : $result;
+            }
+        });
     }
 
     // Labeled for the light tier, because the project maps no other one to Claude Code; the session commits, says what is next and ends at the vendor's limit.
@@ -756,6 +840,27 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
     private function event(string $type, array $item): string
     {
         return 'printf "%s\n" '.escapeshellarg(json_encode(['type' => $type, 'item' => $item], JSON_THROW_ON_ERROR | JSON_UNESCAPED_SLASHES));
+    }
+
+    /**
+     * @param array{string, string, string} $from
+     * @param array{string, string, string} $to
+     *
+     * @return array<string, array<string, string>>
+     */
+    private function modelChange(array $from, array $to): array
+    {
+        $keys = ['provider', 'model', 'tier'];
+
+        return ['from' => array_combine($keys, $from), 'to' => array_combine($keys, $to)];
+    }
+
+    /**
+     * @return array<string, array<string, string>>
+     */
+    private function changeFromClaudeToCodex(): array
+    {
+        return $this->modelChange(['claude_code', 'claude-haiku-5-5', 'light'], ['codex', 'gpt-6.3-astra', 'standard']);
     }
 
     // By the line the script itself has just added, because every session of a run gets the same script.

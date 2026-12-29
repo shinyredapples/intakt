@@ -70,7 +70,7 @@ final readonly class ContinuedBuildJob
                 return $this->endedBy($failure, $outcome);
             }
 
-            $outcome = $session->includingUsage($outcome->usage);
+            $outcome = $session->includingUsage($outcome->usage)->following($outcome);
         }
     }
 
@@ -142,6 +142,9 @@ final readonly class ContinuedBuildJob
 
     private function endedBy(BuildCloneIsNoFolder|BuildLoginNotProtected|JobRefused|IOException|BuildJobEndFailed $failure, BuildJobOutcome $stopped): BuildJobOutcome
     {
-        return $stopped->stoppedFor($failure instanceof BuildJobEndFailed ? $failure->stopCause : null)->notHandedOn($failure->getMessage());
+        // A job that failed only at its end was given the work, so a change to its model is one the task made.
+        $ended = $failure instanceof BuildJobEndFailed ? $stopped->changingTo($failure->model)->stoppedFor($failure->stopCause) : $stopped->stoppedFor(null);
+
+        return $ended->notHandedOn($failure->getMessage());
     }
 }
