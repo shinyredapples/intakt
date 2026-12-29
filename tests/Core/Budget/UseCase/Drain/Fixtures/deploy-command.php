@@ -173,30 +173,31 @@ if ('fake-members' === $mode) {
         default => null,
     };
 
-    // Each parent forks after a scan's listing and ends or leaves the session before its read: 4240 in the scan the cleanup begins with, 4241 in the first round's, and its child, which brings 4243, in the confirming one. A signal-zero kill of that scan brings the child, because the listing is over by then.
-    $begin = $outsider(4240, 'Z');
+    // The pids of this table start at 4194310, because Linux gives none above 4194304: this command can never run under one of them, nor can the ids derived from its pid reach them.
+    $begin = $outsider(4194310, 'Z');
     $chain = match ($arguments[3]) {
-        'chain-vanished' => ['/4240' => $begin, '/.on-4240-0/4241' => null, '/.on-4240-0/.on-4241-0/4242' => null, '/.on-4240-0/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
-        'chain-zombie' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4242' => $outsider(4242, 'Z'), '/.on-4240-0/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
-        'chain-zombie-in-the-group' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4242' => $format(4242, 'Z'), '/.on-4240-0/.on-4241-0/.on-4242-0/4243' => $outsider(4243)],
-        // The check of the zombie 4241 brings the child in the confirming scan, because the read of 4242 sends no signal.
-        'chain-being-reaped' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4242' => $statLine(4242, 'X', -1, -1, 0, 100), '/.on-4240-0/.on-4241-0/.on-4241-0/4243' => $outsider(4243), '/.on-4243-15/4242' => null],
+        // Each parent forks after a scan's listing and ends or leaves the session before its read: 4194310 in the scan the cleanup begins with, 4194311 in the first round's, and its child, which brings 4194313, in the confirming one. A signal-zero kill of that scan brings the child, because the listing is over by then.
+        'chain-vanished' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => null, '/.on-4194310-0/.on-4194311-0/4194312' => null, '/.on-4194310-0/.on-4194311-0/.on-4194312-0/4194313' => $outsider(4194313)],
+        'chain-zombie' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => $outsider(4194311, 'Z'), '/.on-4194310-0/.on-4194311-0/4194312' => $outsider(4194312, 'Z'), '/.on-4194310-0/.on-4194311-0/.on-4194312-0/4194313' => $outsider(4194313)],
+        'chain-zombie-in-the-group' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => $outsider(4194311, 'Z'), '/.on-4194310-0/.on-4194311-0/4194312' => $format(4194312, 'Z'), '/.on-4194310-0/.on-4194311-0/.on-4194312-0/4194313' => $outsider(4194313)],
+        // The check of the zombie 4194311 brings the child in the confirming scan, because the read of 4194312 sends no signal.
+        'chain-being-reaped' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => $outsider(4194311, 'Z'), '/.on-4194310-0/.on-4194311-0/4194312' => $statLine(4194312, 'X', -1, -1, 0, 100), '/.on-4194310-0/.on-4194311-0/.on-4194311-0/4194313' => $outsider(4194313), '/.on-4194313-15/4194312' => null],
         // One past the highest pid Linux gives, because the leader of its own session would lead the deploy's if this command ran under that pid.
-        'chain-left-with-setsid' => ['/4240' => $begin, '/.on-4240-0/4241' => $outsider(4241, 'Z'), '/.on-4240-0/.on-4241-0/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4240-0/.on-4241-0/.on-4241-0/4243' => $outsider(4243)],
+        'chain-left-with-setsid' => ['/4194310' => $begin, '/.on-4194310-0/4194311' => $outsider(4194311, 'Z'), '/.on-4194310-0/.on-4194311-0/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4194310-0/.on-4194311-0/.on-4194311-0/4194313' => $outsider(4194313)],
         // No chain, because a process the earlier scans read in another session is only gone at the confirming scan's read.
-        'another-session-vanished' => ['/4242' => $statLine(4242, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-group-9/4242' => null],
-        // The SIGKILL to 4242 ends the deploy's session and the round, so the next round is the first to read what comes with it: a new session with the same id, because its leader took the freed pid, or a process that leads a session of its own.
-        'session-id-taken' => ['/4242' => $outsider(4242), '/.on-4242-9/'.getmypid() => $statLine((int) getmypid(), 'S', (int) getmypid(), (int) getmypid(), 1, 300), '/.on-4242-9/4243' => $statLine(4243, 'S', $groupOutside, (int) getmypid(), 1, 301)],
-        'session-id-taken-and-its-leader-gone' => ['/4242' => $outsider(4242), '/.on-4242-9/4243' => $statLine(4243, 'S', $groupOutside, (int) getmypid(), 1, 301)],
-        'session-id-taken-and-its-process-vanished' => ['/4242' => $outsider(4242), '/.on-4242-9/4244' => null, '/.on-4242-9/.on-4244-0/4243' => $statLine(4243, 'S', $groupOutside, (int) getmypid(), 1, 301)],
-        'a-new-leader-elsewhere' => ['/4242' => $outsider(4242), '/.on-4242-9/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 300)],
+        'another-session-vanished' => ['/4194312' => $statLine(4194312, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-group-9/4194312' => null],
+        // The SIGKILL to 4194312 ends the deploy's session and the round, so the next round is the first to read what comes with it: a new session with the same id, because its leader took the freed pid, or a process that leads a session of its own.
+        'session-id-taken' => ['/4194312' => $outsider(4194312), '/.on-4194312-9/'.getmypid() => $statLine((int) getmypid(), 'S', (int) getmypid(), (int) getmypid(), 1, 300), '/.on-4194312-9/4194313' => $statLine(4194313, 'S', $groupOutside, (int) getmypid(), 1, 301)],
+        'session-id-taken-and-its-leader-gone' => ['/4194312' => $outsider(4194312), '/.on-4194312-9/4194313' => $statLine(4194313, 'S', $groupOutside, (int) getmypid(), 1, 301)],
+        'session-id-taken-and-its-process-vanished' => ['/4194312' => $outsider(4194312), '/.on-4194312-9/4194314' => null, '/.on-4194312-9/.on-4194314-0/4194313' => $statLine(4194313, 'S', $groupOutside, (int) getmypid(), 1, 301)],
+        'a-new-leader-elsewhere' => ['/4194312' => $outsider(4194312), '/.on-4194312-9/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 300)],
         // The same two, but the pid was one of another session in the round before, because a pid freed between two rounds can go to a process of the new session.
-        'session-id-taken-and-its-process-vanished-with-a-known-pid' => ['/4242' => $outsider(4242), '/4244' => $statLine(4244, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-4242-9/4244' => null, '/.on-4242-9/.on-4244-0/4243' => $statLine(4243, 'S', $groupOutside, (int) getmypid(), 1, 301)],
-        'a-new-leader-elsewhere-with-a-known-pid' => ['/4242' => $outsider(4242), '/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4242-9/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 300)],
+        'session-id-taken-and-its-process-vanished-with-a-known-pid' => ['/4194312' => $outsider(4194312), '/4194314' => $statLine(4194314, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-4194312-9/4194314' => null, '/.on-4194312-9/.on-4194314-0/4194313' => $statLine(4194313, 'S', $groupOutside, (int) getmypid(), 1, 301)],
+        'a-new-leader-elsewhere-with-a-known-pid' => ['/4194312' => $outsider(4194312), '/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 100), '/.on-4194312-9/4194305' => $statLine(4194305, 'S', 4194305, 4194305, 1, 300)],
         // The group's only member ends with SIGTERM, and a job of another session gets the group's id, because a shell makes each job's first process lead a group.
-        'group-id-taken' => ['/4242' => $format(4242, 'S'), '/.on-group-15/4242' => $statLine(4242, 'S', (int) getmypid(), $anotherSession, 1, 300)],
-        // The member's pid goes to an unrelated process, and 4244, before in another session, to one of the new session that is read while it is reaped, because only its pid then links the two rounds.
-        'group-id-taken-and-its-process-reaped-with-a-known-pid' => ['/4242' => $format(4242, 'S'), '/4244' => $statLine(4244, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-group-15/4242' => $statLine(4242, 'S', $anotherSession, $anotherSession, 1, 300), '/.on-group-15/4244' => $statLine(4244, 'X', -1, -1, 0, 300)],
+        'group-id-taken' => ['/4194312' => $format(4194312, 'S'), '/.on-group-15/4194312' => $statLine(4194312, 'S', (int) getmypid(), $anotherSession, 1, 300)],
+        // The member's pid goes to an unrelated process, and 4194314, before in another session, to one of the new session that is read while it is reaped, because only its pid then links the two rounds.
+        'group-id-taken-and-its-process-reaped-with-a-known-pid' => ['/4194312' => $format(4194312, 'S'), '/4194314' => $statLine(4194314, 'S', $anotherSession, $anotherSession, 1, 100), '/.on-group-15/4194312' => $statLine(4194312, 'S', $anotherSession, $anotherSession, 1, 300), '/.on-group-15/4194314' => $statLine(4194314, 'X', -1, -1, 0, 300)],
         default => null,
     };
 

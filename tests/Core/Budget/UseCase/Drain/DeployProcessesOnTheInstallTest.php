@@ -248,17 +248,17 @@ final class DeployProcessesOnTheInstallTest extends TestCase
     #[DataProvider('endsOfAProcessThatForkedAfterTheConfirmingListing')]
     public function testAChildForkedDuringTheConfirmingScanIsFoundByTheNextRoundAndKilled(string $chain): void
     {
-        $deploy = $this->fakeTable($chain, '--cleanup-synthetic=4240,4241,4242,4243');
+        $deploy = $this->fakeTable($chain, '--cleanup-synthetic=4194310,4194311,4194312,4194313');
 
         self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
-        self::assertSame('4243:15 4243:9', $this->signalsTo($deploy));
+        self::assertSame('4194313:15 4194313:9', $this->signalsTo($deploy));
         self::assertSame('1100', $this->clockMoved($deploy), 'The second round should send SIGTERM at 50 ms, and SIGKILL should follow a second later.');
     }
 
     // A process outside the session cannot fork into it, so its end during the confirming scan costs no further round.
     public function testAProcessOfAnotherSessionThatEndsDuringTheConfirmingScanDoesNotDelayTheEnd(): void
     {
-        $deploy = $this->fakeTable('another-session-vanished', '--cleanup-synthetic=4242');
+        $deploy = $this->fakeTable('another-session-vanished', '--cleanup-synthetic=4194312');
 
         self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
         self::assertSame('0', $this->clockMoved($deploy));
@@ -275,13 +275,13 @@ final class DeployProcessesOnTheInstallTest extends TestCase
         yield 'whose listed process ended before its read under a pid known from another session' => ['session-id-taken-and-its-process-vanished-with-a-known-pid'];
     }
 
-    // The deploy's last process ends with its SIGKILL and a new session has the same id in the next round, after the group's SIGKILL found no process, so a cleanup that knows the session only by its id signals 4243, a process the deploy never started.
+    // The deploy's last process ends with its SIGKILL and a new session has the same id in the next round, after the group's SIGKILL found no process, so a cleanup that knows the session only by its id signals 4194313, a process the deploy never started.
     #[DataProvider('sessionsThatTookTheIdBetweenTwoRounds')]
     public function testAProcessOfANewSessionThatTookTheSessionIdBetweenTwoRoundsGetsNoSignal(string $session): void
     {
-        $deploy = $this->fakeTable($session, '--cleanup-synthetic=4242,4243,4244');
+        $deploy = $this->fakeTable($session, '--cleanup-synthetic=4194312,4194313,4194314');
 
-        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('4194312:15 4194312:9', $this->signalsTo($deploy));
         self::assertSame(DeployEnd::NotCleanedUp->value, $this->deployed($deploy)[0]);
         self::assertSame('10000', $this->clockMoved($deploy));
     }
@@ -318,10 +318,10 @@ final class DeployProcessesOnTheInstallTest extends TestCase
     #[DataProvider('newSessionLeadersElsewhere')]
     public function testANewSessionLeaderElsewhereCostsOneRoundOnceTheSessionIsEmpty(string $leader): void
     {
-        $deploy = $this->fakeTable($leader, '--cleanup-synthetic=4242');
+        $deploy = $this->fakeTable($leader, '--cleanup-synthetic=4194312');
 
         self::assertSame(DeployEnd::Succeeded->value, $this->deployed($deploy)[0]);
-        self::assertSame('4242:15 4242:9', $this->signalsTo($deploy));
+        self::assertSame('4194312:15 4194312:9', $this->signalsTo($deploy));
         self::assertSame('1100', $this->clockMoved($deploy));
     }
 
