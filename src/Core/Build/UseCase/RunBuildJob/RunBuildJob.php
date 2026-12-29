@@ -21,6 +21,7 @@ use Intakt\Core\Build\Domain\GatesAtOnce;
 use Intakt\Core\Build\Domain\QuestionRefused;
 use Intakt\Core\Build\Domain\RemainderRefused;
 use Intakt\Core\Build\Domain\SessionConversation;
+use Intakt\Core\Build\Domain\SessionModel;
 use Intakt\Core\Job\Contract\DockerEngineFailed;
 use Intakt\Core\Job\Contract\EgressHosts;
 use Intakt\Core\Job\Contract\EgressLogin;
@@ -169,7 +170,9 @@ final readonly class RunBuildJob
 
     private function ran(BuildJob $job): BuildJobOutcome
     {
-        $cli = BuildCli::signedIn($this->modelFor($job->project, $job->tier), $job->login, $this->cliHosts);
+        $model = $this->modelFor($job->project, $job->tier);
+        $cli = BuildCli::signedIn($model, $job->login, $this->cliHosts);
+        $sessionModel = new SessionModel($model->provider, $model->model, $job->tier);
         $login = $cli->login;
         $clone = new JobInput($this->folder($job->clone), self::CLONE);
         // The command and the builder's check are taken before the prompt file exists, so a script that cannot be read leaves no prompt behind.
@@ -210,7 +213,7 @@ final readonly class RunBuildJob
             }
             // Read here and cleared for the finally, so the cause is still read once and reaches the failed build_job row with the failure.
             $reachedRunner = false;
-            $end = BuildJobEndFailed::after($failure, $this->stops->causeFor($job));
+            $end = BuildJobEndFailed::after($failure, $this->stops->causeFor($job), $sessionModel);
             $this->removeQuietly($prompt);
             $promptRemoved = true;
 
@@ -225,7 +228,7 @@ final readonly class RunBuildJob
             }
         }
 
-        return $outcome->stoppedFor($cause);
+        return $outcome->stoppedFor($cause)->ranOn($sessionModel);
     }
 
     /**

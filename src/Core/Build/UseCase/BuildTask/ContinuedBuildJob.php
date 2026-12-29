@@ -41,6 +41,8 @@ final readonly class ContinuedBuildJob
         // Before the first session, because each push at a limit moves the clone.
         $run = $run->startingAt($this->clones->of($request->directory));
         $job = $job->continuing($this->handOffs->of($run));
+        // Of the tier the routing chose, because a later session may run on a stronger one and must not raise what the next one needs.
+        $tiers = ContinuationTiers::of($this->builds, $job);
         $week = $this->weeklyShares->startOf($job);
         $startedAt = $this->clock->now()->getTimestamp();
         $session = $this->session($request, $run, $job);
@@ -48,7 +50,7 @@ final readonly class ContinuedBuildJob
 
         for ($handOffs = 1;; ++$handOffs) {
             $handOff = $this->stillStanding($job, $session) ?? $this->keptOf($request, $run, $session);
-            $next = $handOffs <= self::MOST_HAND_OFFS ? $this->nextAfter($session) : null;
+            $next = $handOffs <= self::MOST_HAND_OFFS ? $this->nextAfter($session, $tiers) : null;
 
             if (!$next instanceof AccountLogin) {
                 $this->weeklyShares->record($week, $outcome);
@@ -58,17 +60,17 @@ final readonly class ContinuedBuildJob
 
             // No sample of a build that moved, because each account spent only a part of it and the median must say what a whole build takes.
             $week = null;
-            $job = $job->after($session, $this->clock->now()->getTimestamp() - $startedAt)->continuedBy($next, $handOff);
+            $job = $job->after($session, $this->clock->now()->getTimestamp() - $startedAt)->onTier($tiers->tierOf($next))->continuedBy($next, $handOff);
             $startedAt = $this->clock->now()->getTimestamp();
 
             // The stopped sessions' outcome when the next one cannot run, because their commits are pushed and what they spent must still reach the ledger.
             try {
                 $session = $this->session($request, $run, $job);
-            } catch (BuildCloneIsNoFolder|JobRefused|IOException|BuildJobEndFailed $failure) {
+            } catch (BuildCloneIsNoFolder|BuildLoginNotProtected|JobRefused|IOException|BuildJobEndFailed $failure) {
                 return $this->endedBy($failure, $outcome);
             }
 
-            $outcome = $session->includingUsage($outcome->usage);
+            $outcome = $session->includingUsage($outcome->usage)->following($outcome);
         }
     }
 
@@ -133,13 +135,16 @@ final readonly class ContinuedBuildJob
         return $ended->stoppedAtALimit() ? $this->handOffs->keep($run, $request->branch, $ended) : null;
     }
 
-    private function nextAfter(BuildJobOutcome $ended): ?AccountLogin
+    private function nextAfter(BuildJobOutcome $ended, ContinuationTiers $tiers): ?AccountLogin
     {
-        return $ended->login instanceof AccountLogin && $ended->canBeHandedOn() ? $this->accounts->after($ended->login) : null;
+        return $ended->login instanceof AccountLogin && $ended->canBeHandedOn() ? $this->accounts->after($ended->login, $tiers->providers()) : null;
     }
 
     private function endedBy(BuildCloneIsNoFolder|BuildLoginNotProtected|JobRefused|IOException|BuildJobEndFailed $failure, BuildJobOutcome $stopped): BuildJobOutcome
     {
-        return $stopped->stoppedFor($failure instanceof BuildJobEndFailed ? $failure->stopCause : null)->notHandedOn($failure->getMessage());
+        // A job that failed only at its end was given the work, so a change to its model is one the task made.
+        $ended = $failure instanceof BuildJobEndFailed ? $stopped->changingTo($failure->model)->stoppedFor($failure->stopCause) : $stopped->stoppedFor(null);
+
+        return $ended->notHandedOn($failure->getMessage());
     }
 }

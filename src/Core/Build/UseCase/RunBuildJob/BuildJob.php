@@ -41,6 +41,12 @@ final readonly class BuildJob
         return clone($this->continuing($handOff), ['login' => $login]);
     }
 
+    // With the login of another account, because its provider may serve the project through another tier.
+    public function onTier(Tier $tier): self
+    {
+        return clone($this, ['tier' => $tier]);
+    }
+
     // What the stopped session spent counts as earlier work of the task, because its row is recorded only once the whole step ends.
     public function after(BuildJobOutcome $stopped, int $seconds): self
     {

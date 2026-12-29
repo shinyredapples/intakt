@@ -41,7 +41,7 @@ final class NextBuildAccountTest extends TestCase
 
     public function testTheNextPickedAccountIsTakenAndTheHandOffRecorded(): void
     {
-        $next = $this->accounts($this->loginsGiving('team'))->after($this->login('default'));
+        $next = $this->accounts($this->loginsGiving('team'))->after($this->login('default'), [Provider::ClaudeCode]);
 
         self::assertSame('PLANT-team', $next?->token());
         $handOff = $this->picks->handOffs[0];
@@ -49,9 +49,31 @@ final class NextBuildAccountTest extends TestCase
         self::assertEquals($this->clock->now(), $handOff->at);
     }
 
+    #[TestWith([Provider::ClaudeCode, Provider::Codex], 'from Claude Code to Codex')]
+    #[TestWith([Provider::Codex, Provider::ClaudeCode], 'from Codex to Claude Code')]
+    public function testALimitedBuildMovesToTheOtherVendorsAccountOfTheSameName(Provider $limited, Provider $other): void
+    {
+        $logins = $this->createMock(AccountLogins::class);
+        $logins->expects(self::once())->method('firstFreeOf')->with([$limited, $other], $limited->value.'.default')->willReturn($this->login('default', $other));
+
+        $next = $this->accounts($logins)->after($this->login('default', $limited), [$limited, $other]);
+
+        self::assertSame($other, $next?->account->provider);
+        self::assertSame([$limited->value.'.default', $other->value.'.default'], [$this->picks->handOffs[0]->left->key(), $this->picks->handOffs[0]->took->key()]);
+    }
+
+    public function testNoFreeAccountIsNoHandOff(): void
+    {
+        $logins = self::createStub(AccountLogins::class);
+        $logins->method('firstFreeOf')->willReturn(null);
+
+        self::assertNull($this->accounts($logins)->after($this->login('default'), [Provider::ClaudeCode, Provider::Codex]));
+        self::assertSame([], $this->picks->handOffs);
+    }
+
     public function testTheLimitedAccountPickedAgainIsNoHandOff(): void
     {
-        self::assertNull($this->accounts($this->loginsGiving('default'))->after($this->login('default')));
+        self::assertNull($this->accounts($this->loginsGiving('default'))->after($this->login('default'), [Provider::ClaudeCode]));
         self::assertSame([], $this->picks->handOffs);
     }
 
@@ -85,7 +107,7 @@ final class NextBuildAccountTest extends TestCase
         $cooldowns = self::createStub(AccountCooldowns::class);
         $cooldowns->method('coolDownUntilPlanResets')->willThrowException($down);
         $logins = self::createStub(AccountLogins::class);
-        $logins->method('claudeCode')->willThrowException($down);
+        $logins->method('firstFreeOf')->willThrowException($down);
         $this->logger = $this->createMock(LoggerInterface::class);
         $this->logger->expects(self::exactly(2))->method('error')->with(self::stringStartsWith('Cooling {account} down'), ['account' => 'claude_code.default', 'exception' => $down])->willThrowException(new UnexpectedValueException('PLANT-text'));
         $accounts = $this->accounts($logins, $cooldowns);
@@ -98,7 +120,7 @@ final class NextBuildAccountTest extends TestCase
                 login: $this->login('default'),
                 limit: new AccountLimit(null, ''),
             ));
-            self::assertNull($accounts->after($this->login('default')));
+            self::assertNull($accounts->after($this->login('default'), [Provider::ClaudeCode]));
             $logged = (string) file_get_contents($file);
         } finally {
             ini_set('error_log', (string) $before);
@@ -121,7 +143,7 @@ final class NextBuildAccountTest extends TestCase
         $before = ini_set('error_log', $file);
 
         try {
-            $next = $accounts->after($this->login('default'));
+            $next = $accounts->after($this->login('default'), [Provider::ClaudeCode]);
             $logged = (string) file_get_contents($file);
         } finally {
             ini_set('error_log', (string) $before);
@@ -170,7 +192,7 @@ final class NextBuildAccountTest extends TestCase
     private function loginsGiving(string $name): AccountLogins
     {
         $logins = self::createStub(AccountLogins::class);
-        $logins->method('claudeCode')->willReturn($this->login($name));
+        $logins->method('firstFreeOf')->willReturn($this->login($name));
 
         return $logins;
     }
@@ -180,8 +202,8 @@ final class NextBuildAccountTest extends TestCase
         return new NextBuildAccount($logins, $cooldowns ?? self::createStub(AccountCooldowns::class), $this->picks, $this->clock, $this->logger);
     }
 
-    private function login(string $name): AccountLogin
+    private function login(string $name, Provider $provider = Provider::ClaudeCode): AccountLogin
     {
-        return new AccountLogin(new Account(Provider::ClaudeCode, $name), 'PLANT-'.$name);
+        return new AccountLogin(new Account($provider, $name), 'PLANT-'.$name);
     }
 }
