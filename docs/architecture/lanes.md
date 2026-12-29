@@ -261,7 +261,9 @@ In the second case a pid may have forked if it was gone at its read or its line 
 
 Otherwise the round sends no signal, neither to the group nor to an outsider, and the next one scans again. The first scan has nothing to compare with, so it is trusted.
 
-This is conservative: if every process the cleanup knew ended between two rounds and left a new child behind, that child gets no signal, and the end is `not_cleaned_up` unless the child ends by itself in time. The same holds for the group's `SIGKILL` while the process table cannot be listed.
+An accepted limit: this check runs once per round, on its first scan. A session or group that takes the free id after that scan can still be signaled in that round. If the round's confirming scan reads processes of such a session, it remembers them as the deploy's, so later rounds signal them too. An id freed in an earlier round needs only the pid counter to reach it in that time, not to wrap around.
+
+The check is conservative: if every process the cleanup knew ended between two rounds and left a new child behind, that child gets no signal, and the end is `not_cleaned_up` unless the child ends by itself in time. The same holds for the group's `SIGKILL` while the process table cannot be listed.
 
 The result is conservative:
 
@@ -281,7 +283,7 @@ That `SIGKILL` does not reach an outsider, so the same can happen again during t
 - It was gone at its read, or its line showed session -1 (Linux shows that while the parent reaps it), and the earlier scan did not read it in another session.
 - It leads a session of its own and the earlier scan did not read it as the same process, because it may have left the deploy's session with `setsid()` after it forked.
 
-On a host with many short-lived processes this can only end in a false `not_cleaned_up`. A pid that was gone at its read has only its number to compare, so one limit remains: a pid that Linux gives to another process within the same round, which needs the pid counter to wrap around in that time.
+On a host with many short-lived processes this can only end in a false `not_cleaned_up`. A pid that was gone at its read has only its number to compare, so a limit remains for such a pid: Linux can give it to another process within the same round, which needs the pid counter to wrap around in that time.
 
 The `SIGKILL` must also have been delivered: `kill()` succeeded, or failed with `ESRCH` because the group has no process at all. Any other failure, such as `EPERM` for a member the deploy's user may not signal, leaves the scan after it untrusted.
 
