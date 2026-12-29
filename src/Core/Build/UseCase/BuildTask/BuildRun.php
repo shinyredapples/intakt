@@ -9,6 +9,7 @@ use Intakt\Core\Build\Contract\BuildStepOutcome;
 use Intakt\Core\Build\Contract\OutcomeCause;
 use Intakt\Core\Build\Contract\PullRequestHead;
 use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\Domain\BuildModelChange;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\HoldReason;
 use Intakt\Core\Build\UseCase\RunBuildJob\BuildJobOutcome;
@@ -83,6 +84,8 @@ final readonly class BuildRun
             'usage' => $ended->usage?->payload(),
             // Only for a build job that handed back its context figures, because rows of older jobs and of other steps have none and readers treat a missing key as no figures.
             ...($ended->context instanceof ContextFigures ? ['context' => $ended->context->payload()] : []),
+            // Only when the build changed its vendor, because a missing key must read as no change, as in rows of older versions.
+            ...([] === $ended->modelChanges ? [] : ['model_changes' => array_map(static fn (BuildModelChange $change): array => $change->payload(), $ended->modelChanges)]),
             ...$checked,
             // Only when the pull request step follows, because older runs and reworks end at the push and readers tell a finished run by this field.
             ...(BuildStep::Push === $ended->step && BuildStepOutcome::Passed === $ended->outcome && !$this->rework instanceof Rework ? ['next' => BuildStep::PullRequest->value] : []),

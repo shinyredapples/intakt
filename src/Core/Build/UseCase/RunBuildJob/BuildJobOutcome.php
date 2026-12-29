@@ -6,12 +6,14 @@ namespace Intakt\Core\Build\UseCase\RunBuildJob;
 
 use Intakt\Core\Ai\Contract\AccountLogin;
 use Intakt\Core\Build\Contract\Rework;
+use Intakt\Core\Build\Domain\BuildModelChange;
 use Intakt\Core\Build\Domain\BuildObservation;
 use Intakt\Core\Build\Domain\BuildQuestion;
 use Intakt\Core\Build\Domain\BuildRemainder;
 use Intakt\Core\Build\Domain\BuildStopCause;
 use Intakt\Core\Build\Domain\ContextFigures;
 use Intakt\Core\Build\Domain\HoldReason;
+use Intakt\Core\Build\Domain\SessionModel;
 use Intakt\Core\Build\Domain\SessionUsage;
 use Intakt\Core\Job\Contract\JobResult;
 use Symfony\Component\DependencyInjection\Attribute\Exclude;
@@ -57,6 +59,10 @@ final readonly class BuildJobOutcome
         public bool $pushUnconfirmed = false,
         // The head that push tried to put on the branch, because it may be there; null when the push never got that far.
         public ?string $unconfirmedHead = null,
+        // Null only for an outcome no job runner was asked for.
+        public ?SessionModel $model = null,
+        /** @var list<BuildModelChange> every change of vendor between the sessions of this run so far, in their order */
+        public array $modelChanges = [],
     ) {
     }
 
@@ -127,6 +133,27 @@ final readonly class BuildJobOutcome
     public function includingUsage(?SessionUsage $earlier): self
     {
         return $earlier instanceof SessionUsage ? clone($this, ['usage' => $this->usage?->plus($earlier)]) : $this;
+    }
+
+    public function ranOn(SessionModel $model): self
+    {
+        return clone($this, ['model' => $model]);
+    }
+
+    // With the changes before this session, because one row stands for all of them.
+    public function following(self $earlier): self
+    {
+        return clone($this, ['modelChanges' => $earlier->changingTo($this->model)->modelChanges]);
+    }
+
+    // Only another vendor, because the sessions of one vendor in a run all use the same tier's model.
+    public function changingTo(?SessionModel $next): self
+    {
+        if (!$this->model instanceof SessionModel || !$next instanceof SessionModel || $this->model->provider === $next->provider) {
+            return $this;
+        }
+
+        return clone($this, ['modelChanges' => [...$this->modelChanges, new BuildModelChange($this->model, $next)]]);
     }
 
     public function withContext(?ContextFigures $context): self
