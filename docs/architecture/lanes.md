@@ -280,7 +280,9 @@ In the second case a pid may have forked if it was gone at its read or its line 
 
 Otherwise the round signals neither the group nor an outsider, only detached processes, and the next one scans again. The first scan has nothing to compare with, so it is trusted.
 
-An accepted limit: this check runs once per round, on its first scan. A session or group that takes the free id after that scan can still be signaled in that round. If the round's confirming scan reads processes of such a session, it remembers them as the deploy's, so later rounds signal them too, except the group once it was found empty. An id freed in an earlier round needs only the pid counter to reach it in that time, not to wrap around.
+An accepted limit: this check runs once per round, on its first scan. A session or group that takes the free id after that scan can still be signaled in that round.
+
+If the round's confirming scan reads processes of such a session, it remembers them as the deploy's, so later rounds signal them too, except the group once it was found empty. An id freed in an earlier round needs only the pid counter to reach it in that time, not to wrap around.
 
 The check is conservative: if every process the cleanup knew ended between two rounds and left a new child behind, that child gets no signal, and the end is `not_cleaned_up` unless the child ends by itself in time. The same holds for the group's `SIGKILL` while the process table cannot be listed.
 
