@@ -11,6 +11,7 @@ use Intakt\Plugin\Forge\Contract\CommitIdMalformed;
 use Intakt\Plugin\Forge\Contract\ForgeCredentialsRefused;
 use Intakt\Plugin\Forge\Contract\ForgeRateLimited;
 use Intakt\Plugin\Forge\Contract\ForgeReadFailed;
+use Intakt\Plugin\Forge\Contract\HeadBases;
 use Intakt\Plugin\Forge\Contract\HeadConflicts;
 use Intakt\Plugin\GitHubForge\Contract\BaseConflicts;
 use Intakt\Plugin\GitHubForge\Contract\BranchPullRequest;
@@ -22,7 +23,7 @@ use JsonException;
 use Symfony\Contracts\HttpClient\Exception\ExceptionInterface;
 
 // No listing slot, because the budget reserve paces the one routine listing of each tick and intake asks this whenever it queues a task; the pick's and the review lane's conflict reads take none either, so the watcher's listing and the pick never hold each other back.
-final readonly class GitHubPullRequestBranches implements PullRequestBranches, BaseConflicts, HeadConflicts
+final readonly class GitHubPullRequestBranches implements PullRequestBranches, BaseConflicts, HeadConflicts, HeadBases
 {
     private const int PAGE_SIZE = 100;
     // A listing of more pages than this fails, because reading on has no end a tick could wait for.
@@ -78,7 +79,21 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         return !$conflicts && $intoMain;
     }
 
-    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    // Compared with the default branch and not with the pull request's base, because main is what the mirror is behind of.
+    public function newestMainIn(string $project, ChangeId $change, CommitId $head): CommitId
+    {
+        $repository = $this->repositories->addressOf($project);
+        $answer = $this->openPullAt($repository, $change, $head);
+        $main = implode('/', array_map(rawurlencode(...), explode('/', $this->text($answer, 'base', 'repo', 'default_branch'))));
+        $comparison = $this->decode($this->read($repository->path().'/compare/'.$main.'...'.$head->hash, ['per_page' => 1]));
+
+        try {
+            return new CommitId($this->text($comparison, 'merge_base_commit', 'sha'));
+        } catch (CommitIdMalformed $malformed) {
+            throw new ForgeReadFailed('GitHub compared a head with main and named no commit id as their merge base.', previous: $malformed);
+        }
+    }
+
     /**
      * @return array{conflicts: bool, intoMain: bool}
      *
@@ -86,18 +101,28 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
      */
     private function standingAt(string $project, ChangeId $change, CommitId $head): array
     {
-        $repository = $this->repositories->addressOf($project);
+        $answer = $this->openPullAt($this->repositories->addressOf($project), $change, $head);
+
+        return [
+            'conflicts' => $this->conflictsIn($answer, PullRequestAddress::of($change)->number),
+            'intoMain' => $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch'),
+        ];
+    }
+
+    // Only a pull request of the project's own repository, because the token must not read another repository however the change's address is spelled.
+    /**
+     * @return array<mixed>
+     *
+     * @throws ChangeNotFound
+     */
+    private function openPullAt(RepositoryAddress $repository, ChangeId $change, CommitId $head): array
+    {
         $address = PullRequestAddress::of($change);
         if (!$address->isIn($repository)) {
             throw ChangeNotFound::named($change);
         }
 
-        $answer = $this->openAt($repository->path().'/pulls/'.$address->number, $address->number, $head);
-
-        return [
-            'conflicts' => $this->conflictsIn($answer, $address->number),
-            'intoMain' => $this->text($answer, 'base', 'ref') === $this->text($answer, 'base', 'repo', 'default_branch'),
-        ];
+        return $this->openAt($repository->path().'/pulls/'.$address->number, $address->number, $head);
     }
 
     /**
@@ -144,6 +169,34 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         return array_map($this->pullRequestOf(...), $pulls);
     }
 
+    // Every field is required, because a pull request whose branch or author cannot be read may be the task's and must not pass for none.
+    private function pullRequestOf(mixed $pull): BranchPullRequest
+    {
+        if (!is_array($pull)) {
+            throw new ForgeReadFailed('GitHub listed a pull request that is not an object.');
+        }
+
+        $number = $pull['number'] ?? null;
+        if (!is_int($number) || $number < 1) {
+            throw new ForgeReadFailed('GitHub listed a pull request without a number.');
+        }
+
+        return new BranchPullRequest($number, $this->text($pull, 'head', 'ref'), $this->text($pull, 'user', 'login'), $this->moments->parse($this->text($pull, 'updated_at')), $this->bodyOf($pull), $this->text($pull, 'html_url'), $this->headOf($pull), $this->draftOf($pull));
+    }
+
+    /**
+     * @param array<mixed> $data
+     */
+    private function text(array $data, string ...$keys): string
+    {
+        $value = $data;
+        foreach ($keys as $key) {
+            $value = is_array($value) ? ($value[$key] ?? null) : null;
+        }
+
+        return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub listed a pull request without "%s".', implode('.', $keys)));
+    }
+
     /**
      * @param array<string, int|string> $query
      *
@@ -167,35 +220,6 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
         return $body;
     }
 
-    /**
-     * @return array<mixed>
-     */
-    private function decode(string $body): array
-    {
-        try {
-            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
-        } catch (JsonException $invalid) {
-            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
-        }
-
-        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
-    }
-
-    // Every field is required, because a pull request whose branch or author cannot be read may be the task's and must not pass for none.
-    private function pullRequestOf(mixed $pull): BranchPullRequest
-    {
-        if (!is_array($pull)) {
-            throw new ForgeReadFailed('GitHub listed a pull request that is not an object.');
-        }
-
-        $number = $pull['number'] ?? null;
-        if (!is_int($number) || $number < 1) {
-            throw new ForgeReadFailed('GitHub listed a pull request without a number.');
-        }
-
-        return new BranchPullRequest($number, $this->text($pull, 'head', 'ref'), $this->text($pull, 'user', 'login'), $this->moments->parse($this->text($pull, 'updated_at')), $this->bodyOf($pull), $this->text($pull, 'html_url'), $this->headOf($pull), $this->draftOf($pull));
-    }
-
     private function bearer(): string
     {
         try {
@@ -214,16 +238,17 @@ final readonly class GitHubPullRequestBranches implements PullRequestBranches, B
     }
 
     /**
-     * @param array<mixed> $data
+     * @return array<mixed>
      */
-    private function text(array $data, string ...$keys): string
+    private function decode(string $body): array
     {
-        $value = $data;
-        foreach ($keys as $key) {
-            $value = is_array($value) ? ($value[$key] ?? null) : null;
+        try {
+            $data = json_decode($body, true, flags: JSON_THROW_ON_ERROR);
+        } catch (JsonException $invalid) {
+            throw new ForgeReadFailed('GitHub answered something other than JSON.', $invalid->getCode(), previous: $invalid);
         }
 
-        return is_string($value) && '' !== $value ? $value : throw new ForgeReadFailed(sprintf('GitHub listed a pull request without "%s".', implode('.', $keys)));
+        return is_array($data) ? $data : throw new ForgeReadFailed('GitHub answered JSON that is not an object or a list.');
     }
 
     // The key is required though GitHub answers null for a pull request without a description, because an answer that leaves the body out would pass for one that closes no task.

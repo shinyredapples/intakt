@@ -14,6 +14,8 @@ use Intakt\Plugin\PhpLanguage\Domain\ComposerState;
 use Intakt\Plugin\PhpLanguage\Domain\TrustedPackages;
 use Intakt\Plugin\PhpLanguage\Domain\UpstreamTags;
 use NoDiscard;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
 
 final readonly class PhpLanguage implements Language
@@ -30,8 +32,9 @@ final readonly class PhpLanguage implements Language
         array $trustedVendors,
         #[Autowire(param: PhpLanguageServices::PACKAGE_TYPES)]
         array $packageTypes,
+        ClockInterface $clock = new NativeClock(),
     ) {
-        $this->policy = new ComposerPolicy(new TrustedPackages($trustedVendors, $packageTypes), $tags);
+        $this->policy = new ComposerPolicy(new TrustedPackages($trustedVendors, $packageTypes), $tags, $clock);
     }
 
     public function dependencyFiles(): array

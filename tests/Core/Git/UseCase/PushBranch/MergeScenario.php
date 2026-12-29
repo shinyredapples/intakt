@@ -215,6 +215,12 @@ final readonly class MergeScenario
         $this->run(['fetch', '--quiet', '--no-write-fetch-head', $this->remote, 'refs/heads/'.$branch], $this->mirrors()->pathOf(self::PROJECT));
     }
 
+    // Main's own ref too, as an update of the mirror moves it, because a landing fetches main without it.
+    public function updateMainInTheMirror(): void
+    {
+        $this->run(['fetch', '--quiet', '--no-write-fetch-head', $this->remote, '+refs/heads/main:refs/heads/main'], $this->mirrors()->pathOf(self::PROJECT));
+    }
+
     // By the remote's own hook, because a forge's branch protection answers a push the same way.
     public function rejectPushes(): void
     {

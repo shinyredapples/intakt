@@ -20,8 +20,10 @@ use Intakt\Plugin\PhpLanguage\Domain\PackageGroup;
 use Intakt\Plugin\PhpLanguage\Domain\PackageName;
 use Intakt\Plugin\PhpLanguage\Domain\RequirementChanges;
 use Intakt\Plugin\PhpLanguage\Domain\SettingChanges;
+use Intakt\Plugin\PhpLanguage\Domain\TagLookups;
 use Intakt\Plugin\PhpLanguage\Domain\TrustedPackages;
 use Intakt\Plugin\PhpLanguage\Domain\UpstreamTagNotRead;
+use Intakt\Plugin\PhpLanguage\Domain\UpstreamTags;
 use Intakt\Plugin\PhpLanguage\Infrastructure\ComposerPolicyConfiguration;
 use Intakt\Tests\Plugin\PhpLanguage\ComposerFiles;
 use Intakt\Tests\Plugin\PhpLanguage\LockedCommits;
@@ -30,6 +32,7 @@ use PHPUnit\Framework\Attributes\CoversClass;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\UsesClass;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Clock\MockClock;
 
 #[CoversClass(ComposerPolicy::class)]
 #[CoversClass(AutoloadRules::class)]
@@ -39,6 +42,7 @@ use PHPUnit\Framework\TestCase;
 #[CoversClass(SettingChanges::class)]
 #[CoversClass(RequirementChanges::class)]
 #[CoversClass(LockedPackageChanges::class)]
+#[CoversClass(TagLookups::class)]
 #[CoversClass(TrustedPackages::class)]
 #[CoversClass(ComposerFileUnreadable::class)]
 #[CoversClass(PackageGroup::class)]
@@ -768,6 +772,91 @@ final class ComposerPolicyTest extends TestCase
 
         self::assertTrue($decision->needsOwner());
         self::assertSame(['acme/tool', 'symfony/uid'], $this->packagesOf($decision));
+    }
+
+    public function testADependencyChangeKeepsItsIdentityWhenOnlyTheRestOfTheFilesChanges(): void
+    {
+        $before = ComposerFiles::sample();
+        $after = $before->locking($this->toolFrom('https://example.com/tool.git', 'https://example.com/tool.zip'));
+        $mainMoved = static fn (ComposerFiles $files): ComposerFiles => $files->withManifestKey('description', 'Another text')->withLockKey('content-hash', 'ddd');
+
+        self::assertSame($this->decide($before, $after)->identity, $this->decide($mainMoved($before), $mainMoved($after))->identity);
+    }
+
+    /**
+     * @return iterable<string, array{string, string}>
+     */
+    public static function otherPlacesOfTheSameVersion(): iterable
+    {
+        yield 'another source' => ['https://example.com/other.git', 'https://example.com/tool.zip'];
+        yield 'another artifact' => ['https://example.com/tool.git', 'https://example.com/other.zip'];
+    }
+
+    #[DataProvider('otherPlacesOfTheSameVersion')]
+    public function testAnotherPlaceOfTheSameVersionIsAnotherDependencyChange(string $source, string $artifact): void
+    {
+        $first = ComposerFiles::sample()->locking($this->toolFrom('https://example.com/tool.git', 'https://example.com/tool.zip'));
+        $second = ComposerFiles::sample()->locking($this->toolFrom($source, $artifact));
+
+        self::assertNotSame($this->decide(ComposerFiles::sample(), $first)->identity, $this->decide(ComposerFiles::sample(), $second)->identity);
+    }
+
+    public function testAnotherComposerSettingIsAnotherDependencyChange(): void
+    {
+        $after = ComposerFiles::sample()->locking($this->toolFrom('https://example.com/tool.git', 'https://example.com/tool.zip'));
+        $withSetting = $after->withManifestKey('config', ['sort-packages' => true, 'secure-http' => false]);
+
+        self::assertNotSame($this->decide(ComposerFiles::sample(), $after)->identity, $this->decide(ComposerFiles::sample(), $withSetting)->identity);
+    }
+
+    public function testAFailedTagLookupLeavesTheChangeUndecidedAndTriesNoOther(): void
+    {
+        $tags = new RecordedUpstreamTags(unreachable: true);
+
+        $decision = $this->decide(ComposerFiles::sample(), $this->withTwoNewPackages(), $tags);
+
+        self::assertSame([null, 1], [$decision->identity, count($tags->asked)]);
+        self::assertSame('the upstream tag could not be read: an earlier lookup failed, so this one was not tried', array_last($decision->findings)?->reason);
+    }
+
+    public function testATagThatWasReadAndDoesNotMatchIsADecision(): void
+    {
+        $decision = $this->decide(ComposerFiles::sample(), $this->withTwoNewPackages(), new RecordedUpstreamTags());
+
+        self::assertNotNull($decision->identity);
+        self::assertTrue($decision->needsOwner());
+    }
+
+    public function testTagLookupsThatTakeTooLongTogetherLeaveTheChangeUndecided(): void
+    {
+        $clock = new MockClock();
+        $tags = self::createStub(UpstreamTags::class);
+        $asked = 0;
+        $tags->method('commitOf')->willReturnCallback(static function () use ($clock, &$asked): string {
+            ++$asked;
+            $clock->sleep(30);
+
+            return LockedCommits::UID_8_0_0;
+        });
+
+        $decision = new ComposerPolicy($this->trusted(), $tags, $clock)->decide(ComposerFiles::sample()->files(), $this->withTwoNewPackages()->files());
+
+        self::assertSame([null, 1], [$decision->identity, $asked]);
+    }
+
+    private function withTwoNewPackages(): ComposerFiles
+    {
+        return ComposerFiles::sample()
+            ->locking(ComposerFiles::entry('symfony/uid', 'v8.0.0', LockedCommits::UID_8_0_0))
+            ->locking(ComposerFiles::entry('symfony/yaml', 'v8.0.0', LockedCommits::UID_8_0_0));
+    }
+
+    /**
+     * @return array<string, mixed>
+     */
+    private function toolFrom(string $source, string $artifact): array
+    {
+        return ['name' => 'acme/tool', 'version' => '1.0.0', 'type' => 'library', 'source' => ['type' => 'git', 'url' => $source, 'reference' => 'bbb'], 'dist' => ['type' => 'zip', 'url' => $artifact]];
     }
 
     private function decide(ComposerFiles $before, ComposerFiles $after, ?RecordedUpstreamTags $tags = null): DependencyDecision

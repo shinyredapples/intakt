@@ -12,13 +12,19 @@ use Intakt\Plugin\Language\Contract\DependencyDecision;
 use Intakt\Plugin\Language\Contract\DependencyPath;
 use Intakt\Plugin\Language\Contract\Language;
 use NoDiscard;
+use Symfony\Component\Clock\ClockInterface;
+use Symfony\Component\Clock\NativeClock;
 
 final readonly class DecideDependencyChange
 {
+    // For all merge bases together, because a crafted history can have many and the watcher's pass waits for the answer.
+    private const string TIME = '+60 seconds';
+
     public function __construct(
         private ChangedPaths $changed,
         private RevisionFiles $files,
         private Language $language,
+        private ClockInterface $clock = new NativeClock(),
     ) {
     }
 
@@ -65,10 +71,21 @@ final readonly class DecideDependencyChange
         $paths = array_map(static fn (DependencyPath $path): string => $path->value, $this->language->dependencyFiles());
         $new = $this->files->at($repository, $head, $paths);
         $decisions = [];
+        $until = $this->clock->now()->modify(self::TIME);
 
         // From the merge base, never from main's tip, so a branch behind main is asked only about what it adds, not about what main added since.
         foreach ($this->changed->mergeBases($repository, $main, $head) as $base) {
-            $decisions[] = $this->language->decideDependencies($this->files->at($repository, $base, $paths), $new);
+            if ($this->clock->now() >= $until) {
+                throw ChangeNotRead::because('its comparisons with main took too long');
+            }
+
+            $decision = $this->language->decideDependencies($this->files->at($repository, $base, $paths), $new);
+            $decisions[] = $decision;
+
+            // No further base, because one unread comparison leaves the whole change unread.
+            if (null === $decision->identity) {
+                break;
+            }
         }
 
         return $decisions;
