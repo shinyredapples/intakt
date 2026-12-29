@@ -88,27 +88,20 @@ final readonly class WatchedHeads
     // Null when no ask covers this head, because a pending status alone proves none: neither a request naming it nor a question about each decision it shows.
     public function protectedAskAt(string $project, string $change, string $head): ?ProtectedAsk
     {
-        $listed = new ListedHead($project, $change, $head);
-        $request = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked)->ask();
-        $decisions = $this->decisionLinesOf($listed);
+        $lines = $this->decisionLinesOf($project, $change);
 
-        return $request instanceof ProtectedAsk || $decisions->areAllAsked($decisions->shownAt($head) ?? [])
-            ? new ProtectedAsk($request?->round, $this->protectedAskStateAt($project, $change, $head) ?? ProtectedAskState::Open)
+        return $this->isAskedAbout($lines, $head)
+            ? new ProtectedAsk($lines->answersOn($head)->ask()?->round, $this->askStateIn($lines, $head) ?? ProtectedAskState::Open)
             : null;
     }
 
-    // Null while the owner was neither asked about this head or a decision it shows nor decided on it, because an approval given before the request answers it as well as one given after. The head's own answer first, but an approval only while no newer send-back is the newest answer on a decision the head shows, because the branch can move back to a head approved before it.
+    // Null while the owner was not asked about this head and no answer decides it, because an approval given before the request answers it as well as one given after. Open only together with protectedAskAt(), because a head with one decision asked and another not is still to be asked about.
     public function protectedAskStateAt(string $project, string $change, string $head): ?ProtectedAskState
     {
-        $listed = new ListedHead($project, $change, $head);
-        $lines = $this->ownerLinesOf($listed, LedgerEventKind::OwnerAsked);
-        $state = $lines->askState();
+        $lines = $this->decisionLinesOf($project, $change);
+        $state = $this->askStateIn($lines, $head);
 
-        return match ($state) {
-            ProtectedAskState::Approved => $this->answersFor($listed)->sendBackSince($head, $lines->standing()) ? ProtectedAskState::Open : $state,
-            null => $this->answersFor($listed)->carriedTo($head),
-            default => $state,
-        };
+        return ProtectedAskState::Open === $state && !$this->isAskedAbout($lines, $head) ? null : $state;
     }
 
     // Always with every kind that says what the owner decided, because a reader that left one out would keep an approval the forge voided. Found by the head and in append order, because an ask and an approval write the pull request's address with different escaping, and only few lines name one head.
@@ -119,16 +112,38 @@ final readonly class WatchedHeads
         return new OwnerDecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change) && $listed->head === PayloadFields::of($line)->text('head'))));
     }
 
-    private function answersFor(ListedHead $listed): DecisionAnswers
+    // All the owner's lines of the pull request in one read, because a decision's answer can stand on any of its heads.
+    private function decisionLinesOf(string $project, string $change): DecisionLines
     {
-        return new DecisionAnswers($this->decisionLinesOf($listed), fn (string $head): ?OwnerHeadDecision => $this->ownerDecisionOn(new ListedHead($listed->project, $listed->change, $head)));
+        $lines = $this->ledger->readOfKindsMentioning(
+            ChangeMentions::of($project, $change),
+            LedgerEventKind::OwnerDecisionsShown,
+            LedgerEventKind::OwnerAsked,
+            LedgerEventKind::OwnerApprovedHead,
+            LedgerEventKind::OwnerSentBackHead,
+            LedgerEventKind::OwnerApprovalsVoided,
+        );
+
+        return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $project, $change))));
     }
 
-    private function decisionLinesOf(ListedHead $listed): DecisionLines
+    private function isAskedAbout(DecisionLines $lines, string $head): bool
     {
-        $lines = $this->ledger->readOfKindsMentioning(ChangeMentions::of($listed->project, $listed->change), LedgerEventKind::OwnerDecisionsShown, LedgerEventKind::OwnerAsked, LedgerEventKind::OwnerSentBackHead);
+        return $lines->answersOn($head)->ask() instanceof ProtectedAsk || $lines->areAllAsked($lines->shownAt($head) ?? []);
+    }
 
-        return new DecisionLines(array_values(array_filter([...$lines], fn (RecordedEvent $line): bool => $this->names($line, $listed->project, $listed->change))));
+    // The head's own answer first, but an approval only while no newer send-back or void ended it on a decision the head shows, because the branch can move back to a head approved before it.
+    private function askStateIn(DecisionLines $lines, string $head): ?ProtectedAskState
+    {
+        $own = $lines->answersOn($head);
+        $answers = new DecisionAnswers($lines);
+        $state = $own->askState();
+
+        return match ($state) {
+            ProtectedAskState::Approved => $answers->endApprovalOf($head, $own->standing()) ? ProtectedAskState::Open : $state,
+            null => $answers->carriedTo($head),
+            default => $state,
+        };
     }
 
     private function newestCiLineOn(ListedHead $listed): ?RecordedEvent

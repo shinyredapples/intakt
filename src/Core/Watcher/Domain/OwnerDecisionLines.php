@@ -25,10 +25,12 @@ final readonly class OwnerDecisionLines
     ) {
     }
 
-    // The newest one that still counts, or null. A line without its time is an older release's approval of one round, so it decides nothing about the head.
-    public function standing(): ?OwnerHeadDecision
+    // The newest one that still counts, or null. A line without its time is an older release's approval of one round, so it decides nothing about the head. A void of another head can be given too, because it ends the approvals of every head that shows the same decision, and a send-back before such an approval then stands again.
+    public function standing(?DateTimeImmutable $voidedElsewhereUntil = null): ?OwnerHeadDecision
     {
-        return array_last(array_filter(array_map($this->decisionIn(...), $this->counting())));
+        $decisions = array_filter(array_map($this->decisionIn(...), $this->counting()));
+
+        return array_last(array_filter($decisions, static fn (OwnerHeadDecision $decision): bool => !$decision->isVoidedBy($voidedElsewhereUntil)));
     }
 
     // The first ask of the head decides, because a later round of the head records none.

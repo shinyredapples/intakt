@@ -1340,6 +1340,8 @@ The head's newest such line that is not void stands. An approval given before CI
 
 A review of the owner dismissed on GitHub voids approvals ([which ones](forge-contract.md#owner-decisions-are-read-per-head)). The watcher records that first, under the same lock, as `owner_approvals_voided` (`voided_until`), once per later time and also when no approval is recorded. From then on no approval up to that time stands or is recorded, so an older forge read that still carries one changes nothing.
 
+Heads that show the same owner decision share its answer, so a void on one of them, or on a head Intakt never read, also ends every approval of that decision up to that time on the others; an approval given later counts.
+
 A send-back recorded before a voided approval stands again. An approval line of an earlier release names no time, so any void takes it too; when the owner's comment still counts, the watcher records it anew.
 
 `WatchedHeads::ownerFindingsOpenAt(project, change, head)` gives the round whose owner findings are open at that head, or null. The newest `owner_findings_published` line decides, so a later round or a withdrawal replaces the round before. A standing approval settles them all, also those published later; a send-back or a voided approval leaves them open.
