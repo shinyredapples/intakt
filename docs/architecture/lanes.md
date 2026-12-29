@@ -253,6 +253,12 @@ Two kinds of process are strangers without that read:
 - One that ran before the launch: `run()` lists the process table right before it starts the launcher (`DeployGroupCleanup::processesBeforeTheLaunch()`), and a process with the same pid, start time and session is not the deploy's.
 - One Linux shows in session 0: a kernel thread, or a process whose session began outside this process namespace. No process can join a session, so no descendant of the deploy is there.
 
+**An unreadable environment in an older session** (issue #5387). The environment of a non-dumpable process, a setuid one included, cannot be read. Such a process, or one whose environment reads as empty, is a stranger when its session has a member from before the launch.
+
+That member must have the same pid, start time and session as in the listing before the launch. It is read again, after the process it vouches for. A process enters a session only by being forked into it, and Linux gives no new session the id of one that still has a member. So the deploy started nothing in that session.
+
+A readable environment still decides first: a process of an older session with the marker is stopped. A server that starts a process for the deploy is such a case. That process is no descendant of the deploy, so if its environment cannot be read, it counts as a stranger.
+
 A detached process gets its signals in every round, also when the round trusts neither the group's nor the session's id (see below), because its marker names the run by itself.
 
 **Processes outside the group.** A live process of the session outside the group (an outsider) gets `SIGTERM` when a trusted scan first finds it and `SIGKILL` on every trusted round once 1 second has passed since that `SIGTERM`. A pid found with another start time is a new process with a grace of its own.
@@ -283,7 +289,8 @@ The result is conservative:
 - A session with no member of the group and no outsider, or with only zombies that the deploy's user may signal, counts as gone once no detached process is left either. The leader's own end is kept, so a successful deploy stays `succeeded` and a failed one stays `failed`.
 - A zombie is a process in state `Z` or `X` with `num_threads` (field 20 of `/proc/<pid>/stat`) of 1: only then does it hold no memory, run no thread, and wait only for its parent to reap it. A main thread that exited with `pthread_exit` also shows `Z` while its other threads still run, so a `Z` or `X` process with more threads is live: in the group it keeps the scan going, and outside it is signaled like any outsider.
 - An outsider or a detached process whose start time cannot be read cannot be told apart from a later process with its pid, so it gets no signal and keeps the scan going.
-- A live process of another session that is no stranger and whose environment cannot be read, or reads as empty, may be a detached one, so it gets no signal and keeps the scan going. Linux also shows an empty environment in the middle of an `exec` and once the main thread has exited. A process of another user that starts during the deploy and stays therefore ends it `not_cleaned_up`.
+- A live process of another session that is no stranger and whose environment cannot be read, or reads as empty, may be a detached one, so it gets no signal and keeps the scan going. Linux also shows an empty environment in the middle of an `exec` and once the main thread has exited.
+- So an unrelated process of another user, or a non-dumpable one of the deploy's user, can still end a deploy `not_cleaned_up`. That is one that starts during the deploy, stays, and is in a session with no member left from before the launch, such as a new login. Nothing in the process table tells it from a deploy's process that called `setsid()`.
 - A zombie of another session runs nothing, so it does not keep the scan going, whoever may signal it.
 - A member that is alive keeps the scan going. So does a member whose status line cannot be read or parsed while its `/proc` entry still exists, because its liveness is unknown. A listed entry with no folder left is gone only if a signal-zero `kill()` to its pid finds no such process (`ESRCH`), since a folder whose metadata cannot be read looks the same.
 - A process table that cannot be listed shows nothing to be gone, so the scan keeps going too.
@@ -345,6 +352,8 @@ A new session that has the deploy's id in the round after the last outsider's `S
 Synthetic processes of another session cover the marker. A marked one gets `SIGTERM` and, 1 second later, `SIGKILL`, also when the confirming scan finds it first or another group has the deploy's id; a pid taken before either signal gets none. Another run's marker, a longer value or name, session 0 and a zombie cost neither a signal nor time.
 
 An unreadable or empty environment, and a marked process without a readable status line or start time, end `not_cleaned_up` at the deadline without a signal. An unreadable process that the listing before the launch has with the same start time ends `succeeded`; with another start time it ends `not_cleaned_up`.
+
+In a session whose member from before the launch still lives, or is a zombie, an unreadable or empty environment costs no signal and no time. It ends `not_cleaned_up` when that member's pid went to another process or the member left the session, and in a new session of its own. A marked process in the older session is killed.
 
 A parent the confirming scan lists first, and reads as gone, a zombie or without the marker, costs one more round, which finds and kills the marked child it forked after that listing.
 
