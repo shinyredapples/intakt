@@ -19,9 +19,11 @@ final class DeployStop
      */
     private array $earlier = [];
 
+    private bool $dispatchedAtOnceEarlier = false;
+
     public function listen(): void
     {
-        pcntl_async_signals(true);
+        $this->dispatchedAtOnceEarlier = pcntl_async_signals(true);
 
         foreach (self::SIGNALS as $signal) {
             $this->earlier[$signal] = pcntl_signal_get_handler($signal);
@@ -36,6 +38,9 @@ final class DeployStop
         foreach ($this->earlier as $signal => $handler) {
             pcntl_signal($signal, $handler);
         }
+
+        // Last, because the mode holds for the whole process and its other handlers too.
+        pcntl_async_signals($this->dispatchedAtOnceEarlier);
     }
 
     public function isAsked(): bool
