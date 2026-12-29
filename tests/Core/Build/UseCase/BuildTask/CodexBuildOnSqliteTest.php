@@ -308,7 +308,7 @@ final class CodexBuildOnSqliteTest extends KernelTestCase
 
     public function testALimitOfTheFreshLoginReplacesAnOlderNoteWithTheHeadTheRejectedSessionPushed(): void
     {
-        $this->notes()->keep(new HandOffNote('acme', 42, 'A note of an older run.', new UuidV7(), 0));
+        $this->notes()->keep(new HandOffNote('acme', 42, 'A note of an older run.', new UuidV7(), 0, $this->onTheRemote('rev-parse', 'HEAD')));
         new Filesystem()->dumpFile($this->folder.'/cli/proxy'.LocalEgressProxy::LIMITS, json_encode(['Bearer '.$this->token('access') => [':status' => '401'], 'Bearer '.$this->token('fresh') => ['retry-after' => '3600']], JSON_THROW_ON_ERROR));
         $this->answerTheRefreshWith(new JsonMockResponse(['access_token' => $this->token('fresh')]));
         $this->scriptCodex($this->inTheFirstSession('commit "feat: start task 42"'), 'ask || exit 1');

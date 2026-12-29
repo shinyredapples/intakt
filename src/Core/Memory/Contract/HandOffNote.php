@@ -19,6 +19,8 @@ final readonly class HandOffNote
         public UuidV7 $conversation,
         // How many runs of the task started before the one that wrote it, because a run's id says nothing about the order.
         public int $runNumber,
+        // The commit the task stood at, because the note is true only for a run that starts there; null in a note of the release before, which stored none, and when nobody could read it.
+        public ?string $head = null,
     ) {
     }
 }

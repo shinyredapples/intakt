@@ -27,8 +27,6 @@ final readonly class BundleTrees
 
     private const string SHA256 = "/\\A# v3 git bundle\n(?:@[^\n]*\n)*@object-format=sha256(?:\n|\\z)/";
 
-    private const string ID = '/^(?:[0-9a-f]{40}|[0-9a-f]{64})$/D';
-
     private const string TIP = '/^([0-9a-f]{40}|[0-9a-f]{64}) \S+$/D';
 
     public function __construct(
@@ -84,10 +82,10 @@ final readonly class BundleTrees
         // The clone's objects as an alternate, because the bundle leaves out the commits the build started from; the clone is the job's read-only input, never the builder's copy.
         $alternate = ['GIT_ALTERNATE_OBJECT_DIRECTORIES' => '"'.addcslashes($clone.'/.git/objects', "\0..\37\"\\").'"'];
         // The clone's head is where the build started, because the job mounts the clone read-only.
-        $start = trim($this->output($this->processOf($this->hardened->call($clone, 'rev-parse', '--verify', '--end-of-options', 'HEAD^{commit}'), [])) ?? '');
+        $start = new CloneHead($this->hardened)->of($clone);
 
         // No template, so nothing of the system's template folder, such as an info/attributes, reaches the scratch repository.
-        if (1 !== preg_match(self::ID, $start) || null === $this->output($this->processOf($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), []))) {
+        if (null === $start || null === $this->output($this->processOf($this->hardened->callInBareRepository($repository, 'init', '--quiet', '--bare', '--template=', '--object-format='.$format), []))) {
             return '';
         }
 

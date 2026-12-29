@@ -215,6 +215,8 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
 3. **Note:** `KeptHandOffs` keeps the [hand-off note](project-memory.md#hand-off-notes) and what the session's model said. A store that fails there is logged and never ends the build, also when the logger fails (`BuildErrorLog` then writes to PHP's error log): the next session gets both from memory, and only a later run misses them.
 
    A session without a commit writes neither when its job already carries a hand-off, from an earlier session or an earlier run, and nothing was pushed since. That hand-off then goes to the next session unchanged and stays in the store.
+
+   Before the first session, `ContinuedBuildJob` reads where the run's clone starts (`CloneHead`, kept as `BuildRun::$startHead`). An earlier run's hand-off is used only when it was [stored for that head](project-memory.md#hand-off-notes) (#6230).
 4. **Next account:** `NextBuildAccount::after()` asks `AccountLogins::claudeCode()` again and passes the limited account's key as `$except` (#6194). So that account is not picked again when its cooldown could not be stored, or ended while steps 2 and 3 ran.
 
    The pick's `account_picked` row still lists the limited account in `left_out`, with its cause and reset, while its stored cooldown or a ceiling holds it. So `intakt:team` names the right earliest reset when no other account is free, also with no other account signed in.
@@ -224,17 +226,19 @@ Issue #4169. `ContinuedBuildJob::outcomeOf()` runs the build job step. When a se
    Then it records the hand-off with the cause `limit` ([Account hand-offs](measured-use.md#account-hand-offs)). A hand-off that cannot be recorded, also when the logger fails too, is reported through `BuildErrorLog`, and the next session starts all the same (#6193).
 5. **Next session:** it starts at the pushed head, with the note and the conversation fenced in its [prompt](builder-prompt.md). The time and tokens of the sessions before it count toward the per-task total.
 
-The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick fails (logged as an error), or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task starts there with the note.
+The step ends as failed with `BuildJobOutcome::AT_A_LIMIT` when no other account is free, when the pick fails (logged as an error), or after `ContinuedBuildJob::MOST_HAND_OFFS` (5) hand-offs. The commits stay on the branch, and the next run of the task that starts at that head gets the note.
 
 A push or check that refuses the session's work adds `, and its work could not be handed on: <reason>` to that failure, and no other session starts. A next session that cannot run (`JobRefused`, `BuildJobEndFailed`, a clone or file error) ends the step the same way, with the usage of the sessions before it and the stop cause a `BuildJobEndFailed` carries.
 
 **Unconfirmed push (#6229).** `PushBranch` also reports `BranchNotPushed` after a `git push` that landed, when the record of the push or the release of the lock fails ([Pushing the branch](branch-push.md)). So for commits that were handed back and whose check or push failed, `StoppedWork` sets `BuildJobOutcome::$pushUnconfirmed`.
 
-The note then says that their push is not confirmed and that the branch shows what arrived. It names no head, also not one an earlier session of the run pushed. A push that succeeded stays confirmed when only the refresh of the clone fails after it.
+The note then says that their push is not confirmed and that the branch shows what arrived. Its text names no head, also not one an earlier session of the run pushed. A push that succeeded stays confirmed when only the refresh of the clone fails after it.
 
 After a [rejected login](#the-account-of-a-build-start) without a limit, such commits leave no new note: the failure alone says why they could not be handed on.
 
-When the vendor rejects the login of the next account and its session does not finish the work, the step fails too, no other session starts, and the note stays for a later run. If this run already pushed commits, the failure is `BuildJobOutcome::AT_A_LIMIT`, then ` and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: <reason>`. Without a push it is the last session's reason alone.
+`AttemptedHead` is the claim of that push (`BranchPushRequest::$headClaim`): it passes the signed head on to a rework's own claim, then keeps it as `BuildJobOutcome::$unconfirmedHead`. The note is stored for that head, so a later run gets it when the push did arrive. When it did not, the branch is at another head and the later run starts without the note.
+
+When the vendor rejects the login of the next account and its session does not finish the work, the step fails too, no other session starts, and the note stays for a later run that starts at its head. If this run already pushed commits, the failure is `BuildJobOutcome::AT_A_LIMIT`, then ` and pushed its commits, then the vendor rejected the login of the next account, whose session ended with: <reason>`. Without a push it is the last session's reason alone.
 
 A run records one `build_job` row, with the last session's verdict and the usage of all of them, unknown when one of them could not be read. After a hand-off or a refreshed login the head this run pushed (`BuildJobOutcome::$pushedHead`) takes the place of a rework's sent-back head, in the hand-back check and for a question the run parks or a [hold](build-rework.md#holds).
 
@@ -242,7 +246,7 @@ A review round may start on a rework's unfinished head; that cost is accepted, b
 
 A build continues on Claude Code accounts only, so its model never changes: a [Codex build](build-job.md#the-steps) hands back no conversation yet, so at a limit it cools its account down, pushes its commits and ends. A job that [hides its own limit](../design/05-architecture/14-threat-model.md#the-login-of-a-build) fails without a hand-off.
 
-Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest` and `KeptHandOffsOnSqliteTest`.
+Tests: `BuildLoginOnSqliteTest`, `CodexBuildOnSqliteTest`, `BuildTaskTest`, `StoppedWorkTest`, `NextBuildAccountTest`, `KeptHandOffsOnSqliteTest` and `CloneHeadTest`.
 
 ## The push step
 

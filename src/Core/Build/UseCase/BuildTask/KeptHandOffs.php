@@ -38,12 +38,13 @@ final readonly class KeptHandOffs
     ) {
     }
 
+    // Only at the note's own head, because the note says which commits are on the branch, and after a closed pull request or another push that is no longer true.
     public function of(BuildRun $run): ?HandOff
     {
         return $this->unlessAStoreFails($run, function () use ($run): ?HandOff {
             $note = $this->notes->of($run->project, $run->task);
 
-            return $note instanceof HandOffNote ? new HandOff($note->text, $this->saidIn($note->conversation)) : null;
+            return $note instanceof HandOffNote && null !== $note->head && $note->head === $run->startHead ? new HandOff($note->text, $this->saidIn($note->conversation)) : null;
         });
     }
 
@@ -53,8 +54,11 @@ final readonly class KeptHandOffs
         // Redacted like every stored text, because the session could repeat what it read in a file.
         $handOff = new HandOff($this->noteOf($run, $branch, $stopped), $this->redactor->redact($stopped->limit->conversation ?? ''));
 
-        $this->unlessAStoreFails($run, function () use ($run, $handOff): null {
-            $this->store($run, $handOff);
+        // The newest head the branch may be at; the run's start when no push of it got that far, because the branch then stays where the run found it.
+        $head = $stopped->unconfirmedHead ?? $stopped->pushedHead ?? $run->startHead;
+
+        $this->unlessAStoreFails($run, function () use ($run, $handOff, $head): null {
+            $this->store($run, $handOff, $head);
 
             return null;
         });
@@ -121,7 +125,7 @@ final readonly class KeptHandOffs
         ]);
     }
 
-    private function store(BuildRun $run, HandOff $handOff): void
+    private function store(BuildRun $run, HandOff $handOff, ?string $head): void
     {
         $conversation = new UuidV7();
 
@@ -129,7 +133,7 @@ final readonly class KeptHandOffs
             $this->conversations->save(MessageBag::forId($conversation, new AssistantMessage(new Text($handOff->conversation))));
         }
 
-        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation, $this->numberOf($run)));
+        $this->notes->keep(new HandOffNote($run->project, $run->task, $handOff->note, $conversation, $this->numberOf($run), $head));
     }
 
     // By the runs' first rows in the ledger, whose order the start lock keeps, as ParkedTasks tells a later run; a run without a row counts as the earliest.

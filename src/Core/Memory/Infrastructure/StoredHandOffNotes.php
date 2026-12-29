@@ -51,9 +51,18 @@ final readonly class StoredHandOffNotes implements HandOffNotes
     {
         return 0 < $this->connection->executeStatement(
             sprintf('UPDATE %s SET note = ?, conversation = ?, run_number = ? WHERE project = ? AND task = ? AND run_number <= ?', HandOffNoteRecord::TABLE),
-            [$note->text, $note->conversation->toRfc4122(), $note->runNumber, HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
+            [$this->storedForm($note), $note->conversation->toRfc4122(), $note->runNumber, HandOffNoteRecord::projectKey($note->project), $note->task, $note->runNumber],
             [Types::JSON],
         );
+    }
+
+    // One value for both, because the text is true only for its head.
+    /**
+     * @return array{text: string, head: string|null}
+     */
+    private function storedForm(HandOffNote $note): array
+    {
+        return ['text' => $note->text, 'head' => $note->head];
     }
 
     // Asked of the row and not of(), because a dropped note is not read but its run still counts.
@@ -71,7 +80,7 @@ final readonly class StoredHandOffNotes implements HandOffNotes
         try {
             $this->connection->insert(
                 HandOffNoteRecord::TABLE,
-                ['project' => HandOffNoteRecord::projectKey($note->project), 'task' => $note->task, 'note' => $note->text, 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
+                ['project' => HandOffNoteRecord::projectKey($note->project), 'task' => $note->task, 'note' => $this->storedForm($note), 'conversation' => $note->conversation->toRfc4122(), 'run_number' => $note->runNumber],
                 ['note' => Types::JSON],
             );
 
@@ -96,9 +105,13 @@ final readonly class StoredHandOffNotes implements HandOffNotes
      */
     private function noteIn(string $project, int $task, array $row): ?HandOffNote
     {
-        $text = is_string($row['note'] ?? null) ? json_decode($row['note']) : null;
+        $stored = is_string($row['note'] ?? null) ? json_decode($row['note'], true) : null;
+        // Also the text alone, because the release before stored no head.
+        $stored = is_string($stored) ? ['text' => $stored] : $stored;
+        $text = is_array($stored) ? $stored['text'] ?? null : null;
+        $head = is_array($stored) ? $stored['head'] ?? null : null;
         $conversation = $row['conversation'] ?? null;
 
-        return is_string($text) && '' !== $text && is_string($conversation) && UuidV7::isValid($conversation) && is_numeric($row['run_number']) ? new HandOffNote($project, $task, $text, new UuidV7($conversation), (int) $row['run_number']) : null;
+        return is_string($text) && '' !== $text && is_string($conversation) && UuidV7::isValid($conversation) && is_numeric($row['run_number']) ? new HandOffNote($project, $task, $text, new UuidV7($conversation), (int) $row['run_number'], is_string($head) ? $head : null) : null;
     }
 }

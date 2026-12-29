@@ -513,6 +513,53 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertSame("feat: start task 42\ntest: finish task 42", $this->onTheRemote('log', '--reverse', '--format=%s', 'HEAD..'.self::BRANCH));
     }
 
+    public function testALaterRunAfterTheBranchIsGoneIsToldNothingOfTheStoppedSession(): void
+    {
+        $this->stopABuildAtTheLimitAfterItsFirstCommit();
+        $this->onTheRemote('branch', '-D', self::BRANCH);
+
+        $this->assertTheLaterRunIsToldNothing();
+    }
+
+    public function testALaterRunAfterTheBranchMovedIsToldNothingOfTheStoppedSession(): void
+    {
+        $this->stopABuildAtTheLimitAfterItsFirstCommit();
+        $this->remote->checkout(self::BRANCH);
+        $this->remote->commitSignedWith($this->folder.'/keys/signing_key', 'fix: go on by hand');
+        $this->remote->checkout('main');
+
+        $this->assertTheLaterRunIsToldNothing();
+    }
+
+    public function testALaterRunAtAnotherHeadIsToldNothingOfAnUnconfirmedPush(): void
+    {
+        $this->refusePushRecordsAfter(0);
+        $this->stopABuildAtTheLimitAfterItsFirstCommit();
+        $this->connection()->executeStatement('DROP TRIGGER refuse_push_record');
+        self::assertStringContainsString(self::UNCONFIRMED, $this->storedNote()->text);
+        $this->onTheRemote('branch', '-D', self::BRANCH);
+
+        $this->assertTheLaterRunIsToldNothing();
+    }
+
+    public function testALaterRunFromTheSameMainIsToldOfASessionStoppedBeforeItsFirstCommit(): void
+    {
+        $this->stopABuildAtTheLimitBeforeItsFirstCommit();
+
+        $prompt = $this->promptOfTheLaterRun();
+
+        self::assertStringContainsString('it pushed no commit before it stopped', $prompt);
+        self::assertStringContainsString('Reading the code.', $prompt);
+    }
+
+    public function testALaterRunFromAMovedMainIsToldNothingOfASessionStoppedBeforeItsFirstCommit(): void
+    {
+        $this->stopABuildAtTheLimitBeforeItsFirstCommit();
+        $this->remote->commitFile('main.txt', 'moved');
+
+        $this->assertTheLaterRunIsToldNothing();
+    }
+
     public function testCommitsTheHandBackCheckRefusedAreNotNotedAsNoCommitPushed(): void
     {
         $this->limit(self::LOGIN);
@@ -864,6 +911,51 @@ final class BuildLoginOnSqliteTest extends KernelTestCase
         self::assertInstanceOf(HandOffNotes::class, $notes);
 
         return $notes->of('acme', 42) ?? self::fail('The task has no hand-off note.');
+    }
+
+    private function stopABuildAtTheLimitAfterItsFirstCommit(): void
+    {
+        $this->limit(self::LOGIN);
+        $this->storeWeeklyUse('team', 95.0, $this->in('+3 days'));
+        $this->scriptAStoppedSessionAndThen('exit 1');
+
+        $this->build();
+
+        self::assertSame('feat: start task 42', $this->onTheRemote('log', '-1', '--format=%s', self::BRANCH));
+    }
+
+    private function stopABuildAtTheLimitBeforeItsFirstCommit(): void
+    {
+        $this->limit(self::LOGIN);
+        $this->storeWeeklyUse('team', 95.0, $this->in('+3 days'));
+        $this->scriptTheCli($this->saying('Reading the code.', tokens: 5), $this->askTheVendor(), 'exit 1');
+
+        $this->build();
+
+        self::assertSame('', $this->onTheRemote('branch', '--list', self::BRANCH));
+    }
+
+    private function assertTheLaterRunIsToldNothing(): void
+    {
+        $prompt = $this->promptOfTheLaterRun();
+
+        foreach (['project memory', 'kept conversation', 'stopped at a usage limit', 'The test is next.', 'Reading the code.'] as $told) {
+            self::assertStringNotContainsString($told, $prompt);
+        }
+    }
+
+    // On the other account, because the first one still cools down.
+    private function promptOfTheLaterRun(): string
+    {
+        $this->storeWeeklyUse('team', 10.0, $this->in('+3 days'));
+        new Filesystem()->remove($this->folder.'/clone-42');
+        $this->scriptTheCli('commit "feat: build task 42" d.txt', 'text "Adds the thing."');
+
+        $later = $this->build();
+
+        self::assertSame(Command::SUCCESS, $later->getStatusCode(), $later->getDisplay());
+
+        return $this->given('received/prompt.md');
     }
 
     // Only this kind and only the insert, because git push has to land and every other row of the build must still be written.
